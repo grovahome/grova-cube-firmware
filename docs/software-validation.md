@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder 426 Wi-Fi request origins
+
+On 15 December 2026 a simulated station request with the correct setup key
+and a foreign Origin failed the new rejection test on .425. On .426 the
+shared check rejected all 21 cases with HTTP 403, REQUEST_ORIGIN and
+no-store. The fixture tested a foreign origin with same-origin metadata,
+cross-site metadata with the matching origin and cross-site metadata alone.
+It covered credential submission and both scan methods on station and AP,
+plus AP commissioning. No trial or direct mode started and simulated NVS
+remained unchanged. Matching origins with host case and port 80 differences
+still passed the separate authorization checks.
+
+Both host suites passed, including 25 lifecycle and 23 Wi-Fi scenarios
+and the eight operational JSON routes. The S3 build passed and the image
+verifier read .426 and application SHA-256
+`4bb3141b7b85396cd24d4061c5261c70a8c1f6d42bec07153bfb8cb86f7ad476`.
+Real provisioning and network load remain separate bench checks.
+
 ## Unconfirmed clock settings on Founder 425
 
 Both targeted clock cases on .424 reported ready after the storage call

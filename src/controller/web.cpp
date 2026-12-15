@@ -20,6 +20,7 @@
 #include "controller/page.h"
 #include "controller/profile_bindings.h"
 #include "controller/virtual_sensors.h"
+#include "modules/request_origin.h"
 #include "modules/wifi_ota.h"
 #include "modules/wifi_web.h"
 namespace founderWeb {
@@ -196,33 +197,8 @@ static bool rejectSetupInterface(const char* body = R"({"message":"Setup network
   return true;
 }
 
-static size_t httpAuthorityLength(const char* authority, size_t length) {
-  if (length >= 3 && memcmp(authority + length - 3, ":80", 3) == 0) return length - 3;
-  return length;
-}
-
-static bool requestOriginAllowed() {
-  // A browser can supply Fetch Metadata even when Origin is absent.
-  if (server.hasHeader("Sec-Fetch-Site") && server.header("Sec-Fetch-Site") != "same-origin") {
-    return false;
-  }
-  if (!server.hasHeader("Origin")) return true;
-  constexpr char Scheme[] = "http://";
-  constexpr size_t SchemeLength = sizeof(Scheme) - 1;
-  const String origin = server.header("Origin");
-  const String host = server.header("Host");
-  const size_t hostLength = httpAuthorityLength(host.c_str(), host.length());
-  if (hostLength && origin.length() > SchemeLength &&
-      memcmp(origin.c_str(), Scheme, SchemeLength) == 0) {
-    const char* authority = origin.c_str() + SchemeLength;
-    if (httpAuthorityLength(authority, origin.length() - SchemeLength) == hostLength &&
-        strncasecmp(authority, host.c_str(), hostLength) == 0) return true;
-  }
-  return false;
-}
-
 static bool rejectForeignOrigin() {
-  if (requestOriginAllowed()) return false;
+  if (founderHttp::requestOriginAllowed(server)) return false;
   server.sendHeader("Cache-Control", "no-store");
   server.sendBoundedJson(403, {},
                 R"({"ok":false,"message":"Request origin must match the controller","error":"REQUEST_ORIGIN"})");

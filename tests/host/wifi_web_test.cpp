@@ -25,6 +25,32 @@ int main() {
   server.request("/api/v1/wifi", HTTP_GET); assert(server.code == 200);
   assert(std::string(server.body.c_str()).find(wifiOTA_setupPassword()) == std::string::npos);
   server.arguments["ssid"] = "home"; server.arguments["password"] = "private-password";
+#if defined(GROVA_FOUNDER_APP)
+  const auto checkOrigin = [&](bool setupAp) {
+    const auto saved = testNvs::data;
+    server.requestHeaders["Host"] = "grova.local:80";
+    const auto reject = [&](const char* route, int method) {
+      server.request(route, method);
+      assert(server.code == 403 && hasError("REQUEST_ORIGIN"));
+      assert(server.responseHeaders["Cache-Control"] == "no-store");
+    };
+    for (int scenario = 0; scenario < 3; ++scenario) {
+      server.requestHeaders["Origin"] = scenario == 0 ? "http://other.test" : "http://grova.local";
+      if (scenario == 2) server.requestHeaders.erase("Origin");
+      server.requestHeaders["Sec-Fetch-Site"] = scenario == 0 ? "same-origin" : "cross-site";
+      reject("/api/v1/wifi", HTTP_POST);
+      reject("/api/v1/wifi/scan", HTTP_POST);
+      reject("/api/v1/wifi/scan", HTTP_GET);
+      if (setupAp) reject("/api/v1/wifi/direct", HTTP_POST);
+      assert(!wifiOTA_isTesting() && !wifiOTA_directMode() && testNvs::data == saved);
+    }
+    server.requestHeaders["Origin"] = "http://GROVA.local";
+    server.requestHeaders["Sec-Fetch-Site"] = "same-origin";
+  };
+  server.requestHeaders["X-GROVA-Setup-Key"] = wifiOTA_setupPassword();
+  checkOrigin(false);
+  server.requestHeaders.erase("X-GROVA-Setup-Key");
+#endif
   for (int i = 0; i < 5; ++i) {
     server.request("/api/v1/wifi", HTTP_POST); assert(server.code == 403);
     assert(hasError("WIFI_SETUP_KEY"));
@@ -82,6 +108,7 @@ int main() {
   server.requestHeaders["X-GROVA-Setup-Request"] = "1";
   server.request("/api/v1/wifi", HTTP_GET);
   assert(std::string(server.body.c_str()).find("\"direct_available\":true") != std::string::npos);
+  checkOrigin(true);
   testNvs::failKey = "vgrow-rest/enabled";
   server.request("/api/v1/wifi/direct", HTTP_POST); assert(server.code == 409);
   assert(hasError("WIFI_DIRECT_UNAVAILABLE"));
@@ -113,6 +140,7 @@ int main() {
   server.requestHeaders["Host"] = "other.test";
   server.request("/api/v1/wifi", HTTP_GET); assert(server.code == 403);
   assert(hasError("WIFI_DIRECT_ADDRESS"));
+  server.requestHeaders.erase("Origin");
   String directHost = wifiOTA_setupIP();
   directHost += ":80";
   server.requestHeaders["Host"] = directHost;

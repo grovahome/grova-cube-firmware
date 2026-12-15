@@ -72,7 +72,9 @@ the body. A nonempty `Origin` must match the HTTP authority, allowing
 hostname case differences and the default port 80. From .381 a nonempty
 `Sec-Fetch-Site` must independently be `same-origin`. A mismatch returns
 403 with `REQUEST_ORIGIN`. Native clients may omit both. These checks do
-not identify or authenticate an operator. Wi-Fi setup has separate rules.
+not identify or authenticate an operator. From .426 the same origin checks apply before
+authorizing Wi-Fi credential submission, direct commissioning and both
+scan methods. The setup key and AP request header rules still apply.
 
 From .384, two operational dashboard GETs can transfer concurrently.
 A third receives 503 with `DASHBOARD_BUSY` and `Retry-After: 1`. Reload

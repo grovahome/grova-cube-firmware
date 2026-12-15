@@ -2,6 +2,9 @@
 #include <WiFi.h>
 #include "modules/wifi_web.h"
 #include "modules/wifi_ota.h"
+#if defined(GROVA_FOUNDER_APP)
+#include "modules/request_origin.h"
+#endif
 
 static const char PAGE[] PROGMEM = R"HTML(
 <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -216,6 +219,14 @@ static bool apAuthorization(WebServer& server) {
 }
 static bool authorize(WebServer& server) {
   if (rejectDirectAddress(server)) return false;
+#if defined(GROVA_FOUNDER_APP)
+  if (!founderHttp::requestOriginAllowed(server)) {
+    server.sendHeader("Cache-Control", "no-store");
+    server.send_P(403, "application/json",
+                  R"({"message":"Bitte die GROVA-Einrichtungsseite direkt öffnen.","error":"REQUEST_ORIGIN"})");
+    return false;
+  }
+#endif
   // AP clients already know the WPA password. Retain a non-simple header to
   // reject browser cross-origin form requests; do not allow CORS preflights.
   if (apAuthorization(server)) {
