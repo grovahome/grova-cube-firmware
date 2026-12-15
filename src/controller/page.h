@@ -526,9 +526,13 @@ async function send(payload){lastCommandUncertain=false;if(!connected){el('messa
   if(payload.cmd==='stop_all'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
  }return false;}finally{busy=false;gateControls();}}
 
+function confirmedPause(d){
+ return d?.rest_mode?.enabled===true&&d.pause_save_failed!==true&&
+  d.schedule_resume_pending!==true&&d.schedule_run_enabled!==true;
+}
 function toggleRest(){
  if(!state||el('rest').disabled)return;
- if(!state.rest_mode.enabled||state.pause_save_failed===true){send({cmd:'set_rest_mode',enabled:true});return;}
+ if(!confirmedPause(state)){send({cmd:'set_rest_mode',enabled:true});return;}
  const dialog=el('resumeDialog');
  dialog.dataset.revision=String(state.equipment_revision);
  dialog.dataset.bootSession=state.boot_session_id||'';
@@ -561,7 +565,7 @@ function updateOnboarding(){
  el('onboardingProfile').hidden=!hasEquipment;
  el('onboardingProfile').disabled=busy||equipmentSaving||!!pendingEquipment;
  el('onboardingReview').hidden=!hasEquipment;
- el('onboardingReview').disabled=el('rest').disabled;
+ el('onboardingReview').disabled=el('rest').disabled||!confirmedPause(state);
  el('onboardingTime').hidden=!chooseClock;
 }
 async function saveOtaHostname(){
@@ -633,7 +637,7 @@ function gateMqttRestore(){
   mqttRestoreDraft=null;
   el('mqttInputRestoreReview').textContent='Controller oder Zuweisungen haben sich geändert. Datei erneut prüfen.';
  }
- el('restoreMqttInputs').disabled=!mqttRestoreDraft||busy||state?.rest_mode?.enabled!==true;
+ el('restoreMqttInputs').disabled=!mqttRestoreDraft||busy||!confirmedPause(state);
 }
 function downloadMqttInputs(){
  if(el('downloadMqttInputs').disabled)return;
@@ -1937,7 +1941,7 @@ async function repairPumpBudget(){
 function gateControls(){
  gateMqttRestore();
  gateSensorReferences();
- el('resetTargets').disabled=!connected||busy||state?.rest_mode?.enabled!==true||!state?.boot_session_id||
+ el('resetTargets').disabled=!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   !Number.isFinite(state?.targets?.temperature_c)||!Number.isFinite(state?.targets?.humidity_pct);
  let fanFault=false;
  for(const fan of [1,2]){
@@ -1950,19 +1954,20 @@ function gateControls(){
  const hostnameAvailable=typeof state?.ota_hostname_prefix==='string';
  el('otaHostnamePanel').hidden=!hostnameAvailable;
  el('otaPrefixFault').hidden=state?.ota_hostname_settings_ok!==false;
- el('saveOtaPrefix').disabled=!hostnameAvailable||!connected||busy||state?.rest_mode?.enabled!==true;
+ el('saveOtaPrefix').disabled=!hostnameAvailable||!connected||busy||!confirmedPause(state);
  const repair=state?.pump_budget_repair_needed===true;
  el('pumpBudgetRepairPanel').hidden=!repair;
- el('pumpBudgetRepair').disabled=!repair||!connected||busy||state.rest_mode?.enabled!==true||
-  state.time_synced!==true||state.pause_save_failed===true||state.schedule_resume_pending===true||!isUint32(state.equipment_revision);
- el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&state.pause_save_failed!==true&&(!state.settings_ok||!state.outputs_ready));
+ el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||
+  state.time_synced!==true||!isUint32(state.equipment_revision);
+ el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
  gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
  const pauseSaveFailed=state?.pause_save_failed===true;
- el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeBootChanged||resumeChanged||pauseSaveFailed;
+ el('confirmResume').disabled=el('rest').disabled||!confirmedPause(state)||resumeBootChanged||resumeChanged;
  if(pauseSaveFailed)el('resumeDescription').textContent='Schließe den Dialog und speichere die Pause erneut.';
+ else if(resumeDialog.open&&!confirmedPause(state))el('resumeDescription').textContent='Schließe den Dialog und prüfe den Betriebszustand erneut.';
  else if(resumeBootChanged)el('resumeDescription').textContent='Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.';
  else if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
  else if(resumeDialog.open&&connected)updateResumeDialog();
@@ -2043,7 +2048,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   profileSave(d);
  }
  el('controllerName').textContent=d.cube_id;
- el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Online':'Online · Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';
+ el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Online':'Online · Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':confirmedPause(d)?'Betrieb fortsetzen':'Alles pausieren';
  const automatic=[...d.equipment.filter(e=>e.enabled!==false),...(d.fan_ports||[]).filter(f=>f.enabled)].some(e=>e.mode==='automatic'||e.plan?.enabled);
  el('lockState').textContent=d.rest_mode.enabled?(d.schedule_resume_pending?'Ausgänge pausiert · Wiederanlauf ausstehend':'Ausgänge pausiert'):
   !d.outputs_ready?'Ausgangstreiber nicht bereit':!d.settings_ok||!d.equipment_settings_ok?'Einstellungen prüfen':
@@ -3504,7 +3509,7 @@ function gateVirtualBackup(){
  el('virtualWriteHint').hidden=registry?.write_unverified!==true;
  el('virtualBackupFile').disabled=!editable;
  el('resetVirtualSensors').disabled=!editable||registry?.reset_available!==true||(!registry.items?.length&&!registry.write_unverified)||
-  registry.items.some(item=>item.rule_input_locks)||state?.rest_mode?.enabled!==true;
+  registry.items.some(item=>item.rule_input_locks)||!confirmedPause(state);
  el('restoreVirtualBackup').disabled=!editable||!virtualBackupDraft||
   virtualBackupDraft.revision!==registry.revision;
  el('checkVirtualBackup').disabled=el('restoreVirtualBackup').disabled||restoreCheckPending.virtual;

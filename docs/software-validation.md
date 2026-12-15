@@ -1,5 +1,19 @@
 # Software validation
 
+## Cancel pending resume on Founder 405
+
+The browser fixture showed “Betrieb fortsetzen” while a Run was waiting
+for time. The dashboard now offers “Alles pausieren”. The observed click
+sent exactly one Pause command without opening the release dialog.
+MQTT input restore, climate reset and hostname changes were disabled
+until confirmation. The fixture then restored the reviewed inputs.
+
+The full controller suite and all 13 offline browser suites passed.
+Two browser contexts received the compiled dashboard (106,404 gzip bytes,
+385,898 decoded). The local S3 build and verified package contained
+1,863,968 application bytes, SHA-256
+`43caa85ba8c93db48620b9d6aecbe93e43b40859aacdcdffa35fa5ec45246335`.
+
 ## Maintenance during automatic resume on Founder 404
 
 On .403 the command fixture accepted both a climate target reset and

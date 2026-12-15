@@ -22,6 +22,10 @@ const {chromium}=require(args['--playwright']||'playwright');
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode'){
      d.rest_mode.enabled=p.enabled;
+     if(p.enabled===true){
+      d.schedule_resume_pending=false;d.schedule_run_enabled=false;
+      delete d.schedule_resume_blocker;
+     }
      if(p.enabled===true&&d.pause_save_failed===true){
       d.pause_save_failed=false;d.warning='OK';d.healthy=true;
       d.settings_ok=true;d.settings_checks.application=true;
@@ -826,6 +830,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.rest_mode.enabled=false;await refreshFixture();
   await loadInputs(archive);assert(await restore.isDisabled());
   d.rest_mode.enabled=true;await refreshFixture();
+  assert(await restore.isEnabled());
+  // A boot waiting for time is still released. The operator must be able to cancel it.
+  Object.assign(d,{schedule_resume_pending:true,schedule_run_enabled:true,schedule_resume_blocker:'WAIT_TIME'});
+  await refreshFixture();
+  assert.equal(await page.locator('#rest').textContent(),'Alles pausieren');
+  for(const id of ['restoreMqttInputs','resetTargets','saveOtaPrefix'])
+   assert(await page.locator('#'+id).isDisabled(),id);
+  await page.locator('#rest').click();await idle();
+  assert.deepEqual(packets.splice(beforeRestore),[{cmd:'set_rest_mode',enabled:true}]);
+  assert(!await page.locator('#resumeDialog').isVisible());
+  await refreshFixture();
   assert(await restore.isEnabled());
   await restore.click();await idle();
   assert.equal(packets.length,beforeRestore+1);

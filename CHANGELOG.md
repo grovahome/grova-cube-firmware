@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 / TEST-003. Founder .405 offers **Alles pausieren** while
+  automatic resume is pending. Maintenance controls that require a
+  confirmed Pause stay disabled until the release is cleared.
+
 - CFG-001. Founder .404 rejects climate target reset and OTA hostname
   changes while schedules are waiting to resume.
 

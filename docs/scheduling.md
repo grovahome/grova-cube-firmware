@@ -1,5 +1,13 @@
 # Founder daily device plans — 2026-11-12
 
+### Pausing an automatic restart
+
+When a schedule is waiting for the clock or another startup condition,
+the outputs can be off while a release is still active. From Founder .405,
+choose **Alles pausieren** to cancel automatic resume. If the save fails,
+choose **Pause erneut speichern**. After confirmation, the dashboard offers
+**Betrieb fortsetzen** and allows maintenance actions that require Pause.
+
 ### Repairing pump reservations
 
 When the pump budget cannot be read, the device overview offers

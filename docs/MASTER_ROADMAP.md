@@ -24,6 +24,23 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, 17 have reached software-tested status and
 11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The separate .327 run of 13 December passed its pretest and recorded its 24-hour start at 19:43:36 UTC. The archived handoff contains no final verdict for that stage. Pump operation and the longer workload stages remain open.
 
+### Offline handoff on Founder .405
+
+**Software, 15 December 2026.** The [equipment restart matrix](software-validation.md#equipment-change-and-release-write-boundaries)
+uses fresh processes and counts simulated HIGH writes. Subsequent cases cover
+[hidden releases](software-validation.md#unreadable-release-during-equipment-repair-on-founder-391),
+[RTC repair](software-validation.md#rtc-repair-on-founder-396),
+[Wi-Fi setup](software-validation.md#pause-during-provisioning-on-founder-397),
+[sensor reconstruction](software-validation.md#named-sensor-reconstruction-on-founder-401)
+and [manual time](software-validation.md#manual-time-during-restart-on-founder-403).
+The .405 controller suite, all 13 browser suites and local Founder S3 build
+and package checks passed. See [operator controls](software-validation.md#cancel-pending-resume-on-founder-405).
+
+**Hardware still open.** Neither output timing during power interruption
+nor persistence on physical flash is established by these tests. EEPROM
+remains deferred. The newer Board 2 run is unevaluated pending matching
+completion files. CFG-001 still needs coordinated recovery across stores.
+
 ### Offline handoff on Founder .389
 
 All three PlatformIO builds, both host runners and 13 browser suites
@@ -91,6 +108,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-001 / TEST-003, Founder .405.** [Pending release controls](software-validation.md#cancel-pending-resume-on-founder-405) allow operators to save Pause before maintenance. No hardware result.
 
 - **CFG-001, Founder .404.** [Maintenance during automatic resume](software-validation.md#maintenance-during-automatic-resume-on-founder-404) blocks climate reset and OTA renaming until Pause is confirmed. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
