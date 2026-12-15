@@ -2158,6 +2158,7 @@ int main(int argc, char** argv) {
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
+  const bool presenceTest = !strcmp(mode, "--journal-presence");
   const bool eventJournal = !strcmp(mode, "--event-journal-load");
   const bool invalidJournal = !strcmp(mode, "--plan-invalid-journal");
   const bool reversedTime = !strcmp(mode, "--auto-budget-reversed-time");
@@ -2214,7 +2215,7 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       historyLoad || eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
+       historyLoad || eventJournal || presenceTest || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
        movedPump || budgetRepair || fanRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        baselineLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
@@ -2233,6 +2234,27 @@ int main(int argc, char** argv) {
       assert((close || !strcmp(argv[4], "open-rest")) && gate[0] == (close ? 0 : 1));
       gate[0] = close ? 1 : 0;
     }
+  }
+  const bool manualPresenceTest = presenceTest && !strcmp(argv[3], "manual");
+  const std::string journalKey = manualPresenceTest ? "founder-devices/events" : "founder-devices/plan-ledger";
+  const std::string presenceKey = manualPresenceTest ? "founder-devices/events-used" : "founder-devices/plan-used";
+  std::vector<uint8_t> markerBefore;
+  if (presenceTest) {
+    assert(argc == 5 && (manualPresenceTest || !strcmp(argv[3], "scheduled")));
+    assert(testNvs::data.at(presenceKey).size() == 8 && testNvs::data.count(journalKey));
+    const std::string fault = argv[4];
+    if (fault == "missing") testNvs::data.erase(journalKey);
+    else if (fault == "probe") testNvs::missKeyOnce = presenceKey;
+    else if (fault == "read") testNvs::failReadKey = presenceKey;
+    else if (fault == "short") testNvs::data.at(presenceKey).pop_back();
+    else if (fault == "legacy" || fault == "failed-save" || fault == "unconfirmed") {
+      testNvs::data.erase(presenceKey);
+      if (fault == "failed-save") testNvs::failKey = presenceKey;
+      if (fault == "unconfirmed") testNvs::failCommitKey = presenceKey;
+    } else {
+      testNvs::data.at(presenceKey).at(std::stoul(fault)) ^= 1;
+    }
+    if (testNvs::data.count(presenceKey)) markerBefore = testNvs::data.at(presenceKey);
   }
   std::vector<uint8_t> savedEvents;
   if (eventJournal) {
@@ -2501,6 +2523,36 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (presenceTest) {
+    const std::string fault = argv[4];
+    const auto pin = founder::OUTPUTS[1].pin;
+    nowMs = 600000;
+    minuteOfDay = 480;
+    if (fault == "legacy") {
+      assert(founderEquipment::settingsReady() && testNvs::data.at(presenceKey).size() == 8);
+      const auto writes = testNvs::writeAttempts;
+      founderEquipment::begin();
+      assert(founderEquipment::settingsReady() && writes == testNvs::writeAttempts);
+      if (manualPresenceTest) {
+        assert(founderApp::setRest(false));
+        assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"alpha"})"));
+      } else {
+        founderApp::loop();
+        assert(!restMode_isEnabled());
+      }
+    } else {
+      founderApp::finishBootAcceptance();
+      founderApp::loop();
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady() && !founderApp::setRest(false));
+      const auto diagnostic = statusJson();
+      assert(diagnostic["equipment_storage_checks"][manualPresenceTest ? "manual_events" : "scheduled_runs"] == false);
+      if (fault == "missing") assert(!testNvs::data.count(journalKey));
+      if (fault == "failed-save") assert(!testNvs::data.count(presenceKey));
+      if (!markerBefore.empty()) assert(testNvs::data.at(presenceKey) == markerBefore);
+    }
+    assert(!highWrites[pin] && founderOutputs::applied(1) == 0);
+    return 0;
+  }
   if (blockedRest) {
     founderApp::finishBootAcceptance();
     assert(!confirmCalls && !restMode_settingsReady());
@@ -2645,7 +2697,8 @@ int main(int argc, char** argv) {
     nowMs = 600000;
     const auto pin = founder::OUTPUTS[1].pin;
     const auto before = highWrites[pin];
-    const auto key = event ? "founder-devices/events" : "founder-devices/pump-budget";
+    const auto key = event ? (argc == 3 ? "founder-devices/events-used" : "founder-devices/events")
+                           : "founder-devices/pump-budget";
     testNvs::afterWrite = [&](const std::string& written) {
       if (written != key) return;
       if (event) testNvs::data.at(written).back() ^= 1;
@@ -10459,8 +10512,9 @@ int main(int argc, char** argv) {
       minuteOfDay = 480;
       const auto pin = founder::OUTPUTS[1].pin;
       const auto before = highWrites[pin];
-      testNvs::afterWrite = [](const std::string& key) {
-        if (key == "founder-devices/plan-ledger") testNvs::data.at(key).pop_back();
+      const auto target = argc == 3 ? "founder-devices/plan-used" : "founder-devices/plan-ledger";
+      testNvs::afterWrite = [target](const std::string& key) {
+        if (key == target) testNvs::data.at(key).pop_back();
       };
       founderApp::loop();
       testNvs::afterWrite = {};

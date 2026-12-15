@@ -1,5 +1,25 @@
 # Software validation
 
+## Pump journal presence on Founder .436
+
+The native controller suite ran 15 cold starts per journal on 15 December.
+It removed a manual or scheduled journal behind its eight-byte marker,
+failed the first marker lookup or read, truncated the marker and changed
+each of its eight bytes in turn. The remaining cases covered legacy
+migration, a refused marker write and an unconfirmed commit. Invalid
+states blocked release without a simulated pump HIGH. A valid unmarked
+journal acquired its marker once, kept the original reservation and
+required no write on the next load. Corrupting either marker immediately
+after its first write also prevented the first pulse.
+
+The S3 image passed the embedded version and integrity checks at 1,876,336
+bytes, SHA-256
+`456eebc35b6fd4dc12f5b41b81aaddbfd1d0bac09f6becdb8e1f398023363a7b`.
+A bench check must interrupt the first reservation before and after the
+marker commit and observe the physical output through restart. Loss of
+both keys and rollback to an older intact journal remain undetectable
+with these local markers.
+
 ## Local equipment storage diagnostics on Founder .435
 
 On 15 December the controller suite isolated a failed namespace open,

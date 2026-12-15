@@ -336,6 +336,45 @@ static bool storedKeyPresent(const char* key, bool& valid) {
   if (state == founderStorage::KeyState::Inconsistent) valid = false;
   return state == founderStorage::KeyState::Present;
 }
+// A missing journal is a factory default only until its first use. Persist a
+// separate, write-once marker after verifying the journal and before driving
+// any output. A power cut between the writes leaves a valid legacy journal.
+struct JournalPresence {
+  const char* key;
+  uint32_t signature;
+  bool marked;
+
+  bool present(const char* journal, bool& valid) {
+    marked = false;
+    if (!storage) return false;
+    if (storedKeyPresent(key, valid)) {
+      uint32_t marker[2];
+      if (settings.getBytesLength(key) != sizeof(marker) ||
+          settings.getBytes(key, marker, sizeof(marker)) != sizeof(marker) ||
+          marker[0] != signature || marker[1] != ~signature) {
+        valid = false;
+        return false;
+      }
+      marked = true;
+    }
+    if (!valid) return false;
+    const bool found = storedKeyPresent(journal, valid);
+    if (marked && !found) valid = false;
+    return found;
+  }
+
+  bool confirm() {
+    if (marked) return true;
+    const uint32_t marker[] = {signature, ~signature};
+    uint8_t saved[sizeof(marker)];
+    marked = founderStorage::writeWithBuffer(settings, key, marker, sizeof(marker), saved) ==
+             StorageWrite::Confirmed;
+    return marked;
+  }
+};
+static JournalPresence manualPresence{"events-used", 0x45565431U, false};
+static JournalPresence schedulePresence{"plan-used", 0x504C4E31U, false};
+
 static bool loadBudget() {
   pumpBudget = {};
   budgetReady = storage;
@@ -437,7 +476,7 @@ static bool chargeBudget(const Device& device, uint32_t runtime, uint32_t epoch)
 }
 static bool savePlanLedger(PlanLedger next) {
   next.checksum = planChecksum(next);
-  if (writeReservation("plan-ledger", next) != StorageWrite::Confirmed) {
+  if (writeReservation("plan-ledger", next) != StorageWrite::Confirmed || !schedulePresence.confirm()) {
     plansOk = false;
     return false;
   }
@@ -874,7 +913,7 @@ void begin() {
     fanPorts[1] = initialFans[1];
   }
   loadBudget();
-  if (storedKeyPresent("plan-ledger", plansOk)) {
+  if (schedulePresence.present("plan-ledger", plansOk)) {
     bool rewrite = false;
     if (settings.getBytesLength("plan-ledger") == sizeof(LegacyPlanLedger)) {
       LegacyPlanLedger old;
@@ -923,14 +962,16 @@ void begin() {
       }
       if (rewrite) {
         savePlanLedger(planLedger);
+      } else {
+        plansOk = schedulePresence.confirm();
       }
     }
   }
-  if (storedKeyPresent("events", eventsOk)) {
+  if (manualPresence.present("events", eventsOk)) {
     Ledger saved;
     eventsOk = settings.getBytesLength("events") == sizeof(saved) &&
                settings.getBytes("events", &saved, sizeof(saved)) == sizeof(saved) &&
-               validEventLedger(saved);
+               validEventLedger(saved) && manualPresence.confirm();
     if (eventsOk) {
       ledger = saved;
     }
@@ -1403,6 +1444,8 @@ static bool reserve(unsigned i, const char* event) {
   const auto saved = writeReservation("events", next);
   if (saved == StorageWrite::Unverified) eventsOk = false;
   if (saved != StorageWrite::Confirmed) return false;
+  eventsOk = manualPresence.confirm();
+  if (!eventsOk) return false;
   ledger = next;
   return true;
 }

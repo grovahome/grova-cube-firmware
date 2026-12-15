@@ -1514,6 +1514,14 @@ backups exclude both journals and the budget. A repair must never
 assume that an uncertain run did not take place. The detailed group
 is absent from MQTT and disappears from local status after recovery.
 
+From .436 the manual event and scheduled run journals each have a
+separate eight-byte presence record. The first reservation must pass
+both journal and marker readback before a start. An intact older journal
+acquires its marker at boot. A later boot with the marker and no journal
+blocks release. An invalid marker also blocks release. Neither condition
+is repaired by importing an assignment. If both records have disappeared
+there is no durable evidence that this journal was previously in use.
+
 Starting with .369, a fan policy save writes a version 2 record with an integrity
 check. A valid version 1 record loads in place and upgrades on the next
 successful save. Older firmware expects version 1. Before a downgrade, retain

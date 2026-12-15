@@ -307,6 +307,12 @@ with build_directory('grova-founder-tests-') as temp:
     for fault in ('empty-with-run', 'probe', 'empty-with-time', 'legacy-with-run',
                   'zero-token', 'bad-day', 'bad-century', 'legacy-day', 'zero-duration', 'missing-start'):
         subprocess.run([str(api_binary), '--plan-invalid-journal', str(ota_snapshot), fault], cwd=root, check=True)
+    for path, journal in ((event_snapshot, 'manual'), (ota_snapshot, 'scheduled')):
+        for fault in ('missing', 'probe', 'read', 'short', 'legacy', 'failed-save', 'unconfirmed', *map(str, range(8))):
+            equipment_restart('--journal-presence', path, journal, fault)
+    for mode in ('--event-readback', '--plan-reservation-readback'):
+        equipment_restart(mode, 'marker')
+    print('Journal presence: 30 cold starts and both first-marker readback faults passed', flush=True)
     # Each cold start reads the same release saved by the production command.
     for length in (*range(40), 41):
         subprocess.run([str(api_binary), '--plan-truncated-intent-load', str(ota_snapshot), str(length)],

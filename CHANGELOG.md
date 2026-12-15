@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 and CORE-003. Founder .436 detects the loss of a previously
+  marked manual or scheduled pump journal and blocks release. Existing
+  valid journals receive a marker on their first successful load.
+
 - CFG-001. Founder .435 identifies assignment, manual and scheduled
   journal, and pump budget faults separately in local System diagnostics.
   Unknown fields are omitted from the diagnostic download.
