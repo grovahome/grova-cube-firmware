@@ -214,7 +214,7 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
 static bool operationIntentValid = true;
-static bool pauseSaveFailed = false;
+static bool pauseSaveFailed = false, bootRequiresPause = false;
 
 // One retained word avoids flash writes on every start. The tag also
 // distinguishes an uninitialized RTC region after a firmware change.
@@ -368,15 +368,15 @@ void bootSafetyBegin(const char* resetReason) {
   pauseSaveFailed = false;
   const bool previouslyReleased = restMode_hasSavedRelease();
   bootAcceptance = inspectBootAcceptance();
-  const bool requirePause = rapidRestartPause || bootAcceptanceBlocksOperation() ||
-                            !founderEvents::resetAllowsScheduleResume(resetReason);
-  bootReleased = previouslyReleased && !requirePause;
+  bootRequiresPause = rapidRestartPause || bootAcceptanceBlocksOperation() ||
+                      !founderEvents::resetAllowsScheduleResume(resetReason);
+  bootReleased = previouslyReleased && !bootRequiresPause;
   resumePlans = intentActive = false;
   // Persist Pause only when a blocked boot must revoke a recorded release.
   // An unreadable Rest byte can hide a Run. On a mandatory Pause, revoke
   // its independent operation record in settingsBegin even if no write was possible here.
-  resumeFailed = !restMode_setEnabled(true, previouslyReleased && requirePause) ||
-                 (requirePause && !restMode_settingsReady());
+  resumeFailed = !restMode_setEnabled(true, previouslyReleased && bootRequiresPause) ||
+                 (bootRequiresPause && !restMode_settingsReady());
 }
 static bool allSettingsReady() {
   return applicationSettingsReady() && founderEquipment::settingsReady() && restMode_settingsReady() &&
@@ -481,12 +481,21 @@ void settingsBegin() {
       savedFingerprint = record[4];
       releaseRevisionPinned = pinned;
       releaseRevision = record[2];
+      // A failed key lookup can temporarily hide one half of a release.
+      // Require a confirmed Pause before any repair can recreate its fingerprint.
+      if (record[0] == runMarker && restMode_missingSetting()) {
+        operationIntentValid = false;
+        if (bootRequiresPause) resumeFailed = pauseSaveFailed = true;
+      }
       intentActive = resumePlans = bootReleased && record[0] == runMarker;
       if (resumeFailed && record[0] == runMarker) {
         // Rest storage failed. Revoke the other half of the persisted release.
         saveOperationIntent(true);
       }
     }
+  } else if (settingsReady && restMode_hasSavedRelease()) {
+    // A saved open gate without its operation record is not a factory blank.
+    operationIntentValid = false;
   }
   targets = Targets{};
   targetsOk = true;

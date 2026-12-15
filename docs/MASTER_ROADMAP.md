@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .414.** [Missing half of a release](software-validation.md#missing-half-of-a-release-on-founder-414) blocks configuration reconstruction behind an incomplete release. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .413.** [Fan policy repair during pending release](software-validation.md#fan-policy-repair-during-pending-release-on-founder-413) writes both Pause records even when the first one fails. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001.** [Six interrupted backup restores](software-validation.md#interrupted-equipment-and-sensor-restores) held a sensor-driven fan off through a fresh process until explicit release. Physical acceptance remains open.

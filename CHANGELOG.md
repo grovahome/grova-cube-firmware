@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .414 treats a saved Run with one missing release
+  record as incomplete and requires Pause before configuration repair.
+
 - CFG-001. Founder .413 revokes both schedule release records independently
   when repairing a failed fan policy during startup.
 

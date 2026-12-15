@@ -228,9 +228,9 @@ with build_directory('grova-founder-tests-') as temp:
         repaired = prefix + 'fan-repair-' + write
         equipment_restart('--plan-fan-repair', prefix + 'initial', '1', write, repaired)
         equipment_restart('--plan-active-cut-load', repaired, '1')
-    for fault in ('brownout-read', 'watchdog-storage', 'ota-rest-read'):
+    for fault in ('brownout-probe', 'brownout-read', 'watchdog-storage', 'ota-rest-read'):
         equipment_restart('--plan-' + fault, prefix + 'initial', prefix + fault)
-        equipment_restart('--plan-cut-load', prefix + fault, '1')
+        equipment_restart('--plan-active-cut-load', prefix + fault, '1')
     for scenario in ('paused-settings', 'manual-clock', 'manual-rtc', 'mqtt-input-restore'):
         equipment_restart('--plan-' + scenario, prefix + 'initial', prefix + scenario)
         equipment_restart('--plan-cut-load', prefix + scenario, '1')
@@ -239,6 +239,10 @@ with build_directory('grova-founder-tests-') as temp:
         repaired = prefix + scenario
         equipment_restart('--plan-' + scenario, prefix + 'initial', '1', repaired)
         equipment_restart('--plan-cut-load', repaired, '1')
+    for repair in ('intent-probe', 'rest-probe'):
+        restored = prefix + repair + '-restored'
+        equipment_restart('--plan-repair-' + repair, prefix + 'initial', restored)
+        equipment_restart('--plan-active-cut-load', restored, '1')
     for repair in ('intent-read', 'rest-read', 'legacy', 'write-fault', 'missing', 'config'):
         restored = prefix + repair + '-restored'
         equipment_restart('--plan-repair-' + repair, prefix + 'initial', restored)

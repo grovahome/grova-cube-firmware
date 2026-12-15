@@ -125,6 +125,11 @@ clears the saved manual fan requests, writes Run intent and commits the Rest
 release. Power loss before either Pause record commits can leave the previous
 release in storage. A malformed operation intent keeps the controller in
 Pause. Saving Pause explicitly repairs that record when storage is writable.
+From Founder .414, an open Rest gate with no operation record or a Run
+record with no Rest gate requires a confirmed Pause before equipment
+repair. This includes a transient lookup failure. A mandatory Pause on
+a fault reset also revokes the visible Run record if Rest is missing.
+A blank controller with neither record retains its initial setup path.
 Founder .279 records the equipment revision and fingerprint, timezone and a
 fingerprint of the stored named-sensor registry. A different registry (even
 at the same revision) revokes the release before automatic operation. A

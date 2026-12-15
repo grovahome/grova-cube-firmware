@@ -1958,7 +1958,8 @@ int main(int argc, char** argv) {
   const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
   const bool writeClock = !strcmp(mode, "--plan-manual-rtc");
   const bool pendingClock = writeClock || !strcmp(mode, "--plan-manual-clock");
-  const bool brownoutRead = !strcmp(mode, "--plan-brownout-read");
+  const bool brownoutProbe = !strcmp(mode, "--plan-brownout-probe");
+  const bool brownoutRead = brownoutProbe || !strcmp(mode, "--plan-brownout-read");
   const bool watchdogStorage = !strcmp(mode, "--plan-watchdog-storage");
   const bool pendingOtaRead = !strcmp(mode, "--plan-ota-rest-read");
   const bool blockedRest = brownoutRead || watchdogStorage || pendingOtaRead;
@@ -1971,9 +1972,11 @@ int main(int argc, char** argv) {
   const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
   if (rtcRepair) timeStorageOk = false;
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
-  const bool unreadableIntent = !strcmp(mode, "--plan-repair-intent-read");
+  const bool intentProbe = !strcmp(mode, "--plan-repair-intent-probe");
+  const bool restProbe = !strcmp(mode, "--plan-repair-rest-probe");
+  const bool unreadableIntent = intentProbe || !strcmp(mode, "--plan-repair-intent-read");
   const bool unreadableRest = !strcmp(mode, "--plan-repair-rest-read");
-  const bool unreadableGate = unreadableIntent || unreadableRest;
+  const bool unreadableGate = unreadableIntent || unreadableRest || restProbe;
   const bool legacyRepair = !strcmp(mode, "--plan-repair-legacy");
   const bool missingConfig = legacyRepair || !strcmp(mode, "--plan-repair-missing");
   const bool repairWriteFault = !strcmp(mode, "--plan-repair-write-fault");
@@ -2098,7 +2101,8 @@ int main(int argc, char** argv) {
     testNvs::data["founder-devices/pump-budget"] = {1, 2, 3};
     testNvs::failReadKey = budgetIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   }
-  if (unreadableGate) testNvs::failReadKey = unreadableIntent ? "founder-app/operation" : "vgrow-rest/enabled";
+  if (intentProbe || restProbe) testNvs::missKeyOnce = intentProbe ? "founder-app/operation" : "vgrow-rest/enabled";
+  else if (unreadableGate) testNvs::failReadKey = unreadableIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   if (missingConfig) testNvs::data.erase("founder-devices/configuration");
   else if (repairConfig) testNvs::data.at("founder-devices/configuration").pop_back();
   std::vector<uint8_t> originalRegistry;
@@ -2235,7 +2239,8 @@ int main(int argc, char** argv) {
   assert(founderEvents::resetAllowsScheduleResume("DEEP_SLEEP"));
   assert(founderEvents::resetAllowsScheduleResume("SDIO"));
   if (blockedRest) {
-    if (watchdogStorage) testNvs::failBegin = "vgrow-rest";
+    if (brownoutProbe) testNvs::missKeyOnce = "vgrow-rest/enabled";
+    else if (watchdogStorage) testNvs::failBegin = "vgrow-rest";
     else testNvs::failReadKey = "vgrow-rest/enabled";
     if (pendingOtaRead) {
       runningPartition = &fakeOta1;
@@ -2251,11 +2256,13 @@ int main(int argc, char** argv) {
   if (blockedRest) {
     assert(argc == 4);
     founderApp::finishBootAcceptance();
-    assert(!confirmCalls && !restMode_settingsReady());
+    assert(!confirmCalls && (brownoutProbe || !restMode_settingsReady()));
     nowMs = 600000;
     minuteOfDay = 481;
     founderApp::loop();
-    assert(restMode_isEnabled() && !founderApp::setRest(false));
+    assert(restMode_isEnabled() && !statusJson()["schedule_resume_pending"].as<bool>());
+    // A missed lookup recovers immediately. Snapshot before any fresh release request.
+    if (!brownoutProbe) assert(!founderApp::setRest(false));
     for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
     assert(statusJson()["pause_save_failed"] == true);
     assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
@@ -9072,7 +9079,9 @@ int main(int argc, char** argv) {
         founderApp::loop();
         assert(!founderApp::setRest(false));
       }
-      if (unreadableGate) {
+      if (intentProbe || restProbe) {
+        assert(testNvs::missKeyOnce.empty());
+      } else if (unreadableGate) {
         assert(!testNvs::failReadKey.empty());
         testNvs::failReadKey.clear();
       }

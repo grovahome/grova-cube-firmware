@@ -1,5 +1,23 @@
 # Software validation
 
+## Missing half of a release on Founder 414
+
+The host can now simulate a single false negative from Preferences::isKey.
+On .413 a missed Rest or operation lookup followed by repair of a truncated
+assignment recreated the released fingerprint. Both fresh processes
+issued a pump HIGH. On .414 each unguarded repair is rejected without a
+write. A saved Pause or a guarded paused save permits repair and the next
+boot stays off until explicit release. A separate missed Rest lookup at
+brownout revokes the Run record before another normal boot.
+
+The targeted cases, full controller suite, 25 lifecycle and 20 Wi-Fi
+scenarios and Wi-Fi HTTP tests passed. A factory blank retains its initial
+setup path. These cases assume at least one release record remains visible.
+
+Local S3 image and verified package (1,864,736 application bytes,
+SHA-256 `42971ba4b28d82bcc581164fd783044a6f731c91975b7904e9b325d722263030`).
+Hardware interruption and output timing remain untested.
+
 ## Fan policy repair during pending release on Founder 413
 
 With a pending Run and temporarily unreadable FAN2 settings, .412

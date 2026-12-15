@@ -40,6 +40,10 @@ bool restMode_settingsReady() {
   return settingsReady && savedMode != SavedMode::Invalid;
 }
 
+bool restMode_missingSetting() {
+  return savedMode == SavedMode::Missing;
+}
+
 bool restMode_hasSavedRelease() {
   return savedMode == SavedMode::Released;
 }
