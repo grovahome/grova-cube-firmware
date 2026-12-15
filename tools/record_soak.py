@@ -621,6 +621,25 @@ def i2c_root_scan(row):
     return {**counts, "mux_state": state, "inventory_age_ms": age}
 
 
+def sensor_stop_evidence(status, required_sources):
+    # Keep the triggering observation separate from accepted samples. Only
+    # retain diagnostics for pinned sources, never the full controller reply.
+    sources = {}
+    for source in required_sources:
+        matches = [device for device in status["devices"] if device.get("source") == source]
+        row = {"matches": len(matches)}
+        if len(matches) == 1:
+            device = matches[0]
+            row.update(uint32_fields(device, ("age_ms",)))
+            if type(device.get("ready")) is bool:
+                row["ready"] = device["ready"]
+            row["signals"] = len(device["signals"])
+            row["valid_signals"] = sum(signal["valid"] is True for signal in device["signals"])
+        sources[source] = row
+    return {"required_sources": sources, "i2c_root_scan": i2c_root_scan(status.get("i2c_root_scan")),
+            **uint32_fields(status, ("uptime_s",))}
+
+
 def update_timing_peaks(peaks, timing):
     for field in TIMING_PEAK_FIELDS:
         if field in timing:
@@ -1388,7 +1407,13 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     discontinuities = counts["uptime_discontinuity"]
     completion_failure = None
     if terminal_record == "aborted":
-        completion_failure = "recording_aborted"
+        elapsed = last.get("elapsed_s")
+        if type(elapsed) not in (int, float) or not 0 <= elapsed < math.inf:
+            completion_failure = "invalid_terminal_duration"
+        elif elapsed < latest_observation_s:
+            completion_failure = "terminal_before_observation"
+        else:
+            completion_failure = "recording_aborted"
     elif terminal_record is None and not interim:
         completion_failure = "missing_terminal_record"
     elif terminal_record == "finished":
@@ -1488,6 +1513,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "terminal_record": terminal_record,
         **({"interim_status_checks_passed": healthy_samples} if interim else {}),
         "abort_reason": last.get("reason") if last["type"] == "aborted" else None,
+        **({"abort_valid_sensor_count": last.get("valid_sensor_count")}
+           if terminal_record == "aborted" and last.get("reason") == "inventory_below_requirement" else {}),
         "samples": counts["sample"],
         "changed_fixture_fields": sorted(changed_fixture_fields),
         "errors": errors,
@@ -2678,12 +2705,14 @@ def main():
                 if equipment_below_minimum or sensors_below_minimum or rules_below_minimum:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="inventory_below_requirement",
                            configured_equipment_count=equipment_count, automatic_rule_count=rule_count,
-                           valid_sensor_count=valid_sensor_count)
+                           valid_sensor_count=valid_sensor_count,
+                           sensor_stop=sensor_stop_evidence(status, required_sources))
                     return 2
                 missing_sources = [source for source in required_sources if source not in valid_sensor_sources]
                 if missing_sources:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="required_sensor_source_unavailable",
-                           missing_sensor_sources=missing_sources)
+                           missing_sensor_sources=missing_sources,
+                           sensor_stop=sensor_stop_evidence(status, required_sources))
                     return 2
                 uptime = status["uptime_s"]
                 if type(uptime) is not int or uptime < 0:

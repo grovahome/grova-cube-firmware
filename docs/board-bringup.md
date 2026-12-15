@@ -2,6 +2,51 @@
 
 ## Recorded checkpoints
 
+### Board 2 sensor stop and retry on Founder .327
+
+The server files for `perf003-20261213t190801/qualification` agree with
+the pinned start below. **BLOCKED** on 14 December at 18:03:42 UTC,
+80,406 of 86,400 seconds. The terminal inventory reported zero valid
+sensors against a floor of two. The last accepted sample 27 seconds
+earlier still had both required sources and an available mux. The
+terminal record lacks individual device and bus diagnostics. Neither
+the root cause nor the duration of the loss is established.
+
+| Measurement before abort | Observation |
+| --- | --- |
+| Status | 2,978 successful, no read failures, no observed uptime discontinuities |
+| Largest status gaps | 27.00 s elapsed, 27.22 s wall clock |
+| History and snapshots | 1,788/1,788 and 1,189/1,190 |
+| Signals snapshot | Timeout after 5,005 ms at 02:54:20 UTC, gap 540 s against 300 s |
+| Minimum free heap and loop stack | 167,620 and 2,588 bytes |
+
+The signals timeout had no recorded HTTP status or increase in the
+bracketing response and send-failure counters. It was hours before the
+inventory stop. The raw SHA-256 was
+`7eaa0f75c9b3d92e4d5b04aeebd510a1ddaadbc6e09676d79b193f74931cd248`.
+The recorder exited 2 and the report exited 1. The new auditor returns
+2 with a BLOCKED summary for this matched sensor abort. Inconsistent
+evidence still exits 2 without a verdict. All 169 soak tests passed.
+Future inventory stops record per-required-source presence, readiness,
+age and valid signal counts where available, plus root scan diagnostics.
+
+**Retry started 15 December at 16:57:35 UTC.** The original 2,100 s
+pretest was reverified against the .327 image and the new first two
+records. Board 2 was healthy, accepted in ota_1, on boot
+`e9062396dbfea71c`, in Pause with all outputs off, zero analog setpoints,
+revision 0 and the same equipment digest. Both sensors were valid again.
+The detached measurement restarted without rebooting the board or
+changing the 27 s cadence, ten routes, alternate encodings or thresholds.
+
+On the GROVA server the new directory is
+`/home/kai/.local/state/grova-bench/perf003-20261215t1658-retry/qualification`.
+After completion copy perf-003.jsonl, report.json and result.json to a
+separate RUN folder and verify the pinned start. No verdict yet.
+
+```sh
+python tools/audit_board2_soak.py RUN --selected-series --explain-gaps --expect-start-sha256 366520d60c28cbfb2de05051fb66d681e58072ac00d8bf1b1e245cd6652a6520
+```
+
 ### Board 1 application OTA on 9 December 2026
 
 Board 1 (`grova-core-7C4FADB7F060`) moved from `founder-dev.20261208.325`

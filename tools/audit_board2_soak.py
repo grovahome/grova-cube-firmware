@@ -1,4 +1,4 @@
-"""Reconcile a finished Board 2 PERF-003 capture with its server report and result."""
+"""Reconcile a finished or sensor-aborted Board 2 PERF-003 capture with its server report and result."""
 
 import argparse
 import hashlib
@@ -37,7 +37,23 @@ def verify_fields(server, replay, path="report"):
 def reconcile(server, result, replay, replay_exit):
     if not all(isinstance(doc, dict) for doc in (result, server, replay)):
         raise ValueError("Expected report and result objects")
-    if replay.get("terminal_record") != "finished" or replay.get("completion_failure") is not None:
+    aborted = replay.get("terminal_record") == "aborted"
+    abort = {}
+    if aborted:
+        # Only a recorded inventory stop below the pinned sensor floor is
+        # supported here. Never infer a result from a truncated capture.
+        required = {"terminal_record": "aborted", "abort_reason": "inventory_below_requirement",
+                    "completion_failure": "recording_aborted", "complete": False, "finished_at_utc": None,
+                    "min_valid_sensors": len(REQUIRED_SENSORS)}
+        verify_fields(required, server, "report")
+        count = replay.get("abort_valid_sensor_count")
+        if type(count) is not int or not 0 <= count < len(REQUIRED_SENSORS):
+            raise ValueError("Invalid sensor count at abort")
+        if replay_exit != 1 or "finished_utc" not in result or "last_record_at_utc" not in server:
+            raise ValueError("Expected failed replay and dated result for aborted capture")
+        abort = {"abort_reason": required["abort_reason"], "abort_valid_sensor_count": count,
+                 "min_valid_sensors": len(REQUIRED_SENSORS)}
+    elif replay.get("terminal_record") != "finished" or replay.get("completion_failure") is not None:
         raise ValueError("Raw capture needs a valid finished record")
     # A newer reader may add diagnostics. Every original field and every acceptance gate must agree.
     gates = {key for key in replay if key.endswith(("_check", "_checks", "_passed"))}
@@ -52,13 +68,14 @@ def reconcile(server, result, replay, replay_exit):
     verify_fields(server, replay)
     timestamps = {}
     if "finished_utc" in result:
-        capture_finish = parse_timestamp(replay.get("finished_at_utc"))
+        time_key = "last_record_at_utc" if aborted else "finished_at_utc"
+        capture_finish = parse_timestamp(replay.get(time_key))
         receipt_finish = parse_timestamp(result["finished_utc"])
         if capture_finish is None or receipt_finish is None:
             raise ValueError("Expected dated capture and result completion times with timezone")
         if receipt_finish < capture_finish:
             raise ValueError("Result completion predates the finished raw capture")
-        timestamps = {"finished_at_utc": replay["finished_at_utc"], "result_finished_utc": result["finished_utc"]}
+        timestamps = {time_key: replay[time_key], "result_finished_utc": result["finished_utc"]}
     for key in gates | {"max_workload_route_gaps_s"}:
         verify_fields(replay[key], server[key], key)
     workloads = {}
@@ -98,6 +115,8 @@ def reconcile(server, result, replay, replay_exit):
         client_summary["client_failures_by_route"] = failures
     recorder_exit = int(bool(workload_errors or replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
     outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
+    if aborted:
+        recorder_exit, outcome = 2, "BLOCKED"
     verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
     failed_checks = {}
     for key in sorted(gates):
@@ -109,7 +128,7 @@ def reconcile(server, result, replay, replay_exit):
             if failed:
                 failed_checks[key] = failed
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
-            "failed_checks": failed_checks, **timestamps, **client_summary,
+            "failed_checks": failed_checks, **abort, **timestamps, **client_summary,
             "samples": replay["samples"], "status_errors": replay["errors"],
             **workloads, "body_length_failures_by_route": short_bodies, "body_length_evidence_by_route": body_sizes,
             "max_sample_gap_s": replay["max_sample_gap_s"], "max_wall_clock_gap_s": replay["max_wall_clock_gap_s"],
@@ -409,4 +428,4 @@ if __name__ == "__main__":
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))
     verdict = report.get("historical_comparison", report.get("pretest", report.get("qualification")))
-    sys.exit(0 if verdict == "PASS" else 1)
+    sys.exit({"PASS": 0, "FAIL": 1, "BLOCKED": 2}[verdict])

@@ -269,6 +269,31 @@ class SoakAuditTest(unittest.TestCase):
                        "workload_route_gap_checks": {"history/live": {"passed": True}}}
         self.result = {"result": "PASS", "report_exit": 0, "recorder_exit": 0}
 
+    def test_sensor_abort_reconciles_only_as_blocked(self):
+        report = dict(self.replay, terminal_record="aborted", completion_failure="recording_aborted",
+                      abort_reason="inventory_below_requirement", min_valid_sensors=2, complete=False,
+                      recorded_duration_s=80406, finished_at_utc=None, last_record_at_utc="2026-12-14T18:03:42Z")
+        result = dict(result="BLOCKED", recorder_exit=2, report_exit=1, finished_utc="2026-12-14T18:03:46Z")
+        replay = dict(report, abort_valid_sensor_count=0)
+        for count in (0, 1):
+            summary = reconcile(report, result, dict(replay, abort_valid_sensor_count=count), 1)
+            self.assertEqual(summary["qualification"], "BLOCKED")
+            self.assertEqual(summary["abort_valid_sensor_count"], count)
+            self.assertNotIn("finished_at_utc", summary)
+        for count in (None, False, -1, 2, 1.0):
+            with self.assertRaises(ValueError):
+                reconcile(report, result, dict(replay, abort_valid_sensor_count=count), 1)
+        for change in (dict(result="PASS"), dict(result="FAIL"), dict(recorder_exit=1), dict(report_exit=0),
+                       dict(finished_utc="2026-12-14T18:03:41Z")):
+            with self.assertRaises(ValueError):
+                reconcile(report, {**result, **change}, replay, 1)
+        for change in (dict(abort_reason="operator_interrupt"), dict(min_valid_sensors=1),
+                       dict(complete=True), dict(completion_failure="terminal_before_observation")):
+            with self.assertRaises(ValueError):
+                reconcile({**report, **change}, result, {**replay, **change}, 1)
+        with self.assertRaises(ValueError):
+            reconcile(report, result, replay, 0)
+
     def test_pass_and_consistent_failure(self):
         server = dict(self.replay)
         replay = {**self.replay, "new_diagnostic": 3}

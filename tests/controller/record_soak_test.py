@@ -199,6 +199,7 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(result, 2)
                     self.assertEqual(len(requests), 3)
                     self.assertEqual(rows[-1]["reason"], "inventory_below_requirement")
+                    self.assertEqual(rows[-1]["sensor_stop"]["uptime_s"], 105)
                     self.assertEqual((rows[-1]["configured_equipment_count"], rows[-1]["valid_sensor_count"]),
                                      counts)
                     report = record_soak.summarize(path)
@@ -207,6 +208,7 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["min_valid_sensors"], 1)
                     self.assertEqual(report["configured_equipment_min"], 1)
                     self.assertEqual(report["valid_sensors_min"], 1)
+                    self.assertEqual(report["abort_valid_sensor_count"], counts[1])
                     self.assertFalse(report["status_checks_passed"])
 
     def test_report_requires_inventory_evidence_in_every_sample(self):
@@ -266,6 +268,21 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(rows[1]["valid_sensor_sources"], [required])
         self.assertEqual(rows[-1]["reason"], "required_sensor_source_unavailable")
         self.assertEqual(rows[-1]["missing_sensor_sources"], [required])
+        self.assertEqual(rows[-1]["sensor_stop"]["required_sources"],
+                         {required: {"matches": 1, "signals": 1, "valid_signals": 0}})
+
+    def test_sensor_stop_distinguishes_absent_and_unready_sources(self):
+        scan = dict(completed_count=1, scope_failure_count=0, transport_failure_count=1,
+                    mux_state="available", inventory_age_ms=372)
+        device = dict(source="A", age_ms=20000, ready=False, signals=[dict(valid=False)], unrelated="hidden")
+        status = dict(devices=[device], i2c_root_scan=scan, uptime_s=123)
+        evidence = record_soak.sensor_stop_evidence(status, ["A", "B"])
+        self.assertEqual(evidence["required_sources"], {
+            "A": dict(matches=1, age_ms=20000, ready=False, signals=1, valid_signals=0),
+            "B": dict(matches=0)})
+        self.assertEqual(evidence["i2c_root_scan"], scan)
+        self.assertEqual(record_soak.sensor_stop_evidence(dict(devices=[device, device]), ["A"]),
+                         {"required_sources": {"A": {"matches": 2}}, "i2c_root_scan": None})
 
     def test_report_requires_each_source_in_every_sample(self):
         required = "SHT4x@ch3/0x44"
