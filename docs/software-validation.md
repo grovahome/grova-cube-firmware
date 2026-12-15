@@ -1,5 +1,16 @@
 # Software validation
 
+## Recovery from invalid archive size limits
+
+A format 4 archive with one retained measurement was reopened with a
+negative, fractional, text or smaller-than-current size limit. Ingest,
+prune, retention changes and backup refused all four cases, even when
+the point was old enough to expire. The settings and point stayed intact
+and no backup was published. A read-only export at the original observation
+time matched the original JSON Lines. Restoring the 1,024 KiB limit allowed
+backup and subsequent expiry. All 40 history and actuation tests passed
+on the host.
+
 ## Pump reservations across cold starts
 
 The controller host suite captured the NVS state after each reservation

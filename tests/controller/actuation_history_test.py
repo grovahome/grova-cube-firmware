@@ -838,6 +838,41 @@ archive.configure(Path(sys.argv[2]), "board", 1, int(sys.argv[3]), max_kib=256)
                 self.assertEqual(configure(archive, "board", 2, now)["expired_points"], 0)
                 self.assertEqual(ingest(archive, src, "board", keys, now)["existing"], 1)
 
+    def test_invalid_size_ceiling_blocks_writes_and_backup_but_allows_read_only_recovery(self):
+        now = 1700001000
+        history = snapshot()
+        history["samples"][0]["epoch_s"] = now - 10
+        keys = [(SENSOR, QUANTITY)]
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src, target = (Path(directory) / name for name in ("history.sqlite", "src.json", "copy.sqlite"))
+            src.write_text(json.dumps(history), encoding="utf-8")
+            configure(archive, "board", 2, now, max_kib=1024)
+            self.assertEqual(ingest(archive, src, "board", keys, now)["inserted"], 1)
+            expected = io.StringIO()
+            export_window(archive, keys, None, None, now, expected)
+            self.assertEqual(len(expected.getvalue().splitlines()), 1)
+            later = now + 3 * 86400
+            with closing(sqlite3.connect(archive)) as db:
+                original = db.execute("SELECT * FROM points").fetchall()
+                for ceiling in (-1, 0.5, "invalid", 1):
+                    with self.subTest(ceiling=ceiling):
+                        with db:
+                            db.execute("UPDATE settings SET max_kib=?", (ceiling,))
+                        for action, args in [(prune, (archive, later)), (configure, (archive, "board", 1, later)),
+                                             (ingest, (archive, src, "board", keys, later)),
+                                             (backup_archive, (archive, target, later))]:
+                            with self.subTest(action=action.__name__), self.assertRaisesRegex(ValueError, "size"):
+                                action(*args)
+                        self.assertFalse(target.exists())
+                        self.assertEqual(db.execute("SELECT days,max_kib FROM settings").fetchone(), (2, ceiling))
+                        self.assertEqual(db.execute("SELECT * FROM points").fetchall(), original)
+                        recovered = io.StringIO()
+                        export_window(archive, keys, None, None, now, recovered)
+                        self.assertEqual(recovered.getvalue(), expected.getvalue())
+            configure(archive, "board", 2, now, max_kib=1024)
+            self.assertEqual(backup_archive(archive, target, now)["points"], 1)
+            self.assertEqual(prune(archive, later)["expired_points"], 1)
+
     def test_saved_database_size_limit_and_atomic_retry(self):
         now = 1700001000
         history = snapshot()
