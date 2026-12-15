@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .404 rejects climate target reset and OTA hostname
+  changes while schedules are waiting to resume.
+
 - CFG-001. Founder .403 persists Pause before manual time can unblock
   a pending schedule, including when writing the optional RTC.
 

@@ -1954,6 +1954,7 @@ int main(int argc, char** argv) {
   const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
   const bool writeClock = !strcmp(mode, "--plan-manual-rtc");
   const bool pendingClock = writeClock || !strcmp(mode, "--plan-manual-clock");
+  const bool pendingSettings = !strcmp(mode, "--plan-paused-settings");
   const bool pendingInputs = !strcmp(mode, "--plan-mqtt-input-restore");
   const bool setupPause = !strcmp(mode, "--plan-setup-pause");
   const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
@@ -1980,7 +1981,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || pendingClock || pendingInputs || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -4143,6 +4144,27 @@ int main(int argc, char** argv) {
   assert(!confirmCalls);
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
+    return 0;
+  }
+  if (pendingSettings) {
+    assert(argc == 4 && restMode_isEnabled() && statusJson()["schedule_resume_pending"] == true);
+    const auto reset = std::string(R"({"cmd":"reset_climate_targets","boot_session_id":")") +
+        founderApp::bootSession() + R"(","expected_targets":{"temperature_c":23,"humidity_pct":65}})";
+    const char* change = R"({"cmd":"set_ota_hostname","prefix":"rack-1"})";
+    const unsigned writes = testNvs::writeAttempts;
+    const bool changed = run(change);
+    const bool cleared = run(reset.c_str());
+    assert(!cleared && testNvs::writeAttempts == writes);
+    assert(!changed && hostnamePrefix.empty());
+    assert(run(R"({"cmd":"stop_all"})"));
+    assert(run(change) && hostnamePrefix == "rack-1");
+    assert(run(reset.c_str()) && testNvs::data.count("founder-app/targets"));
+    nowMs = 600000;
+    minuteOfDay = 481;
+    founderApp::loop();
+    assert(restMode_isEnabled());
+    for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+    saveNvs(argv[3]);
     return 0;
   }
   if (pendingClock) {

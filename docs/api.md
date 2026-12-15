@@ -1318,7 +1318,7 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
-The local `reset_climate_targets` command requires Pause, the current `boot_session_id` and `expected_targets` with both current numeric values. It writes the default 23 °C and 65% through the existing checked target store.
+The local `reset_climate_targets` command requires Pause (no pending release from .404), the current `boot_session_id` and `expected_targets` with both current numeric values. It writes the default 23 °C and 65% through the existing checked target store.
 
 A damaged saved Pause flag blocks release and sets `settings_checks.pause` to false. Explicitly saving Pause repairs the record. After a successful repair, operation requires a separate release.
 
@@ -1983,6 +1983,9 @@ generation can read these counters without updating them.
 From Founder `.243`, local status includes `ota_hostname` while
 `ota_ready` is true. The field contains the configured mDNS label
 without the `.local` suffix. System shows the full hostname.
+From Founder .404, confirm Pause before changing the OTA hostname.
+A temporary pause with automatic resume pending cannot authorize a change.
+
 From .350 local status also carries `ota_hostname_prefix`. In Pause, the local
 command `{"cmd":"set_ota_hostname","prefix":"nursery"}` saves a prefix for the
 next boot. Use up to 24 lowercase ASCII letters, digits or internal hyphens.

@@ -260,7 +260,7 @@ static bool applicationSettingsReady() {
   return settingsReady && operationIntentValid;
 }
 
-static bool pausedForRepair() {
+static bool pausedForMaintenance() {
   // Either unreadable gate could hide a release that returns on the next boot.
   return restMode_isEnabled() && restMode_settingsReady() && applicationSettingsReady() &&
          !intentActive && !resumePlans && !pauseSaveFailed;
@@ -1254,14 +1254,14 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     }
     return result(response, true, "Shared dashboard layout reset");
   } else if (!strcmp(cmd, "repair_pump_budget") && !remote) {
-    if (!pausedForRepair()) {
+    if (!pausedForMaintenance()) {
       return result(response, false, "Pause operation before repairing pump reservations", "PAUSE_REQUIRED");
     }
     String message;
     const bool repaired = founderEquipment::repairPumpBudget(j["expected_revision"], founderClock::epoch(), message);
     return result(response, repaired, message.c_str());
   } else if (!strcmp(cmd, "reset_virtual_sensors") && !remote) {
-    if (!pausedForRepair()) {
+    if (!pausedForMaintenance()) {
       return result(response, false, "Pause operation before resetting virtual sensors", "PAUSE_REQUIRED");
     }
     String message;
@@ -1422,7 +1422,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     return result(response, true, "Fan policy reset in Pause");
   } else if (!strcmp(cmd, "reset_climate_targets") && !remote) {
     const auto expected = j["expected_targets"].as<JsonObjectConst>();
-    if (!restMode_isEnabled() || bootField.isUnbound() || !expected["temperature_c"].is<float>() ||
+    if (!pausedForMaintenance() || bootField.isUnbound() || !expected["temperature_c"].is<float>() ||
         !expected["humidity_pct"].is<float>() || expected["temperature_c"].as<float>() != targets.temperature ||
         expected["humidity_pct"].as<float>() != targets.humidity)
       return result(response, false, "Check Pause and refresh the current climate targets", "TARGET_RESET");
@@ -1438,7 +1438,8 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     }
   } else if (!strcmp(cmd, "set_ota_hostname") && !remote) {
     const auto prefix = j["prefix"].as<JsonString>();
-    if (!prefix || strlen(prefix.c_str()) != prefix.size() || !wifiOTA_saveHostnamePrefix(prefix.c_str()))
+    if (!pausedForMaintenance() || !prefix || strlen(prefix.c_str()) != prefix.size() ||
+        !wifiOTA_saveHostnamePrefix(prefix.c_str()))
       return result(response, false, "Check Pause, hostname prefix and storage", "OTA_HOSTNAME");
     return result(response, true, "Hostname saved for next boot");
   } else if (!strcmp(cmd, "set_schedule_timezone") && !remote) {
@@ -1466,7 +1467,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     const uint32_t stamp = j["epoch_s"].as<uint32_t>();
     const bool allowed = j["epoch_s"].is<uint32_t>() && founderClock::canSetManualEpoch(stamp, writeRtc);
     // Setting the clock may clear WAIT_TIME in this same control pass.
-    if (allowed && !pausedForRepair() && !setRest(true))
+    if (allowed && !pausedForMaintenance() && !setRest(true))
       return result(response, false, "Could not persist Pause before setting the clock", "SETTINGS_STORAGE");
     if (!allowed || !founderClock::setManualEpoch(stamp, writeRtc)) {
       if (writeRtc) return result(response, false, "Hardware clock write unavailable or failed", "CLOCK_UNAVAILABLE");
@@ -1482,7 +1483,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   } else if (!strcmp(cmd, "restore_mqtt_inputs") && !remote) {
     const auto backup = j["backup"].as<JsonObjectConst>();
     const auto cube = backup["cube_id"].as<JsonString>();
-    if (!pausedForRepair() || bootField.isUnbound() || !j["expected_inputs"].is<JsonArrayConst>() ||
+    if (!pausedForMaintenance() || bootField.isUnbound() || !j["expected_inputs"].is<JsonArrayConst>() ||
         backup.size() != 4 || backup["format"].as<JsonString>() != "grova-mqtt-inputs" ||
         !backup["version"].is<unsigned>() || backup["version"].as<unsigned>() != 1 ||
         !cube || cube.size() != strlen(deviceId()) || memcmp(cube.c_str(), deviceId(), cube.size()) ||

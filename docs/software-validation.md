@@ -1,5 +1,18 @@
 # Software validation
 
+## Maintenance during automatic resume on Founder 404
+
+On .403 the command fixture accepted both a climate target reset and
+an OTA hostname change with a pending Run. Founder .404 rejected them
+before writing targets or changing the simulated hostname. After
+stop_all, both succeeded. The two monitored pins saw no HIGH before
+explicit release, including the next boot. The controller suite passed.
+The hostname adapter models the prefix in memory only.
+
+Local S3 image and verified package (1,863,792 application bytes,
+SHA-256 `cd13a869ddcfa3513fdd81e073fb299029da75bda48911e1a770958b8c16e517`).
+Hardware interruption and output timing remain untested.
+
 ## Manual time during restart on Founder 403
 
 On .402, setting manual time during WAIT_TIME triggered a simulated

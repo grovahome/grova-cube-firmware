@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .404.** [Maintenance during automatic resume](software-validation.md#maintenance-during-automatic-resume-on-founder-404) blocks climate reset and OTA renaming until Pause is confirmed. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .403.** [Manual time during restart](software-validation.md#manual-time-during-restart-on-founder-403) keeps pending schedules paused. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .402.** [MQTT input restore](software-validation.md#mqtt-input-restore-on-founder-402) requires Pause without a pending schedule. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
