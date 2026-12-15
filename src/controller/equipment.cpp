@@ -525,6 +525,12 @@ static bool parsePlan(JsonVariantConst value, Device& device, String& error) {
       return false;
     }
     plan.sinceToken = value["since_token"];
+    // The runtime cursor is excluded from the portable release fingerprint.
+    // Only the waiting-for-time sentinel may lack a valid calendar day.
+    if (device.profile->timed && plan.sinceToken != UINT32_MAX && !validPlanToken(plan.sinceToken)) {
+      error = "Invalid plan baseline";
+      return false;
+    }
   }
   if (!value["catch_up_minutes"].isNull()) {
     if (!device.profile->timed || !value["catch_up_minutes"].is<unsigned>() ||

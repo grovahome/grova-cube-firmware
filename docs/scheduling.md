@@ -155,7 +155,10 @@ there is never a queue of accumulated doses. Previously consumed/started,
 skipped or uncertain events are not repeated. This also applies when resuming
 from Pause, so the UI explicitly exposes the catch-up choice. Occurrences before
 plan creation are excluded; when time was unknown at setup a baseline is saved
-once valid time becomes available. This does not guarantee a crop receives a
+once valid time becomes available. From Founder .409 an explicitly
+stored timed-plan baseline must identify a possible calendar day or
+carry the waiting-for-time sentinel. Zero and invalid days block release
+until the assignment is repaired and explicitly released. This does not guarantee a crop receives a
 missed dose after a long outage or a short catch-up window.
 
 The version-2 checksummed journal separately stores reservation, command start,

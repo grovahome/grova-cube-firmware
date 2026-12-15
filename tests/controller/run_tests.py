@@ -198,6 +198,12 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
 
     prefix = str(Path(temp) / 'equipment-write-')
+    equipment_restart('--plan-baseline-save', prefix + 'baseline')
+    for baseline in ('intact', 'zero', 'bad-day'):
+        repaired = prefix + 'baseline-' + baseline
+        equipment_restart('--plan-baseline-load', prefix + 'baseline', baseline, repaired)
+        if baseline != 'intact':
+            equipment_restart('--plan-cut-load', repaired, '1')
     equipment_restart('--plan-lost-save-ack', prefix + 'no-ack')
     equipment_restart('--plan-cut-load', prefix + 'no-ack', '2')
     equipment_restart('--plan-interrupted-save', prefix)

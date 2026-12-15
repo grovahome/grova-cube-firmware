@@ -1,5 +1,18 @@
 # Software validation
 
+## Timed plan baseline on Founder 409
+
+On .408 a zero since_token let a pump plan saved at 08:10 issue a HIGH
+at 08:11 for its 08:02 occurrence. The host fixture uses a 30-minute
+catch-up window. Founder .409 rejects zero and impossible dates on load.
+Both cases stay paused through local repair and a fresh process until
+explicit release. The intact control retains its original start boundary
+and scheduled lighting. The waiting-for-time sentinel remains supported.
+
+Local S3 image and verified package (1,864,112 application bytes,
+SHA-256 `c2d4455e6fc0b5cb6b19c95bbc3f43e54198e3736a8ef0cf30bc048d04889751`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Mandatory Pause with unreadable Rest on Founder 408
 
 A simulated brownout on .407 with a blocked Rest read left a Run

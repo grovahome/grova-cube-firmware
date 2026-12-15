@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .409 rejects invalid saved pump plan dates
+  before catch-up can select an occurrence from before plan creation.
+
 - CFG-001. Founder .408 revokes the stored Run on a mandatory Pause
   even if the Rest byte is temporarily unreadable at boot.
 

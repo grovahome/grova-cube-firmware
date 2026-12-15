@@ -1975,6 +1975,7 @@ int main(int argc, char** argv) {
                             !strcmp(mode, "--plan-repair-config");
   const bool pausedCut = !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
+  const bool baselineLoad = !strcmp(mode, "--plan-baseline-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
   const bool truncatedIntent = !strcmp(mode, "--plan-truncated-intent-load");
   const bool flippedIntent = !strcmp(mode, "--plan-flipped-intent-load");
@@ -1987,7 +1988,7 @@ int main(int argc, char** argv) {
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
        budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
-       changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
+       baselineLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
@@ -2107,6 +2108,22 @@ int main(int argc, char** argv) {
     memcpy(intent.data(), marker, sizeof(marker));
   }
   if (changedZone) testTimezoneIndex = 1;
+  std::vector<uint8_t> baselineBytes;
+  if (baselineLoad) {
+    assert(argc == 5);
+    auto& bytes = testNvs::data.at("founder-devices/configuration");
+    JsonDocument stored;
+    assert(!deserializeJson(stored, bytes.data(), bytes.size()));
+    auto plan = stored["equipment"][1]["plan"];
+    assert(plan["since_token"] == founderSchedule::token(getDateKey(), 490));
+    if (!strcmp(argv[3], "zero")) plan["since_token"] = 0;
+    else if (!strcmp(argv[3], "bad-day")) plan["since_token"] = founderSchedule::token(2025365, 480);
+    else assert(!strcmp(argv[3], "intact"));
+    std::string encoded;
+    serializeJson(stored, encoded);
+    bytes.assign(encoded.begin(), encoded.end());
+    baselineBytes = bytes;
+  }
   if (changedPlan) {
     auto& bytes = testNvs::data.at("founder-devices/configuration");
     JsonDocument stored;
@@ -8925,6 +8942,39 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (baselineLoad || !strcmp(mode, "--plan-baseline-save")) {
+      JsonDocument draft;
+      assert(!deserializeJson(draft, config));
+      draft["equipment"][1]["plan"]["catch_up_minutes"] = 30;
+      String request;
+      serializeJson(draft, request);
+      if (!baselineLoad) {
+        minuteOfDay = 490;
+        assert(run(request.c_str()));
+        saveNvs(argv[2]);
+        return 0;
+      }
+      nowMs = 600000;
+      minuteOfDay = 491;  // 08:02 is inside catch-up, but predates plan creation at 08:10.
+      founderApp::loop();
+      assert(!highWrites[founder::OUTPUTS[1].pin]);
+      assert(testNvs::data.at("founder-devices/configuration") == baselineBytes);
+      if (!strcmp(argv[3], "intact")) {
+        assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+      } else {
+        assert(restMode_isEnabled() && !highWrites[founder::OUTPUTS[0].pin]);
+        assert(!founderEquipment::settingsReady() && !founderApp::setRest(false));
+        draft["start_plans"] = false;
+        request = "";
+        serializeJson(draft, request);
+        assert(run(request.c_str()) && founderEquipment::settingsReady());
+        founderApp::loop();
+        assert(restMode_isEnabled());
+        for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+        saveNvs(argv[4]);
+      }
+      return 0;
+    }
     if (repairConfig) {
       assert(argc == 4 && founderEquipment::settingsReady() == missingConfig && restMode_isEnabled());
       if (!missingConfig) {

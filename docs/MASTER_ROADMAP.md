@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / CFG-001, Founder .409.** [Timed plan baseline](software-validation.md#timed-plan-baseline-on-founder-409) blocks catch-up before plan creation when the stored date is invalid. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .408.** [Mandatory Pause with unreadable Rest](software-validation.md#mandatory-pause-with-unreadable-rest-on-founder-408) survives a second boot after a transient Rest fault. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001 / PERF-002.** [Lost save acknowledgement](software-validation.md#lost-equipment-acknowledgement-at-a-due-slot) during an active simulated pump slot left the committed revision paused. Controller tests passed. No physical timing measurement.
