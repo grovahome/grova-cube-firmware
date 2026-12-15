@@ -1961,7 +1961,8 @@ int main(int argc, char** argv) {
   const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
   const bool writeClock = !strcmp(mode, "--plan-manual-rtc");
   const bool pendingClock = writeClock || !strcmp(mode, "--plan-manual-clock");
-  const bool brownoutProbe = !strcmp(mode, "--plan-brownout-probe");
+  const bool brownoutBoth = !strcmp(mode, "--plan-brownout-both");
+  const bool brownoutProbe = brownoutBoth || !strcmp(mode, "--plan-brownout-probe");
   const bool brownoutRead = brownoutProbe || !strcmp(mode, "--plan-brownout-read");
   const bool watchdogStorage = !strcmp(mode, "--plan-watchdog-storage");
   const bool pendingOtaRead = !strcmp(mode, "--plan-ota-rest-read");
@@ -1975,8 +1976,9 @@ int main(int argc, char** argv) {
   const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
   if (rtcRepair) timeStorageOk = false;
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
+  const bool bothProbes = !strcmp(mode, "--plan-repair-both-probes");
   const bool intentProbe = !strcmp(mode, "--plan-repair-intent-probe");
-  const bool restProbe = !strcmp(mode, "--plan-repair-rest-probe");
+  const bool restProbe = bothProbes || !strcmp(mode, "--plan-repair-rest-probe");
   const bool unreadableIntent = intentProbe || !strcmp(mode, "--plan-repair-intent-read");
   const bool unreadableRest = !strcmp(mode, "--plan-repair-rest-read");
   const bool unreadableGate = unreadableIntent || unreadableRest || restProbe;
@@ -2259,6 +2261,10 @@ int main(int argc, char** argv) {
     }
   }
   founderApp::bootSafetyBegin(brownoutRead ? "BROWNOUT" : watchdogStorage ? "TASK_WATCHDOG" : "POWER_ON");
+  if (bothProbes || brownoutBoth) {
+    assert(testNvs::missKeyOnce.empty());
+    testNvs::missKeyOnce = "founder-app/operation";
+  }
   founderApp::settingsBegin();
   founderOutputs::begin();
   founderEquipment::begin();
@@ -2266,13 +2272,12 @@ int main(int argc, char** argv) {
   if (blockedRest) {
     assert(argc == 4);
     founderApp::finishBootAcceptance();
-    assert(!confirmCalls && (brownoutProbe || !restMode_settingsReady()));
+    assert(!confirmCalls && !restMode_settingsReady());
     nowMs = 600000;
     minuteOfDay = 481;
     founderApp::loop();
     assert(restMode_isEnabled() && !statusJson()["schedule_resume_pending"].as<bool>());
-    // A missed lookup recovers immediately. Snapshot before any fresh release request.
-    if (!brownoutProbe) assert(!founderApp::setRest(false));
+    assert(!founderApp::setRest(false));
     for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
     assert(statusJson()["pause_save_failed"] == true);
     assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
@@ -9157,6 +9162,9 @@ int main(int argc, char** argv) {
       }
       if (intentProbe || restProbe) {
         assert(testNvs::missKeyOnce.empty());
+        const auto status = statusJson();
+        if (intentProbe || bothProbes) assert(status["settings_checks"]["application"] == false);
+        if (restProbe) assert(status["settings_checks"]["pause"] == false);
       } else if (unreadableGate) {
         assert(!testNvs::failReadKey.empty());
         testNvs::failReadKey.clear();

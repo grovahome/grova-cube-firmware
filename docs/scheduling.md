@@ -137,6 +137,11 @@ record with no Rest gate requires a confirmed Pause before equipment
 repair. This includes a transient lookup failure. A mandatory Pause on
 a fault reset also revokes the visible Run record if Rest is missing.
 A blank controller with neither record retains its initial setup path.
+From Founder .422, both records also receive a second presence check
+after a negative lookup. A conflicting result blocks automatic release.
+A validated Run found only on the second lookup can still be revoked
+after a fault reset. These checks do not cover permanent loss of both
+records or a complete storage outage.
 Founder .279 records the equipment revision and fingerprint, timezone and a
 fingerprint of the stored named-sensor registry. A different registry (even
 at the same revision) revokes the release before automatic operation. A

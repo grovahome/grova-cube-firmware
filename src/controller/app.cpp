@@ -458,7 +458,11 @@ void settingsBegin() {
         (legacy || stored.checksum == founderStorage::bytesChecksum(&stored.values, sizeof(stored.values)));
     if (climateInputsOk) climateInputs = stored.values;
   }
-  if (settingsReady && prefs.isKey("operation")) {
+  const auto operationKey = settingsReady ? founderStorage::probeKey(prefs, "operation") : KeyState::Missing;
+  if (operationKey != KeyState::Missing) {
+    // A second lookup may recover a record for mandatory revocation only.
+    // Never authorize Run from inconsistent presence checks.
+    operationIntentValid = operationKey == KeyState::Present;
     uint32_t record[10] = {};
     const size_t bytes = prefs.getBytesLength("operation");
     const bool hasRegistry = bytes == sizeof(record);
@@ -489,7 +493,7 @@ void settingsBegin() {
         operationIntentValid = false;
         if (bootRequiresPause) resumeFailed = pauseSaveFailed = true;
       }
-      intentActive = resumePlans = bootReleased && record[0] == runMarker;
+      intentActive = resumePlans = operationIntentValid && bootReleased && record[0] == runMarker;
       if (resumeFailed && record[0] == runMarker) {
         // Rest storage failed. Revoke the other half of the persisted release.
         saveOperationIntent(true);

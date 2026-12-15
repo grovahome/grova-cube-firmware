@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include "controller/storage_readback.h"
 #include "modules/rest_mode.h"
 
 static Preferences restSettings;
@@ -20,7 +21,9 @@ void restMode_begin() {
   }
 
   savedMode = SavedMode::Missing;
-  if (restSettings.isKey("enabled")) {
+  const auto presence = founderStorage::probeKey(restSettings, "enabled");
+  if (presence == founderStorage::KeyState::Inconsistent) savedMode = SavedMode::Invalid;
+  if (presence == founderStorage::KeyState::Present) {
     switch (restSettings.getUChar("enabled", UINT8_MAX)) {
       case 0: savedMode = SavedMode::Released; break;
       case 1: savedMode = SavedMode::Paused; break;

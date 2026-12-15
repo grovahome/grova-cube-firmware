@@ -1,5 +1,23 @@
 # Software validation
 
+## Two missed release lookups on Founder 422
+
+With both release records missed once, .421 resumed a pump on the next
+normal boot after either a brownout or a repair matching the released
+equipment. On .422 each conflicting lookup is reported as invalid.
+A record found on recheck can be validated for mandatory revocation.
+It cannot authorize automatic Run. Unguarded repair is rejected without
+a write. Paused repair and the brownout scenario each stay off through
+the following 08:01 slot until explicit release.
+
+The focused cold starts, controller suite, 25 lifecycle cases, 23 Wi-Fi
+cases and Wi-Fi HTTP tests passed. Complete storage loss and the loss
+of both Pause writes remain outside this guarantee.
+
+Local S3 image and verified package (1,865,168 application bytes,
+SHA-256 `075ca82be17caa51899bd8a9131db4a343485296b0bde50583885f5f5a47a7b1`).
+Hardware interruption and output timing remain untested.
+
 ## Shared layout and OLED lookup consistency on Founder 421
 
 On .420 the dashboard host accepted revision zero after a missed lookup
