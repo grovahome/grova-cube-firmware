@@ -14,6 +14,7 @@
 #include "controller/outputs.h"
 #include "modules/climate.h"
 #include "modules/fan.h"
+#include "modules/fan_arbiter.h"
 #include "modules/fan_device.h"
 #include "modules/fan_hw_driver.h"
 #include "modules/fan_control.h"
@@ -266,7 +267,44 @@ static void checkFanCommandUsage() {
   allowedPwmChannel = -1;
 }
 
+static void checkFanDemandLimits() {
+  FanDeviceConfig caps{};
+  caps.minimumPercent = 20;
+  caps.maximumPercent = 70;
+  FanAutomationConfig config{};
+  config.minimumRunMs = 5000;
+  FanArbiter arbiter(caps, config);
+  FanArbiterInput input;
+  // Founder routes the selected equipment level through the manual channel.
+  input.mode = FAN_MODE_MANUAL;
+  for (int percent = 0; percent <= 100; ++percent) {
+    input.manualPercent = percent;
+    const auto result = arbiter.evaluate(input);
+    const int expected = !percent ? 0 : percent < 20 ? 20 : percent > 70 ? 70 : percent;
+    assert(result.priority == FAN_PRIORITY_MANUAL && result.requestedPercent == expected);
+  }
+  input.mode = FAN_MODE_AUTOMATIC;
+  input.automaticDemand.percent = 90;
+  assert(arbiter.evaluate(input).requestedPercent == 70);
+  input.automaticDemand.percent = 0;
+  assert(arbiter.evaluate(input).requestedPercent == 20);
+  input.automaticDemand.signalSafetyRequired = true;
+  assert(arbiter.evaluate(input).priority == FAN_PRIORITY_SENSOR_SAFETY);
+  for (const auto mode : {FAN_MODE_AUTOMATIC, FAN_MODE_MANUAL}) {
+    input.mode = mode;
+    input.restMode = true;
+    input.deviceFault = false;
+    const auto stopped = arbiter.evaluate(input);
+    assert(stopped.immediateStop && stopped.priority == FAN_PRIORITY_REST && !stopped.requestedPercent);
+    input.deviceFault = true;
+    const auto fault = arbiter.evaluate(input);
+    assert(fault.immediateStop && fault.priority == FAN_PRIORITY_DEVICE_FAULT && !fault.requestedPercent);
+  }
+  std::cout << "Fan arbitration: 101 input levels, bounds, minimum run and stop precedence passed\n";
+}
+
 int main() {
+  checkFanDemandLimits();
   gpioLatch.fill(HIGH);
   pwm.fill(127);
   founderOutputs::preinit();

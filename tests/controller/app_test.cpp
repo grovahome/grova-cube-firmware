@@ -8174,6 +8174,47 @@ int main(int argc, char** argv) {
       std::cout << "Running fan rule: reserve, quorum, recovery and competing exact-source demand passed\n";
       return 0;
     }
+    if (!strcmp(mode, "--auto-pulse-arbitration")) {
+      assert(run(cfg));
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const uint32_t start = testEpoch;
+      const auto observe = [&](uint32_t epoch, unsigned minute, const char* block, bool on) {
+        testEpoch = epoch;
+        minuteOfDay = minute;
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+        founderApp::loop();
+        auto status = statusJson();
+        const auto row = status["equipment"][0];
+        const auto decision = row["automation_status"];
+        assert(decision["winning_rule"] == 0 && decision["demand_percent"] == 100);
+        assert(decision["execution_block"] == block);
+        assert(decision["rules"][0]["selected"] == on);
+        assert(row["applied_percent"] == (on ? 100 : 0));
+        assert(row["reason"] == (on ? "AUTO" : block));
+        assert(founderOutputs::applied(1) == (on ? 100 : 0));
+      };
+      observe(start, 540, "NONE", true);
+      assert(!founderEquipment::setLocalLevel(0, 100));
+      assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":250,"event_id":"contended"})"));
+      nowMs += 500;
+      testTimer::fire();
+      observe(start, 540, "PUMP_COOLDOWN", false);
+      const auto stopped = testNvs::data;
+      observe(start - 1, 539, "PUMP_CLOCK_REVERSED", false);
+      observe(start + 59, 541, "PUMP_COOLDOWN", false);
+      assert(statusJson()["equipment"][0]["automation_status"]["cooldown_remaining_s"] == 1);
+      observe(start + 60, 540, "PUMP_MINUTE_USED", false);
+      observe(start + 61, 539, "PUMP_MINUTE_USED", false);
+      assert(testNvs::data == stopped && highWrites[founder::OUT5_1] == 1);
+      observe(start + 62, 541, "NONE", true);
+      assert(highWrites[founder::OUT5_1] == 2);
+      assert(founderApp::setRest(true));
+      assert(statusJson()["equipment"][0]["automation_status"]["execution_block"] == "REST");
+      assert(founderOutputs::applied(1) == 0);
+      std::cout << "Automatic pump arbitration: ownership, cooldown, UTC reversal, local replay and Pause passed\n";
+      return 0;
+    }
     if (!strcmp(mode, "--auto-exclusive-events")) {
       JsonDocument config;
       assert(!deserializeJson(config, cfg));
@@ -8303,6 +8344,23 @@ int main(int argc, char** argv) {
       assert(statusJson()["fan_ports"][0]["automation_status"]["execution_block"] == "NONE");
       tick();
       assert(countEvents("OVERRIDE_ENDED") == 1);
+      assert(founderEquipment::setLocalLevel(5, 85));
+      tick();
+      assert(manualFans[0] == 85);
+      simulatedFanFault = true;
+      tick();
+      assert(manualFans[0] == 0 && !founderEquipment::setLocalLevel(5, 100));
+      auto tripped = statusJson();
+      assert(tripped["fan_ports"][0]["override_remaining_s"] == 0);
+      assert(tripped["fan_ports"][0]["automation_status"]["execution_block"] == "TACHO_FAULT");
+      simulatedFanFault = false;
+      tick();
+      assert(manualFans[0] == 50);  // A cleared fault cannot replay the override.
+      assert(founderEquipment::setLocalLevel(5, 80));
+      assert(founderApp::setRest(true));
+      tick();
+      assert(manualFans[0] == 0 && !founderEquipment::setLocalLevel(5, 100));
+      assert(statusJson()["fan_ports"][0]["automation_status"]["execution_block"] == "REST");
       return 0;
     }
     if (!strcmp(mode, "--auto-simple-safety") || !strcmp(mode, "--auto-advanced-safety")) {

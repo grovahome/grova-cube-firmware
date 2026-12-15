@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AUTO-009. Founder .443 reports why an automatic pump request waits
+  after a previous occurrence, including clock reversal, cooldown and
+  a local minute already consumed.
+
 - OTA-001 and SEC-004. Founder .442 checks the staged application
   descriptor and version before activation. OTA requires the Founder
   marker introduced in .236. USB development remains available.

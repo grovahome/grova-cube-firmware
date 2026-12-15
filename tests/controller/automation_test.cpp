@@ -4,7 +4,75 @@
 
 #include "controller/automation_policy.h"
 using namespace founderAutomation;
+static void checkDemandArbitration() {
+  Config config;
+  config.count = MaxRules;
+  config.fallbackPercent = 15;
+  unsigned combinations = 1;
+  for (unsigned i = 0; i < config.count; ++i) {
+    auto& rule = config.rules[i];
+    rule.source[0] = '0' + i;
+    rule.source[1] = '\0';
+    rule.target = 20;
+    rule.band = 4;
+    rule.delaySeconds = 0;
+    rule.hasMaximum = true;
+    rule.maximum = 26;
+    rule.abovePercent = i == 1 ? 0 : 100;
+    combinations *= 3;
+  }
+  assert(valid(config, true, false, 0));
+  unsigned checks = 0;
+  for (unsigned scenario = 0; scenario < combinations; ++scenario) {
+    unsigned demands[MaxRules];
+    unsigned digits = scenario, highest = 0, lowest = 100, active = 0;
+    int first = -1;
+    for (unsigned i = 0; i < config.count; ++i) {
+      const unsigned value = demands[i] = (digits % 3) * 50;
+      digits /= 3;
+      if (value) {
+        if (!active) first = int(i);
+        ++active;
+      }
+      if (value > highest) highest = value;
+      if (value < lowest) lowest = value;
+    }
+    for (auto policy : {DemandPolicy::Highest, DemandPolicy::Lowest, DemandPolicy::Priority, DemandPolicy::Exclusive}) {
+      config.demandPolicy = policy;
+      State state;
+      bool limit = false, missing = false;
+      const auto read = [&](unsigned, const char* name) {
+        const int i = name[0] - '0';
+        const float value = limit && (i == 1 || i == 4) ? 30.f : 20.f + demands[i] / 25.f;
+        return Reading{value, !(missing && i == 5), 0};
+      };
+      int winner = first;
+      if (policy == DemandPolicy::Exclusive && active != 1) winner = -1;
+      if (policy == DemandPolicy::Lowest || (policy == DemandPolicy::Highest && highest)) {
+        const unsigned expected = policy == DemandPolicy::Highest ? highest : lowest;
+        winner = 0;
+        while (demands[winner] != expected) ++winner;
+      }
+      const auto normal = evaluate(config, state, 1, true, read);
+      assert(normal.winner == winner && normal.percent == (winner < 0 ? 0 : demands[winner]));
+      assert((!strcmp(normal.reason, "NORMAL_CONFLICT")) == (policy == DemandPolicy::Exclusive && active > 1));
+      limit = true;
+      const auto veto = evaluate(config, state, 2, true, read);
+      assert(!strcmp(veto.reason, "ABOVE_MAXIMUM") && veto.winner == 1 && veto.percent == 0);
+      missing = true;
+      const auto fallback = evaluate(config, state, 3, true, read);
+      assert(!strcmp(fallback.reason, "SENSOR_MISSING") && fallback.winner == 5 && fallback.percent == 15);
+      limit = missing = false;
+      const auto recovered = evaluate(config, state, 4, true, read);
+      assert(recovered.winner == winner && recovered.percent == normal.percent);
+      ++checks;
+    }
+  }
+  std::cout << "Demand arbitration: " << checks << " combinations with limit actions, fallback and recovery passed\n";
+}
+
 int main() {
+  checkDemandArbitration();
   using grovaSignal::Quality;
   assert(quality(Reading{}) == Quality::Missing);
   assert(quality(Reading{0, true, 0}) == Quality::Valid);

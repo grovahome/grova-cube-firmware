@@ -1920,11 +1920,13 @@ void loop(const founderClock::CalendarTime& calendar) {
     if (startupRemaining(d.profile->startupLockMs) || founderOutputs::applied(d.output) > 0) {
       continue;
     }
-    if (sensor && (!sensorDemand || (planLedger.last[i].recordedAt &&
-                                     (calendar.epoch < planLedger.last[i].recordedAt ||
-                                      calendar.epoch - planLedger.last[i].recordedAt <
-                                          d.automation.cooldownSeconds)))) {
-      continue;
+    if (sensor) {
+      if (!sensorDemand) continue;
+      const uint32_t at = planLedger.last[i].recordedAt;
+      if (at && (calendar.epoch < at || calendar.epoch - at < d.automation.cooldownSeconds)) {
+        pulseBlock[i] = calendar.epoch < at ? "PUMP_CLOCK_REVERSED" : "PUMP_COOLDOWN";
+        continue;
+      }
     }
     auto due = founderSchedule::latest(d.plan, unsigned(date), minute);
     if (sensor) {
@@ -1934,6 +1936,7 @@ void loop(const founderClock::CalendarTime& calendar) {
     }
     if (!due.token || (!sensor && due.token < d.plan.sinceToken) ||
         due.token <= planLedger.token[i]) {
+      if (sensor) pulseBlock[i] = due.token ? "PUMP_MINUTE_USED" : "WAIT_TIME";
       continue;
     }
     founderSchedule::Slot slot;

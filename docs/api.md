@@ -572,7 +572,15 @@ With `exclusive`, two or more active rules produce zero normal demand,
 The individual rules retain their requested percentages in diagnostics.
 This decision applies to one device. Zero demand prevents a new automatic
 pulse and interrupts an active automatic pulse. The existing cooldown governs
-the next start. The live evaluator logs `NORMAL_CONFLICT` once when the normal
+the next start. From .443, a pending automatic pump demand can show
+`PUMP_COOLDOWN`, `PUMP_CLOCK_REVERSED` (UTC before the stored entry)
+or `PUMP_MINUTE_USED` (the same or a later local occurrence was already
+consumed) in `automation_status.execution_block` and the equipment
+`reason`. These describe the latest equipment pass. A positive demand
+and a winning rule can coexist with zero drive. On clock reversal the
+cooldown counter cannot predict the next eligible start. A later local
+minute and all other gates still have to permit operation.
+The live evaluator logs `NORMAL_CONFLICT` once when the normal
 conflict becomes active, and `NORMAL_CONFLICT_ENDED` on the first later
 evaluation with another decision. Simulations leave the event log untouched.
 Portable profile automation defaults accept highest, lowest and priority.

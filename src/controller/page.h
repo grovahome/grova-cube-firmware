@@ -469,7 +469,11 @@ let statusVisibilityEpoch=0;
 let backupDraft=null,backupRevision=-1,backupLoadSerial=0,historyData=null,historyBusy=false,historyFetchedAt=null,historySession=0;
 const airVpdQuantity='climate.air_vpd_kpa';
 const signalNames={'climate.saturation_vapor_pressure_kpa':'Sättigungsdampfdruck','climate.vapor_pressure_kpa':'Wasserdampfpartialdruck',[airVpdQuantity]:'Luft-VPD','climate.dew_point_c':'Taupunkt','climate.wet_bulb_estimated_c':'Feuchtkugeltemperatur (geschätzt)','climate.temperature_difference_k':'Temperaturdifferenz','climate.humidity_difference_pp':'Feuchtedifferenz (relativ)','climate.co2_difference_ppm':'CO₂-Differenz','climate.drying_potential_g_kg':'Trocknungspotenzial','climate.drying_potential_estimated_g_kg':'Trocknungspotenzial (geschätzt)','climate.dew_point_margin_k':'Taupunktabstand','climate.leaf_vpd_kpa':'Blatt-VPD (gemessene Blatttemperatur)','climate.leaf_vpd_estimated_kpa':'Blatt-VPD (geschätzt)','climate.absolute_humidity_g_m3':'Absolute Luftfeuchtigkeit','climate.temperature_c':'Temperatur','climate.humidity_pct':'Luftfeuchtigkeit','climate.pressure_hpa':'Luftdruck','climate.co2_ppm':'CO₂','light.lux':'Helligkeit','light.uv_index':'UV-Index'};
-const pumpBlockReasons={PUMP_DAILY_LIMIT:'Tageslimit reicht für diesen Pumpenimpuls nicht aus',PUMP_BUDGET_STORAGE:'Tageslimit: Speicher nicht verfügbar',PUMP_BUDGET_CLOCK:'Tageslimit: gültige UTC-Zeit erforderlich'};
+const pumpBlockReasons={
+ PUMP_CLOCK_REVERSED:'Uhrzeit liegt vor dem letzten Pumpeneintrag',
+ PUMP_COOLDOWN:'Mindestpause der Pumpe aktiv',
+ PUMP_MINUTE_USED:'Diese oder eine spätere lokale Minute ist bereits verbucht',
+ PUMP_DAILY_LIMIT:'Tageslimit reicht für diesen Pumpenimpuls nicht aus',PUMP_BUDGET_STORAGE:'Tageslimit: Speicher nicht verfügbar',PUMP_BUDGET_CLOCK:'Tageslimit: gültige UTC-Zeit erforderlich'};
 const reasons={...pumpBlockReasons,MANUAL_OVERRIDE:'Lokaler Handbetrieb hat Vorrang',REST:'Ausgänge gesperrt',OTA:'Firmware-Update',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgang nicht bereit',MANUAL:'Manuelle Bedienung',RUNTIME_COMPLETE:'Laufzeit beendet',SCHEDULE:'Zeitplan aktiv',WAIT_TIME:'Warte auf gültige Uhrzeit',OFF:'Aus',FAULT:'Fehler',AUTO:'Vorhandene Regel aktiv'};
 function showView(view){
  if(view!==currentView&&(pendingEquipment||equipmentSaving)&&wizard)return;
@@ -2330,6 +2334,8 @@ function equipmentReason(d,device){
  const block=device.automation_status?.execution_block;
  if(device.reason==='OTA')return reasons.OTA;
  if(d.rest_mode.enabled)return 'Controller pausiert';
+ if(block==='PUMP_COOLDOWN'&&device.automation_status.cooldown_remaining_s>0)
+  return 'Mindestpause · noch '+device.automation_status.cooldown_remaining_s+' s';
  if(block&&block!=='NONE')return diagnosticLabels[block]||block;
  if(pumpBlockReasons[device.reason])return pumpBlockReasons[device.reason];
  if(['STORAGE','OUTPUT_INIT','WAIT_TIME'].includes(device.reason))return reasons[device.reason];
@@ -3451,7 +3457,7 @@ function drawDiagnostics(content,e,p,applied){content.replaceChildren();const st
   const tick=isUint32(status.evaluated_at_ms)?' · Zählerstand '+measure(status.evaluated_at_ms,'ms'):'';
   row(content,'Letzte Auswertung','vor '+relative+tick);
  }
- if(status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
+ if(block!=='PUMP_CLOCK_REVERSED'&&status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
  if(!status.rules?.length){const hint=document.createElement('p');hint.className='sub';hint.textContent=e.automation?.rules?.length?'Diagnose wird geladen.':'Keine Sensorregeln eingerichtet.';content.append(hint);return;}
  for(const [n,d] of status.rules.entries()){const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');title.textContent='Priorität '+(n+1)+' · '+(signalNames[d.signal]||d.signal)+(evaluated&&block==='NONE'&&d.selected?' · maßgeblich':'');box.append(title);row(box,'Sensor',d.selection_reason&&!d.selected_source?'Keine Quelle':displaySignalSource(d.selected_source||d.source));if(d.selection_reason)row(box,'Quellenauswahl',sourceSelectionText(d,eventLanguages.de));row(box,'Messwert',measure(d.value,d.unit));row(box,'Messwertalter',d.age_ms===null||d.age_ms===undefined?'Unbekannt':measure(d.age_ms/1000,'s'));row(box,'Messwertstatus',d.input_state==='OK'?'Gültig':diagnosticLabels[d.input_state]||'Unbekannt');row(box,'Zielwert',measure(r.target,d.unit)+' · '+(r.direction==='raise'?'erhöhen':'senken'));
  row(box,'Grenzen',(r.minimum!==undefined?'Min '+measure(r.minimum,d.unit):'Kein Minimum')+' / '+(r.maximum!==undefined?'Max '+measure(r.maximum,d.unit):'Kein Maximum'));row(box,'Normale Anforderung',demandText(d.normal_demand_percent,e,p));

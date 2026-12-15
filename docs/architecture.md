@@ -335,6 +335,19 @@ immediately.
 | Sensor-controlled fans and equipment | A valid clock is the default gate. Enabled continuous outputs can explicitly opt in to operation during clock loss after observing a valid clock in the same release. Timed sensor pulses use the clock for cooldown and the occurrence token. |
 | Remote MQTT commands | The application requires a request ID and valid future expiry. It checks the expiry against a synchronized clock before dispatching the command. |
 
+For AUTO-009 each assigned output has one equipment owner. Its rules
+resolve the normal request in the configured order. The first active
+limit action takes precedence over normal demand, and a missing input
+selects the configured fallback. A pump has zero fallback and cannot
+take a local level override. A clocked local override on a continuous
+port temporarily replaces the normal request. Driver interlocks and
+device limits still apply. Inspect the source and `winning_rule` in
+`automation_status`, the execution block, and the actual command
+separately. For PWM channels the equipment layer forwards its chosen
+percentage via `fan_setDemand` to the fan arbiter's manual input.
+The low-level mode therefore cannot identify which rule won.
+Shared groups remain a separate AUTO-010 feature.
+
 #### Continuous sensor demand during clock loss
 
 The setting is off by default and is stored per automatic continuous

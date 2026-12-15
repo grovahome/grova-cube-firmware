@@ -1,5 +1,36 @@
 # Software validation
 
+## Per-output demand arbitration on Founder .443
+
+On 15 December the .442 native application failed the new assertion
+for a pump's execution block after a completed pulse. The timer had
+stopped the channel. Its winning humidity rule still requested 100%.
+On .443 the same host test reported the cooldown, a one-second UTC
+reversal, one second of remaining cooldown, and the consumed minute
+after cooldown expired. No additional HIGH command or storage change
+occurred in these blocked passes. The later eligible minute started
+exactly one more pulse. Pause stopped it. Both an OLED level change
+and a separate manual run request were rejected for the automated pump.
+
+With six rules and three normal demands per rule (0%, 50%, 100%), the
+native suite checked 729 combinations under each of four policies.
+All 2,916 cases also tested two opposing limit actions, a missing sixth
+input and recovery. Equal demands retained configured order. An
+exclusive conflict interrupted a running simulated pulse. A simulated
+fan tachometer fault cancelled an override and a cleared fault returned
+to the rule demand. Pause also cancelled manual demand. The production
+fan arbiter passed all 101 input levels with synthetic 20% and 70%
+limits, minimum run and simultaneous stop conditions. Those percentages
+are test fixtures only.
+
+The schedule browser test displayed the three pump blocks with zero
+drive and no control POST. The verified .443 S3 application measured
+1,879,104 bytes with SHA-256
+`a3846636b3ebd75c2e16970ebec598e7b53005ddc419075070646babd8400930`.
+Physical acceptance still requires measuring drive during concurrent
+requests at a single port, including cutoff, override, tachometer
+fault and Pause. No shared group or physical load was tested.
+
 ## Staged application identity on Founder .442
 
 On 15 December the native Wi-Fi harness accepted 58 distinct local

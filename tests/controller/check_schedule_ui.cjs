@@ -88,6 +88,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#'+pump.id+'_live').innerText(),'Aus');
   assert.match(await page.locator('#'+pump.id+'_reason').innerText(),/Tageslimit.*Pumpenimpuls/);
   assert.match(await page.locator('#'+pump.id+'_live').locator('xpath=ancestor::article').innerText(),/Ausgangsbefehl/);
+  for(const [block,label] of [['PUMP_COOLDOWN',/Mindestpause.*noch 1 s/],
+     ['PUMP_CLOCK_REVERSED',/Uhrzeit liegt vor/],['PUMP_MINUTE_USED',/lokale Minute.*verbucht/]]){
+   pump.reason=block;
+   pump.automation_status={execution_block:block,cooldown_remaining_s:1,demand_percent:100,winning_rule:0};
+   await refreshFixture();
+   assert.equal(await page.locator('#'+pump.id+'_live').innerText(),'Aus');
+   assert.match(await page.locator('#'+pump.id+'_reason').innerText(),label);
+  }
+  delete pump.automation_status;
   assert.equal(packets.length,beforeBlocked);
   d.rest_mode.enabled=true;await refreshFixture();
   assert.equal(await page.locator('#'+pump.id+'_reason').innerText(),'Controller pausiert');
