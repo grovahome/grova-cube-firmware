@@ -364,10 +364,27 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#port_OUT5_1_name').fill('Mein Entwurf');d.equipment_revision++;d.equipment[0].name='Extern';await refreshFixture();
   assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Mein Entwurf');assert.equal(await page.locator('#saveEquipment').isDisabled(),true);
   await page.locator('#discardEquipment').click();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Extern');
+  // Control the next poll: it can reconcile a lost ACK before Playwright
+  // observes the disabled save button. Drain any request already in flight.
+  const pollDelay=await page.evaluate(()=>{
+   const {timer,delay}=window.testStatusPoll;
+   clearInterval(timer);
+   return delay;
+  });
+  await idle();
   // Applied POST whose acknowledgement was lost: reconcile by status, never repeat the POST.
   await page.locator('#port_OUT5_1_name').fill('Antwort verloren');mode='drop-ack';let before=packets.length;
-  await page.locator('#saveEquipment').click();await idle();assert.equal(packets.length,before+1);assert.equal(await page.locator('#saveEquipment').isDisabled(),true);
-  mode='';await refreshFixture();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Antwort verloren');assert.equal(await page.evaluate(()=>pendingEquipment),null);assert.equal(packets.length,before+1);
+  await page.locator('#saveEquipment').click();
+  await page.waitForFunction(()=>!busy&&!equipmentSaving&&pendingEquipment?.uncertain);
+  assert.equal(packets.length,before+1);
+  assert.equal(await page.locator('#saveEquipment').isDisabled(),true);
+  mode='';
+  await page.evaluate(()=>window.testTimers[3000]());
+  await idle();
+  assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Antwort verloren');
+  assert.equal(await page.evaluate(()=>pendingEquipment),null);
+  assert.equal(await page.locator('#saveEquipment').isDisabled(),false);
+  assert.equal(packets.length,before+1);
   // Failed durable save retains both the old overview and the unsaved draft.
   await page.locator('#port_OUT5_1_name').fill('Nicht gespeichert');mode='reject-write';await page.locator('#saveEquipment').click();await idle();
   assert.equal(d.equipment[0].name,'Antwort verloren');assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Nicht gespeichert');mode='';await page.locator('#discardEquipment').click();
@@ -375,12 +392,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#port_OUT5_1_name').fill('Status fehlt');mode='ack-offline';await page.locator('#saveEquipment').click();await idle();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Status fehlt');assert.equal(await page.locator('#discardEquipment').isDisabled(),true);
   offline=false;mode='';await refreshFixture();assert.equal(await page.evaluate(()=>pendingEquipment),null);assert.equal(await page.locator('#discardEquipment').isDisabled(),false);
   // A bounded read timeout must release the poll lock and disable activation.
-  const pollDelay=await page.evaluate(()=>{
-   const {timer,delay}=window.testStatusPoll;
-   clearInterval(timer);
-   return delay;
-  });
-  await idle();
   mode='hang-status';const started=Date.now();
   const timedOut=await page.evaluate(async()=>({refreshed:await refresh(),busy:statusBusy,connected}));
   assert(Date.now()-started<6500,'Status timeout completed within its expected bound');
