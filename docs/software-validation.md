@@ -1,5 +1,24 @@
 # Software validation
 
+## MQTT stalls and timed output cutoffs
+
+On 15 December 2026 both host suites passed on Founder .426. The
+`stalled-cutoff` network scenario links the production timed digital
+driver with the production MQTT loop. DNS remained unresolved for
+31,000 simulated 1 ms passes across millis wrap. A single pending
+connection worker then waited another 31,000 passes. No telemetry was
+queued for replay. The first publish after availability used the latest
+status. During a blocked snapshot, one socket attempt per pass stopped
+at 1,000 ms, with one write failure and a closed transport.
+
+Each phase armed one 125 ms pulse. All three simulated GPIO transitions
+to low occurred at their scheduled tick and no tested service call
+advanced the fake clock through a delay. This checks software progress
+and timer state when the test delivers the callback every millisecond.
+The existing [TLS checks](#founder-320-private-ca-tls-acceptance)
+cover real loopback certificates. Measure ISR lag, loop latency and
+heap on the S3 under broker loss and actual TLS backpressure separately.
+
 ## Founder 426 Wi-Fi request origins
 
 On 15 December 2026 a simulated station request with the correct setup key

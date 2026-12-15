@@ -45,6 +45,7 @@ struct TestESP {
     return 200000;
   }
 };
+#define GROVA_TEST_CONTROLLER_ESP 1
 inline TestESP ESP;
 
 #define HEX 16

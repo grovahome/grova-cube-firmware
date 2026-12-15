@@ -1,6 +1,9 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <esp_timer.h>
+#include <driver/timer.h>
+#include "boards/grova_core_s3.h"
+#include "controller/timed_digital.h"
 #include <freertos/task.h>
 #include <lwip/sockets.h>
 #include <lwip/tcpip.h>
@@ -432,6 +435,60 @@ static void testReceiveBudget(JsonDocument& config) {
   assert(networkStatus()["receive_frame_disconnects"] == 1);
   assert(networkStatus()["receive_budget_disconnects"] == 1);
   std::cout << "Founder MQTT fragmented receive, per-pass budget, deadline wrap and recovery passed\n";
+}
+
+static bool simulatedOutput = false;
+void digitalWrite(int pin, int value) {
+  assert(pin == founder::OUT12_1);
+  simulatedOutput = value;
+}
+
+static void testStalledCutoff(JsonDocument& config) {
+  assert(founderDigital::begin());
+  uptime = UINT32_MAX - 100;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testDns::deferLookup = true;
+  testTasks::defer = true;
+  founderNetwork::loop();
+  assert(testDns::queries == 1);
+  const auto exercise = [](uint32_t passes, unsigned expectedCutoffs) {
+    assert(founderDigital::pulse(0, 125));
+    for (uint32_t tick = 1; tick <= passes; ++tick) {
+      if (!++uptime) simulatedTimerOffsetUs += (int64_t(1) << 32) * 1000;
+      const auto before = uptime;
+      const auto sends = testSocket::attempts;
+      founderNetwork::loop();
+      assert(uptime == before && testSocket::attempts - sends <= 1);
+      testTimer::fire();
+      assert(simulatedOutput == (tick < 125));
+      assert(founderDigital::on(0) == simulatedOutput);
+    }
+    const auto cutoff = founderDigital::cutoffTiming();
+    assert(cutoff.deadlineCount == expectedCutoffs && cutoff.maxLagUs == 0);
+  };
+  // Let multiple telemetry periods pass without accumulating work.
+  exercise(31000, 1);
+  assert(testDns::queries == 1 && testTasks::starts == 0 && testMqtt::published.empty());
+  testDns::answer(&testDns::resolved);
+  founderNetwork::loop();
+  assert(testTasks::pending);
+  exercise(31000, 2);
+  assert(testTasks::starts == 1 && testMqtt::published.empty());
+  statusBody = "fresh-after-dial";
+  testTasks::runPending();
+  founderNetwork::loop();
+  assert(testMqtt::published.size() == 2 && testMqtt::published.back().payload == statusBody);
+  founderNetwork::loop();
+  testMqtt::exerciseSocket = true;
+  testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+  uptime += 10000;
+  founderNetwork::loop();
+  const auto attempts = testSocket::attempts;
+  exercise(1000, 3);
+  assert(testSocket::attempts == attempts + 999 && !founderNetwork::connected());
+  assert(networkStatus()["transport_write_failures"] == 1);
+  assert(testSocket::sent.empty());
+  std::cout << "Founder MQTT: DNS, worker and snapshot stalls with three simulated timer cutoffs passed\n";
 }
 
 static void testBrokerTcpDial(JsonDocument& config) {
@@ -869,6 +926,10 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+  if (scenario == "stalled-cutoff") {
+    testStalledCutoff(config);
+    return 0;
+  }
   if (scenario == "broker-records") {
     testBrokerRecords(config);
     return 0;

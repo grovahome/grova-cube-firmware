@@ -339,12 +339,12 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run(network_command + ['-std=c++17', '-Wall', '-Wextra',
                    '-DARDUINOJSON_ENABLE_ARDUINO_STRING=1', '-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0',
                    '-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0', '-DARDUINOJSON_ENABLE_PROGMEM=0',
-                   '-Itests/host/include', '-Itests/controller/include', '-Itests/host/wifi_include',
+                   '-Itests/controller/include', '-Itests/host/include', '-Itests/host/wifi_include',
                    '-Isrc', '-Iinclude', '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src',
-                   'tests/controller/network_test.cpp', 'src/controller/network.cpp', 'src/modules/signal_registry.cpp', '-o', str(network_binary)],
+                   'tests/controller/network_test.cpp', 'src/controller/network.cpp', 'src/controller/timed_digital.cpp', 'src/modules/signal_registry.cpp', '-o', str(network_binary)],
                    cwd=root, check=True)
     subprocess.run([str(network_binary)], cwd=root, check=True)
     for scenario in ("corrupt", "unavailable", "dns", "tcp-dial", "receive-budget", "write-budget",
                      "configuration-text", "reconnect-backoff", "broker-records", "tls-config", "external-inputs", "virtual-telemetry", "snapshot-backpressure",
-                     "snapshot-wifi-loss", "snapshot-broker-change"):
+                     "snapshot-wifi-loss", "snapshot-broker-change", "stalled-cutoff"):
         subprocess.run([str(network_binary), scenario], cwd=root, check=True)
