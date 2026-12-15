@@ -1,8 +1,10 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
 from pathlib import Path
-import argparse,gzip,subprocess,sys
+import argparse,gzip,shutil,subprocess,sys
 from profile_contract_cases import profile_cases
-p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path)
+p.add_argument('--save-app-harness', type=Path, help='Keep a new native executable for cross-version tests')
+a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests'))
 from host_build import build_directory
@@ -386,3 +388,9 @@ with build_directory('grova-founder-tests-') as temp:
                      "configuration-text", "reconnect-backoff", "broker-records", "tls-config", "external-inputs", "virtual-telemetry", "snapshot-backpressure",
                      "snapshot-wifi-loss", "snapshot-broker-change", "stalled-cutoff"):
         subprocess.run([str(network_binary), scenario], cwd=root, check=True)
+
+    if a.save_app_harness:
+        a.save_app_harness.parent.mkdir(parents=True, exist_ok=True)
+        with api_binary.open('rb') as source, a.save_app_harness.open('xb') as target:
+            shutil.copyfileobj(source, target)
+        shutil.copymode(api_binary, a.save_app_harness)

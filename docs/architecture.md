@@ -2,6 +2,8 @@
 
 See the [master roadmap](MASTER_ROADMAP.md) for the current audit, safety
 and hardware gaps, feature matrix and implementation sequence.
+The [Founder settings inventory](founder-settings.md) lists the per-store
+formats, migration rules, release checks and recovery sequence.
 
 
 ## Current checkpoint — 16 November 2026

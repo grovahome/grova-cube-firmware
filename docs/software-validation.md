@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder settings upgrade and inventory on .438
+
+The [settings inventory](founder-settings.md) groups 28 current or
+referenced key names in 20 rows across the eight application namespaces.
+The review matched namespace opens in the selected S3 sources, literal
+keys and both formatted fan keys. It also covers the four older OLED
+fallback names. No raw settings or board secrets are part of the test.
+
+On 15 December the full controller suite exported a fresh .438 harness
+from 8089eef. The [offline comparison](founder-settings.md#comparing-two-builds-offline)
+exchanged six fixtures in each direction with the retained .433 harness
+from 13c3db0. Both readers passed released and paused schedules,
+reserved and completed runs, and partial and wrapped event rings. The
+tool rejected identical executable paths. These twelve results cover
+intact configurations. The [fault matrix](#coordinated-restart-recovery-on-founder-438)
+covers recovery under .438. Neither a physical upgrade nor a downgrade
+after a storage fault was performed.
+
 ## Coordinated restart recovery on Founder .438
 
 On 15 December a host comparison used the same released light and pump

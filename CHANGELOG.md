@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. The Founder settings inventory links each store to its
+  migration and recovery policy. The native test runner can keep the
+  application harness for offline comparisons of two firmware revisions.
+
 - CFG-001. Founder .438 revokes a pending schedule release on a mandatory
   storage fault during a normal boot. If both release records are unreadable,
   a separate recovery block requires verified Pause before another release.
