@@ -7,13 +7,13 @@ from zipfile import BadZipFile
 
 from check_ota import RESET_REASONS, failure_evidence, runtime_diagnostics
 from configuration_backup import (
-    DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_verified_backup, validate_climate_inputs,
+    DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_receipt, read_verified_backup, validate_climate_inputs,
     validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
     validate_rtc_enabled,
 )
 from firmware_image import pause_evidence, receipt_chip_revision, verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
-                         OTA_SLOTS, exact_zero_readings, parse_controller_json)
+                         OTA_SLOTS, exact_zero_readings)
 
 
 def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
@@ -150,7 +150,7 @@ if __name__ == "__main__":
         parser.error("--require-slot-change requires --capture-receipt")
     try:
         manifest, *_ = read_verified_backup(args.backup)
-        post = parse_controller_json(args.postflight.read_text(encoding="utf-8-sig"))
+        post = read_receipt(args.postflight)
         image = verify_postflight_image(args.application, post, require_chip_revision=args.require_chip_revision)
         result = verify_update(manifest, post, image, args.board_id, args.expect_slot,
                                expected_reset=args.expect_reset_reason, require_new_boot=args.require_new_boot)

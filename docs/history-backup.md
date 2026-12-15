@@ -433,6 +433,11 @@ With saved files, use the actual board ID and the expected destination slot.
 python tools/verify_soak_update.py before.zip after.json firmware.bin --board-id BOARD_ID --expect-slot ota_1 --capture-receipt before.json --require-slot-change
 ```
 
+Capture and postflight receipts accept up to 16 KiB each, including an
+optional UTF-8 byte order mark. This matches the installed receipt limit
+in the release selector. An oversized capture stops the configuration
+preview before the first controller request.
+
 The optional capture receipt must match the ZIP identity, revisions and
 configuration digests. If either health flag was captured, both `healthy`
 and `settings_ok` must be true. A supplied `analog_setpoints_v` object

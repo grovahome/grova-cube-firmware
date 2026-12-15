@@ -1377,6 +1377,13 @@ class CheckOtaTest(unittest.TestCase):
         def run(changes, *options):
             before.write_text(json.dumps({**original, **changes}), encoding="utf-8-sig")
             return subprocess.run([*command, "--capture-receipt", str(before), *options], text=True, capture_output=True)
+        padded = json.dumps(post).encode("utf-8-sig").ljust(16 * 1024, b" ")
+        after.write_bytes(padded + b" ")
+        oversized = run({}, "--require-slot-change")
+        self.assertNotEqual(oversized.returncode, 0)
+        self.assertEqual(oversized.stdout, "")
+        self.assertIn("16 KiB", oversized.stderr)
+        after.write_bytes(padded)
         ok = run({}, "--require-slot-change")
         self.assertEqual(ok.returncode, 0, ok.stderr)
         result = json.loads(ok.stdout)
@@ -1412,7 +1419,14 @@ class CheckOtaTest(unittest.TestCase):
         original = json.loads(output)
         receipt.write_text(output, encoding="utf-8-sig")
         cmd = [sys.executable, bundles.__file__, str(archive), "--capture-receipt", str(receipt)]
+        padded = receipt.read_bytes().ljust(16 * 1024, b" ")
+        receipt.write_bytes(padded)
         self.assertEqual(json.loads(subprocess.check_output(cmd)), bundles.verify(archive))
+        receipt.write_bytes(padded + b" ")
+        with patch.object(preflight, "get_status") as fetch:
+            with self.assertRaisesRegex(ValueError, "16 KiB"):
+                preflight.preview_configuration(archive, "http://unused.test", capture_receipt=receipt)
+            fetch.assert_not_called()
         receipt.write_text(json.dumps({**original, "cube_id": "grova-core-FFFFFFFFFFFF",
                                        "boot_session_id": "02" * 8, "equipment_revision": 8}))
         with patch.object(preflight, "get_status") as fetch:

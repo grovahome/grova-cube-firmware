@@ -1,5 +1,15 @@
 # Software validation
 
+## Bounded configuration receipts
+
+The configuration preview previously reached a mocked target with an
+oversized capture. Update verification accepted oversized postflight
+evidence. Both readers now stop after at most 16,385 bytes. The focused
+tests accept 16 KiB including a UTF-8 BOM and reject one more byte.
+On rejection the preview makes no request and update verification emits
+no success report. All 77 check_ota and soak_update tests passed using
+synthetic data. No hardware was involved.
+
 ## Consistent storage evidence for OTA
 
 The health check previously accepted settings_ok=true with a false equipment,

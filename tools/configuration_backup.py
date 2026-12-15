@@ -19,6 +19,7 @@ EQUIPMENT = "grova-geraete-regeln.json"
 VIRTUAL = "grova-klimasensoren.json"
 DASHBOARD = "grova-dashboard-layout.json"
 DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
+RECEIPT_MAX_BYTES = 16 * 1024  # Same bound as installed receipts in select_ota_release.
 SCOPE_FIELDS = ("equipment_revision", "virtual_sensors_revision", "dashboard_layout_revision")
 DIGEST_FIELDS = ("equipment_sha256", "virtual_sensors_sha256", "dashboard_layout_sha256")
 IDENTITY_FIELDS = ("cube_id", "boot_session_id", "firmware_version", "firmware_elf_sha256")
@@ -410,8 +411,16 @@ def manifest_from_receipt(receipt):
     return manifest
 
 
+def read_receipt(path):
+    with path.open("rb") as source:
+        raw = source.read(RECEIPT_MAX_BYTES + 1)
+    if len(raw) > RECEIPT_MAX_BYTES:
+        raise ValueError("Controller receipt exceeds 16 KiB")
+    return parse_controller_json(raw.decode("utf-8-sig"))
+
+
 def check_receipt(manifest, path):
-    receipt = parse_controller_json(path.read_text(encoding="utf-8-sig"))
+    receipt = read_receipt(path)
     expected = manifest_from_receipt(receipt)
     if manifest["cube_id"] != expected["cube_id"]:
         raise ValueError("Archive differs from capture receipt at cube_id: the receipt belongs to another Core")
