@@ -175,11 +175,19 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--bound-sensor-' + fault, str(sensor_snapshot), str(revoked_snapshot)],
                        cwd=root, check=True)
         subprocess.run([str(api_binary), '--bound-sensor-revoked', str(revoked_snapshot)], cwd=root, check=True)
-    interrupted, completed = (Path(temp) / name for name in ('interrupted.bin', 'completed.bin'))
-    for args in [('--plan-interrupted-save', interrupted, completed),
-                 ('--plan-interrupted-load', interrupted), ('--plan-completed-load', completed)]:
+    def equipment_restart(*args):
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
-    print('Founder equipment restart: interrupted save held Pause, completed save resumed', flush=True)
+
+    prefix = str(Path(temp) / 'equipment-write-')
+    equipment_restart('--plan-interrupted-save', prefix)
+    for step, revision in enumerate(('1', '1', '2', '2'), start=1):
+        equipment_restart('--plan-cut-load', prefix + str(step), revision)
+    equipment_restart('--plan-completed-load', prefix + '5', '2')
+    for stale, revision in [('old-release', '2'), ('old-config', '1')]:
+        repaired = prefix + stale + '-repaired'
+        equipment_restart('--plan-interrupted-load', prefix + stale, revision, repaired)
+        equipment_restart('--plan-cut-load', repaired, revision)
+    print('Founder equipment restart: four interrupted writes, completed release and both stale records passed', flush=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
     for scenario in ('--plan-configuration-readback', '--plan-baseline-readback', '--plan-baseline-write-failure'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)

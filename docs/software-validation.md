@@ -306,6 +306,29 @@ v1 compatibility fixture and alias and bounded-response cases. All five HTTP
 route documentation tests passed. This closes API-001 for the measured
 three-client read workload. Long-run workload coverage has its own PERF-003 gate.
 
+## Equipment change and release write boundaries
+
+The Founder host fixture starts with a released light and pump, changes the
+light window using `pause_before_save` and explicitly releases revision 2.
+The NVS write hook captures each relevant write. Each row starts a fresh
+process with the stored bytes at that point.
+
+| Last write | Equipment revision | Operation | Rest | Observed startup |
+| --- | --- | --- | --- | --- |
+| Close Rest gate | 1 | Run 1 | 1 | Paused |
+| Revoke operation | 1 | Pause | 1 | Paused |
+| Save equipment | 2 | Pause | 1 | Paused |
+| Save release | 2 | Run 2 | 1 | Paused |
+| Open Rest gate | 2 | Run 2 | 0 | Light and pump active at 08:01 |
+
+With Rest open, replacing just the release or just the equipment with the
+previous valid record produced a resume error and persisted both Pause
+records. Each repaired snapshot started paused in a separate process.
+For every paused case the GPIO counters recorded zero HIGH writes on both
+assigned pins through the 08:01 pump slot. The light ran after explicit
+release. These are simulated storage states. Physical power interruption
+and electrical output timing remain unverified.
+
 ## Interrupted schedule release record on the host
 
 On 9 December the Founder host suite saved a released schedule using the

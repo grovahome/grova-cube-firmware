@@ -92,7 +92,7 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
-- **CFG-001, Founder .389 host regression.** The full controller host suite passed. Two fresh processes loaded equipment revision 2 with a changed light schedule and Rest cleared. With the valid revision 1 release substituted, boot recorded Pause. Neither light nor pump received a simulated HIGH through reinitialization and a due pump slot. The light ran after explicit release. The matching revision 2 control resumed automatically.
+- **CFG-001, Founder .389 host regression.** [Cold starts after each write](software-validation.md#equipment-change-and-release-write-boundaries) held Pause through four intermediate states. Only the completed release resumed. A stale assignment or stale release also held Pause through a second cold start after repair.
   **Hardware acceptance remains open.** The fixture models stale storage. Physical power interruption and output timing were not tested.
 
 - **TEST-004, saved analog status context.** The worksheet can compare two saved local endpoint snapshots with the same identity checks as pump traces. Matching zero reports leave a blank worksheet inconclusive. Five worksheet tests and nine pump trace tests passed with synthetic data. Electrical acceptance remains open.

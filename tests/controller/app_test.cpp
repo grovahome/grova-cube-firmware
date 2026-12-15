@@ -1873,6 +1873,7 @@ int main(int argc, char** argv) {
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
+  const bool pausedCut = !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
   const bool truncatedIntent = !strcmp(mode, "--plan-truncated-intent-load");
@@ -1883,7 +1884,8 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       sensorLoad || interruptedSave || completedSave || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
+       sensorLoad || interruptedSave || pausedCut || completedSave ||
+       changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
@@ -8317,28 +8319,35 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (argc > 1 && !strncmp(argv[1], "--plan-", 7)) {
-    if (interruptedSave || completedSave) {
-      assert(founderEquipment::settingsReady() && statusJson()["equipment_revision"] == 2);
+    if (interruptedSave || pausedCut || completedSave) {
+      assert(argc >= 4 && founderEquipment::settingsReady());
+      assert(statusJson()["equipment_revision"] == std::stoul(argv[3]));
       const auto checkPaused = [] {
-        assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+        const auto status = statusJson();
+        assert(restMode_isEnabled() && status["schedule_resume_pending"] == false &&
+               status["schedule_run_enabled"] == false);
         for (unsigned port : {0U, 1U}) {
           assert(founderOutputs::applied(port) == 0 && highWrites[founder::OUTPUTS[port].pin] == 0);
         }
       };
       founderApp::loop();
-      if (interruptedSave) {
+      if (!completedSave) {
         checkPaused();
-        assert(statusJson()["schedule_resume_error"] == true);
-        assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
-        founderApp::bootSafetyBegin("POWER_ON");
-        founderApp::settingsBegin();
-        founderOutputs::begin();
-        founderEquipment::begin();
-        nowMs = 600000;
-        minuteOfDay = 481;  // Light window and a due pump slot.
-        founderApp::loop();
+        assert(statusJson()["schedule_resume_error"] == interruptedSave);
+        if (interruptedSave) {
+          assert(argc == 5 && testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+          assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{1});
+          saveNvs(argv[4]);  // Verify the persisted repair in another process.
+        }
+      }
+      nowMs = 600000;
+      minuteOfDay = 481;  // Light window and a due pump slot.
+      founderApp::loop();
+      if (completedSave) {
+        assert(founderOutputs::applied(1) == 100);
+      } else {
         checkPaused();
-        assert(founderApp::setRest(false));
+        assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
         founderApp::loop();
       }
       assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
@@ -9049,21 +9058,43 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(founderOutputs::applied(0) == 100 && founderOutputs::applied(1) == 0);
     if (!strcmp(mode, "--plan-interrupted-save")) {
-      assert(argc == 4 && statusJson()["equipment_revision"] == 1);
-      const auto release = testNvs::data.at("founder-app/operation");
+      assert(argc == 3 && statusJson()["equipment_revision"] == 1);
+      const std::string prefix = argv[2];
+      constexpr char Rest[] = "vgrow-rest/enabled";
+      constexpr char Intent[] = "founder-app/operation";
+      constexpr char Equipment[] = "founder-devices/configuration";
+      const auto oldRelease = testNvs::data.at(Intent);
+      const auto oldConfig = testNvs::data.at(Equipment);
       JsonDocument next;
       assert(!deserializeJson(next, config));
       next["equipment"][0]["plan"]["slots"][0]["end_minute"] = 541;
+      next["pause_before_save"] = true;
+      next["expected_revision"] = 1;
+      next["start_plans"] = false;
       String request;
       serializeJson(next, request);
-      assert(founderApp::setRest(true));
-      assert(run(request.c_str()));
-      assert(testNvs::data.at("founder-app/operation") != release);
-      assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{0});
-      saveNvs(argv[3]);
-      // Simulate stale storage for just the release, keeping the new equipment and Rest byte.
-      testNvs::data.at("founder-app/operation") = release;
-      saveNvs(argv[2]);
+
+      // Capture the actual writes, including the interval before the last Rest byte.
+      const char* order[] = {Rest, Intent, Equipment, Intent, Rest};
+      unsigned step = 0;
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key != Rest && key != Intent && key != Equipment) return;
+        assert(step < 5 && key == order[step]);
+        saveNvs((prefix + std::to_string(++step)).c_str());
+      };
+      assert(run(request.c_str()) && step == 3);
+      assert(run(R"({"cmd":"set_rest_mode","enabled":false})") && step == 5);
+      testNvs::afterWrite = {};
+      assert(testNvs::data.at(Rest) == std::vector<uint8_t>{0});
+      const auto newRelease = testNvs::data.at(Intent);
+      assert(newRelease != oldRelease && testNvs::data.at(Equipment) != oldConfig);
+
+      // Independently roll back one valid record while the Rest gate is open.
+      testNvs::data.at(Intent) = oldRelease;
+      saveNvs((prefix + "old-release").c_str());
+      testNvs::data.at(Intent) = newRelease;
+      testNvs::data.at(Equipment) = oldConfig;
+      saveNvs((prefix + "old-config").c_str());
       return 0;
     }
     if (!strcmp(argv[1], "--plan-local")) {
