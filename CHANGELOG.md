@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002 and UI-013. Three simulated web clients now exercise the
+  independent timer during a stalled status response and page delivery.
+
 - AUTO-012. Founder .427 displays the last rule evaluation age and tick.
   Blocked rules no longer display an active winner label.
 

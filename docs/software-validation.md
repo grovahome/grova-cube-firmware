@@ -1,5 +1,25 @@
 # Software validation
 
+## Dashboard downloads during a timed pulse
+
+On 15 December the .427 controller host suite passed the
+`--dashboard-cutoff` case. A stalled identity transfer and a gzip
+transfer occupied both slots. The third client received 503 and
+Retry-After 1 for the page, then stalled during a status reply.
+The fixture delivered timer ticks during the 250 ms send budget.
+The simulated OUT5_1 pin was high before 100 ms and low at 100 ms,
+with one recorded expiry and no further HIGH writes.
+
+The gzip client received its full advertised body. Each tested page
+step attempted one send without advancing the simulated millisecond
+clock. The stalled page expired at five seconds and a fresh status
+reported both slots free, one busy response, one page timeout, one
+completed transfer and one failed status send. The tracked external
+allocation count returned to baseline. The 13 browser suites separately
+covered deferred rendering, reconnects and concurrent page delivery.
+Real S3 heap fragmentation, input parsing time, jitter and pin timing
+under concurrent loads remain bench measurements.
+
 ## Rule evaluation time on Founder 427
 
 The controller host suite passed the multi-rule decisions, manual

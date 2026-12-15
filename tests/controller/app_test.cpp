@@ -3906,6 +3906,61 @@ int main(int argc, char** argv) {
     std::cout << "Pump boot guard holds for ten minutes once and remains released after millis wrap\n";
     return 0;
   }
+  if (!strcmp(mode, "--dashboard-cutoff")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
+    assert(founderApp::setRest(false));
+    nowMs = 600000;
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto reserved = testExternalBlocks;
+    testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+    server.request("/", HTTP_GET);
+    assert(server.code == 200);
+    server.clientSocket = 2;
+    server.requestHeaders["Accept-Encoding"] = "gzip";
+    server.request("/", HTTP_GET);
+    assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "gzip");
+    const auto gzipBytes = std::stoul(server.responseHeaders.at("Content-Length").c_str());
+    server.clientSocket = 3;
+    server.request("/", HTTP_GET);
+    assert(server.code == 503 && server.responseHeaders.at("Retry-After") == "1");
+    assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"two-readers"})"));
+    const auto oneStep = [] {
+      const auto calls = testSocket::attempts;
+      const auto before = nowMs;
+      founderWeb::loop();
+      assert(testSocket::attempts == calls + 1 && nowMs == before);
+    };
+    oneStep();
+    oneStep();
+    // During a third client's blocked status send, the independent timer
+    // still expires. Both page transfers remain queued until the loop returns.
+    testSocket::onThirdSend = [](size_t) {
+      testTimer::fire();
+      assert(gpio[founder::OUT5_1] == (nowMs < 600100 ? HIGH : LOW));
+      errno = EAGAIN;
+      return -1;
+    };
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.client().stopped && nowMs == 600250);
+    testSocket::onThirdSend = nullptr;
+    for (unsigned i = 0; i < 24; ++i) oneStep();
+    const auto split = testSocket::secondSent.find("\r\n\r\n");
+    assert(split != std::string::npos && testSocket::secondSent.size() - split - 4 == gzipBytes);
+    assert(testSocket::sent.empty() && testExternalBlocks == reserved);
+    nowMs = 605000;
+    founderWeb::loop();
+    server.request("/api/v1/status", HTTP_GET);
+    JsonDocument fresh;
+    assert(server.code == 200 && !deserializeJson(fresh, server.body));
+    const auto timing = fresh["dashboard_http_timing"];
+    assert(timing["active"] == 0 && timing["busy"] == 1 && timing["timeouts"] == 1 && timing["completed"] == 1);
+    assert(fresh["status_http_send_failures"] == 1);
+    assert(fresh["timed_digital_cutoff"]["outputs"]["OUT5_1"]["deadline_count"] == 1);
+    assert(gpio[founder::OUT5_1] == LOW && highWrites[founder::OUT5_1] == 1);
+    std::cout << "Two dashboard readers and a stalled status client: cutoff, gzip and recovery passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--control-send-budget")) {
     assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
     assert(founderApp::setRest(false));
