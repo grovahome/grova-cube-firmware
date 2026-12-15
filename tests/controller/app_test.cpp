@@ -3959,6 +3959,10 @@ int main(int argc, char** argv) {
     testSocket::input[2] = get;
     step(2);
     assert(server.code == 200 && testSocket::secondSent.find("HTTP/1.1 200") == 0);
+    JsonDocument overlap;
+    assert(!deserializeJson(overlap, server.body));
+    assert(overlap["http_input"]["active"] == 1 && overlap["http_input"]["max_active"] == 2 &&
+           overlap["http_input"]["complete"] == 1);
     for (unsigned tick = 1; tick <= 120; ++tick) {
       ++nowMs;
       step();
@@ -4025,6 +4029,15 @@ int main(int argc, char** argv) {
     single("GET /api/v1/history?source=SHT4x%40ch3%2F0x44&signal=climate.temperature_c HTTP/1.0\r\n\r\n", 200);
     assert(server.arg("source") == "SHT4x@ch3/0x44");
     assert(testExternalBlocks == initial + (internal ? 0 : 2));
+    const auto local = statusJson();
+    const auto input = local["http_input"];
+    assert(input["slots"] == 2 && input["external_slots"] == (internal ? 0 : 2));
+    assert(input["active"] == 0 && input["max_active"] == 2);
+    assert(input["complete"] == 6 && input["rejected"] == 3 && input["idle"] == 1);
+    assert(input["timeouts"] == 2 && input["disconnected"] == 1 && input["errors"] == 1);
+    assert(input["max_elapsed_ms"] == 5000 && input["max_step_us"] == 0);
+    const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
+    assert(mqtt.length() && !strstr(mqtt.c_str(), "http_input"));
     std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
     return 0;
   }

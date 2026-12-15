@@ -27,6 +27,11 @@
 namespace founderWeb {
 namespace {
 DashboardTiming dashboard;
+InputTiming input;
+void recordReadStep(int64_t started) {
+  const auto elapsed = esp_timer_get_time() - started;
+  if (elapsed > input.maxStepUs) input.maxStepUs = elapsed > UINT32_MAX ? UINT32_MAX : uint32_t(elapsed);
+}
 void increment(uint32_t& value) {
   if (value != UINT32_MAX) ++value;
 }
@@ -43,19 +48,26 @@ class FounderWebServer final : public WebServer {
   using WebServer::WebServer;
 
   void prepareRequests() {
-    for (auto& slot : requests) slot.prepare();
+    input.slots = input.externalSlots = 0;
+    for (auto& slot : requests) {
+      slot.prepare();
+      if (slot.frame) ++input.slots;
+      if (slot.external) ++input.externalSlots;
+    }
   }
 
   // The framework's handleClient() reads to the end of the request in a
   // single call. Instead, accept at most one peer and service one slot per
   // pass. Each slot has an absolute deadline, including the first byte.
   void advanceRequest() {
+    const auto started = esp_timer_get_time();
     for (auto& pending : requests) {
       if (pending.active || !pending.frame) continue;
       pending.client = _server.available();
       if (pending.client.fd() >= 0) {
         pending.active = true;
         pending.started = millis();
+        if (++input.active > input.maxActive) input.maxActive = input.active;
       }
       break;
     }
@@ -63,18 +75,45 @@ class FounderWebServer final : public WebServer {
       auto& pending = requests[nextRequest];
       nextRequest = (nextRequest + 1) % RequestSlots;
       if (!pending.active) continue;
-      int socket = pending.client.fd();
-      if (socket >= 0 && uint32_t(millis()) - pending.started < founderHttp::Request::DeadlineMs) {
+      int status = 0;
+      const int socket = pending.client.fd();
+      const auto elapsed = [&]() { return uint32_t(millis()) - pending.started; };
+      if (socket < 0) {
+        increment(input.errors);
+      } else if (elapsed() >= founderHttp::Request::DeadlineMs) {
+        increment(pending.frame->started() ? input.timeouts : input.idle);
+      } else {
         const int count = lwip_recv(socket, incoming, sizeof(incoming), MSG_DONTWAIT);
-        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
-        if (count > 0) {
-          const int status = pending.frame->feed(incoming, count);
+        if (count < 0) {
+          if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+            recordReadStep(started);
+            return;
+          }
+          increment(input.errors);
+        } else if (!count) {
+          increment(pending.frame->started() ? input.disconnected : input.idle);
+        } else {
+          status = pending.frame->feed(incoming, count);
           memset(incoming, 0, count);
-          if (!status) return;
-          _currentClient = pending.client;
-          dispatch(*pending.frame, status);
-          _currentClient = {};
+          if (elapsed() >= founderHttp::Request::DeadlineMs) {
+            increment(input.timeouts);
+            status = 0;
+          } else if (!status) {
+            recordReadStep(started);
+            return;
+          } else {
+            increment(status == 200 ? input.complete : input.rejected);
+          }
         }
+      }
+      --input.active;
+      const auto lifetime = elapsed();
+      if (lifetime > input.maxElapsedMs) input.maxElapsedMs = lifetime;
+      recordReadStep(started);
+      if (status) {
+        _currentClient = pending.client;
+        dispatch(*pending.frame, status);
+        _currentClient = {};
       }
       // A dashboard transfer may still own a copy of this client.
       pending.client = {};
@@ -83,7 +122,6 @@ class FounderWebServer final : public WebServer {
       return;
     }
   }
-
 
   bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr, size_t binaryLength = 0) {
     boundedSendActive = true;
@@ -317,6 +355,7 @@ class FounderWebServer final : public WebServer {
 };
 
 DashboardTiming dashboardTiming() { return dashboard; }
+InputTiming inputTiming() { return input; }
 
 static FounderWebServer server(80);
 using founderApp::HistoryRoute;

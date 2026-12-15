@@ -422,6 +422,19 @@ def dashboard_timing(row):
     return None
 
 
+HTTP_INPUT_COUNTS = ("complete", "rejected", "idle", "timeouts", "disconnected", "errors")
+HTTP_INPUT_PEAKS = ("active", "max_active", "max_elapsed_ms", "max_step_us")
+HTTP_INPUT_FIELDS = HTTP_INPUT_COUNTS + HTTP_INPUT_PEAKS + ("slots", "external_slots")
+
+
+def http_input_timing(row):
+    timing = uint32_fields(row, HTTP_INPUT_FIELDS)
+    if (len(timing) != len(HTTP_INPUT_FIELDS) or timing["external_slots"] > timing["slots"]
+            or not timing["active"] <= timing["max_active"] <= timing["slots"] <= 2):
+        return None
+    return timing
+
+
 def status_write_failure(row):
     fields = uint32_fields(row, ("requested_bytes", "accepted_bytes"))
     if len(fields) != 2 or fields["accepted_bytes"] >= fields["requested_bytes"]:
@@ -724,6 +737,27 @@ class CountWindow:
             delta = {field: self.last[field] - self.first[field] for field in self.fields}
         return {"first": self.first, "last": self.last, "samples": self.samples,
                 "decreased": self.decreased, "delta": delta}
+
+
+class HttpWindow:
+    def __init__(self, counters, peaks):
+        self.counts = CountWindow(counters)
+        self.peak_fields = peaks
+        self.peaks = {}
+
+    def record(self, timing):
+        if timing is not None:
+            self.counts.record(timing)
+            for key in self.peak_fields:
+                self.peaks[key] = max(self.peaks.get(key, 0), timing[key])
+
+    def summarize(self, same_boot):
+        window = self.counts.summarize()
+        if window:
+            window.update(peaks=self.peaks, same_boot=same_boot)
+            if not same_boot:
+                window["delta"] = None
+        return window
 
 
 class PairedStatusTiming:
@@ -1043,9 +1077,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     control_peaks = {}
     status_counts = CountWindow()
     status_send_failure_counts = CountWindow((STATUS_SEND_FAILURE_FIELD,))
-    dashboard_counts = CountWindow(DASHBOARD_COUNTS)
-    dashboard_peaks = {}
-    dashboard_same_boot = True
+    dashboard = HttpWindow(DASHBOARD_COUNTS, ("active", "max_elapsed_ms", "max_step_us"))
+    http_input = HttpWindow(HTTP_INPUT_COUNTS, HTTP_INPUT_PEAKS)
+    http_same_boot = True
     control_counts = CountWindow(CONTROL_COUNT_FIELDS)
     control_send_counts = CountWindow(("response_count", "send_failure_count"))
     mqtt_publish_peaks = {}
@@ -1403,12 +1437,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             previous_capture = capture
             capture_counts.record(capture)
         untouched = row.get("untouched_http_routes")
-        dashboard_same_boot &= same_controller_boot(first_sample, row)
-        page = dashboard_timing(row.get("dashboard_http_timing"))
-        if page is not None:
-            dashboard_counts.record(page)
-            for key in ("active", "max_elapsed_ms", "max_step_us"):
-                dashboard_peaks[key] = max(dashboard_peaks.get(key, 0), page[key])
+        http_same_boot &= same_controller_boot(first_sample, row)
+        dashboard.record(dashboard_timing(row.get("dashboard_http_timing")))
+        http_input.record(http_input_timing(row.get("http_input")))
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
             update_timing_peaks(status_peaks, status_timing)
@@ -1447,11 +1478,6 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     if route not in windows:
                         windows[route] = CountWindow()
                     windows[route].record(timing)
-    dashboard_window = dashboard_counts.summarize()
-    if dashboard_window:
-        dashboard_window.update(peaks=dashboard_peaks, same_boot=dashboard_same_boot)
-        if not dashboard_same_boot:
-            dashboard_window["delta"] = None
     first_sample = first_sample or {}
     terminal_record = last["type"] if last["type"] in ("finished", "aborted") else None
     errors = counts["error"]
@@ -1681,7 +1707,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "snapshot_http_peaks_since_boot": route_peaks["snapshot"],
         "status_http_counts": status_counts.summarize(),
         "status_http_send_failure_counts": status_send_failure_counts.summarize(),
-        "dashboard_http_window": dashboard_window,
+        "dashboard_http_window": dashboard.summarize(http_same_boot),
+        "http_input_window": http_input.summarize(http_same_boot),
         "control_http_counts": control_counts.summarize(),
         "control_http_send_counts": control_send_counts.summarize(),
         "history_http_counts": {route: window.summarize() for route, window in route_counts["history"].items()},
@@ -2832,6 +2859,7 @@ def main():
                                          *(field for field, _ in MQTT_PUBLISH_METRICS.values()))) or None,
                        mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status),
                        dashboard_http_timing=dashboard_timing(status.get("dashboard_http_timing")),
+                       http_input=http_input_timing(status.get("http_input")),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        status_http_send_failures=status_send_failures.get(STATUS_SEND_FAILURE_FIELD),
                        last_status_write_failure=status_write_failure(status.get("last_status_write_failure")),

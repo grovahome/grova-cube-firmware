@@ -93,6 +93,25 @@ not identify or authenticate an operator. From .426 the same origin checks apply
 authorizing Wi-Fi credential submission, direct commissioning and both
 scan methods. The setup key and AP request header rules still apply.
 
+From .429 local status includes `http_input`. The System view and the
+diagnostic download show receive statistics. These counts exclude
+the content of requests, addresses and credentials.
+
+| Field | Meaning since boot |
+| --- | --- |
+| `slots`, `external_slots` | Prepared receivers and the subset with full PSRAM buffers |
+| `active`, `max_active` | Waiting requests now and at peak, excluding the request currently in its handler |
+| `complete`, `rejected` | Complete frames and framing rejections. A complete frame may still fail route or authorization checks. |
+| `idle` | Connections closed or expired without providing any bytes |
+| `timeouts`, `disconnected`, `errors` | Partial request deadlines, partial requests closed by the peer and socket errors |
+| `max_elapsed_ms` | Longest time from acceptance to an input outcome, including time waiting across passes |
+| `max_step_us` | Longest single receive step including framing, excluding route processing and response writes |
+
+The offline recorder retains validated readings in `http_input_window`.
+Peaks and counter changes are separate. The latter need at least two
+observations, a matching controller boot and counters without decrease
+or saturation. A missing window indicates insufficient instrumentation.
+
 From .384, two operational dashboard GETs can transfer concurrently.
 A third receives 503 with `DASHBOARD_BUSY` and `Retry-After: 1`. Reload
 after a slot becomes available. From .385 local status includes

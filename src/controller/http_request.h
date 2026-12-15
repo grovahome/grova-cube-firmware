@@ -5,6 +5,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include <initializer_list>
 #include <memory>
 #include <new>
 
@@ -31,6 +32,8 @@ class Request {
   Field headers[HeaderCount], args[ArgumentCount];
   unsigned headerCount = 0, argCount = 0;
   size_t length = 0;
+
+  bool started() const { return used != 0; }
 
   void clear() {
     // Do not retain a previous setup key, form or command in a reusable slot.

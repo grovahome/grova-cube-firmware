@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder 429 HTTP receive diagnostics
+
+The .429 simulated receivers reported six complete requests, three
+framing rejections, two partial timeouts, one idle connection, one
+partial disconnect and one socket error. Both memory configurations
+reached two concurrent receivers and returned to zero. The peak
+connection lifetime was 5,000 simulated milliseconds. No simulated
+clock time elapsed in the receive step. Measure actual execution time
+and socket behavior separately on the S3.
+
+The controller suite, 13 browser suites, 173 recorder tests and five
+route checks passed locally. Malformed fields disappeared from the
+System view and download. An extra credential field never entered the
+download. Counter changes require a single boot and usable observations.
+
+The [Linux host build for .428](https://github.com/grovahome/grova-cube-firmware/actions/runs/49607536942/job/152767514891)
+exposed a missing direct initializer-list include. With the include,
+all 437 split points passed again locally. The S3 rebuild used 134,124
+bytes of static RAM. The 1,872,688-byte application reported .429,
+SHA-256 `57a6a4f684c36f87841fbdf489c1587438c9c53b436aab729b6a26ce68f86b6f`.
+
 ## Bounded Founder HTTP input
 
 On 15 December the .428 host suites passed. The parser checked 437

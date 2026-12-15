@@ -2147,6 +2147,13 @@ function renderSystemDiagnostics(){
   row(el('system'),'Abgewiesene MQTT-Empfangspakete',mqttTransport.receive_frame_disconnects);
  }
  if(mqttTransport?.session_count>0)row(el('system'),'Aufgebaute MQTT-Sitzungen seit Start',mqttTransport.session_count);
+ const incoming=httpInputDiagnostics(d.http_input);
+ if(incoming){
+  row(el('system'),'HTTP-Empfang · belegt / gesamt',incoming.active+' / '+incoming.slots+' · davon '+incoming.external_slots+' im PSRAM');
+  row(el('system'),'HTTP-Empfang · vollständig / abgelehnt',incoming.complete+' / '+incoming.rejected);
+  row(el('system'),'HTTP-Empfang · Zeitlimit / Abbruch / Fehler',incoming.timeouts+' / '+incoming.disconnected+' / '+incoming.errors);
+  row(el('system'),'HTTP-Empfang · längster Schritt / längste Empfangsdauer',incoming.max_step_us+' µs / '+incoming.max_elapsed_ms+' ms');
+ }
  if(isUint32(d.status_http_send_failures)){
   row(el('system'),'Unvollständige HTTP-Statussendungen seit Start',d.status_http_send_failures);
  }
@@ -3663,6 +3670,12 @@ const httpDiagnosticRoutes={
  snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout','memory_blocks','sensor_descriptors']
 };
 const statusWriteReasons={no_socket:'Kein Socket',deadline:'Zeitlimit erreicht',zero_write:'Socket nahm keine Daten an',socket_error:'Socketfehler'};
+function httpInputDiagnostics(value){
+ const fields=['slots','external_slots','active','max_active','complete','rejected','idle','timeouts','disconnected','errors','max_elapsed_ms','max_step_us'];
+ if(!fields.every(key=>isUint32(value?.[key]))||value.slots>2||value.external_slots>value.slots||
+    value.active>value.max_active||value.max_active>value.slots)return null;
+ return Object.fromEntries(fields.map(key=>[key,value[key]]));
+}
 function statusWriteFailure(value){
  if(typeof value?.reason!=='string'||!Object.hasOwn(statusWriteReasons,value.reason)||
     !isUint32(value.requested_bytes)||!isUint32(value.accepted_bytes)||value.accepted_bytes>=value.requested_bytes)return null;
@@ -3785,6 +3798,8 @@ function downloadDiagnostics(){
   'missing_virtual_rule_references','unsupported_physical_rule_references'];
  for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
  if(isUint32(state.task_count)&&state.task_count>0)snapshot.task_count=state.task_count;
+ const incoming=httpInputDiagnostics(state.http_input);
+ if(incoming)snapshot.http_input=incoming;
  if(isUint32(state.status_http_send_failures))snapshot.status_http_send_failures=state.status_http_send_failures;
  const writeFailure=statusWriteFailure(state.last_status_write_failure);
  if(writeFailure)snapshot.last_status_write_failure=writeFailure;

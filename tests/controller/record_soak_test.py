@@ -2273,6 +2273,31 @@ class RecordSoakTest(unittest.TestCase):
                         self.assertEqual([row["type"] for row in rows], ["start", "sample", "aborted"])
                         self.assertEqual(rows[-1]["reason"], abort_reason)
 
+    def test_http_input_window_keeps_only_identified_unsaturated_deltas(self):
+        data = dict(active=1, max_active=2, slots=2, external_slots=1, complete=9, rejected=2, idle=1,
+                    timeouts=3, disconnected=4, errors=1, max_elapsed_ms=5002, max_step_us=712)
+        last = dict(data, active=0, complete=12, idle=4, disconnected=5, timeouts=4, max_step_us=901)
+        statuses = [dict(PAUSED_STATUS, uptime_s=100+i, boot_session_id="a"*16, http_input=row)
+                    for i, row in enumerate((dict(data, private="hidden"), dict(data, active=3),
+                                             dict(data, rejected=True), last))]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            self.assertEqual((result, requests), (0, 4))
+            self.assertEqual([r["http_input"] for r in rows if r["type"] == "sample"], [data, None, None, last])
+            window = record_soak.summarize(path)["http_input_window"]
+            self.assertEqual(window["delta"], dict(complete=3, rejected=0, idle=3, timeouts=1, disconnected=1, errors=0))
+            self.assertEqual(window["peaks"], dict(active=1, max_active=2, max_step_us=901, max_elapsed_ms=5002))
+            self.assertEqual(window["samples"], 2)
+        for invalid in (dict(external_slots=3), dict(slots=3), dict(max_active=0), dict(idle=-1), dict(errors=None)):
+            self.assertIsNone(record_soak.http_input_timing(dict(data, **invalid)))
+        first = dict(type="sample", cube_id="test", boot_session_id="a"*16, healthy=True, elapsed_s=0, http_input=data)
+        for change in (dict(boot_session_id="b"*16), dict(cube_id="other"), dict(http_input=dict(last, complete=1)),
+                       dict(http_input=dict(last, errors=record_soak.UINT32_MAX))):
+            report = record_soak.summarize_rows(dict(firmware="test", duration_s=15, interval_s=5),
+                                                [first, dict(first, elapsed_s=5, **change)], interim=True)
+            self.assertIsNone(report["http_input_window"]["delta"])
+
     def test_dashboard_window_keeps_transfer_outcomes_and_separate_peaks(self):
         page = dict(active=2, completed=3, timeouts=1, errors=0, busy=1, max_step_us=37, max_elapsed_ms=51)
         last = dict(page, active=0, completed=5, timeouts=2, errors=1, busy=4, max_elapsed_ms=5000)

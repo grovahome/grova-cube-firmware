@@ -787,6 +787,20 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     timing["busy"] = page.busy;
     timing["max_elapsed_ms"] = page.maxElapsedMs;
     timing["max_step_us"] = page.maxStepUs;
+    const auto in = founderWeb::inputTiming();
+    auto read = j["http_input"].to<JsonObject>();
+    read["slots"] = in.slots;
+    read["external_slots"] = in.externalSlots;
+    read["active"] = in.active;
+    read["max_active"] = in.maxActive;
+    read["complete"] = in.complete;
+    read["rejected"] = in.rejected;
+    read["idle"] = in.idle;
+    read["timeouts"] = in.timeouts;
+    read["disconnected"] = in.disconnected;
+    read["errors"] = in.errors;
+    read["max_elapsed_ms"] = in.maxElapsedMs;
+    read["max_step_us"] = in.maxStepUs;
   }
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());

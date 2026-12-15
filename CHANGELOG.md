@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002 and PERF-003. Founder .429 records HTTP receive outcomes
+  and separate peak step and connection times. The System view,
+  diagnostics download and offline recorder support these fields.
+
 - SEC-002 and PERF-002. Founder .428 reads two HTTP connections in
   turns and expires incomplete requests after five seconds. The API
   documents the request limits and Wi-Fi form requirements.

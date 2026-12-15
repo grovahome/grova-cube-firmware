@@ -397,6 +397,22 @@ const {chromium}=require(args['--playwright']||'playwright');
    const snapshot=await diagnosticSnapshot();
    assert.equal(snapshot.task_count,count===17?17:undefined);
   }
+  const inputTiming={slots:2,external_slots:1,active:1,max_active:2,complete:9,rejected:2,idle:1,timeouts:3,
+   disconnected:4,errors:1,max_elapsed_ms:5002,max_step_us:712};
+  d.http_input={...inputTiming,credential:'private'};
+  await refreshFixture();
+  assert.match(await system.textContent(),/belegt \/ gesamt1 \/ 2 · davon 1 im PSRAM/);
+  assert.match(await system.textContent(),/vollständig \/ abgelehnt9 \/ 2/);
+  assert.match(await system.textContent(),/Zeitlimit \/ Abbruch \/ Fehler3 \/ 4 \/ 1/);
+  assert.match(await system.textContent(),/712 µs \/ 5002 ms/);
+  assert.deepEqual((await diagnosticSnapshot()).http_input,inputTiming);
+  for(const invalid of [{active:3},{max_active:0},{slots:3},{external_slots:3},{idle:-1},{errors:true},{rejected:null}]){
+   d.http_input={...inputTiming,...invalid};
+   await refreshFixture();
+   assert.doesNotMatch(await system.textContent(),/HTTP-Empfang/);
+   assert.equal((await diagnosticSnapshot()).http_input,undefined);
+  }
+  delete d.http_input;
   const httpStatusFailures=/Unvollständige HTTP-Statussendungen seit Start/;
   delete d.status_http_send_failures;
   await refreshFixture();
