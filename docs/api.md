@@ -93,6 +93,14 @@ not identify or authenticate an operator. From .426 the same origin checks apply
 authorizing Wi-Fi credential submission, direct commissioning and both
 scan methods. The setup key and AP request header rules still apply.
 
+From .441 the dashboard and Wi-Fi setup pages send
+`Content-Security-Policy: frame-ancestors 'self'` and
+`X-Frame-Options: SAMEORIGIN`. Use a top-level link from another origin,
+including a home automation dashboard on a different port. A frame
+served by the same origin still works. Both pages suppress the referrer
+and request strict content type handling. These page headers leave API
+clients and the local access policy unchanged.
+
 From .429 local status includes `http_input`. The System view and the
 diagnostic download show receive statistics. These counts exclude
 the content of requests, addresses and credentials.

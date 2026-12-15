@@ -99,12 +99,15 @@ with build_directory('grova-founder-tests-') as temp:
     api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/sensor_redundancy.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/modules/wifi_web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
     identity, compressed = (Path(temp) / name for name in ("dashboard.html", "dashboard.html.gz"))
-    subprocess.run([str(api_binary), '--dashboard-transfer', str(identity), str(compressed)], cwd=root, check=True)
+    headers = Path(temp) / 'dashboard.headers'
+    subprocess.run([str(api_binary), '--dashboard-transfer', str(identity), str(compressed), str(headers)],
+                   cwd=root, check=True)
     if gzip.decompress(compressed.read_bytes()) != identity.read_bytes():
         raise ValueError("The compressed HTTP response differs from the uncompressed dashboard")
     if a.dashboard_gzip:
         a.dashboard_gzip.parent.mkdir(parents=True, exist_ok=True)
         a.dashboard_gzip.write_bytes(compressed.read_bytes())
+        Path(str(a.dashboard_gzip) + '.headers').write_bytes(headers.read_bytes())
     print(f"Dashboard HTTP body: {identity.stat().st_size} bytes identity, {compressed.stat().st_size} bytes gzip", flush=True)
     subprocess.run([str(api_binary), '--mqtt-input-restore'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--ota-hostname'], cwd=root, check=True)

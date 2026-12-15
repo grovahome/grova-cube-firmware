@@ -1374,6 +1374,14 @@ static void checkStatusWriteFailures(WebServer& server) {
   std::cout << "Fan status failure: final delimiter and both status aliases recover\n";
 }
 
+static void checkPageProtection(const WebServer& server) {
+  const auto& headers = server.responseHeaders;
+  assert(headers.at("Content-Security-Policy") == "frame-ancestors 'self'");
+  assert(headers.at("X-Frame-Options") == "SAMEORIGIN");
+  assert(headers.at("X-Content-Type-Options") == "nosniff");
+  assert(headers.at("Referrer-Policy") == "no-referrer");
+}
+
 static void checkWifiHttpInput() {
   founderWeb::begin();
   auto& server = *testWeb::started;
@@ -1416,7 +1424,10 @@ static void checkWifiHttpInput() {
   stationConnected = false;
   server.localAddress = 2;
   transfer(wire("GET /", ap, ""), 200);
-  assert(server.usedSendP && server.responseHeaders.at("X-Content-Type-Options") == "nosniff");
+  assert(server.usedSendP);
+  checkPageProtection(server);
+  transfer(wire("GET /wifi", ap, ""), 200);
+  checkPageProtection(server);
   transfer(wire("GET /api/v1/wifi", ap, ""), 200);
   JsonDocument state;
   assert(!deserializeJson(state, server.body) && state["requires_key"] == false && state["direct_available"] == true);
@@ -1465,6 +1476,49 @@ static std::vector<std::string> operationalPosts(const WebServer& server) {
   }
   assert(posts.size() >= 8);
   return posts;
+}
+
+static void checkConcurrentOrigins(WebServer& server) {
+  const std::string body = R"({"cmd":"set_rest_mode","enabled":false})";
+  const std::string local = "Host: grova.local\r\nOrigin: http://grova.local\r\nSec-Fetch-Site: same-origin\r\n";
+  const std::string frame = "Content-Type: application/json\r\nContent-Length: " +
+                            std::to_string(body.size()) + "\r\n\r\n" + body;
+  const auto saved = testNvs::data;
+  const auto writes = outputDriverWrites;
+  unsigned checked = 0;
+  for (const auto& route : operationalPosts(server)) {
+    const std::string head = "POST " + route + " HTTP/1.1\r\nHost: grova.local\r\n";
+    for (const auto* headers : {"Origin: http://other.local\r\n", "Sec-Fetch-Site: cross-site\r\n",
+                                "Origin: null\r\nSec-Fetch-Site: same-origin\r\n"}) {
+      const auto request = head + headers + frame;
+      for (const auto split : {head.size() + 1, request.size() - 1}) {
+        testSocket::sent.clear();
+        testSocket::secondSent.clear();
+        testSocket::input[1] = request.substr(0, split);
+        testWeb::nextClient = 1;
+        founderWeb::loop();
+        assert(testSocket::input[1].empty() && testSocket::sent.empty());
+        testSocket::input[2] = "GET /api/v1/events HTTP/1.1\r\n" + local + "\r\n";
+        testWeb::nextClient = 2;
+        founderWeb::loop();
+        assert(testSocket::secondSent.find("HTTP/1.1 200") == 0 && testSocket::sent.empty());
+        testSocket::input[1] = request.substr(split);
+        founderWeb::loop();
+        assert(testSocket::sent.find("HTTP/1.1 403") == 0);
+        assert(testSocket::sent.find("REQUEST_ORIGIN") != std::string::npos);
+        assert(!server.indexedArgumentReads && testNvs::data == saved);
+        assert(outputDriverWrites == writes && restMode_isEnabled());
+        ++checked;
+      }
+    }
+  }
+  // A later local command gets its own headers, independent of the last refusal.
+  testSocket::sent.clear();
+  testSocket::input[1] = "POST /api/v1/control HTTP/1.1\r\n" + local + frame;
+  testWeb::nextClient = 1;
+  founderWeb::loop();
+  assert(testSocket::sent.find("HTTP/1.1 200") == 0 && !restMode_isEnabled());
+  std::cout << "Founder browser origins: " << checked << " interleaved POST refusals and local recovery passed\n";
 }
 
 static void checkJsonMediaTypes(WebServer& server) {
@@ -1911,7 +1965,7 @@ static void checkBackupHttpWriteFailures(WebServer& server) {
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   if (!strcmp(mode, "--dashboard-transfer")) {
-    assert(argc == 4);
+    assert(argc == 4 || argc == 5);
     founderWeb::begin();
     auto& server = *testWeb::started;
     std::string page;
@@ -1922,6 +1976,7 @@ int main(int argc, char** argv) {
       server.request("/", HTTP_GET);
       assert(server.code == 200 && testSocket::attempts == 0);
       const auto length = std::stoul(server.responseHeaders.at("Content-Length").c_str());
+      checkPageProtection(server);
       assert(server.responseHeaders.at("Vary") == "Accept-Encoding");
       assert(server.responseHeaders.at("Content-Type") == "text/html; charset=utf-8");
       for (unsigned i = 0; i < 256; ++i) {
@@ -1948,6 +2003,11 @@ int main(int argc, char** argv) {
     }
     const auto gzip = page;
     assert(std::ofstream(argv[3], std::ios::binary).write(page.data(), page.size()));
+    if (argc == 5) {
+      const auto end = testSocket::sent.find("\r\n\r\n");
+      assert(end != std::string::npos);
+      assert(std::ofstream(argv[4], std::ios::binary).write(testSocket::sent.data(), end + 4));
+    }
     testSocket::onSend = [](size_t length) {
       simulatedTimerOffsetUs += 37;
       if (testSocket::attempts % 4 == 1) {
@@ -5692,6 +5752,7 @@ int main(int argc, char** argv) {
     server.setRequestBody(R"({"cmd":"stop_all"})");
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 200 && restMode_isEnabled());
+    checkConcurrentOrigins(server);
     std::cout << "Founder operational POST origin checks and local client compatibility passed\n";
     return 0;
   }

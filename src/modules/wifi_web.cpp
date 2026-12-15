@@ -205,7 +205,11 @@ bool wifiWeb_setupRequest(WebServer& server) {
 void wifiWeb_page(WebServer& server) {
   if (rejectDirectAddress(server)) return;
   server.sendHeader("Cache-Control", "no-store");
+#if defined(GROVA_FOUNDER_APP)
+  founderHttp::protectPage(server);
+#else
   server.sendHeader("X-Content-Type-Options", "nosniff");
+#endif
   server.send_P(200, "text/html; charset=utf-8", PAGE);
 }
 

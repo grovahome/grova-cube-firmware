@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-002. Founder .441 limits dashboard and Wi-Fi setup framing to
+  the same origin. Top-level navigation and local API access still work.
+
 - OTA-001. Founder .440 saves Pause before receiving application data.
   Equipment storage faults and unconfirmed stops abort the transfer.
   The System panel identifies these failures and refused update targets.

@@ -153,6 +153,7 @@ class FounderWebServer final : public WebServer {
   void startDashboard(bool gzip) {
     for (auto& page : pages) {
       if (page.body) continue;
+      founderHttp::protectPage(*this);
       sendHeader("Vary", "Accept-Encoding");
       if (gzip) sendHeader("Content-Encoding", "gzip");
       page.length = gzip ? sizeof(DashboardGzip) - 1 : sizeof(FOUNDER_PAGE) - 1;

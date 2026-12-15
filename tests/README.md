@@ -238,6 +238,9 @@ npm run test:browser -- --blank blank.json --dashboard-gzip dashboard.html.gz
 ```
 
 CI uses this same runner and generates the fixture under `.cache/browser/`.
+The native runner saves the gzip response headers next to the body as
+`dashboard.html.gz.headers`. Regenerate the pair together. The loopback
+transport test uses them for top-level and embedded browser navigation.
 Keep generated fixture files local. See [contributor setup](../CONTRIBUTING.md).
 
 The `controller/check_*_ui.cjs` scripts exercise the embedded HTML with Playwright

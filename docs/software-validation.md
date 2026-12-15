@@ -1,5 +1,36 @@
 # Software validation
 
+## Founder .441 browser and request isolation
+
+On 15 December 2026, each of the eight operational POST routes
+received three disallowed combinations of Origin and Fetch Metadata.
+Each request paused once inside a header or just before the last body
+byte. A second client completed a same-origin events request in between.
+All 48 resumed requests returned 403 with `REQUEST_ORIGIN`. No handler
+read the body argument, changed the saved settings or drove an output.
+A subsequent local control request succeeded.
+
+The native route supplied the actual response headers and gzip body
+to the loopback browser test. Two independent Edge contexts each loaded
+107,510 encoded bytes, decoded 389,407 bytes and read status. A local
+frame on the controller origin also loaded and polled. Edge reported
+a framing policy refusal on a different port before a status poll.
+The native tests checked the same policy for uncompressed responses
+and the setup pages at both `/` and `/wifi`. All 13 browser suites
+and the native controller suite passed. The verified S3
+application measured 1,877,776 bytes with SHA-256
+`355a0868e0d896eafb8478b51ed30cb1492f54fd242a56429a35d505eb3bfdf4`.
+
+Together with the [two-client receiver](#bounded-founder-http-input),
+[commissioning](#commissioning-through-the-founder-http-receiver) and
+[timed output checks](#founder-431-overload-tests), this covers the
+software acceptance for SEC-002 under the current
+[local access decision](architecture.md#founder-local-access-decision).
+There is no operator session to expire. Individual authorization remains
+open under SEC-001. Verify on the S3 with simultaneous station clients,
+a phone on the setup AP, the direct interface and a measured cutoff.
+No external gateway or live network was qualified.
+
 ## OTA start on Founder .440
 
 Before .440 the transfer callback entered Pause in RAM. A later reset

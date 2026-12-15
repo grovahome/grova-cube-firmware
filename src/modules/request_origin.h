@@ -4,6 +4,15 @@
 #include <strings.h>
 
 namespace founderHttp {
+// Browser requests made by an embedded controller page carry its own
+// origin. Keep the page out of frames controlled by unrelated sites.
+inline void protectPage(WebServer& server) {
+  server.sendHeader("Content-Security-Policy", "frame-ancestors 'self'");
+  server.sendHeader("X-Frame-Options", "SAMEORIGIN");
+  server.sendHeader("X-Content-Type-Options", "nosniff");
+  server.sendHeader("Referrer-Policy", "no-referrer");
+}
+
 inline size_t httpAuthorityLength(const char* authority, size_t length) {
   if (length >= 3 && memcmp(authority + length - 3, ":80", 3) == 0) return length - 3;
   return length;
