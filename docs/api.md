@@ -1414,7 +1414,10 @@ storage. A missing factory record must be saved successfully before release.
 To reset a failed channel to its defaults, send the local `repair_fan_policy`
 command with numeric `fan` (1 or 2) and the current `boot_session_id` in
 Pause, after stopping any output test. It saves Pause before repairing the
-selected channel. Review its defaults before explicitly releasing operation.
+selected channel. From Founder .413, failure of either Pause write still
+allows the other to revoke automatic release. The command reports the
+failure and leaves the fan policy unchanged. Review the defaults after
+successful repair before explicitly releasing operation.
 
 The System view lists failed checks. The central settings warning names
 the failed checks when available and opens the System diagnostics.

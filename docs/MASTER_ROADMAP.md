@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .413.** [Fan policy repair during pending release](software-validation.md#fan-policy-repair-during-pending-release-on-founder-413) writes both Pause records even when the first one fails. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001.** [Six interrupted backup restores](software-validation.md#interrupted-equipment-and-sensor-restores) held a sensor-driven fan off through a fresh process until explicit release. Physical acceptance remains open.
 
 - **CFG-001, Founder .412.** [Named sensor edits during Pause repair](software-validation.md#named-sensor-edits-during-pause-repair-on-founder-412) keeps drafts while blocking writes when Pause needs repair. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

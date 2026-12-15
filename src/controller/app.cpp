@@ -1423,9 +1423,13 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     if (!j["fan"].is<unsigned>() || fan < 1 || fan > FAN_CHANNEL_COUNT || bootField.isUnbound() ||
         !restMode_isEnabled() || founderOutputTest::running() || fanPolicy_channelReady(fan))
       return result(response, false, "Check Pause, boot and affected fan", "FAN_POLICY_REPAIR");
-    // Revoke any saved schedule release before making storage healthy again.
+    // setRest also persists fan modes, which requires a healthy channel.
+    // Revoke both release records independently before repairing that channel.
     intentActive = resumePlans = false;
-    if (!restMode_setEnabled(true, true) || !saveOperationIntent(true) || !fanPolicy_reset(fan))
+    const bool restSaved = restMode_setEnabled(true, true);
+    const bool intentSaved = saveOperationIntent(true);
+    pauseSaveFailed = !restSaved || !intentSaved;
+    if (pauseSaveFailed || !fanPolicy_reset(fan))
       return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
     fan_applyPolicyConfig(fan);
     return result(response, true, "Fan policy reset in Pause");

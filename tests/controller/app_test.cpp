@@ -1964,6 +1964,8 @@ int main(int argc, char** argv) {
   const bool blockedRest = brownoutRead || watchdogStorage || pendingOtaRead;
   const bool pendingSettings = !strcmp(mode, "--plan-paused-settings");
   const bool pendingInputs = !strcmp(mode, "--plan-mqtt-input-restore");
+  const bool fanRepair = !strcmp(mode, "--plan-fan-repair");
+  if (fanRepair) policyHealthy[1] = false;
   const bool setupPause = !strcmp(mode, "--plan-setup-pause");
   const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
   const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
@@ -1978,8 +1980,8 @@ int main(int argc, char** argv) {
   const bool repairConfig = unreadableGate || missingConfig || repairWriteFault ||
                             !strcmp(mode, "--plan-repair-config");
   const bool movedPump = !strcmp(mode, "--plan-remapped-load");
-  const bool baselineCut = !strcmp(mode, "--plan-baseline-cut-load");
-  const bool pausedCut = baselineCut || !strcmp(mode, "--plan-cut-load");
+  const bool activeCut = !strcmp(mode, "--plan-active-cut-load");
+  const bool pausedCut = activeCut || !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
   const bool baselineLoad = !strcmp(mode, "--plan-baseline-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
@@ -1993,7 +1995,7 @@ int main(int argc, char** argv) {
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
-       movedPump || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       movedPump || budgetRepair || fanRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        baselineLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -8887,7 +8889,7 @@ int main(int argc, char** argv) {
       assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
       return 0;
     }
-    if (budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave) {
+    if (budgetRepair || fanRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave) {
       assert(argc >= 4 && founderEquipment::settingsReady());
       assert(statusJson()["equipment_revision"] == std::stoul(argv[3]));
       const auto checkPaused = [] {
@@ -8914,6 +8916,21 @@ int main(int argc, char** argv) {
         founderApp::loop();
         checkPaused();
         saveNvs(argv[4]);
+        return 0;
+      }
+      if (fanRepair) {
+        assert(argc == 6);
+        founderApp::loop();
+        assert(restMode_isEnabled() && statusJson()["schedule_resume_blocker"] == "STORAGE");
+        const std::string repair = std::string(R"({"cmd":"repair_fan_policy","fan":2,"boot_session_id":")") +
+            founderApp::bootSession() + R"("})";
+        const bool fault = strcmp(argv[4], "intact") != 0;
+        if (fault) testNvs::failKey = !strcmp(argv[4], "rest") ? "vgrow-rest/enabled" : "founder-app/operation";
+        failFanSave = true;  // Normal mode persistence requires a healthy channel.
+        assert(run(repair.c_str()) == !fault && policyHealthy[1] == !fault);
+        assert(statusJson()["pause_save_failed"] == fault);
+        checkPaused();
+        saveNvs(argv[5]);
         return 0;
       }
       if (setupPause) {
@@ -8955,12 +8972,13 @@ int main(int argc, char** argv) {
         saveNvs(argv[4]);
         return 0;
       }
-      if (baselineCut) {
+      if (activeCut) {
         nowMs = 600000;
         minuteOfDay = 481;
       }
       founderApp::loop();
       if (!completedSave) {
+        assert(!highWrites[founder::OUTPUTS[1].pin]);
         checkPaused();
         assert(statusJson()["schedule_resume_error"] == interruptedSave);
         if (interruptedSave) {

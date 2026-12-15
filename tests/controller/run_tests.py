@@ -214,7 +214,7 @@ with build_directory('grova-founder-tests-') as temp:
     for failed_write in ('rest', 'operation'):
         cut = prefix + 'baseline-cut-' + failed_write
         equipment_restart('--plan-baseline-cut', cut, failed_write)
-        equipment_restart('--plan-baseline-cut-load', cut, '1')
+        equipment_restart('--plan-active-cut-load', cut, '1')
     equipment_restart('--plan-baseline-save', prefix + 'baseline')
     for baseline in ('intact', 'zero', 'bad-day'):
         repaired = prefix + 'baseline-' + baseline
@@ -224,6 +224,10 @@ with build_directory('grova-founder-tests-') as temp:
     equipment_restart('--plan-lost-save-ack', prefix + 'no-ack')
     equipment_restart('--plan-cut-load', prefix + 'no-ack', '2')
     equipment_restart('--plan-interrupted-save', prefix)
+    for write in ('rest', 'operation', 'intact'):
+        repaired = prefix + 'fan-repair-' + write
+        equipment_restart('--plan-fan-repair', prefix + 'initial', '1', write, repaired)
+        equipment_restart('--plan-active-cut-load', repaired, '1')
     for fault in ('brownout-read', 'watchdog-storage', 'ota-rest-read'):
         equipment_restart('--plan-' + fault, prefix + 'initial', prefix + fault)
         equipment_restart('--plan-cut-load', prefix + fault, '1')

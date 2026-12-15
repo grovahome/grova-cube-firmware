@@ -1,5 +1,22 @@
 # Software validation
 
+## Fan policy repair during pending release on Founder 413
+
+With a pending Run and temporarily unreadable FAN2 settings, .412
+skipped intent revocation after a failed Rest write. A fresh process
+with readable fan settings issued a pump HIGH in the 08:01 slot.
+The targeted restart now fails each Pause write separately and checks
+a successful repair. The failed writes leave the policy unchanged
+and report pause_save_failed. In all three cases light and pump stay
+off through reboot until explicit release.
+
+The repair writes both Pause records without trying to persist ordinary
+fan modes through a failed channel. The controller suite passed.
+
+Local S3 image and verified package (1,864,640 application bytes,
+SHA-256 `6d13c97846a03cfac6b9a350c0cb84a672352f54553fc70eeba0af161f45b0cf`).
+Hardware interruption and output timing remain untested.
+
 ## Interrupted equipment and sensor restores
 
 Starting from a running fan bound to a named sensor, the host restored
