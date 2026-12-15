@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from firmware_image import read_ota_image, verify_ota_image_data
 from manifest_signature import OTA_SIGNATURE_NAMESPACE, read_signature, verify_signature_bytes
 from package_firmware import TARGET
-from select_ota_release import CHANNELS, RELEASE_FILENAME, release_version
+from select_ota_release import CHANNELS, RELEASE_FILENAME, check_channel_artifacts, release_version
 
 
 def create_catalog(output, applications, *, bundle=False, signature=None, publisher_key=None):
@@ -41,6 +41,7 @@ def create_catalog(output, applications, *, bundle=False, signature=None, publis
         if bundle:
             images[filename] = data
 
+    check_channel_artifacts(channels)
     manifest = {"format": "grova-founder-ota-catalog", "version": 1, "target": TARGET, "channels": channels}
     # A new catalog never replaces a prior catalog or invalidates its signature.
     payload = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")

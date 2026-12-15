@@ -52,6 +52,13 @@ def installed_from_receipt(path, board_id):
     return observation
 
 
+def check_channel_artifacts(entries):
+    # Legacy applications have no embedded version to disambiguate channels.
+    if (len({entry["file"].lower() for entry in entries.values()}) != len(entries) or
+            len({entry["sha256"] for entry in entries.values()}) != len(entries)):
+        raise ValueError("Release channels require distinct filenames and application digests")
+
+
 def select_entry(raw, channel, installed, allow_switch):
     manifest = parse_manifest(raw)
     if (not isinstance(manifest, dict) or set(manifest) != {"format", "version", "target", "channels"} or
@@ -73,6 +80,7 @@ def select_entry(raw, channel, installed, allow_switch):
                 not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
             raise ValueError(f"Invalid {name} artifact filename or SHA-256")
         versions[name] = version_key
+    check_channel_artifacts(entries)
     if channel not in entries:
         raise ValueError(f"No {channel} release in the manifest")
 

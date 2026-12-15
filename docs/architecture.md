@@ -164,6 +164,9 @@ Inspect the selected artifact with
 Stable is the default. Specify `--channel beta` for beta and
 `--allow-channel-switch` when changing an installed channel.
 The selector verifies artifact bytes and refuses same-channel downgrades.
+The catalog builder and selector require distinct application SHA-256
+digests and filenames for stable and beta. Filename comparison ignores
+case so a catalog works on case-insensitive filesystems.
 From Founder `.236`, the verifier extracts the version embedded in the
 image and the selector compares it with the release label. Use
 `--require-embedded-version` to require this evidence from every selected

@@ -1196,6 +1196,22 @@ existing valid legacy-record and unchanged-release restart cases also passed.
 The shared host runner passed 25 lifecycle and 17 Wi-Fi scenarios.
 CFG-001 still needs physical interruption during persistence and upgrade.
 
+## Distinct OTA channel artifacts
+
+On 15 December 2026 the offline package suite passed 62 of 63 tests
+(`python tests/controller/package_firmware_test.py -v`). Windows denied
+symlink creation and that test skipped. The original selector accepted a
+stable entry when the beta entry claimed the same digest. A legacy image
+can lack an embedded version, so the selector now rejects ambiguous
+catalogs before selecting either channel.
+
+For both requested channels, a loose catalog failed with an identical
+filename, a case-only filename difference or a shared application digest,
+even with switching allowed. A ZIP containing the same versioned stable
+image under both channel names also failed default selection. Existing
+separate-channel, opt-in, downgrade and receipt checks passed. These
+local tests establish neither publisher identity nor device enforcement.
+
 ## Founder OTA channel bundle
 
 On 9 December the local publisher packaged the existing .327 Founder application

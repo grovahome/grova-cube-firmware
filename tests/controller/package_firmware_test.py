@@ -749,11 +749,11 @@ class OtaReleaseManifestTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name)
         self.manifest_path = directory / "releases.json"
-        image = application_image(9)
-        digest = hashlib.sha256(image).hexdigest()
         channels = {}
         for channel, version in (("stable", "v1.2.0"), ("beta", "founder-dev.20261205.230")):
             filename = f"{channel}.bin"
+            image = application_image(9, channel.encode())
+            digest = hashlib.sha256(image).hexdigest()
             (directory / filename).write_bytes(image)
             channels[channel] = {"version": version, "file": filename, "sha256": digest}
         self.manifest = {"format": "grova-founder-ota-catalog", "version": 1,
@@ -762,6 +762,29 @@ class OtaReleaseManifestTest(unittest.TestCase):
     def verify(self, *args, **kwargs):
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
         return verify_release_manifest(self.manifest_path, *args, **kwargs)
+
+    def test_rejects_ambiguous_channel_artifacts(self):
+        entries = self.manifest["channels"]
+        beta = entries["beta"]
+        for field, value in (("file", "stable.bin"), ("file", "STABLE.bin"),
+                             ("sha256", entries["stable"]["sha256"])):
+            entries["beta"] = {**beta, field: value}
+            for channel in ("stable", "beta"):
+                with self.subTest(field=field, value=value, channel=channel):
+                    with self.assertRaisesRegex(ValueError, "distinct"):
+                        self.verify(channel, installed="v1.1.0", allow_switch=True)
+
+    def test_bundle_rejects_one_application_listed_in_both_channels(self):
+        bundle = self.manifest_path.with_suffix(".zip")
+        stable = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.2.0\x00")
+        for entry in self.manifest["channels"].values():
+            entry["sha256"] = hashlib.sha256(stable).hexdigest()
+        with ZipFile(bundle, "w") as archive:
+            archive.writestr("releases.json", json.dumps(self.manifest))
+            archive.writestr("stable.bin", stable)
+            archive.writestr("beta.bin", stable)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            verify_release_bundle(bundle)
 
     def test_stable_default_and_explicit_beta(self):
         self.assertEqual(self.verify()["version"], "v1.2.0")
