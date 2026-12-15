@@ -79,6 +79,16 @@ class WorksheetTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["status_context"]["uptime_s"], [10, 120])
             self.assertEqual(report["worksheet_verdict"], "INCONCLUSIVE")
+            flags = dict(schedule_run_enabled=False, schedule_resume_pending=False, pause_save_failed=False)
+            for path, snapshot in zip(paths, (before, after)):
+                path.write_text(json.dumps({**snapshot, **flags}), encoding="utf-8")
+                self.assertTrue(status_context(paths)["paused_zero_endpoints"])
+                for field in flags:
+                    for value in (True, 0):
+                        path.write_text(json.dumps({**snapshot, **flags, field: value}), encoding="utf-8")
+                        with self.subTest(path=path.name, field=field, value=value), self.assertRaises(ValueError):
+                            status_context(paths)
+                path.write_text(json.dumps(snapshot), encoding="utf-8")
             for change in (dict(cube_id="another"), dict(boot_session_id="cd" * 8),
                            dict(firmware_elf_sha256="34" * 32), dict(equipment_revision=1),
                            dict(firmware_ota={"running_slot": "ota_1"}), dict(uptime_s=10),

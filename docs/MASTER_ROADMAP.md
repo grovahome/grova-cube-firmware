@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-004.** [Analog endpoint checks](software-validation.md#analog-worksheet-pause-consistency) reject conflicting release flags in either snapshot. All five offline worksheet tests passed. Physical measurements remain open.
+
 - **CFG-001, Founder .395.** [Setup persistence](software-validation.md#wi-fi-setup-storage-on-founder-395) preserves a temporarily unreadable key and verifies the selected network or direct mode. Host tests and offline S3 packaging passed. Physical AP handover and power interruption remain open.
 
 - **CFG-001, Founder .394.** [Fan policy readback](software-validation.md#fan-policy-readback-on-founder-394) now blocks a false repair success. The targeted fixture, controller suite and offline S3 package passed. Hardware interruption tests remain open.

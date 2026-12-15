@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from bench_identity import paired_identity
+from firmware_image import pause_evidence
 from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, STATUS_MAX_BODY, exact_zero_readings,
                          parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
 
@@ -85,6 +86,7 @@ def status_context(paths):
     if identity["uptime_s"][0] == identity["uptime_s"][1]:
         raise ValueError("Expected increasing uptime across the worksheet")
     for status in snapshots:
+        pause_evidence(status)
         rest = status.get("rest_mode")
         if (not isinstance(rest, dict) or rest.get("enabled") is not True or
                 not reports_all_outputs_off(status) or

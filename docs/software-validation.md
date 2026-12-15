@@ -1,5 +1,14 @@
 # Software validation
 
+## Analog worksheet Pause consistency
+
+All twelve conflicting synthetic cases previously passed the endpoint
+check. With zero duties and setpoints, either snapshot now rejects
+an active or pending release or a failed Pause save, including numeric
+zero in place of a boolean. Explicit false and omitted legacy fields
+still work. The blank worksheet remains inconclusive. These tests do
+not establish voltage or behavior between the two snapshots.
+
 ## Wi-Fi setup storage on Founder 395
 
 The old host paths attempted to rewrite an unreadable setup key and
