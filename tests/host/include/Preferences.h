@@ -13,6 +13,7 @@ inline std::string failKey;
 // Model a failed commit acknowledgement with bytes already visible on reboot.
 inline std::string failCommitKey;
 inline std::string failReadKey;
+inline std::string failLengthKey;
 inline std::string missKeyOnce;
 }
 class Preferences {
@@ -32,9 +33,12 @@ public:
     }
     return testNvs::data.count(key(k)) != 0;
   }
-  size_t getBytesLength(const char* k) { return isKey(k) ? testNvs::data[key(k)].size() : 0; }
+  size_t getBytesLength(const char* k) {
+    return testNvs::failLengthKey != key(k) && isKey(k) ? testNvs::data[key(k)].size() : 0;
+  }
   size_t getBytes(const char* k, void* output, size_t size) {
-    if (testNvs::failReadKey == key(k) || !isKey(k) || getBytesLength(k) > size) return 0;
+    const size_t length = getBytesLength(k);
+    if (testNvs::failReadKey == key(k) || !length || length > size) return 0;
     const auto& bytes = testNvs::data[key(k)];
     memcpy(output, bytes.data(), bytes.size()); return bytes.size();
   }

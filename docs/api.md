@@ -921,6 +921,11 @@ A new schedule release is blocked until repair or a valid reload. Review
 before saving again. An explicit paused reset in this state writes an empty
 registry and advances the revision even when the current list is empty.
 A write may have reached storage despite an unsuccessful readback.
+From Founder .424 this also applies to failed write acknowledgements
+when the requested bytes are visible, the matching-size record cannot
+be read or an existing record has no readable length. For equipment and
+virtual sensor restores, keep operation paused and review the current
+records before releasing. A clean reload can reveal the new revision.
 
 An optional `margin` object on `save_virtual_sensor` adds the first typed
 dependency. Use a physical temperature measurement and the dew point from

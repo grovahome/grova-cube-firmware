@@ -2322,7 +2322,9 @@ int main(int argc, char** argv) {
     }
     const auto snapshot = statusJson();
     const auto registry = snapshot["virtual_sensors"];
-    const bool landed = (restoreBoot || restoreCut) && !strcmp(argv[4], "readback");
+    const std::string fault = restoreBoot || restoreCut ? argv[4] : "";
+    const bool commitFault = fault == "commit" || fault == "commit-read" || fault == "commit-length";
+    const bool landed = commitFault || fault == "readback";
     const bool restoredVirtual = restoreBoot && landed && !strcmp(argv[3], "virtual");
     assert(registry["settings_ok"] == true && registry["revision"] == (restoredVirtual ? 2 : 1));
     assert(registry["items"][0]["temperature_source"] ==
@@ -2357,13 +2359,16 @@ int main(int argc, char** argv) {
         assert(restMode_isEnabled() && manualFans[0] == 0);
         assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{1});
         assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
-        testNvs::failReadKey = target;
+        if (commitFault) testNvs::failCommitKey = target;
+        if (fault == "commit-length") testNvs::failLengthKey = target;
+        if (!commitFault || fault == "commit-read") testNvs::failReadKey = target;
       };
       assert(!run(body.c_str()));
       testNvs::afterWrite = {};
       assert(restMode_isEnabled() && positiveFanWrites == positives);
       assert((testNvs::data.at(target) != before) == landed);
-      assert(landed ? testNvs::failReadKey == target : testNvs::failReadKey.empty());
+      if (commitFault) assert(testNvs::failCommitKey == target);
+      else assert(landed ? testNvs::failReadKey == target : testNvs::failReadKey.empty());
       saveNvs(argv[5]);  // No further command before the restart snapshot.
       if (landed) assert(!founderApp::setRest(false));
       return 0;

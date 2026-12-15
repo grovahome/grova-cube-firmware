@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .424 rejects release from stale equipment or sensor
+  settings after an unconfirmed restore leaves new bytes in storage.
+
 - CFG-001. Founder .423 revokes Run when writing the final Rest release
   reports failure even if the release byte is already visible.
 

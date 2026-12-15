@@ -21,15 +21,22 @@ enum class StorageWrite { NotSaved, Unverified, Confirmed };
 inline StorageWrite writeVerified(Preferences& storage, const char* key, const void* bytes, size_t size,
                                   bool sensitive = false) {
   std::unique_ptr<uint8_t[]> saved(new (std::nothrow) uint8_t[size]);
-  if (!saved || storage.putBytes(key, bytes, size) != size) return StorageWrite::NotSaved;
-  const bool valid = storage.getBytesLength(key) == size &&
-                     storage.getBytes(key, saved.get(), size) == size &&
-                     memcmp(saved.get(), bytes, size) == 0;
+  if (!saved) return StorageWrite::NotSaved;
+  const bool acknowledged = storage.putBytes(key, bytes, size) == size;
+  const size_t length = storage.getBytesLength(key);
+  const bool sameSize = length == size;
+  const bool readable = sameSize && storage.getBytes(key, saved.get(), size) == size;
+  const bool matches = readable && memcmp(saved.get(), bytes, size) == 0;
   if (sensitive) {
     volatile uint8_t* buffer = saved.get();
     for (size_t i = 0; i < size; ++i) buffer[i] = 0;
   }
-  return valid ? StorageWrite::Confirmed : StorageWrite::Unverified;
+  // A commit error can leave the requested bytes visible. Do not authorize
+  // the old RAM configuration or claim the new one was durably saved.
+  if (acknowledged) return matches ? StorageWrite::Confirmed : StorageWrite::Unverified;
+  if (!length && probeKey(storage, key) != KeyState::Missing) return StorageWrite::Unverified;
+  if (!sameSize || (readable && !matches)) return StorageWrite::NotSaved;
+  return StorageWrite::Unverified;
 }
 
 // Only for small fixed-size records. A rejected write leaves the old

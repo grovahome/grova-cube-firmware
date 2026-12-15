@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .424.** [Unconfirmed backup writes](software-validation.md#unconfirmed-backup-writes-on-founder-424) blocks release of a stale in-memory assignment after an uncertain restore. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .423.** [Unconfirmed final release](software-validation.md#unconfirmed-final-release-on-founder-423) checks the saved Rest byte after a failed release write and revokes Run if Pause cannot be confirmed. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .422.** [Two missed release lookups](software-validation.md#two-missed-release-lookups-on-founder-422) keeps both gates closed to automatic restart after a missed lookup of each record. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

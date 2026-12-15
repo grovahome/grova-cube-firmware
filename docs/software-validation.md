@@ -1,5 +1,24 @@
 # Software validation
 
+## Unconfirmed backup writes on Founder 424
+
+On .423 a failed commit acknowledgement with visible new bytes left
+the old assignment eligible for release. The same issue was reproduced
+for equipment and virtual sensors. Founder .424 also handles an unreadable
+payload of the requested size or unknown length on an existing key.
+
+The restore fixture now exercises six faults per scope. The three new
+faults leave revision two in simulated storage and block immediate Run.
+Fresh processes observe the new revision and no positive fan demand
+until explicit release. All twelve scenarios, the full controller suite,
+25 lifecycle tests, 23 Wi-Fi cases and Wi-Fi HTTP tests passed.
+The host models visible bytes after a commit error. It does not establish
+actual flash durability.
+
+Local S3 image and verified package (1,865,088 application bytes,
+SHA-256 `aefe60fce6baa87e926c5af9f3e6142a69cf066293cf230b2d20cae423bb7553`).
+Hardware interruption and output timing remain untested.
+
 ## Unconfirmed final release on Founder 423
 
 The host Preferences fixture can now return failure after making a
