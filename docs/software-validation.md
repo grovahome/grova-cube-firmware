@@ -1,5 +1,18 @@
 # Software validation
 
+## Interrupted equipment and sensor restores
+
+Starting from a running fan bound to a named sensor, the host restored
+equipment and virtual sensor exports separately. Rejecting either Pause
+write kept the target unchanged at revision 1. Failing readback after
+the target write left revision 2 on disk. Both Pause records preceded
+each target write and the command reported failure.
+
+All six snapshots booted with zero positive fan commands. Explicit
+release restored demand above 60 percent. The focused scenarios and
+controller suite passed on .412 without another firmware change.
+Physical flash and fan behavior remain untested.
+
 ## Named sensor edits during Pause repair on Founder 412
 
 The browser previously offered the save button during a failed Pause even

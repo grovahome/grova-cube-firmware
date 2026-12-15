@@ -1939,7 +1939,9 @@ int main(int argc, char** argv) {
   const bool revokedBoot = !strcmp(mode, "--bound-sensor-revoked");
   const bool sensorChanged = revocationFault || !strcmp(mode, "--bound-sensor-changed");
   const bool sensorLegacy = !strcmp(mode, "--bound-sensor-legacy");
-  const bool sensorLoad = registryRepair || revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
+  const bool restoreCut = !strcmp(mode, "--bound-sensor-restore");
+  const bool restoreBoot = !strcmp(mode, "--bound-sensor-restored");
+  const bool sensorLoad = restoreCut || restoreBoot || registryRepair || revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
@@ -2280,9 +2282,52 @@ int main(int argc, char** argv) {
     }
     const auto snapshot = statusJson();
     const auto registry = snapshot["virtual_sensors"];
-    assert(registry["settings_ok"] == true && registry["revision"] == 1);
+    const bool landed = (restoreBoot || restoreCut) && !strcmp(argv[4], "readback");
+    const bool restoredVirtual = restoreBoot && landed && !strcmp(argv[3], "virtual");
+    assert(registry["settings_ok"] == true && registry["revision"] == (restoredVirtual ? 2 : 1));
     assert(registry["items"][0]["temperature_source"] ==
            (sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44"));
+    if (restoreCut || restoreBoot) {
+      const bool equipment = !strcmp(argv[3], "equipment");
+      assert(equipment || !strcmp(argv[3], "virtual"));
+      founderApp::loop();
+      if (restoreBoot) {
+        assert(founderEquipment::settingsReady() && founderEquipment::localRevision() == (equipment && landed ? 2 : 1));
+        assert(restMode_isEnabled() && !positiveFanWrites && !statusJson()["schedule_resume_pending"].as<bool>());
+        assert(founderApp::setRest(false));
+        founderApp::loop();
+        assert(manualFans[0] > 60);
+        return 0;
+      }
+      assert(argc == 6 && manualFans[0] > 60);
+      String backup, body;
+      assert(equipment ? founderEquipment::backup(backup) : founderVirtualSensors::backup(backup));
+      JsonDocument file, request;
+      assert(!deserializeJson(file, backup));
+      request["cmd"] = equipment ? "restore_equipment" : "restore_virtual_sensors";
+      request["expected_revision"] = 1;
+      request["backup"].set(file.as<JsonObjectConst>());
+      serializeJson(request, body);
+      const std::string target = equipment ? "founder-devices/configuration" : "founder-app/virtual-sensors";
+      const auto positives = positiveFanWrites;
+      const auto before = testNvs::data.at(target);
+      if (!landed) testNvs::failKey = !strcmp(argv[4], "rest") ? "vgrow-rest/enabled" : "founder-app/operation";
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key != target) return;
+        assert(restMode_isEnabled() && manualFans[0] == 0);
+        assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{1});
+        assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+        testNvs::failReadKey = target;
+      };
+      assert(!run(body.c_str()));
+      testNvs::afterWrite = {};
+      assert(restMode_isEnabled() && positiveFanWrites == positives);
+      assert((testNvs::data.at(target) != before) == landed);
+      assert(landed ? testNvs::failReadKey == target : testNvs::failReadKey.empty());
+      saveNvs(argv[5]);  // No further command before the restart snapshot.
+      if (landed) assert(!founderApp::setRest(false));
+      return 0;
+    }
     if (revocationFault) testNvs::failKey = failRevocationIntent ? "founder-app/operation" : "vgrow-rest/enabled";
     founderApp::loop();
     if (revocationFault) {
