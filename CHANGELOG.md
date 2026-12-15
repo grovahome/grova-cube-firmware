@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .425 invalidates clock readiness when a rejected
+  write has already changed the saved timezone or RTC setting.
+
 - CFG-001. Founder .424 rejects release from stale equipment or sensor
   settings after an unconfirmed restore leaves new bytes in storage.
 

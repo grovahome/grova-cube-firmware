@@ -1,5 +1,23 @@
 # Software validation
 
+## Unconfirmed clock settings on Founder 425
+
+Both targeted clock cases on .424 reported ready after the storage call
+failed despite bytes matching the new setting. On .425 small fixed
+records and variable-length settings use the same readback decision.
+The firmware retains the bounded stack buffer for the clock records.
+A clean reload selects the saved timezone or disabled RTC. A rejected
+write with unchanged, different bytes still leaves the valid timezone
+usable.
+
+The focused tests, controller suite, 25 lifecycle tests, 23 Wi-Fi
+scenarios and Wi-Fi HTTP tests passed. These are simulated commit
+outcomes. The S3 image was built and packaged without installation.
+
+Local S3 image and verified package (1,865,424 application bytes,
+SHA-256 `67ae778c6728ff4f545948ace4499e067081b57a1f4ff3059b097d723e531ff4`).
+Hardware interruption and output timing remain untested.
+
 ## Unconfirmed backup writes on Founder 424
 
 On .423 a failed commit acknowledgement with visible new bytes left

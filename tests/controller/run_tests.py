@@ -37,6 +37,8 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(clock_binary), '--clock-readback'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--manual-rtc'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--invalid-rtc-setting'], cwd=root, check=True)
+    for key in ('rtc-policy', 'timezone'):
+        subprocess.run([str(clock_binary), '--clock-commit', key], cwd=root, check=True)
     for key in ('rtc-policy', 'rtc', 'timezone'):
         subprocess.run([str(clock_binary), '--clock-probe', key], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--disabled-rtc'], cwd=root, check=True)

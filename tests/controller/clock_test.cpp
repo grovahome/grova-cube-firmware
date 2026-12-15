@@ -117,6 +117,24 @@ int main(int argc, char** argv) {
     assert(rtc_setEnabled(false) && time_settingsReady());
     return 0;
   }
+  if (argc == 3 && !strcmp(argv[1], "--clock-commit")) {
+    const bool zone = !strcmp(argv[2], "timezone");
+    assert(zone || !strcmp(argv[2], "rtc-policy"));
+    time_begin();
+    assert(time_settingsReady() && rtc_isEnabled() && founderClock::timezoneIndex() == 0);
+    const std::string key = std::string("founder-time/") + argv[2];
+    testNvs::failCommitKey = key;
+    assert(!(zone ? founderClock::setTimezone(1) : rtc_setEnabled(false)));
+    assert(testNvs::data.at(key).front() == (zone ? 1 : 0));
+    assert(!time_settingsReady());
+    if (zone) assert(!founderClock::timezoneName());
+    else assert(!rtc_isEnabled() && !founderClock::manualRtcWriteAvailable());
+    testNvs::failCommitKey.clear();
+    time_begin();
+    assert(time_settingsReady() && rtc_isEnabled() == zone);
+    assert(founderClock::timezoneIndex() == (zone ? 1 : 0));
+    return 0;
+  }
   if (argc == 3 && !strcmp(argv[1], "--clock-probe")) {
     const std::string key = argv[2];
     const bool zone = key == "timezone";

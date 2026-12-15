@@ -89,6 +89,10 @@ From Founder .418, conflicting lookups for the RTC policy, its legacy
 flag or the timezone block automatic release. A conflicting RTC lookup
 also prevents using the RTC calendar, even when an older setting would
 enable it. A clean restart can read the original settings.
+From Founder .425 a failed acknowledgement with the requested timezone
+or RTC policy already in storage also invalidates clock readiness. A
+clean reload checks the saved value. If the write was rejected and
+the previous value is still confirmed, it remains usable.
 In Pause, Settings can select UTC, Europe/London, America/New_York or Asia/Tokyo
 as well. A change reinterprets the saved local clock times. Review the resulting
 schedule before releasing operation. Pump daily runtime budgets continue to use
