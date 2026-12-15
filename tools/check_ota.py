@@ -120,6 +120,18 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
     return report
 
 
+def pause_evidence(status):
+    # A temporary interlock can park every output while a stored Run can still resume.
+    # Keep missing legacy fields absent so that a receipt never invents evidence.
+    flags = {}
+    for field in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"):
+        if field in status:
+            if status[field] is not False:
+                raise ValueError(f"Expected {field} to be false for a saved Pause")
+            flags[field] = False
+    return flags
+
+
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
@@ -172,6 +184,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "ota_ready": True,
         "paused": True,
         "all_outputs_off": True,
+        **pause_evidence(status),
     }
     if "chip_revision" in status:
         report["chip_revision"] = validate_chip_revision(status["chip_revision"])

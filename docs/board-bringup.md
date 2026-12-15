@@ -1692,6 +1692,11 @@ restoring the representative fixture.
 The command performs a status GET and requires the exact board, Founder S3
 profile and build environment, OTA readiness, Pause and all seven outputs
 reporting zero. It returns a small JSON receipt or exits with an error.
+When present, `schedule_resume_pending`, `schedule_run_enabled` and
+`pause_save_failed` must each be JSON `false`. The receipt retains these
+observations and checks that they remain consistent across export reads.
+Older status responses can omit them. Such receipts provide no evidence
+for the missing checks.
 From Founder `.238`, wait for the setup access point to close before an
 OTA preflight. The status flag represents readiness on station-only Wi-Fi.
 Add `--equipment` before the update to include `equipment_sha256` in the

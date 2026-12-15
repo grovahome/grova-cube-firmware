@@ -28,6 +28,19 @@ class SoakUpdateTest(unittest.TestCase):
         self.before = dict(self.after)
         self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
 
+    def test_capture_and_postflight_reject_contradictory_pause_flags(self):
+        flags = dict(schedule_run_enabled=False, schedule_resume_pending=False, pause_save_failed=False)
+        paused = {**self.after, **flags}
+        result = self.check(paused)
+        self.assertTrue(capture_evidence(paused, result)["capture_receipt_matched"])
+        for field in flags:
+            for bad in (True, 0, "false", None):
+                changed = {**paused, field: bad}
+                with self.subTest(field=field, bad=bad, phase="preflight"), self.assertRaisesRegex(ValueError, field):
+                    capture_evidence(changed, result)
+                with self.subTest(field=field, bad=bad, phase="postflight"), self.assertRaisesRegex(ValueError, field):
+                    self.check(changed)
+
     def test_optional_ota_evidence_on_each_side_of_the_update(self):
         valid = dict(self.after, ota_failure_count=2, ota_last_error="RECEIVE",
                      ota_last_failed_transfer={"written_bytes": 40, "total_bytes": 80})

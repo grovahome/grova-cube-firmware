@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001, offline Pause checks.** [Status and archived receipts](software-validation.md#pause-evidence-in-ota-receipts) now reject pending schedules, active Run intent and failed Pause saves. All 59 OTA and backup tests and 15 update tests passed. No update was performed.
+
 - **HIST-004, host archive.** [Invalid database limits](software-validation.md#recovery-from-invalid-archive-size-limits) blocked writes and backup publication while retaining read-only export. The 40 history and actuation tests passed. Controller storage and PSRAM measurements remain open.
 
 - **CORE-003, Founder .391 host tests.** [Six cold starts](software-validation.md#pump-reservations-across-cold-starts) covered manual, scheduled and sensor-driven pumps before and after the daily budget write. No interrupted request replayed. Physical cutoff and power-loss timing remain open.

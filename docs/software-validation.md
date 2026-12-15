@@ -1,5 +1,19 @@
 # Software validation
 
+## Pause evidence in OTA receipts
+
+The mocked status checker previously accepted all seven duties at zero
+even with a pending restart or failed Pause save. It now checks each
+available flag on both sides of an equipment export and retains the
+reported fields. Twelve combinations of three flags and four invalid
+values failed both at the first read and at the second. Losing the fields
+during export also blocked the receipt. A legacy response with no such
+fields remained usable without adding claims to the receipt.
+
+The same twelve combinations were rejected separately in saved preflight
+and postflight evidence. All 59 OTA and backup tests and all 15 update
+tests passed using offline fixtures. No device was contacted.
+
 ## Recovery from invalid archive size limits
 
 A format 4 archive with one retained measurement was reopened with a

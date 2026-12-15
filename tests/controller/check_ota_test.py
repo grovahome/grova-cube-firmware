@@ -639,6 +639,32 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual((result, stdout), (2, ""))
         self.assertIn("16 lowercase hexadecimal digits", stderr)
 
+    def test_pause_must_not_hide_a_pending_release_or_failed_save(self):
+        flags = dict(schedule_resume_pending=False, schedule_run_enabled=False, pause_save_failed=False)
+        status = {**STATUS, **flags}
+        rc, stdout, _ = self.run_check(status)
+        self.assertEqual(rc, 0)
+        receipt = json.loads(stdout)
+        self.assertEqual({key: receipt[key] for key in flags}, flags)
+        legacy = json.loads(self.run_check(STATUS)[1])
+        self.assertFalse(flags.keys() & legacy.keys())
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        result, stdout, stderr = self.run_check(status, "--equipment", equipment=backup, after_status=STATUS)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("changed", stderr)
+        for field in flags:
+            for value in (True, 0, None, "false"):
+                with self.subTest(field=field, value=value):
+                    changed = {**status, field: value}
+                    for result, stdout, stderr in (
+                        self.run_check(changed),
+                        self.run_check(status, "--equipment", equipment=backup, after_status=changed),
+                    ):
+                        self.assertEqual((result, stdout), (2, ""))
+                        self.assertIn(field, stderr)
+
     def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
                   "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}
