@@ -10,6 +10,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
@@ -35,13 +36,13 @@ const {chromium}=require(args['--playwright']||'playwright');
    {sequence:68,type:'BOOT',category:'system',severity:'warning',reset_reason:'TASK_WATCHDOG',epoch_s:null,uptime_ms:0,value:null},
    {sequence:67,type:'CONFIGURATION_SAVED',category:'configuration',severity:'info',epoch_s:null,uptime_ms:0,value:null}
   ]};
-  await page.evaluate(()=>refresh());
+  await refreshFixture();
   assert.equal(await page.locator('#eventList').evaluate(list=>list.childNodes.length),0);
   await page.locator('#eventHistory summary').click();
   await page.waitForFunction(()=>document.querySelector('#eventList').childElementCount===4);
   await page.click('#nav-overview');
   assert.equal(await page.locator('#eventList').evaluate(list=>list.childNodes.length),0);
-  await page.evaluate(()=>refresh());
+  await refreshFixture();
   await page.click('#nav-history');
   assert.equal(await page.locator('#eventList>div').count(),4);const text=await page.locator('#eventList').innerText();assert(text.includes('Grenze: 25 °C'));assert(text.includes('Task-Watchdog'));assert(text.includes('26,5 °C')&&text.includes('Uhrzeit unbekannt')&&text.includes('Ersatzverhalten erforderlich'));assert(text.includes('<script>bad</script>'));assert.equal(await page.locator('#eventList script').count(),0);assert((await page.locator('#eventMeta').innerText()).includes('66 ältere'));
   const selection=await page.evaluate(()=>{
@@ -81,7 +82,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#eventList').innerText(),/Warnung · Maximum überschritten/);
   assert.doesNotMatch(await page.locator('#eventList').innerText(),/Geräte und Regeln gespeichert/);
   assert.match(await page.locator('#eventMeta').innerText(),/3 Warnungen · 4 Einträge/);
-  await page.evaluate(()=>refresh());assert.equal(await page.locator('#eventHistory').getAttribute('open'),'');
+  await refreshFixture();assert.equal(await page.locator('#eventHistory').getAttribute('open'),'');
   assert.equal(await warningsOnly.evaluate(input=>input===document.activeElement),true);
   const downloadPromise=page.waitForEvent('download');await page.locator('#downloadEvents').click();const download=await downloadPromise;const saved=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(saved.capacity,64);assert.equal(saved.volatile,true);assert.equal(saved.events[0].sequence,70);assert.equal(saved.events[2].reset_reason,'TASK_WATCHDOG');assert.equal(saved.events[3].severity,'info');assert.equal(saved.cube_id,d.cube_id);assert.equal(saved.connection_live,true);
   assert.equal(saved.events[3].category,'configuration');
@@ -101,7 +102,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   })));
   await category.selectOption('operation');
   await warningsOnly.uncheck();
-  await page.evaluate(()=>refresh());
+  await refreshFixture();
   const overrides=await page.locator('#eventList').innerText();
   assert.match(overrides,/Lokaler Handbetrieb übernommen/);
   assert.match(overrides,/Lokaler Handbetrieb beendet/);
@@ -109,7 +110,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await warningsOnly.check();
   // New RAM session replaces old entries, no local resurrection after a reboot.
   d.event_log={volatile:true,capacity:64,count:1,total:1,overwritten:0,events:[{sequence:1,type:'BOOT',category:'system',severity:'info',reset_reason:'POWER_ON',epoch_s:d.epoch_s+10,uptime_ms:0,value:null}]};
-  await page.evaluate(()=>refresh());
+  await refreshFixture();
   assert.match(await page.locator('#eventList').innerText(),/Keine Warnungen/);
   await warningsOnly.uncheck();
   assert.equal(await page.locator('#eventList>div').count(),1);

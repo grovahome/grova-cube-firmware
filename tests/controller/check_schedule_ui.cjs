@@ -10,6 +10,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>errors.push(e.message));
+  const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
@@ -35,7 +36,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const slots=page.locator('#port_OUT12_1_plan_slots .plan-slot');
   await slots.nth(0).locator('.plan-start').fill('08:00');await slots.nth(0).locator('.plan-end').fill('10:00');
   await page.locator('#port_OUT12_1_plan_add').click();await slots.nth(1).locator('.plan-start').fill('12:00');await slots.nth(1).locator('.plan-end').fill('14:00');
-  await page.evaluate(()=>refresh());assert.equal(await slots.count(),2);assert.equal(await slots.nth(1).locator('.plan-start').inputValue(),'12:00');
+  await refreshFixture();assert.equal(await slots.count(),2);assert.equal(await slots.nth(1).locator('.plan-start').inputValue(),'12:00');
   // Reject overlaps before any request is sent.
   await slots.nth(1).locator('.plan-start').fill('09:00');await page.locator('#saveEquipment').click();assert.equal(packets.length,0);
   assert((await page.locator('#message').innerText()).includes('überschneiden'));
@@ -75,12 +76,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.rest_mode.enabled,true);
   const pump=d.equipment.find(e=>e.profile==='pump');pump.last_run={state:'INTERRUPTED_UNKNOWN',scheduled_date_key:2026001,scheduled_minute:480,durable:true};
   pump.runtime_budget_ready=true;pump.runtime_budget_remaining_ms=10000;
-  await page.evaluate(()=>refresh());await page.locator('#nav-overview').click();
+  await refreshFixture();await page.locator('#nav-overview').click();
   await page.locator('#'+pump.id+'_live').locator('..').click();
   assert((await page.locator('#'+pump.id+'_history').innerText()).includes('Abschluss unklar'));
   assert.equal(await page.locator('#'+pump.id+'_budget').innerText(),'Heute verfügbar (UTC): 10 s von 12,345 s');
   assert(!(await page.locator('#'+pump.id+'_history').innerText()).includes('regulär beendet'));
-  const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   const beforeBlocked=packets.length;
   d.rest_mode.enabled=false;
   pump.reason='PUMP_DAILY_LIMIT';pump.runtime_budget_remaining_ms=200;
@@ -104,7 +104,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await bulk('OUT5_1');await page.selectOption('#port_OUT5_1_mode','manual');await page.click('#saveEquipment');await idle();
   await page.click('#nav-overview');assert.equal(await page.locator('#'+pump.id+'_history').count(),0);assert.equal(await page.locator('#'+pump.id+'_next').count(),0);assert.equal(await page.locator('#'+pump.id+'_duration').count(),1);
   await page.locator('#dev1_live').locator('..').click();
-  d.time_synced=false;await page.evaluate(()=>refresh());assert((await page.locator('#dev1_next').innerText()).includes('gültige Uhrzeit'));d.time_synced=true;
+  d.time_synced=false;await refreshFixture();assert((await page.locator('#dev1_next').innerText()).includes('gültige Uhrzeit'));d.time_synced=true;
   const edge=await page.evaluate(()=>{const d={time_synced:true,epoch_s:Date.UTC(2026,10,13,22,0)/1000,schedule_timezone:'Europe/Berlin'},e={plan:{slots:[{start_minute:1320,end_minute:360,percent:100}]}},p={timed:false,connection:'dc_switch'};return nextPlanAction(d,e,p);});assert(edge.includes('morgen 06:00 · Aus'));
   await bulk('OUT5_1');await page.uncheck('#port_OUT5_1_active');await page.click('#saveEquipment');await idle();
   await page.selectOption('#connectorSelect','OUT12_1');await page.uncheck('#port_OUT12_1_active');await page.click('#saveEquipment');await idle();await page.click('#nav-overview');assert.equal(await page.locator('#equipment article').count(),0);assert.equal(await page.locator('#equipment [id$="_next"]').count(),0);assert.equal(await page.locator('#equipment [id$="_history"]').count(),0);

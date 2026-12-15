@@ -12,6 +12,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
@@ -50,7 +51,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.virtual_sensors.items.push({id:1,source:virtualSource,name:'Inside',signals:[
    {id:'climate.air_vpd_kpa',unit:'kPa',value:1.35,quality:'OK'}
   ]});
-  await page.evaluate(()=>refresh());
+  await refreshFixture();
   // 0–10 V gets the same mode choice and a real slider; DC switches stay on/off.
   await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_active').check();await page.locator('#port_0_10V_OUT_1_profile').selectOption('fan_0_10v');await save();await overview();assert.equal(await page.locator('#dev1_percent').getAttribute('type'),'range');
   await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_mode').selectOption('automatic');await page.locator('#port_0_10V_OUT_1_sensor_add').click();

@@ -145,15 +145,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.deepEqual(errors,[],'Opening the history panel during parsing must not call unloaded code');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
-  // A periodic poll can still carry the previous fixture. Start the next
-  // read in the same browser turn as the idle check, then verify its identity.
+  const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   const refreshStatus=async()=>{
-   await page.waitForFunction(()=>{
-    if(statusBusy)return false;
-    pollStatus();
-    return true;
-   });
-   await page.waitForFunction(()=>!statusBusy);
+   await refreshFixture();
    assert.deepEqual(await page.evaluate(()=>[connected,state.cube_id,state.equipment_revision]),
     [true,d.cube_id,d.equipment_revision]);
   };
@@ -576,8 +570,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   await pendingStatus;
   d.cube_id=calibratedCube;
   assert.equal(await page.evaluate(()=>refresh()),false);
+  const freshStatus=refreshStatus();
   releaseStatus();
-  await refreshStatus();
+  await freshStatus;
   await page.locator('#dailySeries').selectOption('VEML7700@ch2/0x10|light.lux');
   await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Belichtung aus Messpunkten'));
   assert.match(await page.locator('#calendarYesterday').innerText(),/2\.160 lx·h/);

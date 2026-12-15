@@ -23,13 +23,21 @@ const suites = [
   'check_core_layout.cjs', 'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
 ];
 if (options['--dashboard-gzip']) suites.push('check_dashboard_transport.cjs');
+// A stuck mock response should identify its suite before the whole CI job expires.
+const suiteTimeoutMs = 180_000;
 const forwarded = Object.entries(options).flat();
 for (const suite of suites) {
   console.log(`\nBrowser suite: ${suite}`);
   const result = spawnSync(process.execPath,
     [path.join(root, 'tests/controller', suite), ...forwarded],
-    { cwd: root, stdio: 'inherit' });
-  if (result.error) console.error(result.error.message);
-  if (result.status !== 0) process.exit(result.status || 1);
+    { cwd: root, stdio: 'inherit', timeout: suiteTimeoutMs });
+  if (result.error || result.status !== 0) {
+    const reason = result.error?.code === 'ETIMEDOUT'
+      ? 'timed out after ' + suiteTimeoutMs / 1000 + ' seconds'
+      : result.error?.message || result.signal || 'exit ' + result.status;
+    const prefix = process.env.GITHUB_ACTIONS ? '::error file=tests/controller/' + suite + '::' : '';
+    console.error(prefix + suite + ' failed (' + reason + ')');
+    process.exit(result.status || 1);
+  }
 }
 console.log(`\nAll ${suites.length} browser suites passed.`);

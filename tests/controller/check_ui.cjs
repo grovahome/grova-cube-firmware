@@ -605,7 +605,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
   d.devices.push({source:'SHT4x@ch3/0x44',type:'SHT4x',channel:3,address:68,valid:true,
    signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:25,age_ms:200}]});
-  await page.evaluate(()=>{showView('sensors');return refresh();});
+  await page.evaluate(()=>showView('sensors'));
+  await refreshFixture();
   await page.setViewportSize({width:390,height:844});
   const sensorMeasurement=page.locator('#sensorList article').filter({hasText:'I²C-Port 3'}).locator('.sensor-reading');
   assert.match(await sensorMeasurement.innerText(),/25 °C/);
