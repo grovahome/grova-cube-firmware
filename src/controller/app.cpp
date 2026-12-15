@@ -253,7 +253,7 @@ static void noteControlPass() {
 }
 
 static bool pauseNeedsSave() {
-  return pauseSaveFailed || !operationIntentValid;
+  return pauseSaveFailed || !operationIntentValid || !restMode_settingsReady();
 }
 
 static bool applicationSettingsReady() {

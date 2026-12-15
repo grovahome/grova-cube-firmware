@@ -28,7 +28,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      }
      if(p.enabled===true&&d.pause_save_failed===true){
       d.pause_save_failed=false;d.warning='OK';d.healthy=true;
-      d.settings_ok=true;d.settings_checks.application=true;
+      d.settings_ok=true;d.settings_checks.application=true;d.settings_checks.pause=true;
      }
     }
     if(p.cmd==='repair_fan_policy'){
@@ -658,25 +658,27 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.optional_settings_checks;
   await refreshFixture();
   assert.equal(await page.locator('#warningPanel').isVisible(),false);
-  d.pause_save_failed=true;
-  d.warning='PAUSE_SAVE_FAILED';
-  d.healthy=false;
-  d.settings_ok=false;
-  d.settings_checks.application=false;
-  d.rest_mode.enabled=true;
-  await refreshFixture();
-  assert.match(await page.locator('#warningList').innerText(),/Pause konnte nicht vollständig gespeichert werden/);
-  const pauseReport=await diagnosticSnapshot();
-  assert.equal(pauseReport.warning,'PAUSE_SAVE_FAILED');
-  assert.equal(pauseReport.pause_save_failed,true);
-  assert.equal(pauseReport.settings_checks.application,false);
-  assert.equal(pauseReport.paused,true);
-  await page.getByRole('button',{name:'Pause erneut speichern',exact:true}).click();
-  await page.waitForFunction(()=>state.pause_save_failed===false);
-  assert.deepEqual(packets.splice(0),[{cmd:'set_rest_mode',enabled:true}]);
-  assert.equal(await page.locator('#resumeDialog').isVisible(),false);
-  assert.equal(await page.getByRole('button',{name:'Betrieb fortsetzen',exact:true}).isEnabled(),true);
-  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  for(const failedStore of ['application','pause']){
+   d.pause_save_failed=true;
+   d.warning='PAUSE_SAVE_FAILED';
+   d.healthy=false;
+   d.settings_ok=false;
+   d.settings_checks[failedStore]=false;
+   d.rest_mode.enabled=true;
+   await refreshFixture();
+   assert.match(await page.locator('#warningList').innerText(),/Pause konnte nicht vollständig gespeichert werden/);
+   const pauseReport=await diagnosticSnapshot();
+   assert.equal(pauseReport.warning,'PAUSE_SAVE_FAILED');
+   assert.equal(pauseReport.pause_save_failed,true);
+   assert.equal(pauseReport.settings_checks[failedStore],false);
+   assert.equal(pauseReport.paused,true);
+   await page.getByRole('button',{name:'Pause erneut speichern',exact:true}).click();
+   await page.waitForFunction(()=>state.pause_save_failed===false);
+   assert.deepEqual(packets.splice(0),[{cmd:'set_rest_mode',enabled:true}]);
+   assert.equal(await page.locator('#resumeDialog').isVisible(),false);
+   assert.equal(await page.getByRole('button',{name:'Betrieb fortsetzen',exact:true}).isEnabled(),true);
+   assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  }
   const virtualSensors=d.virtual_sensors;
   delete d.virtual_sensors;
   await refreshFixture();

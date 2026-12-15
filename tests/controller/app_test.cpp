@@ -3593,12 +3593,16 @@ int main(int argc, char** argv) {
       testNvs::data[RestKey] = broken;
       reboot();
       checkPaused();
-      assert(statusJson()["settings_checks"]["pause"] == false && testNvs::data.at(RestKey) == broken);
+      const auto invalid = statusJson();
+      assert(invalid["settings_checks"]["pause"] == false && testNvs::data.at(RestKey) == broken);
+      // The dashboard must offer a Pause retry even though a release is disabled.
+      assert(invalid["pause_save_failed"] == true && invalid["warning"] == "PAUSE_SAVE_FAILED");
       assert(!run(Release));
       testNvs::failKey = RestKey;
       assert(!run(Pause) && testNvs::data.at(RestKey) == broken);
       testNvs::failKey.clear();
       assert(run(Pause) && statusJson()["settings_checks"]["pause"] == true);
+      assert(statusJson()["pause_save_failed"] == false);
       reboot();
       checkPaused();
       assert(run(Release));
@@ -3654,6 +3658,7 @@ int main(int argc, char** argv) {
       checkPaused();
       assert(testNvs::data.at(IntentKey) == pauseRecord);
       assert(!restMode_settingsReady());
+      assert(statusJson()["pause_save_failed"] == true);
       reboot();
       checkPaused();
       assert(run(Pause));

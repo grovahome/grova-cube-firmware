@@ -1,5 +1,19 @@
 # Software validation
 
+## Pause retry for damaged Rest storage on Founder 406
+
+On .405 an invalid persistent Rest byte blocked release but did not
+raise the retry flag used by the dashboard. The host checked bytes
+2 and 255, a wrong-length value and failed readback. The warning now
+persists until Pause is saved successfully. The diagnostics browser
+fixture exercised both application and Pause faults, each sending
+exactly one Pause request and leaving the release dialog closed.
+The controller suite and targeted browser test passed.
+
+Local S3 image and verified package (1,864,000 application bytes,
+SHA-256 `b21f6f3c9a65d5876342a5ff0309668a3ac5261174088991c2903d14f8b26a5e`).
+Hardware interruption and output timing remain untested.
+
 ## Cancel pending resume on Founder 405
 
 The browser fixture showed “Betrieb fortsetzen” while a Run was waiting

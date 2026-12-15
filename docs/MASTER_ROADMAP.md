@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .406.** [Pause retry for damaged Rest storage](software-validation.md#pause-retry-for-damaged-rest-storage-on-founder-406) now covers either invalid release record. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001 / TEST-003, Founder .405.** [Pending release controls](software-validation.md#cancel-pending-resume-on-founder-405) allow operators to save Pause before maintenance. No hardware result.
 
 - **CFG-001, Founder .404.** [Maintenance during automatic resume](software-validation.md#maintenance-during-automatic-resume-on-founder-404) blocks climate reset and OTA renaming until Pause is confirmed. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

@@ -157,7 +157,10 @@ stays paused. The dashboard offers a new Pause request to retry the save.
 From `.214`, the same flag also marks a malformed operation-intent record
 at boot. The application settings check fails until Pause successfully
 rewrites that record. This repair keeps the controller paused. Release
-requires a separate request and the usual review.
+requires a separate request and the usual review. From Founder .406,
+an unreadable or invalid Rest byte also raises this retry flag and
+sets `settings_checks.pause` to false. A missing key on a fresh board
+does not trigger this warning.
 
 For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
 or HTTP status for the same controller when reviewing an action.

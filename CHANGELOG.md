@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 / DIAG-004. Founder .406 offers a Pause retry for invalid
+  or unreadable Rest storage as well as a damaged operation record.
+
 - CFG-001 / TEST-003. Founder .405 offers **Alles pausieren** while
   automatic resume is pending. Maintenance controls that require a
   confirmed Pause stay disabled until the release is cleared.
