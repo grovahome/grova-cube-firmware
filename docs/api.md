@@ -59,6 +59,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | `POST /api/v1/profiles/import/preview` | Validate role selections and produce an equipment draft. |
 | `GET /api/v1/wifi`, `POST /api/v1/wifi`, `GET /api/v1/wifi/scan`, `POST /api/v1/wifi/scan` | Provisioning status, connection trial and scan. See the [setup contract](wifi-setup.md). |
 | `POST /api/v1/wifi/direct` | Complete first-time setup in the paused direct access point mode. |
+| `POST /api/v1/wifi/address` | Test a station IPv4 address, confirm it from the new address or return to DHCP in Pause. |
 | `POST /api/v1/control` | JSON application commands for operation, assignments and settings. |
 
 CI compares the method and path entries in this table with the explicit route
