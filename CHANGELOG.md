@@ -6,6 +6,15 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-002. Founder .426 checks browser request origins on Wi-Fi setup,
+  scan and direct commissioning alongside the operational JSON routes.
+- PERF-003. The auditor distinguishes a matched sensor-floor abort from
+  a completed run. New captures retain sensor and bus details on stop.
+- MQTT-003. The network regression now exercises timed cutoffs during
+  stalled resolution, connection and delivery.
+- DIAG-001. The offline S3 check compares one boot across the controller
+  status, System display, diagnostics download and bench receipt.
+
 - CFG-001. Founder .425 invalidates clock readiness when a rejected
   write has already changed the saved timezone or RTC setting.
 

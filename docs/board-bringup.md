@@ -2,6 +2,37 @@
 
 ## Recorded checkpoints
 
+### Board 1 same-boot diagnostics on Founder .336
+
+On 15 December 2026 Board 1 reported the same .336 ELF as on 9 December
+and a different boot `fdd845948ee0ecbc`. Two GET status reads surrounded
+a GET of the dashboard. The served HTML matched `5e6f5c1` byte for byte.
+A separate `check_ota.py` receipt pinned the boot, ELF, equipment revision
+31 and reported POWER_ON. It confirmed healthy settings, Pause, zero
+analog setpoints and all outputs off. The valid ota_0 slot had no fresh
+acceptance field on this boot, so the optional post-update acceptance
+check did not pass. No update or reset was performed.
+
+| Reading | Before page | After page | Separate receipt |
+| --- | ---: | ---: | ---: |
+| Free heap (bytes) | 183,940 | 183,512 | 182,840 |
+| Minimum heap (bytes) | 168,592 | 168,592 | 168,592 |
+| Minimum free loop stack (bytes) | 2,588 | 2,588 | 2,588 |
+| Tasks | 11 | 11 | 11 |
+
+The offline Edge replay compared both real samples separately with the
+System rows and actual JSON downloads. Both rendered Einschalten, the
+ELF, task count, stack, heap, PSRAM and signal strength (−47 then −46 dBm)
+as reported. The exports also matched firmware, uptime, health, warning
+and Pause. This checks reporting consistency. POWER_ON was reported by
+the S3. The independently known software reset belongs to 9 December.
+
+To repeat locally, keep before.json, page.html, after.json and
+receipt.json together outside Git. Run
+`node tests/controller/check_s3_diagnostics.cjs DIR 5e6f5c1 [BROWSER_PATH]`.
+The receipt SHA-256 is
+`01babee63f16e4f91fc831da882731920555a7bbf16ba659bcee976d970a9069`.
+
 ### Board 2 sensor stop and retry on Founder .327
 
 The server files for `perf003-20261213t190801/qualification` agree with
