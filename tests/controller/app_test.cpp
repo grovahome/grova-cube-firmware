@@ -2197,7 +2197,8 @@ int main(int argc, char** argv) {
   const bool legacyRepair = !strcmp(mode, "--plan-repair-legacy");
   const bool missingConfig = legacyRepair || !strcmp(mode, "--plan-repair-missing");
   const bool repairWriteFault = !strcmp(mode, "--plan-repair-write-fault");
-  const bool repairConfig = unreadableGate || missingConfig || repairWriteFault ||
+  const bool damagedMapping = !strcmp(mode, "--plan-repair-mapping");
+  const bool repairConfig = damagedMapping || unreadableGate || missingConfig || repairWriteFault ||
                             !strcmp(mode, "--plan-repair-config");
   const bool movedPump = !strcmp(mode, "--plan-remapped-load");
   const bool activeCut = !strcmp(mode, "--plan-active-cut-load");
@@ -2328,7 +2329,16 @@ int main(int argc, char** argv) {
   if (intentProbe || restProbe) testNvs::missKeyOnce = intentProbe ? "founder-app/operation" : "vgrow-rest/enabled";
   else if (unreadableGate) testNvs::failReadKey = unreadableIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   if (missingConfig) testNvs::data.erase("founder-devices/configuration");
-  else if (repairConfig) testNvs::data.at("founder-devices/configuration").pop_back();
+  else if (damagedMapping) {
+    auto& bytes = testNvs::data.at("founder-devices/configuration");
+    std::string record(bytes.begin(), bytes.end());
+    const auto index = record.find("OUT12_1");
+    assert(index != std::string::npos);
+    record[index + 6] = '2';
+    JsonDocument valid;
+    assert(!deserializeJson(valid, record) && valid["equipment"][0]["output"] == "OUT12_2");
+    bytes.assign(record.begin(), record.end());
+  } else if (repairConfig) testNvs::data.at("founder-devices/configuration").pop_back();
   std::vector<uint8_t> originalRegistry;
   if (registryRepair) {
     originalRegistry = testNvs::data.at("founder-app/virtual-sensors");
@@ -2356,6 +2366,9 @@ int main(int argc, char** argv) {
     auto& bytes = testNvs::data.at("founder-devices/configuration");
     JsonDocument stored;
     assert(!deserializeJson(stored, bytes.data(), bytes.size()));
+    // For invalid baselines also exercise semantic checks on the legacy format.
+    assert(stored["_fnv1"].is<const char*>());
+    if (strcmp(argv[3], "intact")) stored.remove("_fnv1");
     auto plan = stored["equipment"][1]["plan"];
     assert(plan["since_token"] == founderSchedule::token(getDateKey(), 490));
     if (!strcmp(argv[3], "zero")) plan["since_token"] = 0;
@@ -2370,6 +2383,8 @@ int main(int argc, char** argv) {
     auto& bytes = testNvs::data.at("founder-devices/configuration");
     JsonDocument stored;
     assert(!deserializeJson(stored, bytes.data(), bytes.size()));
+    // Keep exercising release fingerprint mismatch on a valid legacy record.
+    stored.remove("_fnv1");
     auto slot = stored["equipment"][0]["plan"]["slots"][0];
     assert(slot["end_minute"] == 540);
     slot["end_minute"] = 541;
@@ -9802,6 +9817,10 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (repairConfig) {
+      if (damagedMapping) {
+        assert(!founderEquipment::hasAssignments());
+        for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+      }
       assert(argc == 4 && founderEquipment::settingsReady() == missingConfig && restMode_isEnabled());
       if (!missingConfig) {
         founderApp::loop();
@@ -10299,7 +10318,8 @@ int main(int argc, char** argv) {
       minuteOfDay = 480;
       clockReady = true;
       testString::rejectConcat = [](const char* data, size_t size) {
-        constexpr char Prefix[] = "{\"revision\":";
+        // The first member of the payload follows the checksum header.
+        constexpr char Prefix[] = "\"revision\":";
         return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
       };
       founderApp::loop();
@@ -11273,7 +11293,13 @@ int main(int argc, char** argv) {
   assert(founderEquipment::fanEnabled(1));
   const auto cleanConfiguration = testNvs::data.at("founder-devices/configuration");
   const std::string storedConfiguration(cleanConfiguration.begin(), cleanConfiguration.end());
+  assert(storedConfiguration.find("{\"_fnv1\":\"") == 0);
+  auto wrongMarker = storedConfiguration, wrongHash = storedConfiguration, wrongName = storedConfiguration;
+  wrongMarker[6] = '2';
+  wrongHash[10] = wrongHash[10] == '0' ? '1' : '0';
+  wrongName[storedConfiguration.find("Zuluft")] = 'A';
   for (const auto& damaged : {
+      wrongMarker, wrongHash, wrongName,
       storedConfiguration + "{}",
       storedConfiguration + std::string(1, '\0'),
       "{\"schema\":1," + storedConfiguration.substr(1),
@@ -11289,7 +11315,30 @@ int main(int argc, char** argv) {
     founderEquipment::begin();
     assert(founderEquipment::settingsReady() && founderEquipment::fanEnabled(1));
   }
-  std::cout << "Stored equipment JSON: exact byte boundary, duplicate, trailing data and recovery passed\n";
+  {
+    JsonDocument legacy;
+    assert(!deserializeJson(legacy, storedConfiguration));
+    legacy.remove("_fnv1");
+    for (auto fan : legacy["fan_ports"].as<JsonArray>()) fan["automation_ready"] = false;
+    std::string encoded;
+    serializeJson(legacy, encoded);
+    auto& saved = testNvs::data.at("founder-devices/configuration");
+    saved.assign(encoded.begin(), encoded.end());
+    const auto untouched = saved;
+    uint32_t before = 0, after = 0;
+    assert(founderEquipment::releaseFingerprint(before));
+    founderEquipment::begin();
+    assert(founderEquipment::settingsReady() && founderEquipment::fanEnabled(1));
+    assert(saved == untouched && founderEquipment::releaseFingerprint(after) && before == after);
+    JsonDocument backup;
+    assert(founderEquipment::buildBackupConfiguration(backup.to<JsonObject>()));
+    assert(backup["_fnv1"].isUnbound() && backup["fan_ports"][0]["automation_ready"].isUnbound());
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})"));
+    assert(std::string(saved.begin(), saved.end()).find("{\"_fnv1\":\"") == 0);
+    founderEquipment::begin();
+    assert(founderEquipment::settingsReady() && founderEquipment::fanEnabled(1));
+  }
+  std::cout << "Stored equipment JSON: checksum, legacy upgrade, boundary, duplicate and recovery passed\n";
   testNvs::failKey = "founder-devices/configuration";
   assert(!run(
       R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})"));

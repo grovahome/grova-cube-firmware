@@ -777,12 +777,36 @@ static void apply(const Device (&next)[Count]) {
   }
 }
 
+// Keep the record valid JSON for older readers. Use the space previously
+// occupied by the two derived fan readiness flags for the first member.
+using ConfigurationHeader = char[sizeof("{\"_fnv1\":\"00000000\",")];
+constexpr size_t HeaderBytes = sizeof(ConfigurationHeader) - 1;
+static bool configurationHeader(ConfigurationHeader& header, uint32_t checksum) {
+  return snprintf(header, sizeof(header), "{\"_fnv1\":\"%08lx\",",
+                  static_cast<unsigned long>(checksum)) == static_cast<int>(HeaderBytes);
+}
 static bool readStoredConfiguration(JsonDocument& configuration) {
   const size_t size = settings.getBytesLength("configuration");
   if (!size || size > founderAutomation::ConfigMaxBytes) return false;
   std::unique_ptr<char[]> bytes(new (std::nothrow) char[size]);
-  return bytes && settings.getBytes("configuration", bytes.get(), size) == size &&
-         founderJson::readStrictObject(bytes.get(), size, configuration);
+  if (!bytes || settings.getBytes("configuration", bytes.get(), size) != size) return false;
+  const char* json = bytes.get();
+  size_t length = size;
+  constexpr char prefix[] = "{\"_fnv1\":";
+  if (size > HeaderBytes && !memcmp(json, prefix, sizeof(prefix) - 1)) {
+    const auto hash = founderStorage::bytesChecksum(json + HeaderBytes, size - HeaderBytes,
+                                                   founderStorage::bytesChecksum("{", 1));
+    ConfigurationHeader expected;
+    if (!configurationHeader(expected, hash) || memcmp(json, expected, HeaderBytes)) return false;
+    // Restore the opening brace in the private read buffer after verification.
+    bytes[HeaderBytes - 1] = '{';
+    json += HeaderBytes - 1;
+    length -= HeaderBytes - 1;
+  }
+  // A damaged or relocated checksum key must not qualify as a legacy record.
+  return founderJson::readStrictObject(json, length, configuration) &&
+         founderJson::allowedKeys(configuration.as<JsonObjectConst>(),
+                                  {"revision", "fan_ports", "equipment", "schema"});
 }
 
 void begin() {
@@ -956,7 +980,6 @@ static void appendConfiguration(const Device (&next)[Count], const FanPort (&nex
     row["enabled"] = fan.enabled;
     row["name"] = fan.name;
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
-    row["automation_ready"] = fan.automation.count > 0;
     addClockLoss(row, fan.continueOnClockLoss);
     appendAutomation(row, fan.automation, fan.role, true, false);
     requireSchema(fan.automation);
@@ -1002,15 +1025,22 @@ static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&
                                    uint32_t version, String& bytes) {
   JsonDocument root;
   appendConfiguration(next, nextFans, version, root.to<JsonObject>());
-  return founderJson::writeBoundedObject(bytes, root, founderAutomation::ConfigMaxBytes);
+  if (root.overflowed()) return false;
+  founderStorage::ChecksumWriter checksum;
+  const size_t payload = serializeJson(root, checksum);
+  const size_t length = payload + HeaderBytes - 1;
+  ConfigurationHeader header;
+  bytes = "";
+  return payload >= 2 && length <= founderAutomation::ConfigMaxBytes &&
+         configurationHeader(header, checksum.value) && bytes.reserve(length) &&
+         bytes.concat(header, HeaderBytes) &&
+         founderJson::appendObject(bytes, root, founderJson::ObjectLayout::Members) &&
+         bytes.concat('}') && bytes.length() == length;
 }
 bool buildBackupConfiguration(JsonObject config) {
   if (!storage || !configOk || config.isNull()) return false;
   appendConfiguration(devices, fanPorts, revision, config);
   if (measureJson(config) > founderAutomation::ConfigMaxBytes) return false;
-  for (JsonObject f : config["fan_ports"].as<JsonArray>()) {
-    f.remove("automation_ready");
-  }
   for (JsonObject e : config["equipment"].as<JsonArray>()) {
     if (e["plan"].is<JsonObject>()) {
       e["plan"].as<JsonObject>().remove("since_token");

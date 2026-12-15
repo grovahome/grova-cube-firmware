@@ -278,7 +278,7 @@ with build_directory('grova-founder-tests-') as temp:
         restored = prefix + repair + '-restored'
         equipment_restart('--plan-repair-' + repair, prefix + 'initial', restored)
         equipment_restart('--plan-active-cut-load', restored, '1')
-    for repair in ('intent-read', 'rest-read', 'legacy', 'write-fault', 'missing', 'config'):
+    for repair in ('intent-read', 'rest-read', 'legacy', 'write-fault', 'missing', 'config', 'mapping'):
         restored = prefix + repair + '-restored'
         equipment_restart('--plan-repair-' + repair, prefix + 'initial', restored)
         equipment_restart('--plan-cut-load', restored, '1')

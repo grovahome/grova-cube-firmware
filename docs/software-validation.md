@@ -1,5 +1,27 @@
 # Software validation
 
+## Checked equipment mappings on Founder .434
+
+The host changed a stored light from OUT12_1 to OUT12_2 in an otherwise
+valid released configuration. Boot left no assignments, denied release
+and kept every auxiliary output off. A reviewed save in Pause and a
+second boot stayed paused. Changing a fan name, checksum digit or marker
+also failed. A legacy record with both fan readiness flags loaded without
+a write and acquired the new field on explicit save. Its portable
+fingerprint matched the checked version at the same revision. Invalid
+legacy plan baselines and release fingerprint mismatches remain separate
+test cases. The 13-curve record took 12,225 of 12,288 bytes.
+
+On 15 December, separate native harnesses for 13c3db0 and .434 exchanged
+eight NVS snapshots. Each version wrote a released plan, a paused plan,
+a plan with history and a reserved run. The other version passed all
+four corresponding restart checks. This tests record compatibility.
+Flash interruption and an actual firmware downgrade remain bench work.
+
+The offline Founder S3 image passed embedded version and integrity checks
+at 1,873,808 bytes, SHA-256
+`9643f67a61301fc5994ae11544fa737fd4ac8bbf822032f744db23cc265117b3`.
+
 ## Verified application export from a local catalog
 
 On 15 December a local .433 beta bundle was selected against the

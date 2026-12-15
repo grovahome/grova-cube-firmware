@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .434 checks newly saved equipment mappings and
+  schedule baselines on load. Existing records remain readable and
+  acquire the checksum on their next write. Backup format is unchanged.
+
 - OTA-001 and OTA-002. The offline selector supports
   `--export-application selected.bin` for verified local builds and
   distribution ZIPs. An existing file is preserved.

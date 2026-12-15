@@ -1484,6 +1484,16 @@ Snapshots from older builds can omit the field.
 equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
 checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
 of the current clock synchronization and Wi-Fi connection.
+On Founder .434, the first member of newly stored equipment JSON is
+`_fnv1`, an eight-digit lowercase FNV-1a checksum of the exact remaining
+object including its opening brace. The two derived fan readiness flags
+are omitted from storage. The 12,288-byte limit, portable schema and
+release fingerprint are unchanged. Legacy records use the existing
+validation until the next successful save or schedule baseline write.
+A damaged record holds Pause and leaves the outputs unassigned. Review
+and save the assignment in Pause before a separate release. The checksum
+detects accidental damage and provides no authentication.
+
 Starting with .369, a fan policy save writes a version 2 record with an integrity
 check. A valid version 1 record loads in place and upgrades on the next
 successful save. Older firmware expects version 1. Before a downgrade, retain
