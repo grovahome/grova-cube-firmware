@@ -1906,6 +1906,7 @@ int main(int argc, char** argv) {
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
+  const bool invalidJournal = !strcmp(mode, "--plan-invalid-journal");
   const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
@@ -1929,7 +1930,7 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
+       invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
@@ -1937,6 +1938,36 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+  }
+  std::vector<uint8_t> damagedJournal;
+  if (invalidJournal) {
+    assert(argc == 4);
+    auto& bytes = testNvs::data.at("founder-devices/plan-ledger");
+    const std::string fault = argv[3];
+    if (fault == "legacy-day") {
+      uint32_t legacy[] = {1, 0, founderSchedule::token(2025365, 480), 0, 0, 0, 0};
+      legacy[6] = founderStorage::bytesChecksum(legacy, 6 * sizeof(uint32_t));
+      bytes.resize(sizeof(legacy));
+      memcpy(bytes.data(), legacy, sizeof(legacy));
+    } else {
+      // Schema 2: five tokens followed by five 68-byte run records and the checksum.
+      constexpr size_t token = 2, record = 6 + 17;  // Pump in the second equipment slot.
+      constexpr size_t checksum = 6 + 5 * 17;
+      uint32_t words[checksum + 1];
+      assert(bytes.size() == sizeof(words));
+      memcpy(words, bytes.data(), sizeof(words));
+      assert(words[0] == 2 && words[token] == founderSchedule::token(getDateKey(), 480));
+      assert(words[record] == words[token] && words[record + 1] == 2 && words[record + 2] == 500);
+      if (fault == "zero-token") words[token] = words[record] = 0;
+      else if (fault == "bad-day") words[token] = words[record] = founderSchedule::token(2025365, 480);
+      else if (fault == "bad-century") words[token] = words[record] = founderSchedule::token(2100365, 480);
+      else if (fault == "zero-duration") words[record + 2] = 0;
+      else if (fault == "missing-start") words[record + 4] = 0;
+      else assert(false);
+      words[checksum] = founderStorage::bytesChecksum(words, checksum * sizeof(uint32_t));
+      memcpy(bytes.data(), words, sizeof(words));
+    }
+    damagedJournal = bytes;
   }
   if (unreadableGate) testNvs::failReadKey = unreadableIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   if (missingConfig) testNvs::data.erase("founder-devices/configuration");
@@ -8472,6 +8503,14 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (argc > 1 && !strncmp(argv[1], "--plan-", 7)) {
+    if (invalidJournal) {
+      nowMs = 600000;
+      founderApp::loop();
+      assert(highWrites[founder::OUTPUTS[1].pin] == 0);
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady() && !founderApp::setRest(false));
+      assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
+      return 0;
+    }
     if (interruptedSave || pausedCut || completedSave) {
       assert(argc >= 4 && founderEquipment::settingsReady());
       assert(statusJson()["equipment_revision"] == std::stoul(argv[3]));

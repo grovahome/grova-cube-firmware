@@ -263,6 +263,24 @@ struct PlanLedger {
 static PlanLedger planLedger;
 static bool plansOk = true, activeRuns[Count] = {};
 static uint32_t activeAt[Count] = {};
+static bool validPlanToken(uint32_t token) {
+  // A missing or impossible date can sort before an already consumed occurrence.
+  // The local calendar is derived from a 32-bit Unix timestamp.
+  const unsigned date = token / 1440;
+  const unsigned year = date / 1000;
+  return year >= 1970 && year <= 2106 && date <= founderSchedule::previousDate((year + 1) * 1000);
+}
+static bool validRunRecord(const RunRecord& r, uint32_t token) {
+  if (r.state > unsigned(RunState::Interrupted) || r.token != token || r.name[39] != 0 ||
+      r.output >= 5 || r.requestedMs > 10000 || r.elapsedMs > r.requestedMs) return false;
+  const auto state = static_cast<RunState>(r.state);
+  if (state == RunState::None) return token == 0;
+  if (!validPlanToken(token)) return false;
+  if (state == RunState::LegacyUnknown) return true;  // Schema 1 saved only the token.
+  if (!r.requestedMs) return false;
+  if ((state == RunState::Started || state == RunState::Completed) && !r.commandStartedAt) return false;
+  return state != RunState::Completed || r.elapsedMs == r.requestedMs;
+}
 static uint32_t planChecksum(const PlanLedger& l) {
   return founderStorage::bytesChecksum(&l, offsetof(PlanLedger, checksum));
 }
@@ -792,6 +810,11 @@ void begin() {
                 old.schema == 1 &&
                 old.checksum == founderStorage::bytesChecksum(&old, offsetof(LegacyPlanLedger, checksum));
       if (plansOk) {
+        for (auto token : old.token) {
+          if (token && !validPlanToken(token)) plansOk = false;
+        }
+      }
+      if (plansOk) {
         for (unsigned i = 0; i < Count; ++i) {
           planLedger.token[i] = old.token[i];
           planLedger.last[i].token = old.token[i];
@@ -808,15 +831,7 @@ void begin() {
                 saved.schema == 2 && saved.checksum == planChecksum(saved);
       if (plansOk) {
         for (unsigned i = 0; i < Count; ++i) {
-          const auto& r = saved.last[i];
-          if (r.state > unsigned(RunState::Interrupted) || r.token != saved.token[i] ||
-              r.name[39] != 0 || r.output >= 5 || r.requestedMs > 10000 ||
-              r.elapsedMs > r.requestedMs ||
-              (r.state == unsigned(RunState::None) && r.token != 0) ||
-              (r.state == unsigned(RunState::Completed) &&
-               (!r.requestedMs || r.elapsedMs != r.requestedMs || !r.commandStartedAt))) {
-            plansOk = false;
-          }
+          if (!validRunRecord(saved.last[i], saved.token[i])) plansOk = false;
         }
         if (plansOk) {
           planLedger = saved;

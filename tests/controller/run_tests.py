@@ -208,6 +208,8 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     ota_snapshot = Path(temp) / 'ota-nvs.bin'
     subprocess.run([str(api_binary), '--plan-save', str(ota_snapshot)], cwd=root, check=True)
+    for fault in ('zero-token', 'bad-day', 'bad-century', 'legacy-day', 'zero-duration', 'missing-start'):
+        subprocess.run([str(api_binary), '--plan-invalid-journal', str(ota_snapshot), fault], cwd=root, check=True)
     # Each cold start reads the same release saved by the production command.
     for length in (*range(40), 41):
         subprocess.run([str(api_binary), '--plan-truncated-intent-load', str(ota_snapshot), str(length)],

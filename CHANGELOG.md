@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .392 rejects inconsistent scheduled pump journals before automatic restart or legacy migration.
+
+- TEST-003. Control the browser status poll while testing a lost equipment acknowledgement.
+
 - CFG-001. Founder .391 requires an explicit Pause before equipment repair if a boot read failed for either schedule release record.
 
 - CFG-001. Founder .390 revokes a pending schedule release before equipment repair can recreate the original revision. A failed Pause must be persisted before saving the assignment.

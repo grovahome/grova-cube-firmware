@@ -158,6 +158,13 @@ force OFF and a blocked state. The legacy high-water ledger migrates without
 inventing successful runs (LEGACY_UNKNOWN). Only the last planned event per
 logical device slot is retained, not an unlimited log or manual-run history.
 
+From Founder .392, the controller checks the calendar day of each nonzero
+schedule token before loading or migrating the journal. Schema 2 also
+requires a token for every recorded run, a nonzero duration for nonlegacy
+runs and a command start time for STARTED and COMPLETED. Invalid records
+keep the controller paused and block release. The original journal stays
+in storage for diagnosis.
+
 Pump boot lock remains 10 minutes; max runtime is 10 seconds or a lower saved
 limit. The existing timer ISR cutoff bypasses the normal app loop. This is not
 an independent external hardware cutoff and cannot guarantee safety under every

@@ -1,5 +1,24 @@
 # Software validation
 
+## Scheduled pump journal consistency on Founder .392
+
+The host saved a running 08:00 pump slot. With a recomputed checksum,
+both a missing token and a nonexistent day 366 in 2025 allowed the same
+slot to start again after the startup lock. The controller now verifies
+calendar and run fields before accepting or migrating the journal.
+
+Six cold starts covered a missing token, day 366 in 2025 or 2100,
+an invalid legacy day, zero requested duration and a missing start time
+in a STARTED record. All six kept Pause, refused release, preserved the
+journal bytes and recorded zero HIGH writes to the simulated pump. Valid
+legacy migration, matched release and the leap-year rollover passed.
+The complete controller host suite passed.
+
+The S3 application used 132,412 static RAM bytes and contained the
+version `founder-dev.20261215.392`. The 1,863,072-byte application
+(SHA-256 `e2ef27c19c0925e26ab2581cc61ee68733719c3df1866074891da6e9ff78328e`)
+matched the offline package. No hardware was operated.
+
 ## Compressed status disconnect on the host
 
 The simulated socket interrupted the first body write, accepted two bytes

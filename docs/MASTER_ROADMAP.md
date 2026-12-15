@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / CFG-001, Founder .392.** [Scheduled pump journal tests](software-validation.md#scheduled-pump-journal-consistency-on-founder-392) reproduced a repeated pulse for two inconsistent records with valid checksums. Six invalid records now block release and retain the stored evidence. The Founder host suite, S3 build and offline image and package verification passed. Physical power interruption and cutoff remain open.
+
 - **PERF-002, offline HTTP regression.** [An interrupted compressed status write](software-validation.md#compressed-status-disconnect-on-the-host) released the workspace and the next request completed. The Founder host suite passed. Physical WLAN timing remains open.
 
 - **PERF-001, host MQTT status.** [Exact packet and append limits](software-validation.md#mqtt-status-byte-boundaries) produced full, compact or empty results as expected in both equipment capacity fixtures. Physical heap peaks remain open.
