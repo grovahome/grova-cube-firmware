@@ -113,10 +113,17 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--rapid-restarts'], cwd=root, check=True)
-    for scenario in ('--pump-budget', '--event-readback', '--budget-readback', '--plan-reservation-readback'):
+    for scenario in ('--event-readback', '--budget-readback', '--plan-reservation-readback'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)
-    subprocess.run([str(api_binary), '--plan-pump-budget'], cwd=root, check=True)
-    subprocess.run([str(api_binary), '--auto-pump-budget'], cwd=root, check=True)
+    pump_prefix = str(Path(temp) / 'pump-')
+    for path, scenario, charge in [('manual', '--pump-budget', '600'),
+                                   ('plan', '--plan-pump-budget', '500'),
+                                   ('auto', '--auto-pump-budget', '500')]:
+        prefix = pump_prefix + path
+        subprocess.run([str(api_binary), scenario, prefix], cwd=root, check=True)
+        for state, reserved in [('-reserved', '0'), ('-charged', charge)]:
+            subprocess.run([str(api_binary), f'--{path}-budget-load', prefix + state, reserved], cwd=root, check=True)
+    print('Pump restart: manual, scheduled and sensor reservations survived both write boundaries', flush=True)
     subprocess.run([str(api_binary), '--concurrent-faults'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)

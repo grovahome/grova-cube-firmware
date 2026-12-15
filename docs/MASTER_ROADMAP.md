@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003, Founder .391 host tests.** [Six cold starts](software-validation.md#pump-reservations-across-cold-starts) covered manual, scheduled and sensor-driven pumps before and after the daily budget write. No interrupted request replayed. Physical cutoff and power-loss timing remain open.
+
 - **CFG-001, Founder .391 software.** [Transient boot read failures](software-validation.md#unreadable-release-during-equipment-repair-on-founder-391) could hide a valid release until the restart following repair. Both ordinary saves now leave NVS unchanged and require Pause. All six repairs passed in the Founder host suite, including separate Pause and the dashboard's paused save. The S3 build, embedded version and package digest passed offline checks.
   **Hardware acceptance remains open.** No physical interruption or GPIO timing was measured.
 

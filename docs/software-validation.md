@@ -1,5 +1,21 @@
 # Software validation
 
+## Pump reservations across cold starts
+
+The controller host suite captured the NVS state after each reservation
+and again after charging the daily budget, before the first simulated
+pump HIGH. Six fresh processes loaded those snapshots. All passed.
+
+| Path | After the first write | After the budget write |
+| --- | --- | --- |
+| Manual | Duplicate ID blocked, 0 ms reserved | Duplicate ID blocked, 600 ms reserved |
+| Scheduled | Same slot blocked, 0 ms reserved | Same slot blocked, 500 ms reserved |
+| Sensor | Demand blocked through 59 s, new pulse allowed at 60 s | Demand blocked through 59 s and by the 500 ms daily limit at 60 s |
+
+A fresh manual ID and the next scheduled slot both worked and charged
+the expected additional runtime. No firmware change was needed.
+The GPIO counters are host observations only.
+
 ## Offline controller Python tests
 
 From the project root, use a test environment with the CI dependencies

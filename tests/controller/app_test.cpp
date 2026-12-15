@@ -811,6 +811,21 @@ static void loadNvs(const char* path) {
   }
   assert(file.good());
 }
+// Snapshot both durable reservations before the simulated driver starts a pump.
+template <typename Start>
+static void capturePumpReservations(const char* prefix, const char* ledger, Start start) {
+  unsigned writes = 0;
+  testNvs::afterWrite = [&](const std::string& key) {
+    if (writes == 2 || (key != ledger && key != "founder-devices/pump-budget")) return;
+    assert(key == (writes ? "founder-devices/pump-budget" : ledger));
+    assert(highWrites[founder::OUTPUTS[1].pin] == 0);
+    saveNvs((std::string(prefix) + (writes++ ? "-charged" : "-reserved")).c_str());
+  };
+  start();
+  testNvs::afterWrite = {};
+  assert(writes == 2 && founderOutputs::applied(1) == 100);
+}
+
 static const char* rebootConfig =
     R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[{"id":"dev1","name":"Pumpe neu","profile":"pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000},{"id":"dev2","name":"Licht neu","profile":"light_0_10v","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}],"fan_ports":[{"enabled":true,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})";
 namespace founderDevices {
@@ -1872,6 +1887,9 @@ int main(int argc, char** argv) {
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
+  const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
+  const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
+  const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
   const bool unreadableIntent = !strcmp(mode, "--plan-repair-intent-read");
   const bool unreadableRest = !strcmp(mode, "--plan-repair-rest-read");
@@ -1892,6 +1910,7 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
+       sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
@@ -2087,6 +2106,66 @@ int main(int argc, char** argv) {
     assert(highWrites[pin] == before && founderOutputs::applied(1) == 0);
     return 0;
   }
+  if (sensorBudgetBoot) {
+    assert(argc == 4 && founderEquipment::settingsReady());
+    const unsigned reserved = std::stoul(argv[3]);
+    const auto pin = founder::OUTPUTS[1].pin;
+    nowMs = 600000;
+    const auto demand = [] {
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+      founderApp::loop();
+    };
+    demand();
+    assert(!restMode_isEnabled() && statusJson()["equipment"][0]["last_run"]["state"] == "INTERRUPTED_UNKNOWN");
+    // A different local minute alone must not bypass the persisted 60-second cooldown.
+    ++minuteOfDay;
+    testEpoch += 59;
+    nowMs += 59000;
+    demand();
+    assert(highWrites[pin] == 0 && statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == reserved);
+    ++testEpoch;
+    nowMs += 1000;
+    demand();
+    assert(statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == 500);
+    if (reserved) {
+      assert(highWrites[pin] == 0 && founderOutputs::applied(1) == 0);
+      assert(statusJson()["equipment"][0]["automation_status"]["execution_block"] == "PUMP_DAILY_LIMIT");
+    } else {
+      assert(founderOutputs::remainingMs(1) == 500);
+    }
+    return 0;
+  }
+  if (manualBudgetBoot || planBudgetBoot) {
+    assert(argc == 4 && founderEquipment::settingsReady());
+    const unsigned reserved = std::stoul(argv[3]);
+    const unsigned slot = planBudgetBoot ? 1 : 0;
+    const auto pumpPin = founder::OUTPUTS[1].pin;
+    nowMs = 600000;
+    if (manualBudgetBoot) assert(founderApp::setRest(false));
+    founderApp::loop();
+    assert(!restMode_isEnabled());
+    const auto snapshot = statusJson();
+    assert(snapshot["equipment"][slot]["runtime_budget_reserved_ms"] == reserved);
+    if (planBudgetBoot) {
+      assert(snapshot["equipment"][slot]["last_run"]["state"] == "INTERRUPTED_UNKNOWN");
+      founderApp::loop();
+    } else {
+      // This duration still fits even after charging 600 ms. Only the event ID blocks it.
+      assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":400,"event_id":"one"})"));
+    }
+    assert(highWrites[pumpPin] == 0 && founderOutputs::applied(1) == 0);
+    assert(statusJson()["equipment"][slot]["runtime_budget_reserved_ms"] == reserved);
+    if (planBudgetBoot) {
+      minuteOfDay = 481;
+      founderApp::loop();
+    } else {
+      assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":400,"event_id":"fresh"})"));
+    }
+    assert(founderOutputs::applied(1) == 100);
+    assert(statusJson()["equipment"][slot]["runtime_budget_reserved_ms"] ==
+           reserved + (planBudgetBoot ? 500 : 400));
+    return 0;
+  }
   if (!strcmp(mode, "--pump-budget")) {
     JsonDocument config;
     assert(!deserializeJson(config, rebootConfig));
@@ -2125,7 +2204,11 @@ int main(int argc, char** argv) {
     clockReady = false;
     assert(!pulse("no-clock", 600));
     clockReady = true;
-    assert(pulse("one", 600));
+    if (argc == 3) {
+      capturePumpReservations(argv[2], "founder-devices/events", [&] { assert(pulse("one", 600)); });
+    } else {
+      assert(pulse("one", 600));
+    }
     assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 400);
     stop();  // Ending early cannot refund the reservation.
     assert(!pulse("one", 400) && !pulse("too-large", 401));
@@ -6758,7 +6841,11 @@ int main(int argc, char** argv) {
       assert(run(body.c_str()));
       nowMs = 600000;
       signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
-      founderApp::loop();
+      if (argc == 3) {
+        capturePumpReservations(argv[2], "founder-devices/plan-ledger", [] { founderApp::loop(); });
+      } else {
+        founderApp::loop();
+      }
       assert(founderOutputs::remainingMs(1) == 500);
       nowMs += 500;
       testTimer::fire();
@@ -8571,7 +8658,11 @@ int main(int argc, char** argv) {
       assert(run(body.c_str()));
       nowMs = 600000;
       for (minuteOfDay = 480; minuteOfDay <= 482; ++minuteOfDay) {
-        founderApp::loop();
+        if (argc == 3 && minuteOfDay == 480) {
+          capturePumpReservations(argv[2], "founder-devices/plan-ledger", [] { founderApp::loop(); });
+        } else {
+          founderApp::loop();
+        }
         assert(founderOutputs::applied(1) == (minuteOfDay < 482 ? 100 : 0));
         nowMs += 500;
         testTimer::fire();
