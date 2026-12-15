@@ -1445,6 +1445,22 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
+From .444, local `reset_equipment` requires `confirm` set to Boolean true,
+the current `boot_session_id` and the current `equipment_revision` as
+`expected_revision`. Only the normal optional command ID and expiry
+fields can accompany these values. Confirm Pause first. An intervening
+operation change during HTTP reception, an active output test or an
+unhealthy equipment store blocks the reset. MQTT cannot invoke it.
+
+A successful reset advances the revision once and leaves both PWM ports
+disabled. It clears the equipment assignments and their schedules and rules,
+including fan rules. It retains pump journals and reservations, fan device
+limits, virtual sensors, clock, network and other independent settings.
+Export a backup before clearing assignments that you intend to restore.
+After a missing reply, check the current boot, configuration and revision
+before taking further action. A readback fault requires storage recovery
+in Pause. Reassigning a pump cannot refund an earlier reservation.
+
 The local `reset_climate_targets` command requires Pause (no pending release from .404), the current `boot_session_id` and `expected_targets` with both current numeric values. It writes the default 23 °C and 65% through the existing checked target store.
 
 A damaged saved Pause flag blocks release and sets `settings_checks.pause` to false. Explicitly saving Pause repairs the record. After a successful repair, operation requires a separate release.

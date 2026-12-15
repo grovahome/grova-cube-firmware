@@ -83,6 +83,16 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);if(p.cmd==='restore_equipment'){assert.equal(p.expected_revision,d.equipment_revision);d.rest_mode.enabled=true;if(writeMode==='reject')return route.fulfill({json:{ok:false,message:'Speichern fehlgeschlagen'}});d.equipment=p.backup.configuration.equipment.map(e=>({...e,applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,max_runtime_ms:0,reason:'REST'}));d.fan_ports=p.backup.configuration.fan_ports;d.equipment_revision++;if(writeMode==='drop-ack')return route.abort();return route.fulfill({json:{ok:true,message:'Restored and paused'}});}
+    if(p.cmd==='reset_equipment'){
+     assert.equal(d.rest_mode.enabled,true);
+     assert.deepEqual(p,{cmd:'reset_equipment',expected_revision:d.equipment_revision,boot_session_id:d.boot_session_id,confirm:true});
+     if(writeMode==='reject')return route.fulfill({status:400,json:{ok:false,message:'Reset failed'}});
+     d.equipment=[];
+     d.fan_ports=[1,2].map(n=>({enabled:false,mode:'manual',name:'Lüfter '+n,plan:{enabled:false,slots:[]}}));
+     d.equipment_revision++;
+     for(const output of d.outputs)output.assigned=false;
+     if(writeMode==='drop-ack')return route.abort();
+    }
     if(p.cmd==='reset_climate_targets')d.targets={temperature_c:23,humidity_pct:65};
     if(p.cmd==='reset_virtual_sensors'){
      assert.equal(d.rest_mode.enabled,true);
@@ -511,6 +521,40 @@ const {chromium}=require(args['--playwright']||'playwright');
   await idle();
   assert.deepEqual(packets.at(-1),{cmd:'reset_virtual_sensors',expected_revision:resetRevision+1});
   assert(await resetVirtual.isDisabled()&&await page.locator('#virtualWriteHint').isHidden());
+  const clear=page.locator('#resetEquipment'),beforeClear=packets.length;
+  const assignments=structuredClone(d.fan_ports);
+  const clearRevision=d.equipment_revision;
+  await page.locator('#equipmentResetPanel > summary').click();
+  assert(await clear.isEnabled());
+  for(const field of ['pause_save_failed','schedule_resume_pending','schedule_run_enabled']){
+   d[field]=true;await page.evaluate(()=>refresh());assert(await clear.isDisabled());d[field]=false;
+  }
+  d.rest_mode.enabled=false;await page.evaluate(()=>refresh());assert(await clear.isDisabled());
+  d.rest_mode.enabled=true;await page.evaluate(()=>refresh());
+  await page.evaluate(()=>markEquipmentDirty());assert(await clear.isDisabled());
+  await page.evaluate(()=>buildEquipmentEditor(state));
+  page.once('dialog',dialog=>dialog.dismiss());
+  await clear.click();
+  assert.equal(packets.length,beforeClear);
+  writeMode='reject';
+  page.once('dialog',dialog=>dialog.accept());
+  await clear.click();await idle();
+  assert.deepEqual(d.fan_ports,assignments);
+  assert.equal(d.equipment_revision,clearRevision);
+  writeMode='drop-ack';
+  page.once('dialog',dialog=>dialog.accept());
+  await clear.click();await page.waitForFunction(()=>!busy);writeMode='';
+  await page.evaluate(()=>refresh());await idle();
+  assert.equal(d.equipment_revision,clearRevision+1);
+  assert.equal(packets.length,beforeClear+2);
+  assert(d.rest_mode.enabled&&await clear.isDisabled());
+  d.fan_ports=assignments;d.equipment_revision++;
+  await page.evaluate(()=>refresh());await idle();
+  page.once('dialog',dialog=>dialog.accept());
+  await clear.click();await idle();
+  assert.equal(packets.length,beforeClear+3);
+  assert(await clear.isDisabled()&&d.rest_mode.enabled);
+  assert.match(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
  }finally{await browser.close();}

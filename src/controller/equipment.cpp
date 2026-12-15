@@ -138,6 +138,7 @@ struct WorkingConfiguration {
   FanPort fans[2];
 };
 static FanPort fanPorts[2];
+static constexpr const char* DefaultFanNames[] = {"Lüfter 1", "Lüfter 2"};
 
 static bool usesVirtualSource(const founderAutomation::Config& config, const char* source, int signal) {
   for (unsigned n = 0; n < config.count; ++n) {
@@ -893,8 +894,7 @@ void begin() {
   revision = 0;
   fanPorts[0] = FanPort{};
   fanPorts[1] = FanPort{};
-  strcpy(fanPorts[0].name, "Lüfter 1");
-  strcpy(fanPorts[1].name, "Lüfter 2");
+  for (unsigned n = 0; n < 2; ++n) strcpy(fanPorts[n].name, DefaultFanNames[n]);
   initialFans[0] = fanPorts[0];
   initialFans[1] = fanPorts[1];
   storage = settings.begin("founder-devices", false);
@@ -1507,6 +1507,25 @@ bool stopLocalTimed(unsigned index) {
 
 bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
   return processConfiguration(request, message, validateOnly, restoringBackup);
+}
+
+bool resetAssignments(uint32_t expectedRevision, String& message) {
+  // Reuse the verified configuration write. Journals, runtime budgets
+  // and channel policies stay in their own stores.
+  JsonDocument blank;
+  blank["expected_revision"] = expectedRevision;
+  blank["equipment"].to<JsonArray>();
+  auto fans = blank["fan_ports"].to<JsonArray>();
+  for (const auto* name : DefaultFanNames) {
+    auto fan = fans.add<JsonObject>();
+    fan["enabled"] = false;
+    fan["name"] = name;
+  }
+  if (blank.overflowed()) {
+    message = "Not enough memory for device reset";
+    return false;
+  }
+  return configure(blank.as<JsonObjectConst>(), message);
 }
 
 int previewAutomationDraft(const String& body, String& output) {

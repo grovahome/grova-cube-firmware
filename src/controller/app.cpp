@@ -1381,6 +1381,20 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     String message;
     const bool repaired = founderEquipment::repairPumpBudget(j["expected_revision"], founderClock::epoch(), message);
     return result(response, repaired, message.c_str());
+  } else if (!strcmp(cmd, "reset_equipment") && !remote) {
+    if (operationChanged || !pausedForMaintenance() || founderOutputTest::running())
+      return result(response, false, "Confirm Pause before clearing assignments", "PAUSE_REQUIRED");
+    const size_t fields = 4 + !idField.isUnbound() + !j["expires_at_s"].isUnbound();
+    if (bootField.isUnbound() || !j["confirm"].is<bool>() || !j["confirm"].as<bool>() || j.size() != fields)
+      return result(response, false, "Confirm only the equipment reset on this boot", "EQUIPMENT_RESET");
+    if (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())
+      return result(response, false, "Review the current assignments before clearing", "EQUIPMENT_REVISION");
+    if (!founderEquipment::settingsReady())
+      return result(response, false, "Check equipment storage before clearing", "SETTINGS_STORAGE");
+    String message;
+    if (!founderEquipment::resetAssignments(expectedRevision.as<uint32_t>(), message))
+      return result(response, false, message.c_str(), "EQUIPMENT_RESET");
+    return result(response, true, "Assignments cleared in Pause");
   } else if (!strcmp(cmd, "reset_virtual_sensors") && !remote) {
     if (!pausedForMaintenance()) {
       return result(response, false, "Pause operation before resetting virtual sensors", "PAUSE_REQUIRED");

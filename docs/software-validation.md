@@ -1,5 +1,32 @@
 # Software validation
 
+## Scoped equipment reset on Founder .444
+
+On 15 December four clean-process pairs started a simulated automatic
+pump with a 500 ms daily limit, reserved its whole allowance, and
+entered Pause. The local command required explicit confirmation,
+matching boot and equipment revision, no active output test and a
+healthy equipment store. Requests during operation, a command crossing
+an operation change, remote access, extra fields and stale or malformed
+confirmations left storage untouched.
+
+The snapshot comparison allowed a change only to
+`founder-devices/configuration`. A failed write preserved the former
+two assignments. Success, lost commit acknowledgement and a failed
+readback after writing produced an empty mapping with both fans disabled
+on the next boot. Both uncertain writes kept release blocked on the
+original boot. None of the four restarts drove a simulated output.
+Reassigning the original pump after the cooldown produced
+`PUMP_DAILY_LIMIT` in each case. No extra runtime was granted.
+
+The browser test covered pending releases, unsaved drafts, cancellation,
+a rejected save, a lost reply followed by refresh without repetition,
+and a confirmed reset. The verified S3 image measured 1,882,576 bytes
+with SHA-256
+`23dafbc7429ad9287f813f4bab05f5cbcd8de7e9c509f431a19a3c00eeb20af0`.
+Hardware acceptance requires checking both channels, physical outputs
+and retained records after a real power cycle. No device was reset.
+
 ## Per-output demand arbitration on Founder .443
 
 On 15 December the .442 native application failed the new assertion

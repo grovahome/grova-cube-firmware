@@ -411,6 +411,9 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
 </details></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled>Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
+<details class="card" id="equipmentResetPanel"><summary>Gerätebelegung zurücksetzen</summary>
+<p class="sub" id="equipmentResetHint">Entfernt alle Geräte, Zeitpläne und zugehörigen Regeln. Beide Lüfteranschlüsse werden deaktiviert. Pumpenjournale und Tageskonten, Sensoren, Lüftergrenzen und Netzwerk bleiben erhalten. Sichere bei Bedarf zuerst die Konfiguration. Speichere oder verwirf offene Entwürfe und pausiere den Betrieb.</p>
+<button type="button" id="resetEquipment" onclick="resetEquipment()" aria-describedby="equipmentResetHint" disabled>Gerätebelegung zurücksetzen</button></details>
 <section class="card"><h3>Klimazielwerte</h3><p id="targetResetHint" class="sub">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
 <button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled>Klimazielwerte zurücksetzen</button></section>
 <details class="card" id="virtualBackupPanel" hidden>
@@ -1933,6 +1936,22 @@ async function repairFanPolicy(fan){
  if(confirm('Lüfter '+fan+' auf Werkseinstellungen zurücksetzen? Der Betrieb bleibt pausiert.'))
   await send({cmd:'repair_fan_policy',fan,boot_session_id});
 }
+function canResetEquipment(){
+ return connected&&!busy&&!pendingEquipment&&!equipmentSaving&&!equipmentDirty&&!wizard&&confirmedPause(state)&&
+  state.equipment_settings_ok===true&&state.boot_session_id&&isUint32(state.equipment_revision)&&
+  equipmentRevision===state.equipment_revision&&state.equipment_revision<4294967295&&
+  (state.equipment?.length||state.fan_ports?.some(f=>f.enabled||f.automation?.rules?.length||f.plan?.enabled));
+}
+async function resetEquipment(){
+ if(!canResetEquipment())return;
+ const {boot_session_id,equipment_revision:expected_revision}=state;
+ if(!confirm('Alle Geräte, Zeitpläne und Regeln entfernen und beide Lüfteranschlüsse deaktivieren? Pumpenjournale und Tageskonten bleiben erhalten. Der Betrieb bleibt pausiert.'))return;
+ const saved=await send({cmd:'reset_equipment',boot_session_id,expected_revision,confirm:true});
+ if(!saved&&!lastCommandUncertain)await refresh();
+ if(saved&&connected&&state.boot_session_id===boot_session_id&&state.equipment_revision===expected_revision+1&&
+    !state.equipment.length&&!state.fan_ports.some(f=>f.enabled)&&confirmedPause(state))
+  el('message').textContent='Gerätebelegung zurückgesetzt. Betrieb bleibt pausiert.';
+}
 async function resetTargets(){
  if(el('resetTargets').disabled)return;
  const expected_targets={temperature_c:state.targets.temperature_c,humidity_pct:state.targets.humidity_pct};
@@ -1949,6 +1968,7 @@ async function repairPumpBudget(){
 function gateControls(){
  gateMqttRestore();
  gateSensorReferences();
+ el('resetEquipment').disabled=!canResetEquipment();
  el('resetTargets').disabled=!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   !Number.isFinite(state?.targets?.temperature_c)||!Number.isFinite(state?.targets?.humidity_pct);
  let fanFault=false;
@@ -2398,7 +2418,7 @@ const protectionNames={current_monitoring:'Stromüberwachung',overtemperature_mo
 function protectionSummary(p){if(!p)return 'Gerätetyp auswählen, um Schutzfunktionen und Grenzen zu sehen.';let text='Vorhanden: Ausgangssperre, Setup-/Update-Sperre und exklusive Belegung.';if(p.timed)text+=' Zeitabschaltung, höchstens '+p.max_runtime_ms/1000+' s pro Impuls; letzte 16 Ereignisse gegen Wiederholung gespeichert.';if(p.startup_lock_ms)text+=' Startsperre nach Neustart: '+p.startup_lock_ms/60000+' min.';text+=' Nicht vorhanden: '+(p.missing_protections||['current_monitoring','overtemperature_monitoring']).map(v=>protectionNames[v]||v).join(', ')+'.';return text+' Physische Abnahme offen.';}
 function portLabel(c){return c.kind==='dc_switch'?c.supply_voltage+' V · Ausgang '+(c.id.endsWith('_2')?'2':'1'):'0–10 V · Ausgang '+(c.id.endsWith('_2')?'2':'1');}
 function orderedPorts(d){return ['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2'].map(id=>d.output_capabilities.find(c=>c.id===id)).filter(Boolean);}
-function markEquipmentDirty(){equipmentDirty=true;el('assignmentHelp').textContent='Änderungen noch nicht gespeichert. Mit „Speichern“ übernehmen.';}
+function markEquipmentDirty(){equipmentDirty=true;el('resetEquipment').disabled=true;el('assignmentHelp').textContent='Änderungen noch nicht gespeichert. Mit „Speichern“ übernehmen.';}
 function portShell(id,title,subtitle,active){const card=document.createElement('article');card.className='port';card.dataset.port=id;const heading=document.createElement('label');heading.className='port-toggle';const toggle=document.createElement('input');toggle.id='port_'+id+'_active';toggle.type='checkbox';toggle.checked=active;const text=document.createElement('span');text.textContent=title;heading.append(toggle,text);const info=document.createElement('p');info.className='sub';info.textContent=subtitle;const linked=document.createElement('p');linked.id='port_'+id+'_linked';linked.className='sub';linked.hidden=true;const fields=document.createElement('div');fields.id='port_'+id+'_fields';fields.hidden=!active;card.append(heading,info,linked,fields);el('equipmentEditor').append(card);return {toggle,fields};}
 function timeText(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');}
 function minuteValue(value,end=false){if(!/^\d{2}:\d{2}$/.test(value))throw Error('Bitte eine gültige Uhrzeit eingeben.');const [h,m]=value.split(':').map(Number);if(h>23||m>59)throw Error('Ungültige Uhrzeit.');const n=h*60+m;return end&&n===0?1440:n;}

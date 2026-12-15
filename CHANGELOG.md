@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-003. Founder .444 adds a confirmed, local equipment reset in
+  Pause. It clears assignments, schedules and rules while retaining
+  pump journals, daily reservations and independent settings.
+
 - AUTO-009. Founder .443 reports why an automatic pump request waits
   after a previous occurrence, including clock reversal, cooldown and
   a local minute already consumed.

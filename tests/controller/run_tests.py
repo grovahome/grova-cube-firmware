@@ -243,6 +243,11 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
 
     prefix = str(Path(temp) / 'equipment-write-')
+    for fault in ('normal', 'write', 'commit', 'read'):
+        snapshot_path = prefix + 'reset-' + fault
+        equipment_restart('--auto-reset-equipment', snapshot_path, fault)
+        equipment_restart('--auto-reset-load', snapshot_path, fault)
+    print('Scoped equipment reset: verified writes, four cold starts and retained pump budgets passed')
     for fault in ('normal', 'rest', 'intent', 'read-rest', 'read-intent', 'fan', 'ledger'):
         snapshot_path = prefix + 'ota-' + fault
         equipment_restart('--plan-ota-start', snapshot_path, fault)

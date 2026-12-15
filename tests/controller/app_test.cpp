@@ -2286,7 +2286,7 @@ int main(int argc, char** argv) {
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
-       !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
+       !strcmp(mode, "--auto-reset-load") || !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
     if (scopeProbe) testNvs::missKeyOnce = !strcmp(argv[3], "configuration")
         ? "founder-devices/configuration" : "founder-app/virtual-sensors";
@@ -8415,6 +8415,89 @@ int main(int argc, char** argv) {
       signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
       founderApp::loop();
       assert(founderOutputs::remainingMs(1) == 500);
+      saveNvs(argv[2]);
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-reset-equipment") || !strcmp(mode, "--auto-reset-load")) {
+      assert(argc == 4);
+      const std::string fault = argv[3];
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config["equipment"][0]["max_daily_runtime_ms"] = 500;
+      String body;
+      serializeJson(config, body);
+      nowMs = 600000;
+      if (!strcmp(mode, "--auto-reset-load")) {
+        nowMs += 60000;
+        testEpoch += 60;
+        ++minuteOfDay;
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+        founderApp::loop();
+        assert(restMode_isEnabled() && founderEquipment::settingsReady());
+        const auto after = statusJson();
+        assert(after["equipment_revision"] == (fault == "write" ? 1 : 2));
+        assert(after["equipment"].size() == (fault == "write" ? 2 : 0));
+        for (auto fan : after["fan_ports"].as<JsonArrayConst>()) {
+          assert(fan["enabled"] == (fault == "write"));
+          if (fault != "write") assert(fan["mode"] == "manual" && !fan["automation_ready"].as<bool>());
+        }
+        for (const auto& port : founder::OUTPUTS) assert(!highWrites[port.pin]);
+        assert(!positiveFanWrites);
+        assert(run(body.c_str()));  // Reassignment cannot refund today's reservation.
+        founderApp::loop();
+        assert(statusJson()["equipment"][0]["reason"] == "PUMP_DAILY_LIMIT");
+        assert(!highWrites[founder::OUT5_1]);
+        return 0;
+      }
+      assert(run(body.c_str()));
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+      founderApp::loop();
+      assert(founderOutputs::applied(1) == 100);
+      const std::string head = std::string(R"({"cmd":"reset_equipment","boot_session_id":")") +
+                               founderApp::bootSession() + R"(",)";
+      const std::string fields = R"("expected_revision":1,"confirm":true)";
+      const std::string reset = head + fields + "}";
+      assert(!run(reset.c_str()) && founderOutputs::applied(1) == 100);
+      assert(founderApp::setRest(true));
+      assert(testNvs::data.count("founder-devices/pump-budget") && testNvs::data.count("founder-devices/plan-ledger"));
+      const auto before = testNvs::data;
+      const unsigned attempts = testNvs::writeAttempts;
+      for (auto invalid : {R"("confirm":true)", R"("expected_revision":1)", R"("expected_revision":0,"confirm":true)",
+                           R"("expected_revision":1,"confirm":false)", R"("expected_revision":1,"confirm":1)",
+                           R"("expected_revision":1,"confirm":true,"start_plans":false)"})
+        assert(!run((head + invalid + "}").c_str()));
+      assert(!run(R"({"cmd":"reset_equipment","expected_revision":1,"confirm":true})"));
+      assert(!run(R"({"cmd":"reset_equipment","boot_session_id":"0000000000000000","expected_revision":1,"confirm":true})"));
+      assert(!run((head + fields + R"(,"cmd_id":"remote-reset","expires_at_s":1800000030})").c_str(), true));
+      String result;
+      assert(!founderApp::httpCommand(reset.c_str(), result, founderApp::operationGeneration() - 1));
+      assert(founderOutputTest::start(2, 100));
+      assert(!run(reset.c_str()) && founderOutputTest::running());
+      founderOutputTest::stop();
+      assert(testNvs::data == before && testNvs::writeAttempts == attempts);
+      const std::string key = "founder-devices/configuration";
+      if (fault == "write") testNvs::failKey = key;
+      if (fault == "commit") testNvs::failCommitKey = key;
+      if (fault == "read") testNvs::failReadKey = key;
+      testNvs::afterWrite = [&](const std::string& name) {
+        assert(name == key && restMode_isEnabled());
+        for (unsigned i = 0; i < 5; ++i) assert(founderOutputs::applied(i) == 0);
+      };
+      assert(run(reset.c_str()) == (fault == "normal"));
+      testNvs::afterWrite = {};
+      testNvs::failKey.clear();
+      testNvs::failCommitKey.clear();
+      testNvs::failReadKey.clear();
+      assert(testNvs::writeAttempts == attempts + 1 && restMode_isEnabled());
+      assert(founderEquipment::localRevision() == (fault == "normal" ? 2 : 1));
+      if (fault == "normal") assert(!run(reset.c_str()));
+      if (fault == "read" || fault == "commit") {
+        assert(!founderEquipment::settingsReady() && !founderApp::setRest(false));
+        assert(!run(reset.c_str()));
+      }
+      auto expected = before;
+      if (fault != "write") expected[key] = testNvs::data.at(key);
+      assert(testNvs::data == expected && testNvs::writeAttempts == attempts + 1);
       saveNvs(argv[2]);
       return 0;
     }
