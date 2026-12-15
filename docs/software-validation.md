@@ -1,5 +1,19 @@
 # Software validation
 
+## MQTT input restore on Founder 402
+
+The .401 app accepted a local input restore during startup with a Run
+still pending. The new fixture checks rejection before the simulated
+network adapter changes a binding. After stop_all the same restore
+succeeded once. At a due slot and after another restart, the light
+and pump received no HIGH until explicit release. The adapter records
+binding changes in RAM, so this restart checks release persistence only.
+The full controller suite passed.
+
+Local S3 image and verified package (1,863,664 application bytes,
+SHA-256 `23c86fd63c8b9792a3ce8a1c3fd4d97b909f5715ddf0bdb7d3462e96dfaecd03`).
+Hardware interruption and output timing remain untested.
+
 ## Named sensor reconstruction on Founder 401
 
 With the named registry missing and the operation read blocked on .400,

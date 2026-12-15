@@ -199,6 +199,8 @@ with build_directory('grova-founder-tests-') as temp:
 
     prefix = str(Path(temp) / 'equipment-write-')
     equipment_restart('--plan-interrupted-save', prefix)
+    equipment_restart('--plan-mqtt-input-restore', prefix + 'initial', prefix + 'inputs')
+    equipment_restart('--plan-cut-load', prefix + 'inputs', '1')
     for scenario in ('budget-repair-intent', 'budget-repair-rest', 'setup-pause',
                      'rtc-repair', 'rtc-repair-fault'):
         repaired = prefix + scenario

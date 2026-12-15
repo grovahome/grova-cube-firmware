@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .402 requires Pause without an active or pending
+  schedule release before restoring MQTT inputs.
+
 - CFG-001. Founder .401 blocks named sensor changes while a failed
   Pause or unreadable schedule release could hide a previous Run.
 

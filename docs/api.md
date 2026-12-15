@@ -1600,6 +1600,8 @@ From .357 the local `restore_mqtt_inputs` command requires Pause, the current
 `boot_session_id`, an `expected_inputs` list and a `backup` object with exactly
 `format: "grova-mqtt-inputs"`, `version: 1`, the local `cube_id` and `inputs`.
 The controller checks the current bindings before saving the replacement.
+Founder .402 rejects a restore during automatic startup or a temporary
+interlock with a pending release. Confirm Pause before restoring the bindings.
 The scope carries only input IDs and signals.
 
 #### Discover and bind an external sensor node

@@ -1952,6 +1952,7 @@ int main(int argc, char** argv) {
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
   const bool budgetIntent = !strcmp(mode, "--plan-budget-repair-intent");
   const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
+  const bool pendingInputs = !strcmp(mode, "--plan-mqtt-input-restore");
   const bool setupPause = !strcmp(mode, "--plan-setup-pause");
   const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
   const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
@@ -1977,7 +1978,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || pendingInputs || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -4142,7 +4143,7 @@ int main(int argc, char** argv) {
     checkStatusBufferReservation();
     return 0;
   }
-  if (!strcmp(mode, "--mqtt-input-restore")) {
+  if (pendingInputs || !strcmp(mode, "--mqtt-input-restore")) {
     auto status = statusJson();
     JsonDocument request;
     request["cmd"] = "restore_mqtt_inputs";
@@ -4159,6 +4160,19 @@ int main(int argc, char** argv) {
       serializeJson(request, body);
       return run(body.c_str(), remote);
     };
+    if (pendingInputs) {
+      assert(argc == 4 && restMode_isEnabled() && status["schedule_resume_pending"] == true);
+      const auto before = testNvs::data;
+      assert(!submit() && !founderNetwork::inputChanges && testNvs::data == before);
+      assert(run(R"({"cmd":"stop_all"})") && submit() && founderNetwork::inputChanges == 1);
+      nowMs = 600000;
+      minuteOfDay = 481;
+      founderApp::loop();
+      assert(restMode_isEnabled() && statusJson()["schedule_run_enabled"] == false);
+      for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+      saveNvs(argv[3]);
+      return 0;
+    }
     request["cmd_id"] = "remote-mqtt-input-restore";
     request["expires_at_s"] = getEpochSeconds() + 10;
     assert(!submit(true) && founderNetwork::inputChanges == 0);

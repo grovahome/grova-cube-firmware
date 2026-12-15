@@ -1477,7 +1477,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   } else if (!strcmp(cmd, "restore_mqtt_inputs") && !remote) {
     const auto backup = j["backup"].as<JsonObjectConst>();
     const auto cube = backup["cube_id"].as<JsonString>();
-    if (!restMode_isEnabled() || bootField.isUnbound() || !j["expected_inputs"].is<JsonArrayConst>() ||
+    if (!pausedForRepair() || bootField.isUnbound() || !j["expected_inputs"].is<JsonArrayConst>() ||
         backup.size() != 4 || backup["format"].as<JsonString>() != "grova-mqtt-inputs" ||
         !backup["version"].is<unsigned>() || backup["version"].as<unsigned>() != 1 ||
         !cube || cube.size() != strlen(deviceId()) || memcmp(cube.c_str(), deviceId(), cube.size()) ||
