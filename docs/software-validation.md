@@ -1,5 +1,22 @@
 # Software validation
 
+## Virtual inputs in the ZIP preview
+
+On 15 December the ZIP preview sent an equipment draft to the simulated
+controller after a sensor kept its ID and changed its temperature input.
+The regression now expects the preview to stop before that request.
+Loopback HTTP covers the second fan with a missing source, a changed
+humidity input and the original definition restored. The first two
+previews exit with code 1. Only the third submits the equipment preview.
+The archive bytes stay unchanged in all three cases.
+
+A second test checks twelve signals across a device and both fans.
+Changes to paired source tokens and physical inputs affect only rules
+using those references. Leaf offsets, surface inputs, CO2 sources and
+pressure modes are checked separately. A rename, a different record
+order and unrelated options leave those rules compatible.
+These are read-only host tests. Restoring on two boards is still open.
+
 ## Founder .450 address wizard and name conflicts
 
 The 15 December browser test used simulated endpoints at 320 px.

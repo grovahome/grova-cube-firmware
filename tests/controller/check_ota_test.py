@@ -917,6 +917,46 @@ class CheckOtaTest(unittest.TestCase):
             check_ota.request_json(origin, check_ota.RESTORE_PREVIEW_PATH, preview={"x": "x" * 16384})
         connection.return_value.request.assert_not_called()
 
+    def test_virtual_rule_preview_checks_only_bound_inputs_including_paired_sources(self):
+        sensor = {**VIRTUAL_ITEM,
+                  "margin": {"surface_temperature_source": "SHT4x@ch2/0x44", "surface_signal": "climate.temperature_c",
+                             "dew_point_source_id": 2, "dew_point_signal": "climate.dew_point_c"},
+                  "leaf_vpd": {"mode": "estimated", "offset_k": -2.5},
+                  "co2_comparison": {"source": "SCD41@ch1/0x62", "reference_source": "SCD41@ch2/0x62"},
+                  "comparison_reference_id": 2, "drying_potential": {"pressure_mode": "standard"}}
+        pair = {**VIRTUAL_ITEM, "id": 2, "source": "virtual/001122AABBCC/2", "name": "reference"}
+        registry = {"format": "grova-virtual-climate", "version": 6, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 3, "items": [sensor, pair]}
+        bundles.virtual_sensor_digest(registry, BOARD)
+        leaf = {"leaf_vpd_kpa", "leaf_vpd_estimated_kpa"}
+        drying = {"drying_potential_g_kg", "drying_potential_estimated_g_kg"}
+        paired = drying | {"dew_point_margin_k", "temperature_difference_k", "humidity_difference_pp"}
+        signals = leaf | paired | {"air_vpd_kpa", "dew_point_c", "absolute_humidity_g_m3",
+                                   "wet_bulb_estimated_c", "co2_difference_ppm"}
+        rules = [{"source": sensor["source"], "signal": f"climate.{signal}"} for signal in sorted(signals)]
+        config = {"equipment": [{"automation": {"rules": rules[:5]}}],
+                  "fan_ports": [{"automation": {"rules": rules[5:11]}},
+                                {"automation": {"rules": [rules[0], rules[-1]]}}]}
+
+        def check(expected, main=sensor, other=pair):
+            installed = {**registry, "items": [other, main]}
+            with patch.object(preflight, "request_json", return_value=installed) as get:
+                missing, changed = preflight.virtual_rule_conflicts("test", BOARD, config, registry)
+            get.assert_called_once_with("test", check_ota.VIRTUAL_SENSORS_PATH, check_ota.BACKUP_MAX_BYTES)
+            self.assertEqual(missing, [])
+            self.assertEqual(changed, [{"source": sensor["source"], "signal": f"climate.{signal}", "name": sensor["name"]}
+                                       for signal in sorted(expected)])
+
+        check(set(), {**sensor, "name": "new"}, {**pair, "name": "new reference", "leaf_vpd": sensor["leaf_vpd"]})
+        for field in ("temperature_source", "humidity_source"):
+            check(signals, {**sensor, field: "SHT4x@ch3/0x44"})
+            check(paired, other={**pair, field: "SHT4x@ch3/0x44"})
+        check(paired, other={**pair, "source": "virtual/000000000000000F/2", "token_low": 15})
+        check(leaf, {**sensor, "leaf_vpd": {"mode": "estimated", "offset_k": -2.25}})
+        check(drying, {key: value for key, value in sensor.items() if key != "drying_potential"})
+        check({"dew_point_margin_k"}, {**sensor, "margin": {**sensor["margin"], "surface_temperature_source": "SHT4x@ch3/0x44"}})
+        check({"co2_difference_ppm"}, {**sensor, "co2_comparison": {**sensor["co2_comparison"], "source": "SCD41@ch3/0x62"}})
+
     def test_archive_rule_preview_after_simulated_sensor_restore(self):
         archive = self.image.with_suffix(".zip")
         origin = "http://controller.test"
@@ -978,6 +1018,18 @@ class CheckOtaTest(unittest.TestCase):
             "missing_virtual_sensors": [{"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]}]})
         self.assertIn("Restore the virtual sensors first", blocked["next_step"])
         check({**live, "boot_session_id": "fedcba9876543210"}, True)
+        installed = {**registry, "items": [{**VIRTUAL_ITEM, "temperature_source": "SHT4x@ch2/0x44"}]}
+        changed = check(live, True)
+        self.assertFalse(changed["compatible"])
+        self.assertTrue(changed["archive_valid"])
+        self.assertEqual(changed["controller_previews"]["equipment"], {
+            "status": "blocked", "checked_revision": 7,
+            "changed_virtual_sensors": [{"source": rule["source"], "name": VIRTUAL_ITEM["name"],
+                                         "signal": rule["signal"]}]})
+        self.assertIn("Review", changed["next_step"])
+        self.assertNotIn("SHT4x", json.dumps(changed))
+        installed = {**registry, "items": [{**VIRTUAL_ITEM, "name": "renamed"}]}
+        self.assertTrue(check(live, False)["compatible"])
         installed = registry
         live = {**live, "boot_session_id": "fedcba9876543210", "virtual_sensors": {"settings_ok": True, "revision": 5}}
         check({**live, "virtual_sensors": {"revision": 6}}, False)
@@ -1112,10 +1164,11 @@ class CheckOtaTest(unittest.TestCase):
         routes = {check_ota.STATUS_PATH: status, check_ota.VIRTUAL_SENSORS_PATH: {**registry, "items": []}}
         with endpoint(routes, target_boot) as (target, requests):
             args = [sys.executable, preflight.__file__, str(archive), target]
-            for recovered in (False, True):
-                if recovered:
-                    routes[check_ota.VIRTUAL_SENSORS_PATH] = registry
-                    status["virtual_sensors"] = {"revision": 5, "settings_ok": True}
+            changed = {**VIRTUAL_ITEM, "humidity_source": "SHT4x@ch3/0x44"}
+            for revision, items in enumerate(([], [changed], [VIRTUAL_ITEM]), 4):
+                recovered = items == registry["items"]
+                routes[check_ota.VIRTUAL_SENSORS_PATH] = {**registry, "items": items}
+                status["virtual_sensors"] = {"revision": revision, "settings_ok": True}
                 result = subprocess.run(args, capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0 if recovered else 1, result.stderr)
                 report = json.loads(result.stdout)
@@ -1126,6 +1179,9 @@ class CheckOtaTest(unittest.TestCase):
                             ("GET", check_ota.VIRTUAL_SENSORS_PATH)]
                 if recovered:
                     expected.append(("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 7, "backup": equipment}))
+                elif items:
+                    self.assertEqual(report["controller_previews"]["equipment"]["changed_virtual_sensors"],
+                                     [{"source": rule["source"], "signal": rule["signal"], "name": VIRTUAL_ITEM["name"]}])
                 else:
                     self.assertEqual(report["controller_previews"]["equipment"]["missing_virtual_sensors"],
                                      [{"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]}])

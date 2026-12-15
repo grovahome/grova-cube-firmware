@@ -44,20 +44,52 @@ def checkpoint(status, board_id):
     return boot, equipment, sensors, identity
 
 
-def missing_rule_sensors(origin, board_id, configuration, sensors):
-    sources = {
-        rule["source"]
+def virtual_rule_inputs(item, signal, items):
+    # Match the per-signal locks in founderVirtualSensors. References use the
+    # numeric ID inside one registry, but a different token denotes a new source.
+    def inputs(row):
+        return row["source"], row["temperature_source"], row["humidity_source"]
+
+    option = reference = None
+    if signal == "climate.dew_point_margin_k":
+        option = item.get("margin")
+        if option:
+            reference = option["dew_point_source_id"]
+    elif signal in ("climate.leaf_vpd_kpa", "climate.leaf_vpd_estimated_kpa"):
+        option = item.get("leaf_vpd")
+    elif signal == "climate.co2_difference_ppm":
+        option = item.get("co2_comparison")
+    elif signal in ("climate.temperature_difference_k", "climate.humidity_difference_pp"):
+        reference = item.get("comparison_reference_id")
+    elif signal in ("climate.drying_potential_g_kg", "climate.drying_potential_estimated_g_kg"):
+        reference = item.get("comparison_reference_id")
+        option = item.get("drying_potential")
+    # Both registries have passed virtual_sensor_digest, including reference checks.
+    paired = None if reference is None else inputs(next(row for row in items if row["id"] == reference))
+    return inputs(item), option, paired
+
+
+def virtual_rule_conflicts(origin, board_id, configuration, sensors):
+    requirements = {
+        (rule["source"], rule["signal"])
         for device in configuration["equipment"] + configuration["fan_ports"]
         for rule in device.get("automation", {}).get("rules", [])
-        if rule.get("source", "").startswith("virtual/")
+        if rule["source"].startswith("virtual/")
     }
-    if not sources:
-        return []
+    if not requirements:
+        return [], []
     installed = request_json(origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
     virtual_sensor_digest(installed, board_id)
-    missing = sources.difference(item["source"] for item in installed["items"])
-    names = {item["source"]: item["name"] for item in sensors["items"]}
-    return [{"source": source, "name": names.get(source)} for source in sorted(missing)]
+    current = {row["source"]: row for row in installed["items"]}
+    saved = {row["source"]: row for row in sensors["items"]}
+    missing = {source for source, _ in requirements} - current.keys()
+    changed = []
+    for source, signal in sorted(requirements):
+        if source in current and source in saved:
+            if (virtual_rule_inputs(current[source], signal, installed["items"]) !=
+                    virtual_rule_inputs(saved[source], signal, sensors["items"])):
+                changed.append({"source": source, "name": saved[source]["name"], "signal": signal})
+    return [{"source": source, "name": saved.get(source, {}).get("name")} for source in sorted(missing)], changed
 
 
 def mqtt_rule_references(configuration):
@@ -131,13 +163,15 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
         scopes.append(("dashboard_layout", current["revision"],
                        {"format": "grova-dashboard-layout", "version": 1, "layout": layout}))
     result = {}
-    missing = []
     for scope, revision, backup in scopes:
         if scope == "equipment":
-            missing = missing_rule_sensors(origin, board_id, equipment["configuration"], sensors)
-            if missing:
-                result[scope] = {"status": "blocked", "missing_virtual_sensors": missing,
-                                 "checked_revision": revision}
+            missing, changed = virtual_rule_conflicts(origin, board_id, equipment["configuration"], sensors)
+            if missing or changed:
+                result[scope] = {"status": "blocked", "checked_revision": revision}
+                if missing:
+                    result[scope]["missing_virtual_sensors"] = missing
+                if changed:
+                    result[scope]["changed_virtual_sensors"] = changed
                 continue
         reply = request_json(origin, RESTORE_PREVIEW_PATH, 1024,
                              preview={"expected_revision": revision, "backup": backup})
@@ -167,12 +201,14 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
         raise ValueError("RTC setting changed during preview")
     if archived_inputs is not None and read_climate_inputs(last_status) != current_inputs:
         raise ValueError("Climate inputs changed during preview")
-    report = {"archive_valid": True, "compatible": not missing,
+    report = {"archive_valid": True, "compatible": not (missing or changed),
               "cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
               "archive_dashboard": "previewed" if layout is not None else "unset"}
-    if missing:
+    if missing or changed:
         external = [item["source"] for item in missing if item["name"] is None]
         instruction = "Restore the virtual sensors first, then rerun the equipment and rules preview."
+        if changed:
+            instruction = "Review the changed virtual sensor inputs against the archive. " + instruction
         if external:
             instruction = ("Obtain a same-Core sensor backup covering all required sources. "
                            f"This ZIP lacks definitions for {', '.join(external)}. " + instruction)

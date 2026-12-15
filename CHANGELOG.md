@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002. ZIP previews flag changed virtual sensor inputs even when
+  the saved rule and the installed sensor have the same source ID.
+
 - NET-002. The .450 Wi-Fi wizard guides optional IPv4 trials,
   checks the destination name and offers a return to DHCP.
 

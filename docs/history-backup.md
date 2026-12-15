@@ -507,8 +507,19 @@ and the missing source ID with its archived name when available. The CLI exits
 with status 1. Restore the virtual sensors first, then rerun the ZIP preview
 before restoring devices and rules. If the ZIP lacks a referenced definition,
 the next step lists the source IDs that need another same-Core sensor backup.
-The sensor backup used for recovery must cover all required sources. A report describes only the boot session and revisions
-it records. Run the preview again after a restart or configuration change.
+The sensor backup used for recovery must cover all required sources.
+
+For a source present on both sides, the preview also checks its temperature
+and humidity inputs and the options used by each rule signal. For example,
+a dew point margin uses both the surface input and the referenced sensor.
+A changed input blocks the equipment preview and appears under
+`changed_virtual_sensors` with the archived name, source ID and signal.
+Review those definitions before restoring anything. Renaming a sensor or
+changing an unrelated option is allowed. If only the controller has a
+definition, the firmware can validate the signal but the ZIP cannot establish
+whether its inputs match the original. A report describes only the boot
+session and revisions it records. Run the preview again after a restart or
+configuration change.
 
 The native equipment-file preview also checks the rules on both fans and
 all configured devices. If one rule requests an unavailable quantity and
