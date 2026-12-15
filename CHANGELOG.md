@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .393 validates the 16 stored manual pump reservations as a ring before accepting commands.
+
 - CORE-003 / CFG-001. Founder .392 rejects inconsistent scheduled pump journals before automatic restart or legacy migration.
 
 - TEST-003. Control the browser status poll while testing a lost equipment acknowledgement.

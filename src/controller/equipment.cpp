@@ -470,6 +470,32 @@ static bool cleanText(const char* s, size_t limit) {
   }
   return nonblank;
 }
+static bool validEventLedger(const Ledger& saved) {
+  if (saved.schema != 1 || saved.next >= 16 || saved.checksum != checksum(saved)) return false;
+  // Before the first wrap only a contiguous prefix is occupied. The writer
+  // zeroes each slot before copying an ID, including the unused suffix.
+  unsigned used = 0;
+  for (unsigned i = 0; i < 16; ++i) {
+    const auto& action = saved.actions[i];
+    const auto& id = action.id;
+    if (id[sizeof(id) - 1] || action.slot >= Count) return false;
+    const size_t length = strlen(id);
+    for (size_t n = length + 1; n < sizeof(id); ++n) {
+      if (id[n]) return false;
+    }
+    if (!length) {
+      if (action.slot) return false;
+      continue;
+    }
+    if (i != used || !cleanText(id, sizeof(id) - 1)) return false;
+    for (unsigned prior = 0; prior < used; ++prior) {
+      const auto& other = saved.actions[prior];
+      if (action.slot == other.slot && !strcmp(id, other.id)) return false;
+    }
+    ++used;
+  }
+  return used == 16 || saved.next == used;
+}
 static int slot(const char* id) {
   return id && strlen(id) == 4 && !strncmp(id, "dev", 3) && id[3] >= '1' && id[3] <= '5'
              ? id[3] - '1'
@@ -858,14 +884,7 @@ void begin() {
     Ledger saved;
     eventsOk = settings.getBytesLength("events") == sizeof(saved) &&
                settings.getBytes("events", &saved, sizeof(saved)) == sizeof(saved) &&
-               saved.schema == 1 && saved.next < 16 && saved.checksum == checksum(saved);
-    if (eventsOk) {
-      for (const auto& action : saved.actions) {
-        if (action.id[47] != 0 || action.slot >= Count) {
-          eventsOk = false;
-        }
-      }
-    }
+               validEventLedger(saved);
     if (eventsOk) {
       ledger = saved;
     }

@@ -115,6 +115,12 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--rapid-restarts'], cwd=root, check=True)
     for scenario in ('--event-readback', '--budget-readback', '--plan-reservation-readback'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)
+    event_snapshot = Path(temp) / 'event-ring.bin'
+    wrapped = Path(temp) / 'event-ring-wrapped.bin'
+    subprocess.run([str(api_binary), '--event-journal-save', event_snapshot, wrapped], cwd=root, check=True)
+    for state in ('partial', 'wrapped', 'other-slot', 'cursor', 'gap', 'shortened', 'control', 'duplicate'):
+        source = wrapped if state == 'wrapped' else event_snapshot
+        subprocess.run([str(api_binary), '--event-journal-load', source, state], cwd=root, check=True)
     pump_prefix = str(Path(temp) / 'pump-')
     for path, scenario, charge in [('manual', '--pump-budget', '600'),
                                    ('plan', '--plan-pump-budget', '500'),

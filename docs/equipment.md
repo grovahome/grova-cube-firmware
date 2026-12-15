@@ -83,7 +83,11 @@ Device commands are `set_device`, `run_device`, `stop_device`. Timed starts requ
 `runtime_ms` and a unique `event_id`; they cannot be prolonged by sending a
 normal on/set command or another start while running. The last 16 accepted
 slot/event pairs are reserved in NVS before energizing, including across reboot.
-This bounded history is not unlimited exactly-once delivery. Remote commands
+From Founder .393, loading this history checks the write position against
+occupied slots, validates each stored ID and rejects duplicate slot/event
+pairs. The same ID on different slots remains valid. A malformed history
+blocks release and is preserved for diagnosis. Once 16 newer pairs have
+been accepted, the oldest pair no longer has replay protection. Remote commands
 still require unique command identity and synchronized, unexpired deadlines;
 remote timed starts additionally require deadlines within 60 seconds.
 

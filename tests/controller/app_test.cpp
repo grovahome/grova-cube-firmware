@@ -1906,6 +1906,7 @@ int main(int argc, char** argv) {
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
+  const bool eventJournal = !strcmp(mode, "--event-journal-load");
   const bool invalidJournal = !strcmp(mode, "--plan-invalid-journal");
   const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
@@ -1930,7 +1931,7 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
+       eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
@@ -1938,6 +1939,31 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+  }
+  std::vector<uint8_t> savedEvents;
+  if (eventJournal) {
+    assert(argc == 4);
+    auto& bytes = testNvs::data.at("founder-devices/events");
+    // Schema 1 stores a two-word header and 16 pairs of 48-byte ID and slot.
+    constexpr size_t first = 8, stride = 49, last = first + 16 * stride;
+    assert(bytes.size() == last + sizeof(uint32_t));
+    const std::string fault = argv[3];
+    if (fault != "wrapped") {
+      assert(bytes[4] == 2 && bytes[first] == 'a' && bytes[first + stride] == 'b');
+      if (fault == "cursor") bytes[4] = 0;
+      else if (fault == "gap") memset(bytes.data() + first, 0, stride);
+      else if (fault == "shortened") bytes[first + 1] = 0;
+      else if (fault == "control") bytes[first] = 1;
+      else if (fault == "duplicate" || fault == "other-slot") {
+        memcpy(bytes.data() + first + stride, bytes.data() + first, stride);
+        if (fault == "other-slot") bytes[first + stride + 48] = 1;
+      } else {
+        assert(fault == "partial");
+      }
+      const auto checksum = founderStorage::bytesChecksum(bytes.data(), last);
+      memcpy(bytes.data() + last, &checksum, sizeof(checksum));
+    }
+    savedEvents = bytes;
   }
   std::vector<uint8_t> damagedJournal;
   if (invalidJournal) {
@@ -2154,6 +2180,47 @@ int main(int argc, char** argv) {
     else assert(founderEquipment::pumpBudgetRepairNeeded());
     assert(!run(pulse));
     assert(highWrites[pin] == before && founderOutputs::applied(1) == 0);
+    return 0;
+  }
+  if (eventJournal || !strcmp(mode, "--event-journal-save")) {
+    const auto pulse = [](const std::string& id) {
+      const std::string cmd = R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":")" + id + R"("})";
+      return run(cmd.c_str());
+    };
+    const auto stop = [] { assert(run(R"({"cmd":"stop_device","id":"dev1"})")); };
+    nowMs = 600000;
+    if (!eventJournal) {
+      assert(argc == 4 && run(rebootConfig) && founderApp::setRest(false));
+      for (const auto* id : {"alpha", "beta"}) {
+        assert(pulse(id));
+        stop();
+      }
+      saveNvs(argv[2]);
+      for (unsigned i = 0; i < 16; ++i) {
+        assert(pulse("event-" + std::to_string(i)));
+        stop();
+      }
+      saveNvs(argv[3]);
+      return 0;
+    }
+    const std::string state = argv[3];
+    if (state == "wrapped" || state == "partial" || state == "other-slot") {
+      assert(founderApp::setRest(false));
+      if (state == "wrapped") {
+        for (unsigned i = 0; i < 16; ++i) assert(!pulse("event-" + std::to_string(i)));
+      } else {
+        assert(!pulse("alpha"));
+        if (state == "partial") assert(!pulse("beta"));
+      }
+      assert(highWrites[founder::OUTPUTS[1].pin] == 0 && pulse("fresh"));
+    } else {
+      const bool released = founderApp::setRest(false);
+      assert(!released);
+      assert(!pulse(state == "duplicate" ? "beta" : "alpha"));
+      assert(highWrites[founder::OUTPUTS[1].pin] == 0);
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      assert(testNvs::data.at("founder-devices/events") == savedEvents);
+    }
     return 0;
   }
   if (sensorBudgetBoot) {

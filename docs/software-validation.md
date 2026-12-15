@@ -1,5 +1,37 @@
 # Software validation
 
+## Manual pump journal consistency on Founder .393
+
+The previous host build allowed a repeat after a gap, a shortened ID
+with leftover bytes, a control character or a duplicated slot/event pair
+displaced an earlier reservation. It also accepted an inconsistent next
+write position. All five synthetic records had recalculated checksums.
+
+Founder .393 preserved each damaged history, kept Pause and refused
+release. A partially filled list and a wrapped list both rejected retained
+IDs and accepted a new one. The same ID on two different slots remained
+valid. These eight fresh-process tests and the full Founder suite passed.
+The 16-entry format and its retention limit are unchanged.
+
+The S3 application contained `founder-dev.20261215.393` and used 132,412
+bytes of static RAM. Offline package verification matched its 1,863,216
+bytes against SHA-256 `0ef39ce73c21615bcc5ef69c810822b0cfafc24fd97f96f2edd57047d66a204b`.
+No physical output was measured.
+
+## Equipment save poll order
+
+The [PR workflow at 0f7101c](https://github.com/grovahome/grova-cube-firmware/actions/runs/49472010608)
+failed in the browser test for a lost equipment acknowledgement. Triggering
+the regular poll before observing the disabled button reproduced the
+failure. The test now drains outstanding status work, checks the uncertain
+save and calls the captured poll itself. The editor unlocks after status
+confirms the change and the POST count stays at one.
+
+All 13 mocked browser suites passed locally. The
+[push](https://github.com/grovahome/grova-cube-firmware/actions/runs/49473384182)
+and [PR](https://github.com/grovahome/grova-cube-firmware/actions/runs/49473392233)
+runs at `d1eabe9` both passed. The production dashboard was unchanged.
+
 ## Scheduled pump journal consistency on Founder .392
 
 The host saved a running 08:00 pump slot. With a recomputed checksum,
