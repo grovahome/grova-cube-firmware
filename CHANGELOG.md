@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- VS-004. All five live history windows have coverage and clock
+  regression cases, including interpolation at the retention boundary.
+
 - PERF-002 and UI-013. Three simulated web clients now exercise the
   independent timer during a stalled status response and page delivery.
 

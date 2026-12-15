@@ -200,7 +200,53 @@ static void checkTrailingMedian() {
   assert(std::isnan(history.trailingMedian(history.series[0], 3)));
 }
 
+static void checkPublicSummaryWindows() {
+  Recorder live;
+  for (const unsigned minutes : {1U, 5U, 15U, 30U, 60U}) {
+    const unsigned n = minutes * 60000 / IntervalMs;
+    const unsigned missingLimit = n / 5;
+    for (unsigned missing = 0; missing <= missingLimit + 1; ++missing) {
+      live.begin();
+      const unsigned gap = n / 2;
+      const uint32_t first = UINT32_MAX - gap * IntervalMs;
+      // A linear ramp with a capture exactly on the excluded lower bound.
+      // Wall time jumps backwards at the same point as the uptime wrap.
+      for (unsigned i = 0; i <= n; ++i) {
+        const uint32_t epoch = 1800000000U + 30 * i - (i > gap ? 3600 : 0);
+        assert(live.start(first + i * IntervalMs, epoch));
+        if (i <= gap || i > gap + missing) assert(live.put("ramp", 0, float(i) - 1));
+      }
+      const auto& series = live.series[0];
+      const auto stats = live.summarize(series, n * IntervalMs);
+      assert(stats.completeWindow && stats.expected == n && stats.valid == n - missing);
+      const auto dwell = live.dwell(series, n * IntervalMs, -0.5, n - 1.5);
+      const unsigned intervals = n == Capacity ? n - 1 : n;
+      const unsigned lost = missing ? missing + (gap + missing < n ? 1 : 0) : 0;
+      assert(dwell.observedMs == (intervals - lost) * IntervalMs);
+      if (missing > missingLimit) {
+        for (double value : {stats.minimum, stats.maximum, stats.mean, stats.median,
+                             stats.standardDeviation, stats.change, stats.ratePerMinute, stats.trendPerMinute}) {
+          assert(std::isnan(value));
+        }
+        continue;
+      }
+      assert(stats.minimum == 0 && stats.maximum == n - 1);
+      assert(stats.change == n - 1 && stats.ratePerMinute == 2);
+      if (n == 2) assert(std::isnan(stats.trendPerMinute));
+      else assert(std::abs(stats.trendPerMinute - 2) < 1e-10);
+      if (!missing) {
+        assert(stats.mean == (n - 1) / 2.0 && stats.median == stats.mean);
+        assert(std::abs(stats.standardDeviation - std::sqrt((n * n - 1) / 12.0)) < 1e-10);
+        const double insideIntervals = intervals - (n == Capacity ? 0.5 : 1.0);
+        assert(std::abs(dwell.insideMs - insideIntervals * IntervalMs) < 1e-6);
+      }
+    }
+  }
+  std::cout << "Five public summary windows: clock steps, coverage, trend and dwell passed\n";
+}
+
 int main() {
+  checkPublicSummaryWindows();
   checkTrailingMedian();
   checkSummaryReferenceVectors();
   checkNewSeriesClearsRetainedBuckets();

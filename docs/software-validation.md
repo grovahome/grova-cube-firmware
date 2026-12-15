@@ -1,5 +1,21 @@
 # Software validation
 
+## Coverage at each live history window
+
+On 15 December the .427 native history tests passed 54 linear series
+across 1, 5, 15, 30 and 60 minutes. Each case crossed the uptime wrap
+and a one-hour wall-clock correction. Each duration lost zero through
+one more than the permitted number of consecutive samples. Below 80%
+all distribution and trend fields were unavailable. At sufficient
+coverage the retained endpoints gave the expected change and rate.
+The two-point window had no regression slope. Full windows matched
+the reference median, mean and population deviation.
+
+The dwell calculation excluded intervals on both sides of a gap.
+At 60 minutes, 120 retained points covered 119 intervals. The test
+also checked partial crossings of both bounds. Sustained allocation
+and fragmentation in physical PSRAM still require an S3 run.
+
 ## Dashboard downloads during a timed pulse
 
 On 15 December the .427 controller host suite passed the
