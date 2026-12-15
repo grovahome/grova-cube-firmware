@@ -93,6 +93,7 @@ class FounderWebServer final : public WebServer {
         } else if (!count) {
           increment(pending.frame->started() ? input.disconnected : input.idle);
         } else {
+          if (!pending.frame->started()) pending.generation = founderApp::operationGeneration();
           status = pending.frame->feed(incoming, count);
           memset(incoming, 0, count);
           if (elapsed() >= founderHttp::Request::DeadlineMs) {
@@ -112,7 +113,9 @@ class FounderWebServer final : public WebServer {
       recordReadStep(started);
       if (status) {
         _currentClient = pending.client;
+        dispatchGeneration = &pending.generation;
         dispatch(*pending.frame, status);
+        dispatchGeneration = nullptr;
         _currentClient = {};
       }
       // A dashboard transfer may still own a copy of this client.
@@ -121,6 +124,10 @@ class FounderWebServer final : public WebServer {
       pending.active = false;
       return;
     }
+  }
+
+  uint32_t commandGeneration() const {
+    return dispatchGeneration ? *dispatchGeneration : founderApp::operationGeneration();
   }
 
   bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr, size_t binaryLength = 0) {
@@ -240,9 +247,10 @@ class FounderWebServer final : public WebServer {
       } else delete frame;
     }
 
-    uint32_t started = 0;
+    uint32_t started = 0, generation = 0;
     bool active = false;
   };
+  const uint32_t* dispatchGeneration = nullptr;
   PendingRequest requests[RequestSlots];
   unsigned nextRequest = 0;
   char incoming[1024];
@@ -812,7 +820,7 @@ void begin() {
     String body, response;
     if (!readJsonBody(body)) return;
     const uint32_t buildStart = esp_timer_get_time();
-    const bool ok = founderApp::command(body, response);
+    const bool ok = founderApp::httpCommand(body, response, server.commandGeneration());
     const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
     const unsigned status = ok ? 200 : 400;
     const bool usedFallback = !response.length();

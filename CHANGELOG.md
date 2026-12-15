@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-005 and PERF-002. Founder .430 rejects an unfinished HTTP
+  activation after a global stop or release. Refresh status and review
+  the command when the controller reports `CONTROL_CHANGED`.
+
 - PERF-002 and PERF-003. Founder .429 records HTTP receive outcomes
   and separate peak step and connection times. The System view,
   diagnostics download and offline recorder support these fields.

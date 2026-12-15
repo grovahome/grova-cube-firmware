@@ -88,6 +88,8 @@ float getTargetHum() {
 }
 namespace founderApp {
 static RecentCommandIds recent;
+static uint32_t operationChanges = 0;
+uint32_t operationGeneration() { return operationChanges; }
 struct OutputCommandReservation {
   char id[CommandIdMaxBytes + 1] = {};
   uint32_t expiry = 0;
@@ -530,6 +532,8 @@ bool setRest(bool enabled) {
                    !allSettingsReady() || !founderOutputs::ready())) {
     return false;
   }
+  // Even a repeated Pause or an unconfirmed write fences older HTTP input.
+  ++operationChanges;
   bool restSaved = true;
   bool intentSaved = false;
   if (enabled) {
@@ -1191,7 +1195,8 @@ int dashboardLayout(String& output) {
   return founderDashboard::snapshot(prefs, settingsReady, output);
 }
 
-bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
+static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
+                           bool operationChanged) {
   response = "";
   if (receipt) *receipt = {};
   JsonDocument j;
@@ -1216,6 +1221,18 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   const bool releaseRequested = restCommand && !j["enabled"].as<bool>();
   const bool stopAllRequested = !strcmp(cmd, "stop_all");
   const bool pauseRequested = (restCommand && !releaseRequested) || stopAllRequested;
+  // A Stop is still useful after a release. Reject earlier requests that
+  // could energize an output, before reserving any ID or writing settings.
+  if (operationChanged) {
+    const bool positive = (j["state"].is<bool>() && j["state"].as<bool>()) ||
+                          (j["percent"].is<float>() && j["percent"].as<float>() > 0);
+    if (releaseRequested || !strcmp(cmd, "run_device") ||
+        (!strcmp(cmd, "configure_equipment") && (j["start_plans"] | false)) ||
+        (positive && (!strcmp(cmd, "set_device") || !strcmp(cmd, "test_output") ||
+                      !strcmp(cmd, "set_fan_manual")))) {
+      return result(response, false, "Operation changed during request. Review status before retrying", "CONTROL_CHANGED");
+    }
+  }
   const JsonVariantConst bootField = j["boot_session_id"];
   // Device setpoints depend on the configured output type. For an unbound stop, use stop_device.
   // RTC configuration can change the clock available to automation.
@@ -1545,5 +1562,12 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     return result(response, false, "Unsupported command or invalid parameters", "COMMAND_VALIDATION");
   }
   return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
+}
+
+bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
+  return executeCommand(body, response, remote, receipt, false);
+}
+bool httpCommand(const String& body, String& response, uint32_t startedGeneration) {
+  return executeCommand(body, response, false, nullptr, startedGeneration != operationChanges);
 }
 }  // namespace founderApp

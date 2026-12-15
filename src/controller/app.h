@@ -51,6 +51,9 @@ struct CommandReceipt {
 };
 bool command(const String& body, String& response, bool remote = false,
              CommandReceipt* receipt = nullptr);
+// HTTP frames can span control passes. Compare the first read with dispatch.
+uint32_t operationGeneration();
+bool httpCommand(const String& body, String& response, uint32_t startedGeneration);
 const char* deviceId();
 const char* bootSession();
 bool setRest(bool enabled);

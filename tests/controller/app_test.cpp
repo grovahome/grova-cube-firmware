@@ -4041,6 +4041,104 @@ int main(int argc, char** argv) {
     std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--http-stop-order")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto post = [](std::string body) {
+      return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
+             std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+    const auto release = post(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"reviewed-run"})");
+    const auto pause = post(R"({"cmd":"set_rest_mode","enabled":true})");
+    const auto stop = post(R"({"cmd":"stop_all"})");
+    const auto beginSlow = [](const std::string& wire) {
+      testSocket::input[1] = wire.substr(0, wire.size() - 1);
+      testSocket::sent.clear();
+      testWeb::nextClient = 1;
+      founderWeb::loop();
+      assert(testSocket::input[1].empty() && testSocket::sent.empty());
+    };
+    const auto second = [&](const std::string& wire) {
+      testSocket::input[2] = wire;
+      testSocket::secondSent.clear();
+      testWeb::nextClient = 2;
+      for (int i = 0; i < 2 && testSocket::secondSent.empty(); ++i) founderWeb::loop();
+      assert(testSocket::secondSent.find("HTTP/1.1 200") == 0);
+    };
+    const auto finish = [&](bool allowed) {
+      testSocket::input[1] = "}";
+      founderWeb::loop();
+      assert(testSocket::input[1].empty());
+      if (!allowed && server.code != 400)
+        std::cerr << "Delayed command returned " << server.code << ", paused=" << restMode_isEnabled() << std::endl;
+      assert(server.code == (allowed ? 200 : 400));
+      if (!allowed) assert(testSocket::sent.find("CONTROL_CHANGED") != std::string::npos);
+    };
+    // An explicit Stop must also cancel a release started while already paused.
+    for (const auto& halt : {stop, pause}) {
+      beginSlow(release);
+      second(halt);
+      const auto stopped = testNvs::data;
+      finish(false);
+      assert(restMode_isEnabled() && testNvs::data == stopped);
+    }
+    // A fresh review may reuse the identity. An earlier Stop still wins.
+    beginSlow(stop);
+    second(release);
+    assert(!restMode_isEnabled());
+    finish(true);
+    assert(restMode_isEnabled());
+    // A delayed plan activation must not write equipment after a local stop.
+    beginSlow(post(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
+    assert(founderApp::setRest(true));
+    const auto stopped = testNvs::data;
+    finish(false);
+    assert(testNvs::data == stopped && restMode_isEnabled());
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
+    nowMs = 600000;
+    const auto pulse = post(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pending-run"})");
+    beginSlow(pulse);
+    assert(founderApp::setRest(false));
+    const auto released = testNvs::data;
+    finish(false);
+    assert(testNvs::data == released && highWrites[founder::OUT5_1] == 0);
+    second(pulse);
+    assert(highWrites[founder::OUT5_1] == 1);
+    second(stop);
+    assert(restMode_isEnabled() && gpio[founder::OUT5_1] == LOW);
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev2","profile":"switch","name":"Light","output":"OUT12_1","voltage":12},{"id":"dev3","profile":"fan_0_10v","name":"Analog fan","output":"0_10V_OUT_1"}],"fan_ports":[{"enabled":true,"name":"PWM fan"},{"enabled":false,"name":"Unused"}]})"));
+    unsigned sequence = 0;
+    for (const auto& demand : {
+             R"({"cmd":"set_device","id":"dev2","state":true})",
+             R"({"cmd":"set_device","id":"dev3","percent":40})",
+             R"({"cmd":"set_fan_manual","fan":1,"percent":30})",
+             R"({"cmd":"test_output","output":"OUT12_2","state":true})"}) {
+      assert(founderApp::setRest(false));
+      beginSlow(post(demand));
+      std::string remote = R"({"cmd":"stop_all","cmd_id":"stop-)" + std::to_string(++sequence) +
+                           R"(","expires_at_s":1800000010})";
+      assert(run(remote.c_str(), true) && restMode_isEnabled());
+      assert(founderApp::setRest(false));
+      const auto writes = outputDriverWrites;
+      finish(false);
+      assert(!restMode_isEnabled() && writes == outputDriverWrites && !manualFans[0]);
+      assert(run(demand));
+      assert(founderApp::setRest(true));
+    }
+    for (const auto& off : {
+             R"({"cmd":"set_device","id":"dev2","state":false})",
+             R"({"cmd":"set_device","id":"dev3","percent":0})",
+             R"({"cmd":"stop_device","id":"dev2"})",
+             R"({"cmd":"set_fan_manual","fan":1,"percent":0})",
+             R"({"cmd":"test_output","output":"OUT12_2","state":false})"}) {
+      beginSlow(post(off));
+      assert(founderApp::setRest(false));
+      finish(true);
+      assert(founderApp::setRest(true));
+    }
+    std::cout << "Overlapping HTTP commands respect Pause, global Stop and operation release\n";
+    return 0;
+  }
   if (!strcmp(mode, "--dashboard-cutoff")) {
     assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
     assert(founderApp::setRest(false));

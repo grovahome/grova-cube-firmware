@@ -169,6 +169,21 @@ requires the enabled, detected RTC and verifies the calendar readback
 before installing the manual source. A failed hardware write leaves the
 current runtime time in place. A valid NTP update replaces the manual
 source and resumes normal RTC synchronization.
+From .430, a local control request started before a global Pause,
+Stop all or operation release may receive HTTP 400 with `CONTROL_CHANGED`.
+This applies to releasing operation, starting plans, running a timed
+device and positive device, output test or manual fan commands. The
+controller compares the operation state when it first reads a request
+with the state at dispatch. Even repeated Pause and an intervening
+Stop followed by release invalidate older starts. A rejected start
+consumes no command ID or pump event. Refresh status and review before
+sending a new command. Explicit stops and zero demand still go through
+the usual checks.
+
+This protects partially read HTTP requests. It gives no ordering
+guarantee for bytes the controller has yet to read, or for a later
+client retry. MQTT identity and expiry rules remain separate.
+
 Founder commands accept a `boot_session_id` from the controller status.
 If supplied, it must equal the current boot ID. From `.200`, MQTT requires
 it for `set_rest_mode` with `enabled:false`, `run_device`, every

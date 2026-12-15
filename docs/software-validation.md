@@ -1,5 +1,26 @@
 # Software validation
 
+## Overlapping HTTP commands on Founder 430
+
+Before the fix, withholding the final byte of an HTTP release,
+completing Stop all on a second socket and then delivering the byte
+produced HTTP 200 and cleared Pause. The .430 controller suite now
+gets HTTP 400 with `CONTROL_CHANGED` after Stop all or repeated Pause.
+The stored state is identical to the snapshot after the stop. A fresh
+release with the same command ID succeeds. An earlier Stop still pauses
+the controller if its last byte arrives after that release.
+
+A local Pause invalidated a pending plan start without saving equipment.
+A pump request begun before release consumed no event and wrote no high
+level. The complete fresh request started once. An MQTT Stop followed
+by release invalidated older switched, analog, fan and test demands.
+A fresh demand still worked in each case. Zero and stop requests passed.
+
+The shared lifecycle and Wi-Fi suites and the full controller suite
+passed. The S3 application reported .430, 1,873,328 bytes, SHA-256
+`3ee59179d2bbd9e690f68302bbd2daad4ca8f98646975421ca4e71ea4381975c`.
+These were simulated requests. Real interface timing is still open.
+
 ## Founder 429 HTTP receive diagnostics
 
 The .429 simulated receivers reported six complete requests, three
