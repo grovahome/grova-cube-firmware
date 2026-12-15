@@ -38,6 +38,13 @@ and [clock settings](software-validation.md#unconfirmed-clock-settings-on-founde
 The [lost acknowledgement browser test](software-validation.md#equipment-save-poll-order)
 controls the status poll and checks that the editor sends only one POST.
 
+The controller host suite passed 20 two-boot cases. Each of the four
+open-Rest combinations of configuration and Run revision faced five
+first-boot faults (three brownout lookup/read failures, watchdog storage
+failure and pending OTA read failure). On the next boot with readable
+storage, simulated pump and light stayed low through the due slot until
+explicit release. This adds 15 cases without changing firmware.
+
 **Hardware still open.** A simulated HIGH counter cannot measure physical
 pulse width. Flash durability, interruption timing and loaded outputs need
 separate bench acceptance. If both Pause writes fail, a previous release

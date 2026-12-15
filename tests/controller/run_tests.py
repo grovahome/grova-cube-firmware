@@ -244,9 +244,13 @@ with build_directory('grova-founder-tests-') as temp:
         repaired = prefix + 'fan-repair-' + write
         equipment_restart('--plan-fan-repair', prefix + 'initial', '1', write, repaired)
         equipment_restart('--plan-active-cut-load', repaired, '1')
-    for fault in ('brownout-both', 'brownout-probe', 'brownout-read', 'watchdog-storage', 'ota-rest-read'):
-        equipment_restart('--plan-' + fault, prefix + 'initial', prefix + fault)
-        equipment_restart('--plan-active-cut-load', prefix + fault, '1')
+    # Block the first boot with either matching Run or either cross-revision
+    # mismatch. A second process sees the open Rest byte during a due slot.
+    for source, revision in (('initial', '1'), ('5', '2'), ('old-config', '1'), ('old-release', '2')):
+        for fault in ('brownout-both', 'brownout-probe', 'brownout-read', 'watchdog-storage', 'ota-rest-read'):
+            recovered = prefix + source + '-' + fault
+            equipment_restart('--plan-' + fault, prefix + source, recovered)
+            equipment_restart('--plan-active-cut-load', recovered, revision)
     for scenario in ('paused-settings', 'manual-clock', 'manual-rtc', 'mqtt-input-restore'):
         equipment_restart('--plan-' + scenario, prefix + 'initial', prefix + scenario)
         equipment_restart('--plan-cut-load', prefix + scenario, '1')
