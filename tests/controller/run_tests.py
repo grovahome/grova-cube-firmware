@@ -124,6 +124,10 @@ with build_directory('grova-founder-tests-') as temp:
     for state in ('partial', 'wrapped', 'probe', 'other-slot', 'cursor', 'gap', 'shortened', 'control', 'duplicate'):
         source = wrapped if state == 'wrapped' else event_snapshot
         subprocess.run([str(api_binary), '--event-journal-load', source, state], cwd=root, check=True)
+    budget_history = Path(temp) / 'budget-history.bin'
+    subprocess.run([str(api_binary), '--budget-history-save', budget_history], cwd=root, check=True)
+    for state in ('intact', 'probe'):
+        subprocess.run([str(api_binary), '--budget-history-load', budget_history, state], cwd=root, check=True)
     started_snapshot = Path(temp) / 'sensor-started.bin'
     subprocess.run([str(api_binary), '--auto-pump-started', started_snapshot], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-budget-started', started_snapshot, '0'], cwd=root, check=True)

@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .416 prevents a missed pump budget
+  lookup from resetting spent time when a daily limit is re-enabled.
+
 - CORE-003 / CFG-001. Founder .415 blocks replay when storage reports
   conflicting presence checks for the schedule or manual event journal.
 

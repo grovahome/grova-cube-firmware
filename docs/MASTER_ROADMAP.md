@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / CFG-001, Founder .416.** [Reactivating a pump budget](software-validation.md#reactivating-a-pump-budget-on-founder-416) preserves existing reservations through a missed lookup while limits are disabled. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CORE-003 / CFG-001, Founder .415.** [Pump journal presence checks](software-validation.md#pump-journal-presence-checks-on-founder-415) prevents a single missed lookup from clearing replay protection. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .414.** [Missing half of a release](software-validation.md#missing-half-of-a-release-on-founder-414) blocks configuration reconstruction behind an incomplete release. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

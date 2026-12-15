@@ -1952,6 +1952,8 @@ int main(int argc, char** argv) {
   const bool startedControl = !strcmp(mode, "--auto-budget-started");
   const bool delayedClock = startedControl || !strcmp(mode, "--auto-budget-delayed-clock");
   const bool sensorBudgetBoot = missingCooldown || delayedClock || !strcmp(mode, "--auto-budget-load");
+  const bool historySave = !strcmp(mode, "--budget-history-save");
+  const bool historyLoad = !strcmp(mode, "--budget-history-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
   const bool budgetIntent = !strcmp(mode, "--plan-budget-repair-intent");
@@ -1996,7 +1998,7 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
+       historyLoad || eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
        movedPump || budgetRepair || fanRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        baselineLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
@@ -2005,6 +2007,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+    if (historyLoad && !strcmp(argv[3], "probe")) testNvs::missKeyOnce = "founder-devices/pump-budget";
     if (pausedCut && argc == 5) {
       auto& gate = testNvs::data.at("vgrow-rest/enabled");
       assert(gate.size() == 1 && gate[0] <= 1);
@@ -2518,7 +2521,7 @@ int main(int argc, char** argv) {
            reserved + (planBudgetBoot ? 500 : 400));
     return 0;
   }
-  if (!strcmp(mode, "--pump-budget")) {
+  if (historySave || historyLoad || !strcmp(mode, "--pump-budget")) {
     JsonDocument config;
     assert(!deserializeJson(config, rebootConfig));
     auto pump = config["equipment"][0];
@@ -2527,6 +2530,25 @@ int main(int argc, char** argv) {
       serializeJson(config, body);
       return run(body.c_str());
     };
+    if (historyLoad) {
+      assert(restMode_isEnabled() && founderEquipment::localRevision() == 2);
+      const auto used = testNvs::data.at("founder-devices/pump-budget");
+      config["expected_revision"] = 2;
+      pump["max_daily_runtime_ms"] = 1000;
+      const bool probe = !strcmp(argv[3], "probe");
+      assert(founderEquipment::pumpBudgetRepairNeeded() == probe);
+      if (probe) {
+        assert(!save() && testNvs::data.at("founder-devices/pump-budget") == used);
+        assert(run(R"({"cmd":"repair_pump_budget","expected_revision":2})"));
+      }
+      assert(save() && founderApp::setRest(false));
+      nowMs = 600000;
+      assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":1,"event_id":"re-enabled"})"));
+      assert(!highWrites[founder::OUTPUTS[1].pin]);
+      assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
+      assert(testNvs::data.at("founder-devices/pump-budget") == used);
+      return 0;
+    }
     for (const char* invalid : {"null", "false", "0", "-1", "0.5", "86400001"}) {
       JsonDocument limit;
       assert(!deserializeJson(limit, invalid));
@@ -2556,7 +2578,7 @@ int main(int argc, char** argv) {
     clockReady = false;
     assert(!pulse("no-clock", 600));
     clockReady = true;
-    if (argc == 3) {
+    if (argc == 3 && !historySave) {
       capturePumpReservations(argv[2], "founder-devices/events", [&] { assert(pulse("one", 600)); });
     } else {
       assert(pulse("one", 600));
@@ -2566,6 +2588,14 @@ int main(int argc, char** argv) {
     assert(!pulse("one", 400) && !pulse("too-large", 401));
     assert(pulse("two", 400));
     stop();
+    if (historySave) {
+      assert(founderApp::setRest(true));
+      pump.remove("max_daily_runtime_ms");
+      config["expected_revision"] = 1;
+      assert(save());
+      saveNvs(argv[2]);
+      return 0;
+    }
     const auto exhausted = testNvs::data;
     // A charged switch port cannot have only one half of its reservation.
     for (const unsigned field : {3U, 4U}) {

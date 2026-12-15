@@ -53,6 +53,9 @@ originating controller through ordinary saves, renames and restores. A new
 UTC day supplies a new allowance. Missing time, a date older than the last
 reservation, and unreadable budget storage block budgeted pulses. Fitting
 a pump to a different port changes which port's allowance applies.
+From Founder .416, conflicting budget key lookups block saving a new
+daily limit even when no current device has a limit. Repair in Pause
+rechecks the stored reservations before a new limit can be saved.
 
 In status, `max_daily_runtime_ms` is the configured cap. For a readable
 ledger, `runtime_budget_reserved_ms` belongs to `runtime_budget_utc_day`

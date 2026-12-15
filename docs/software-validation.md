@@ -1,5 +1,19 @@
 # Software validation
 
+## Reactivating a pump budget on Founder 416
+
+The host consumed 600 ms and 400 ms on one port, removed the cap and
+rebooted. With one missed budget lookup, .415 accepted a new 1 ms pulse
+on the same UTC day after restoring the 1,000 ms limit. On .416 the
+first save is blocked. Paused repair re-reads the original record and
+the saved limit takes effect without modifying those bytes. Both the
+intact and repaired cases show zero remaining time and no pump HIGH.
+Focused cases and the controller suite passed.
+
+Local S3 image and verified package (1,864,816 application bytes,
+SHA-256 `2acebbdbcd3bca8aca9ceab7b685593060b9ce35937732ec8c2ce748ac22493c`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Pump journal presence checks on Founder 415
 
 On .414 a one-shot negative key lookup replayed the scheduled 08:00

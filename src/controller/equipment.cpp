@@ -330,12 +330,21 @@ static bool saveBudget(PumpBudget next) {
   budgetPresent = true;
   return true;
 }
+// A transient negative lookup must not turn a reservation into an empty journal. Check absence again only on a miss.
+static bool journalPresent(const char* key, bool& valid) {
+  if (!storage) return false;
+  if (settings.isKey(key)) return true;
+  if (settings.isKey(key)) valid = false;
+  return false;
+}
 static bool loadBudget() {
   pumpBudget = {};
-  budgetPresent = storage && settings.isKey("pump-budget");
+  budgetReady = storage;
+  budgetPresent = journalPresent("pump-budget", budgetReady);
+  if (!budgetReady) return false;
   if (!budgetPresent) {
-    budgetReady = storage && !usesBudget(devices);
-    return storage;
+    budgetReady = !usesBudget(devices);
+    return true;
   }
   const auto length = settings.getBytesLength("pump-budget");
   // A short record can still carry a complete version tag. Read its bytes
@@ -777,14 +786,6 @@ static bool readStoredConfiguration(JsonDocument& configuration) {
          founderJson::readStrictObject(bytes.get(), size, configuration);
 }
 
-// A transient negative lookup must not turn a consumed occurrence or
-// manual event into an empty journal. Check absence again only on a miss.
-static bool journalPresent(const char* key, bool& valid) {
-  if (!storage) return false;
-  if (settings.isKey(key)) return true;
-  if (settings.isKey(key)) valid = false;
-  return false;
-}
 void begin() {
   fingerprintReady = false;
   founderEvents::begin();
