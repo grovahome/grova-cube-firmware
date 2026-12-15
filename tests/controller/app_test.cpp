@@ -2399,6 +2399,24 @@ int main(int argc, char** argv) {
     assert(pulse("two", 400));
     stop();
     const auto exhausted = testNvs::data;
+    // A charged switch port cannot have only one half of its reservation.
+    for (const unsigned field : {3U, 4U}) {
+      auto& bytes = testNvs::data.at("founder-devices/pump-budget");
+      uint32_t words[8];
+      assert(bytes.size() == sizeof(words));
+      memcpy(words, bytes.data(), sizeof(words));
+      assert(words[3] == testEpoch / 86400 && words[4] == 1000);
+      words[field] = 0;
+      words[7] = founderStorage::bytesChecksum(words, 7 * sizeof(uint32_t));
+      memcpy(bytes.data(), words, sizeof(words));
+      const auto damaged = testNvs::data;
+      const auto highBefore = highWrites[founder::OUTPUTS[1].pin];
+      founderEquipment::begin();
+      assert(!pulse("partial-budget", 1));
+      assert(founderEquipment::pumpBudgetRepairNeeded() && testNvs::data == damaged);
+      assert(highWrites[founder::OUTPUTS[1].pin] == highBefore);
+      testNvs::data = exhausted;
+    }
     founderEquipment::begin();
     assert(!pulse("exhausted", 1) && testNvs::data == exhausted);
     assert(founderOutputs::applied(1) == 0);
@@ -2483,14 +2501,15 @@ int main(int argc, char** argv) {
     for (unsigned n = 0; n < 3; ++n) {
       assert(words[1 + n * 2] == testEpoch / 86400 && words[2 + n * 2] == 86400000);
     }
-    for (unsigned field = 1; field <= 6; ++field) {
+    for (unsigned fault = 0; fault < 12; ++fault) {
+      const unsigned field = 1 + fault % 6;
       const uint32_t tomorrow = testEpoch / 86400 + 1;
       uint32_t invalid[8];
       memcpy(invalid, words, sizeof(invalid));
       // Keep a valid future reservation on a different physical port.
       const unsigned other = 1 + 2 * (((field - 1) / 2 + 1) % 3);
       invalid[other] = tomorrow;
-      invalid[field] = field % 2 ? UINT32_MAX / 86400 + 1 : 86400001;
+      invalid[field] = fault >= 6 ? 0 : (field % 2 ? UINT32_MAX / 86400 + 1 : 86400001);
       invalid[7] = founderStorage::bytesChecksum(invalid, 7 * sizeof(uint32_t));
       auto& record = testNvs::data["founder-devices/pump-budget"];
       memcpy(record.data(), invalid, sizeof(invalid));

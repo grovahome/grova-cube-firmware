@@ -349,7 +349,9 @@ static bool loadBudget() {
   }
   budgetReady = true;
   for (const auto& port : pumpBudget.ports) {
-    if (port.day > LastBudgetDay || port.reservedMs > DayMs) budgetReady = false;
+    // Unused ports have two zeros. A partial pair would silently refill the daily allowance.
+    if (port.day > LastBudgetDay || port.reservedMs > DayMs ||
+        (port.day == 0) != (port.reservedMs == 0)) budgetReady = false;
   }
   return true;
 }

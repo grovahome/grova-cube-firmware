@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .400 blocks budgeted pulses if only the UTC
+  day or the reserved duration is present on a switch port.
+
 - CORE-003 / CFG-001. Founder .399 rejects pump reservations missing
   the timestamp needed to enforce sensor cooldown after restart.
 

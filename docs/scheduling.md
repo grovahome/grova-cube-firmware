@@ -11,6 +11,8 @@ If the existing ledger is valid after rereading it, the controller keeps its ori
 reservations. For a missing or corrupt ledger it reserves the full 86,400,000 ms
 on each physical switch port. Founder .335 rejects a reserved duration greater than
 one day or a UTC day outside the 32-bit epoch range, even with a matching checksum.
+Founder .400 also rejects an incomplete pair of day and duration. Both fields
+are zero for an unused port and positive for a charged port.
 Repair exhausts the current UTC day on each port. When the checked record shows
 a later representable reservation day for a port, repair exhausts that later day
 on that port. Its allowance returns after the reserved day and the usual interlocks. A read or write failure keeps the

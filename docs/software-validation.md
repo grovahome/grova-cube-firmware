@@ -1,5 +1,18 @@
 # Software validation
 
+## Partial pump reservations on Founder 400
+
+After exhausting the 1,000 ms allowance, clearing the stored day and
+recomputing the checksum let .399 accept a further 1 ms request.
+Founder .400 rejected both a missing day and a missing duration on reload
+with no new HIGH or storage change. The repair matrix covers either
+field on all three switch ports, including a later valid day on another
+port. Empty pairs remain valid. The full controller suite passed.
+
+Local S3 image and verified package (1,863,584 application bytes,
+SHA-256 `8e7fa9d02ab45f38213b108cd438eb24d1789fd5f7de2f5ce15d969459fd1e5a`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Sensor cooldown on Founder 399
 
 With a valid checksum but a zero reservation timestamp, .398 issued a
