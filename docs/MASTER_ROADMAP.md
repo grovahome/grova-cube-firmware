@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .403.** [Manual time during restart](software-validation.md#manual-time-during-restart-on-founder-403) keeps pending schedules paused. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .402.** [MQTT input restore](software-validation.md#mqtt-input-restore-on-founder-402) requires Pause without a pending schedule. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .401.** [Named sensor reconstruction](software-validation.md#named-sensor-reconstruction-on-founder-401) cannot revive a hidden release. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

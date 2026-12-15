@@ -1,5 +1,19 @@
 # Software validation
 
+## Manual time during restart on Founder 403
+
+On .402, setting manual time during WAIT_TIME triggered a simulated
+HIGH on the next control pass. The fixture now exercises browser time
+with and without an RTC write. A failed Pause prevents the simulated
+RTC write. An invalid timestamp leaves the pending release untouched.
+With valid time and a confirmed Pause both paths kept light and pump
+off across a second boot until explicit release. The controller suite
+also covered normal automatic clock recovery.
+
+Local S3 image and verified package (1,863,776 application bytes,
+SHA-256 `718817b75460523cfa0f72699e8c4e9c38989224a19ffbcdf0b98c55e52914a9`).
+Hardware interruption and output timing remain untested.
+
 ## MQTT input restore on Founder 402
 
 The .401 app accepted a local input restore during startup with a Run

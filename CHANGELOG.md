@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .403 persists Pause before manual time can unblock
+  a pending schedule, including when writing the optional RTC.
+
 - CFG-001. Founder .402 requires Pause without an active or pending
   schedule release before restoring MQTT inputs.
 

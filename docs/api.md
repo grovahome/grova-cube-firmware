@@ -119,7 +119,10 @@ On Founder `.180` and later, `set_manual_time` accepts an integer
 command requires Pause. Status reports `manual_time_available` for
 clock availability independently of Pause. The temporary source is
 `manual` and lasts until a valid NTP update or reboot. The usual
-explicit release is required to resume operation.
+explicit release is required to resume operation. From Founder .403, a
+valid manual time request during a pending restart first persists Pause.
+If that fails, the command returns `SETTINGS_STORAGE` without setting
+the manual clock or writing the RTC.
 From `.181`, System offers **Browserzeit übernehmen**. It confirms the
 displayed browser time and binds the command to the current boot.
 From `.189`, status marks `manual_time_rtc_available` when the hardware

@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <time.h>
+#include "controller/rtc_codec.h"
 
 namespace founderClock {
 struct CalendarTime {
@@ -80,5 +81,9 @@ CalendarTime calendar();
 uint32_t epoch();
 bool manualTimeAvailable();
 bool manualRtcWriteAvailable();
+inline bool canSetManualEpoch(uint32_t stamp, bool writeRtc) {
+  return stamp >= rv3032::EarliestEpoch && stamp <= rv3032::LatestEpoch &&
+         (writeRtc ? manualRtcWriteAvailable() : manualTimeAvailable());
+}
 bool setManualEpoch(uint32_t epoch, bool writeRtc = false);
 }  // namespace founderClock

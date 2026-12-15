@@ -1952,6 +1952,8 @@ int main(int argc, char** argv) {
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
   const bool budgetIntent = !strcmp(mode, "--plan-budget-repair-intent");
   const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
+  const bool writeClock = !strcmp(mode, "--plan-manual-rtc");
+  const bool pendingClock = writeClock || !strcmp(mode, "--plan-manual-clock");
   const bool pendingInputs = !strcmp(mode, "--plan-mqtt-input-restore");
   const bool setupPause = !strcmp(mode, "--plan-setup-pause");
   const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
@@ -1978,7 +1980,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || pendingInputs || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || pendingClock || pendingInputs || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -4141,6 +4143,33 @@ int main(int argc, char** argv) {
   assert(!confirmCalls);
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
+    return 0;
+  }
+  if (pendingClock) {
+    assert(argc == 4);
+    clockReady = false;
+    manualClockAllowed = manualRtcPresent = true;
+    nowMs = 600000;
+    minuteOfDay = 481;
+    founderApp::loop();
+    assert(statusJson()["schedule_resume_blocker"] == "WAIT_TIME");
+    const char* request = writeClock
+        ? R"({"cmd":"set_manual_time","epoch_s":1800000000,"write_rtc":true})"
+        : R"({"cmd":"set_manual_time","epoch_s":1800000000})";
+    const auto before = testNvs::data;
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":0})"));
+    assert(testNvs::data == before && statusJson()["schedule_resume_pending"] == true);
+    if (writeClock) {
+      testNvs::failKey = "vgrow-rest/enabled";
+      assert(!run(request) && !manualClockSet && !manualRtcWrites);
+      testNvs::failKey.clear();
+    }
+    assert(run(request) && manualClockSet && manualRtcWrites == unsigned(writeClock));
+    founderApp::loop();
+    for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+    assert(restMode_isEnabled() && !restMode_hasSavedRelease());
+    assert(statusJson()["schedule_run_enabled"] == false);
+    saveNvs(argv[3]);
     return 0;
   }
   if (pendingInputs || !strcmp(mode, "--mqtt-input-restore")) {

@@ -9,7 +9,6 @@
 #include "config.h"
 #include "controller/clock.h"
 #include "controller/rtc.h"
-#include "controller/rtc_codec.h"
 #include "controller/storage_readback.h"
 #include "modules/time_sync.h"
 static Preferences settings;
@@ -125,11 +124,8 @@ bool founderClock::manualRtcWriteAvailable() {
   return settingsOk && enabled && founderRtc::present() && manualTimeAvailable();
 }
 bool founderClock::setManualEpoch(uint32_t stamp, bool writeRtc) {
-  if (stamp < rv3032::EarliestEpoch || stamp > rv3032::LatestEpoch || !manualTimeAvailable()) {
-    return false;
-  }
+  if (!canSetManualEpoch(stamp, writeRtc)) return false;
   if (writeRtc) {
-    if (!manualRtcWriteAvailable()) return false;
     lastWrite = millis();
     writeOk = founderRtc::write(stamp);
     valid = writeOk;

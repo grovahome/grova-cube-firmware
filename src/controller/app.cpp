@@ -1463,7 +1463,12 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       return result(response, false, "Invalid hardware clock option", "COMMAND_VALIDATION");
     }
     const bool writeRtc = rtcField.as<bool>();
-    if (!j["epoch_s"].is<uint32_t>() || !founderClock::setManualEpoch(j["epoch_s"].as<uint32_t>(), writeRtc)) {
+    const uint32_t stamp = j["epoch_s"].as<uint32_t>();
+    const bool allowed = j["epoch_s"].is<uint32_t>() && founderClock::canSetManualEpoch(stamp, writeRtc);
+    // Setting the clock may clear WAIT_TIME in this same control pass.
+    if (allowed && !pausedForRepair() && !setRest(true))
+      return result(response, false, "Could not persist Pause before setting the clock", "SETTINGS_STORAGE");
+    if (!allowed || !founderClock::setManualEpoch(stamp, writeRtc)) {
       if (writeRtc) return result(response, false, "Hardware clock write unavailable or failed", "CLOCK_UNAVAILABLE");
       return result(response, false, "Manual time unavailable or outside the supported range", "CLOCK_UNAVAILABLE");
     }
