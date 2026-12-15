@@ -685,6 +685,24 @@ class CheckOtaTest(unittest.TestCase):
                     self.assertEqual((result, stdout), (2, ""))
                     self.assertIn("settings_checks", stderr)
 
+    def test_health_requires_consistent_storage(self):
+        status = dict(STATUS, healthy=True, settings_ok=True, boot_session_id="12" * 8,
+                      optional_settings_checks={"targets": False})
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        for key in ("equipment", "clock", "fan", "wifi"):
+            with self.subTest(key=key):
+                bad = dict(status, settings_checks={key: False})
+                self.assertEqual(self.run_check(bad)[0], 0)
+                for result, stdout, stderr in (
+                    self.run_check(bad, "--require-healthy"),
+                    self.run_check(status, "--equipment", "--require-healthy", equipment=backup, after_status=bad),
+                ):
+                    self.assertEqual((result, stdout), (2, ""))
+                    self.assertIn("settings_checks." + key, stderr)
+        self.assertEqual(self.run_check(status, "--require-healthy")[0], 0)
+
     def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
                   "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}

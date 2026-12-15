@@ -23,6 +23,17 @@ class SoakUpdateTest(unittest.TestCase):
     def check(self, post):
         return verify_update(self.before, post, self.image, self.board, "ota_1")
 
+    def test_health_requires_consistent_storage(self):
+        result = self.check(self.after)
+        for key in ("equipment", "clock", "fan", "wifi"):
+            for value in (False, 1, None, "true"):
+                bad = dict(self.after, settings_checks={key: value})
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(ValueError, "settings_checks." + key):
+                        self.check(bad)
+                    with self.assertRaisesRegex(ValueError, "settings_checks." + key):
+                        capture_evidence(bad, result)
+
     def test_updated_and_already_current_images(self):
         self.assertIn(self.after["firmware_elf_sha256"], self.check(self.after)["recording_args"])
         self.before = dict(self.after)

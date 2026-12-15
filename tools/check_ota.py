@@ -172,7 +172,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "ota_ready": True,
         "paused": True,
         "all_outputs_off": True,
-        **pause_evidence(status),
+        **pause_evidence(status, require_healthy=require_healthy),
     }
     if "chip_revision" in status:
         report["chip_revision"] = validate_chip_revision(status["chip_revision"])

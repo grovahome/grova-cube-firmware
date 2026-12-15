@@ -1721,7 +1721,11 @@ with a known ID within the same boot. Save the preflight's boot ID for the
 post-update check. Use `--previous-boot-session BOOT_ID` after the update
 to require a different, valid boot ID. Use `--require-healthy` to require
 both controller health and valid settings across the check, including the
-second status read after an equipment export. For DIAG-001, add
+second status read after an equipment export. A reported failure in
+application, Pause, equipment, clock, fan or Wi-Fi settings contradicts
+a successful health check. Each reported mandatory check must be boolean
+true. Older samples may omit individual checks. Optional settings are
+assessed separately. For DIAG-001, add
 `--expect-reset-reason SOFTWARE` when a software restart is independently
 known. Each requested status sample must match the cause and contain a boot
 ID, ELF fingerprint, positive task count, free heap, minimum free heap and

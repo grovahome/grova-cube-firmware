@@ -1,5 +1,18 @@
 # Software validation
 
+## Consistent storage evidence for OTA
+
+The health check previously accepted settings_ok=true with a false equipment,
+clock, fan or Wi-Fi check. Synthetic status samples now reject each conflict
+before and after an export. Saved preflight and postflight evidence rejects
+false, numeric, null and text values when reporting successful health.
+Legacy receipts may omit these fields. Optional settings and Pause-only
+checks retain their previous scope.
+
+The focused regressions passed. Across check_ota, soak_update, analog_worksheet
+and package_firmware, 142 tests passed and one was skipped on Windows.
+These tests used synthetic data and did not assess a board run.
+
 ## Pause after baseline readback failure on Founder 411
 
 A host plan saved without time acquired its baseline at 08:00. The write

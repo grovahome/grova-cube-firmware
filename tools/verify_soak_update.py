@@ -21,7 +21,7 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
     if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
             receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
         raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
-    pause_evidence(receipt)
+    pause_evidence(receipt, require_healthy="healthy" in receipt or "settings_ok" in receipt)
     failure_evidence(receipt)
     revision = receipt_chip_revision(receipt, required=require_chip_revision)
     if revision is not None and result.get("checked_chip_revision") != revision:
@@ -72,7 +72,7 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
         raise ValueError("Postflight lacks a healthy, paused Founder with all outputs off")
     if not exact_zero_readings(post.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
         raise ValueError("Postflight lacks two reported zero analog setpoints")
-    pause_evidence(post)
+    pause_evidence(post, require_healthy=True)
     failure_evidence(post)
     ota = post.get("firmware_ota")
     if (not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or

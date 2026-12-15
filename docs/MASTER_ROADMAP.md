@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001 / OTA-001.** [Storage evidence](software-validation.md#consistent-storage-evidence-for-ota) now rejects contradictory mandatory checks in healthy status samples and update receipts. Offline tests only. Hardware acceptance remains open.
+
 - **CFG-001, Founder .411.** [Pause after baseline readback failure](software-validation.md#pause-after-baseline-readback-failure-on-founder-411) revokes the schedule release in the same control pass as an equipment storage stop. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CORE-003 / CFG-001, Founder .410.** [Sensor cooldown chronology](software-validation.md#sensor-cooldown-chronology-on-founder-410) rejects journals with a recorded time earlier than command start. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

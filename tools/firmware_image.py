@@ -39,7 +39,7 @@ def validate_chip_revision(value):
     return value
 
 
-def pause_evidence(status):
+def pause_evidence(status, *, require_healthy=False):
     # A temporary interlock can park every output while a stored Run can still resume.
     # Keep missing legacy fields absent so that a receipt never invents evidence.
     checks = status.get("settings_checks", {})
@@ -48,6 +48,11 @@ def pause_evidence(status):
     for store in ("pause", "application"):
         if store in checks and checks[store] is not True:
             raise ValueError(f"Expected settings_checks.{store} to confirm saved Pause")
+    if require_healthy:
+        # These stores also contribute to the firmware's aggregate settings_ok.
+        for store in ("equipment", "clock", "fan", "wifi"):
+            if store in checks and checks[store] is not True:
+                raise ValueError(f"Expected settings_checks.{store} to confirm healthy settings")
     flags = {}
     for field in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"):
         if field in status:
