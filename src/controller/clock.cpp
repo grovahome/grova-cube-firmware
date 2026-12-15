@@ -43,21 +43,26 @@ static void readRtc() {
 void time_begin() {
   settingsOk = settings.begin("founder-time", false);
   uint8_t rtcMode = 1;
-  rtcSettingValid = settingsOk;
-  if (settingsOk && settings.isKey("rtc-policy")) {
+  using founderStorage::KeyState;
+  const auto policy = settingsOk ? founderStorage::probeKey(settings, "rtc-policy") : KeyState::Inconsistent;
+  rtcSettingValid = policy != KeyState::Inconsistent;
+  if (policy == KeyState::Present) {
     uint8_t record[2] = {};
     rtcSettingValid = settings.getBytesLength("rtc-policy") == sizeof(record) &&
                       settings.getBytes("rtc-policy", record, sizeof(record)) == sizeof(record) &&
                       record[0] <= 1 && record[1] == uint8_t(~record[0]);
     rtcMode = record[0];
-  } else if (settingsOk && settings.isKey("rtc")) {
-    rtcMode = settings.getUChar("rtc", UINT8_MAX);
-    rtcSettingValid = rtcMode <= 1;
+  } else if (policy == KeyState::Missing) {
+    // An uncertain policy lookup must not fall back to an older opt-in.
+    const auto legacy = founderStorage::probeKey(settings, "rtc");
+    if (legacy == KeyState::Present) rtcMode = settings.getUChar("rtc", UINT8_MAX);
+    rtcSettingValid = legacy != KeyState::Inconsistent && rtcMode <= 1;
   }
   enabled = rtcSettingValid && rtcMode == 1;
   zoneIndex = 0;
-  zoneValid = true;
-  if (settingsOk && settings.isKey("timezone")) {
+  const auto savedZone = settingsOk ? founderStorage::probeKey(settings, "timezone") : KeyState::Missing;
+  zoneValid = savedZone != KeyState::Inconsistent;
+  if (savedZone == KeyState::Present) {
     uint8_t record[2] = {};
     zoneValid = settings.getBytesLength("timezone") == sizeof(record) &&
                 settings.getBytes("timezone", record, sizeof(record)) == sizeof(record) &&

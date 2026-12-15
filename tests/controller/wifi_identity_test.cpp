@@ -195,6 +195,9 @@ int main() {
   assert(rec == legacy && wifiOTA_hostnameSettingsOk() && !strcmp(wifiOTA_savedHostnamePrefix(),"rack"));
   assert(wifiOTA_saveHostnamePrefix("rack") && rec.size() > 25);
   const auto checked = rec;
+  testNvs::missKeyOnce = "grova-wifi/ota-prefix";
+  wifiOTA_begin();
+  assert(rec == checked && !wifiOTA_hostnameSettingsOk() && wifiOTA_hostname() == first);
   wifiOTA_begin();
   assert(rec == checked && wifiOTA_hostnameSettingsOk() && !strcmp(wifiOTA_savedHostnamePrefix(), "rack"));
   ArduinoOTA = {};

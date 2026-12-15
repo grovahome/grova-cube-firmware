@@ -117,6 +117,26 @@ int main(int argc, char** argv) {
     assert(rtc_setEnabled(false) && time_settingsReady());
     return 0;
   }
+  if (argc == 3 && !strcmp(argv[1], "--clock-probe")) {
+    const std::string key = argv[2];
+    const bool zone = key == "timezone";
+    assert(zone || key == "rtc-policy" || key == "rtc");
+    // An older enabled flag must not override a newer checked opt-out.
+    testNvs::data["founder-time/rtc"] = {uint8_t(key == "rtc-policy")};
+    if (key != "rtc") testNvs::data["founder-time/rtc-policy"] = {0, 255};
+    testNvs::data["founder-time/timezone"] = {1, 254};
+    const auto saved = testNvs::data;
+    testNvs::missKeyOnce = "founder-time/" + key;
+    rtcReadable = true;
+    time_begin();
+    assert(!rtc_isEnabled() && !rtcReads && !wallClock);
+    assert(!time_settingsReady() && testNvs::data == saved);
+    assert(founderClock::timezoneIndex() == (zone ? founderClock::TimezoneCount : 1));
+    time_begin();
+    assert(time_settingsReady() && founderClock::timezoneIndex() == 1);
+    assert(!rtc_isEnabled() && !rtcReads && !wallClock && testNvs::data == saved);
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--invalid-rtc-setting")) {
     auto& mode = testNvs::data["founder-time/rtc"];
     rtcReadable = true;

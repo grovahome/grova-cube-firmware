@@ -41,6 +41,20 @@ int main(int argc, char** argv) {
     assert(WiFi.target == "old-network"); connected();
     assert(ArduinoOTA.begins == 1); assert(!restMode_isEnabled());
     assert(!testNvs::data.count("grova-wifi/credentials"));
+  } else if (scenario == "credentials_probe" || scenario == "credentials_namespace") {
+    saveOriginal();
+    const auto saved = testNvs::data.at("grova-wifi/credentials");
+    strcpy(testLegacySsid, "obsolete");
+    strcpy(testLegacyPassword, "old-password");
+    WiFi.target.clear();
+    if (scenario == "credentials_probe") testNvs::missKeyOnce = "grova-wifi/credentials";
+    else testNvs::failBegin = "grova-wifi";
+    boot();
+    assert(WiFi.target.empty() && !wifiOTA_storageReady() && wifiOTA_requiresSetup());
+    assert(testNvs::data.at("grova-wifi/credentials") == saved && restMode_isEnabled());
+    testNvs::failBegin.clear();
+    boot();
+    assert(WiFi.target == "original" && wifiOTA_storageReady() && !wifiOTA_requiresSetup());
   } else if (scenario == "saved_precedence") {
     saveOriginal(); strcpy(testLegacySsid, "obsolete"); strcpy(testLegacyPassword, "old-password");
     boot(); assert(WiFi.target == "original"); assert(!wifiOTA_requiresSetup());

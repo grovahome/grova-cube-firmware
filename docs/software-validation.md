@@ -1,5 +1,24 @@
 # Software validation
 
+## Stored clock and network selections on Founder 418
+
+A missed RTC lookup previously enabled the calendar despite a saved
+opt-out. A missed timezone lookup marked the default zone valid. The
+clock fixture checks both policy formats, including an older opt-in
+under a disabled checked policy, and a nondefault timezone. Each
+conflict blocks readiness, preserves the record and recovers on reload.
+
+Separate Wi-Fi fixtures exposed a falsely valid default hostname and
+fallback to a compiled network on a missed credentials lookup or failed
+namespace open. Setup now remains required for the latter two cases.
+The original network is selected on clean reload. Confirmed absence
+retains legacy fallback. The focused tests, 25 lifecycle and 23 Wi-Fi
+scenarios, Wi-Fi HTTP tests and full controller suite passed.
+
+Local S3 image and verified package (1,865,040 application bytes,
+SHA-256 `f23bbd0a2102abb3337595640f2dd36dd4791554b6d7b8d529283392bb80a490`).
+Hardware interruption and output timing remain untested.
+
 ## Factory initialization after inconsistent lookups on Founder 417
 
 On .416 the fan and Wi-Fi fixtures both attempted factory writes after

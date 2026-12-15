@@ -85,6 +85,10 @@ Each generic assigned device has up to eight daily entries:
   this daily editor does not yet replace their control policy.
 
 Schedules follow the controller's local timezone. Europe/Berlin is the default.
+From Founder .418, conflicting lookups for the RTC policy, its legacy
+flag or the timezone block automatic release. A conflicting RTC lookup
+also prevents using the RTC calendar, even when an older setting would
+enable it. A clean restart can read the original settings.
 In Pause, Settings can select UTC, Europe/London, America/New_York or Asia/Tokyo
 as well. A change reinterprets the saved local clock times. Review the resulting
 schedule before releasing operation. Pump daily runtime budgets continue to use

@@ -92,7 +92,9 @@ static bool validHostnamePrefix(const char* prefix, size_t length) {
 static bool loadHostnamePrefix() {
   legacyHostname = false;
   savedPrefix[0] = 0;
-  if (!storageReady || !settings.isKey("ota-prefix")) return storageReady;
+  if (!storageReady) return false;
+  const auto state = founderStorage::probeKey(settings, "ota-prefix");
+  if (state != founderStorage::KeyState::Present) return state == founderStorage::KeyState::Missing;
   const size_t size = settings.getBytesLength("ota-prefix");
   if (size == sizeof(HostnameRecord)) {
     HostnameRecord record{};
@@ -280,7 +282,13 @@ void wifiOTA_begin() {
       storageReady = false; error = "storage_unavailable";
     }
   }
-  if (storageReadable && settings.isKey("credentials")) {
+  // A compiled network is a fallback only for a confirmed first setup.
+  const auto credentials = storageReadable ? founderStorage::probeKey(settings, "credentials")
+                                           : founderStorage::KeyState::Inconsistent;
+  if (credentials == founderStorage::KeyState::Inconsistent) {
+    storageReady = false;
+    error = "storage_unavailable";
+  } else if (credentials == founderStorage::KeyState::Present) {
     const bool loaded = settings.getBytesLength("credentials") == sizeof(current) &&
       settings.getBytes("credentials", &current, sizeof(current)) == sizeof(current);
     haveCurrent = loaded && wifiCredentialsRecordValid(current);

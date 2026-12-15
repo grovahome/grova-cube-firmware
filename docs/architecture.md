@@ -340,7 +340,13 @@ replayed or undelivered MQTT Stop cannot park a controller. A dispatched
 Stop orders zero demand and permits a later deliberate release. Physical
 emergency isolation requires an independent means of disconnecting the load.
 
-Without saved valid credentials, the existing protected setup AP opens. OLED
+From Founder .418, Wi-Fi uses a legacy compiled network only when storage
+opens and the saved credentials are confirmed absent. Conflicting key
+lookups and an unavailable settings namespace keep setup required and
+block credential replacement. A conflicting OTA hostname lookup marks
+that setting invalid and uses the default name until recovery.
+
+Without saved valid credentials or a usable compiled network, the existing protected setup AP opens. OLED
 shows SSID, generated setup password and AP IP. Connect the phone, open that IP
 (or `/wifi`), enter the OLED setup key, scan networks and test credentials.
 Only a successful connection with DHCP and successful storage replaces the old

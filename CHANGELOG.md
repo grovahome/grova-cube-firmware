@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .418 prevents a missed RTC policy or timezone lookup
+  from silently restoring default clock settings. An uncertain network
+  lookup also blocks fallback to a compiled SSID and marks an uncertain
+  OTA prefix as unavailable.
+
 - CFG-001. Founder .417 protects saved fan policies and the Wi-Fi setup
   key from factory initialization after an inconsistent key lookup.
 
