@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .423.** [Unconfirmed final release](software-validation.md#unconfirmed-final-release-on-founder-423) checks the saved Rest byte after a failed release write and revokes Run if Pause cannot be confirmed. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .422.** [Two missed release lookups](software-validation.md#two-missed-release-lookups-on-founder-422) keeps both gates closed to automatic restart after a missed lookup of each record. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .421.** [Shared layout and OLED lookup consistency](software-validation.md#shared-layout-and-oled-lookup-consistency-on-founder-421) protects a saved dashboard from stale revision-zero writes. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

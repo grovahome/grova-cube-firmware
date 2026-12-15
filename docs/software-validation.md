@@ -1,5 +1,22 @@
 # Software validation
 
+## Unconfirmed final release on Founder 423
+
+The host Preferences fixture can now return failure after making a
+write visible. This models uncertain persistence and does not establish
+how physical flash behaves. On .422, an unconfirmed final Rest release
+left both gates open. The following 08:01 boot issued a pump HIGH.
+
+Focused tests now fail the acknowledgement on either record. The next
+boot stays paused without even a transient light or pump HIGH until a
+fresh release. The existing rejected-write case still preserves the
+intent if the Rest byte verifiably remains paused. The controller suite,
+25 lifecycle cases, 23 Wi-Fi cases and Wi-Fi HTTP tests passed.
+
+Local S3 image and verified package (1,865,184 application bytes,
+SHA-256 `6e16e2840c784f46b913b91e380d892a03e113e5d86e75fff8aa74358f733129`).
+Hardware interruption and output timing remain untested.
+
 ## Two missed release lookups on Founder 422
 
 With both release records missed once, .421 resumed a pump on the next

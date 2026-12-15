@@ -553,7 +553,7 @@ bool setRest(bool enabled) {
     intentSaved = first && second && saveOperationIntent(false);
     restSaved = restMode_setEnabled(!intentSaved, true);
     if (intentSaved && !restSaved && !restMode_settingsReady()) {
-      // The release byte may have reached flash even though it was unreadable.
+      // A failed write acknowledgement or readback can leave the release byte in flash.
       // Revoke the independent intent so a later boot cannot rely on that byte.
       if (!saveOperationIntent(true)) pauseSaveFailed = true;
     }

@@ -132,6 +132,11 @@ clears the saved manual fan requests, writes Run intent and commits the Rest
 release. Power loss before either Pause record commits can leave the previous
 release in storage. A malformed operation intent keeps the controller in
 Pause. Saving Pause explicitly repairs that record when storage is writable.
+From Founder .423 a failed write of the final Rest release triggers a
+check that Pause is still stored. If that cannot be confirmed or the
+release readback fails, the controller saves an independent Pause intent. The write can have taken effect
+even if the storage call returned failure. A failed compensating write
+can still leave the controller without a durable Pause.
 From Founder .414, an open Rest gate with no operation record or a Run
 record with no Rest gate requires a confirmed Pause before equipment
 repair. This includes a transient lookup failure. A mandatory Pause on

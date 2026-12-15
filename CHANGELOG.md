@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .423 revokes Run when writing the final Rest release
+  reports failure even if the release byte is already visible.
+
 - CFG-001. Founder .422 prevents a missed lookup of both release records
   from letting the next boot inherit Run after repair or brownout.
 

@@ -10,6 +10,8 @@ inline unsigned writeAttempts = 0;
 inline std::function<void(const std::string&)> afterWrite;
 inline std::string failBegin;
 inline std::string failKey;
+// Model a failed commit acknowledgement with bytes already visible on reboot.
+inline std::string failCommitKey;
 inline std::string failReadKey;
 inline std::string missKeyOnce;
 }
@@ -40,7 +42,8 @@ public:
     ++testNvs::writeAttempts;
     if (testNvs::failWrites || testNvs::failKey == key(k)) return 0;
     const auto* bytes = static_cast<const uint8_t*>(input);
-    testNvs::data[key(k)] = std::vector<uint8_t>(bytes, bytes + size); if(testNvs::afterWrite)testNvs::afterWrite(key(k)); return size;
+    testNvs::data[key(k)] = std::vector<uint8_t>(bytes, bytes + size); if(testNvs::afterWrite)testNvs::afterWrite(key(k));
+    return testNvs::failCommitKey == key(k) ? 0 : size;
   }
   size_t putBool(const char* k, bool value) { return putBytes(k, &value, sizeof(value)); }
   bool getBool(const char* k, bool value = false) { return getUChar(k, value ? 1 : 0) == 1; }

@@ -221,6 +221,10 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
 
     prefix = str(Path(temp) / 'equipment-write-')
+    for unconfirmed in ('operation', 'rest'):
+        snapshot_path = prefix + 'commit-' + unconfirmed
+        equipment_restart('--plan-commit-failure', snapshot_path, unconfirmed)
+        equipment_restart('--plan-active-cut-load', snapshot_path, '1')
     for failed_write in ('rest', 'operation'):
         cut = prefix + 'baseline-cut-' + failed_write
         equipment_restart('--plan-baseline-cut', cut, failed_write)

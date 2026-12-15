@@ -60,7 +60,12 @@ bool restMode_setEnabled(bool enabled, bool saveNow) {
     if (!settingsReady) return false;
     const auto requested = enabled ? SavedMode::Paused : SavedMode::Released;
     if (savedMode != requested || !restSettings.isKey("enabled")) {
-      if (restSettings.putBool("enabled", enabled) != 1) return false;
+      if (restSettings.putBool("enabled", enabled) != 1) {
+        // A rejected release is safe only if the gate still reads as paused.
+        // Otherwise the caller must revoke Run through the other record.
+        if (!enabled && restSettings.getUChar("enabled", UINT8_MAX) != 1) savedMode = SavedMode::Invalid;
+        return false;
+      }
     }
     // Recheck even a cached Pause before another record can release schedules.
     if (restSettings.getUChar("enabled", UINT8_MAX) != static_cast<uint8_t>(enabled)) {

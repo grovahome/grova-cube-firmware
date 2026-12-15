@@ -9950,6 +9950,25 @@ int main(int argc, char** argv) {
       assert(founderApp::hasFault());
       return 0;
     }
+    if (!strcmp(mode, "--plan-commit-failure")) {
+      assert(argc == 4);
+      const bool intent = !strcmp(argv[3], "operation");
+      const std::string target = intent ? "founder-app/operation" : "vgrow-rest/enabled";
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key != target) return;
+        const auto& value = testNvs::data.at(key);
+        if (intent ? value.size() == 10 * sizeof(uint32_t) : value.at(0) == 0)
+          testNvs::failCommitKey = key;
+      };
+      assert(!run(config));
+      testNvs::afterWrite = {};
+      assert(testNvs::failCommitKey == target && restMode_isEnabled());
+      assert(testNvs::data.at("vgrow-rest/enabled").at(0) == (intent ? 1 : 0));
+      assert(founderEquipment::localRevision() == 1);
+      for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+      saveNvs(argv[2]);
+      return 0;
+    }
     if (!strcmp(argv[1], "--plan-release-fail-save")) {
       testNvs::failKey = "vgrow-rest/enabled";
       assert(!run(config));
