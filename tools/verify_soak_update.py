@@ -43,7 +43,11 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
         ota = receipt.get("firmware_ota")
         if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
             raise ValueError("Capture receipt lacks a valid running slot")
-        if "state" in ota or "acceptance" in ota:
+        if "sdk_only" in ota:
+            if ota["sdk_only"] is not True or ota.get("state") != "valid" or "acceptance" in ota:
+                raise ValueError("Inconsistent SDK-only preflight evidence")
+            evidence["preflight_sdk_state_checked"] = True
+        elif "state" in ota or "acceptance" in ota:
             if ota.get("state") != "valid" or ota.get("acceptance") != "accepted":
                 raise ValueError("Capture receipt has inconsistent OTA acceptance evidence")
             evidence["preflight_acceptance_checked"] = True
@@ -75,7 +79,7 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
     pause_evidence(post, require_healthy=True)
     failure_evidence(post)
     ota = post.get("firmware_ota")
-    if (not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or
+    if (not isinstance(ota, dict) or "sdk_only" in ota or slot not in OTA_SLOTS or ota.get("running_slot") != slot or
             ota.get("state") != "valid" or ota.get("acceptance") != "accepted"):
         raise ValueError("Postflight lacks the expected accepted OTA slot")
     for key in ("application_sha256", "firmware_elf_sha256", "firmware_version"):

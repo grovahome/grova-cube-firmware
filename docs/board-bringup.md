@@ -33,6 +33,13 @@ receipt.json together outside Git. Run
 The receipt SHA-256 is
 `01babee63f16e4f91fc831da882731920555a7bbf16ba659bcee976d970a9069`.
 
+A second read-only receipt on this boot passed `--require-valid-slot`
+around the equipment export. Both status reads confirmed `ota_0` and
+SDK state `valid` without an acceptance field. The receipt records
+`sdk_only: true`. Its SHA-256 is
+`37bbe5dc3343b1dd4b76a5fb89bf1da6ea45e0a3523fc9c75a04b53de3dfbc9f`.
+This is preflight evidence only.
+
 ### Board 2 sensor stop and retry on Founder .327
 
 The server files for `perf003-20261213t190801/qualification` agree with
@@ -1836,7 +1843,10 @@ the update, add `--expect-slot ota_0` or `--expect-slot ota_1` with the
 intended slot, and add `--require-accepted` to require both application
 acceptance and SDK state `valid`. The receipt includes the verified OTA
 fields. A routine later reboot can omit application acceptance, so use
-the slot and fingerprint checks for those boots. The update procedure
+`--require-valid-slot` with the slot and fingerprint checks for those
+boots. Any explicit acceptance must still be `accepted`. If the field
+is absent, the SDK-only receipt is usable for preflight. It cannot
+satisfy postflight in `verify_soak_update.py`. The update procedure
 requires a trusted image source and separate electrical output validation.
 
 ### Interrupted OTA bench check

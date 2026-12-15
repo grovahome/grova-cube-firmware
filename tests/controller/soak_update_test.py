@@ -79,6 +79,19 @@ class SoakUpdateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OTA"):
                 capture_evidence(damaged, result)
 
+    def test_sdk_only_is_explicit_and_preflight_only(self):
+        result = self.check(self.after)
+        ota = dict(running_slot="ota_1", state="valid", sdk_only=True)
+        checks = capture_evidence(dict(self.after, firmware_ota=ota), result)
+        self.assertTrue(checks["preflight_sdk_state_checked"])
+        self.assertNotIn("preflight_acceptance_checked", checks)
+        for bad in (dict(ota, sdk_only=1), dict(ota, state="aborted"), dict(ota, acceptance="accepted")):
+            with self.assertRaises(ValueError):
+                capture_evidence(dict(self.after, firmware_ota=bad), result)
+        for post in (ota, dict(ota, acceptance="accepted")):
+            with self.assertRaises(ValueError):
+                self.check(dict(self.after, firmware_ota=post))
+
     def test_new_boot_gate_for_same_image_receipts(self):
         self.before.update(self.image)
         def checked(post):

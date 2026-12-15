@@ -121,7 +121,7 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
 
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
-                 expected_boot_session=None, previous_boot_session=None, require_accepted=False,
+                 expected_boot_session=None, previous_boot_session=None, require_accepted=False, require_valid_slot=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
                  after_ota_failure_count=None, require_zero_analog_setpoints=False, require_partial_ota_transfer=False,
                  expected_ota_hostname=None):
@@ -209,14 +209,18 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         if expected_slot is not None and slot != expected_slot:
             raise ValueError(f"Running OTA slot does not match: expected {expected_slot}, got {slot}")
         boot = {"running_slot": slot}
-        if require_accepted:
-            if ota.get("acceptance") != "accepted":
+        if require_accepted or require_valid_slot:
+            if (require_accepted or "acceptance" in ota) and ota.get("acceptance") != "accepted":
                 raise ValueError("Running application has not reported OTA acceptance")
             if ota.get("state") != "valid":
                 raise ValueError("SDK OTA boot state is not valid")
-            boot.update(state=ota["state"], acceptance=ota["acceptance"])
+            boot["state"] = ota["state"]
+            if "acceptance" in ota:
+                boot["acceptance"] = ota["acceptance"]
+            else:
+                boot["sdk_only"] = True
         report["firmware_ota"] = boot
-    elif expected_slot is not None or require_accepted:
+    elif expected_slot is not None or require_accepted or require_valid_slot:
         raise ValueError("Running OTA slot unavailable or invalid")
     return report
 
@@ -259,6 +263,8 @@ def main():
                         help="Require healthy operation and valid settings in status")
     parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
                         help="Verify the reset cause and record task count, heap and loop stack for this boot")
+    parser.add_argument("--require-valid-slot", action="store_true",
+                        help="For later boots require a valid SDK slot and reject any unsuccessful acceptance")
     parser.add_argument("--require-accepted", action="store_true",
                         help="Require application acceptance and valid SDK boot state")
     parser.add_argument("--expect-ota-error", choices=OTA_ERRORS, help="Require the reported last OTA error phase")
@@ -348,6 +354,7 @@ def main():
                                   expected_ota_hostname=args.expect_ota_hostname,
                                   previous_boot_session=args.previous_boot_session,
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
+                                  require_valid_slot=args.require_valid_slot,
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
                                   after_ota_failure_count=args.after_ota_failure_count,
                                   require_partial_ota_transfer=args.require_partial_ota_transfer or failed_candidate is not None,

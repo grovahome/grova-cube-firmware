@@ -1748,6 +1748,35 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(stdout, "")
         self.assertIn("has not reported OTA acceptance", stderr)
 
+    def test_later_boot_checks_sdk_state_without_claiming_acceptance(self):
+        ota = {"running_slot": "ota_0", "state": "valid"}
+        status = dict(STATUS, firmware_ota=ota)
+        for accepted in (False, True):
+            observed = dict(ota, acceptance="accepted") if accepted else ota
+            code, out, err = self.run_check(dict(status, firmware_ota=observed), "--require-valid-slot")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["firmware_ota"], observed if accepted else dict(ota, sdk_only=True))
+        for change in (None, {}, dict(ota, running_slot="factory"), dict(ota, state="pending_verify"),
+                       dict(ota, acceptance=None), dict(ota, acceptance="pending"), dict(ota, acceptance="safety_failed")):
+            with self.subTest(change=change):
+                code, out, _ = self.run_check(dict(status, firmware_ota=change), "--require-valid-slot")
+                self.assertEqual((code, out), (2, ""))
+        code, out, _ = self.run_check(status, "--require-accepted", "--require-valid-slot")
+        self.assertEqual((code, out), (2, ""))
+
+    def test_sdk_slot_evidence_must_survive_equipment_read(self):
+        ota = {"running_slot": "ota_0", "state": "valid"}
+        status = dict(STATUS, firmware_ota=ota)
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        for change in (dict(ota, state="pending_verify"), dict(ota, acceptance="accepted"),
+                       dict(ota, acceptance="safety_failed"), dict(ota, running_slot="ota_1")):
+            with self.subTest(change=change):
+                rc, out, _ = self.run_check(status, "--equipment", "--require-valid-slot",
+                                             equipment=backup, after_status=dict(status, firmware_ota=change))
+                self.assertEqual((rc, out), (2, ""))
+
     def test_strict_postflight_rejects_missing_or_mismatched_boot_evidence(self):
         accepted = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"}
         for status, message in (

@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Preflight can verify a valid SDK slot on later boots.
+  Postflight still requires explicit application acceptance.
+
 - HUB-006. Local and shareable summaries reject inconsistent cycle and
   observation times before producing JSON.
 
