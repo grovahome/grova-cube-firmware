@@ -524,7 +524,7 @@ static void checkSharedLayoutCapacity() {
   std::cout << "Full dashboard layout: " << limit << " JSON bytes, " << storedBytes << " stored bytes, reserve and read failures recovered\n";
 }
 
-static void checkStatusCapacity(bool complex) {
+static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
   JsonDocument request;
   request["cmd"] = "configure_equipment";
   request["expected_revision"] = founderEquipment::localRevision();
@@ -759,6 +759,8 @@ static void checkStatusCapacity(bool complex) {
     const std::string payload = "{\"v\":1,\"epoch_s\":100,\"unit\":\"%\",\"value\":" + std::to_string(i) + "}";
     assert(external.accept(i, payload.c_str(), payload.size(), 100, millis()));
   }
+  const auto originalCatalog = founderDevices::signalCatalog;
+  if (inventory) founderDevices::signalCatalog = inventory;
   server.request("/api/v1/status", HTTP_GET);
   const size_t combinedBytes = server.body.length();
   JsonDocument combined, published;
@@ -774,6 +776,20 @@ static void checkStatusCapacity(bool complex) {
   assert(server.code == 200 && !deserializeJson(signals, server.body));
   assert(signals["virtual_sensors"]["items"] == published["items"]);
   const size_t signalBytes = server.body.length();
+  if (inventory) {
+    const auto rows = signals["devices"].as<JsonArrayConst>();
+    assert(rows.size() == 64 && rows == combined["devices"].as<JsonArrayConst>());
+    unsigned samples = 0;
+    for (auto row : rows) {
+      assert(row["ready"] == true && row["valid"] == true);
+      for (auto signal : row["signals"].as<JsonArrayConst>()) {
+        assert(signal["valid"] == true && signal["quality"] == "OK" && signal["age_ms"] == 1234);
+        ++samples;
+      }
+    }
+    assert(samples == 136);
+    std::cout << "Full inventory: 64 sensors, " << samples << " readings, " << strlen(inventory) << " bytes\n";
+  }
   const auto readings = signals["mqtt_inputs"].as<JsonArrayConst>();
   assert(readings.size() == founderMqttInputs::Capacity && readings == combined["mqtt"]["inputs"].as<JsonArrayConst>());
   testString::appendLimit = signalBytes - 1;
@@ -796,6 +812,7 @@ static void checkStatusCapacity(bool complex) {
   const auto bounded = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
   assert(mqttBudget.compact && bounded.length() <= mqttBudget.maxBytes && !deserializeJson(summary, bounded));
   assert(summary["mqtt_status_compact"] == true && summary["rest_mode"]["enabled"] == true);
+  founderDevices::signalCatalog = originalCatalog;
   checkSharedLayoutCapacity();
   std::cout << "Combined capacity: " << combinedBytes << " status bytes, " << telemetry.length()
             << " virtual telemetry bytes, " << signalBytes << " signal snapshot bytes, " << bounded.length() << " compact MQTT bytes\n";
@@ -4539,6 +4556,14 @@ int main(int argc, char** argv) {
     assert(!run(R"({"cmd":"set_ota_hostname","prefix":""})"));
     assert(founderApp::setRest(true) && run(R"({"cmd":"set_ota_hostname","prefix":""})"));
     assert(statusJson()["ota_hostname_prefix"] == "");
+    return 0;
+  }
+  if (!strcmp(mode, "--status-capacity-inventory")) {
+    assert(argc == 3);
+    std::ifstream file(argv[2], std::ios::binary);
+    const std::string catalog{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    assert(!file.bad() && !catalog.empty());
+    checkStatusCapacity(true, catalog.c_str());
     return 0;
   }
   if (!strcmp(mode, "--status-capacity") || !strcmp(mode, "--status-capacity-complex")) {

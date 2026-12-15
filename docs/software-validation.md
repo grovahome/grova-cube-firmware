@@ -1,5 +1,23 @@
 # Software validation
 
+## Combined sensor and equipment capacity on Founder .427
+
+The controller host runner seeded all eight candidate addresses on
+each of eight mux channels in an isolated copy of the production device
+cache. There were no root devices masking a downstream address. The
+production serializer returned 28,891 bytes for the inventory member.
+Both HTTP responses contained the same 64 devices and 136 valid
+readings aged 1,234 ms. No physical sensor or bus was used.
+
+The fixture combined five auxiliary devices and two fan ports, 42 rules,
+13 curves, 12,254 stored equipment bytes, a full event log, eight named
+virtual sensors and four external inputs. Status used 86,757 bytes and
+Signals used 35,759 bytes. One byte less than the required append budget
+for Signals returned 503. The next GET matched the original snapshot.
+Compact MQTT status used 4,647 bytes and virtual telemetry 6,119 bytes.
+Actual heap and stack reserves, fragmentation over time and network
+latency require separate measurements on the S3.
+
 ## Portable profile descriptors on Founder .427
 
 On 15 December the host validator and the two Founder preview routes

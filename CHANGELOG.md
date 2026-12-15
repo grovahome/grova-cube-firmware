@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001. The capacity regression now passes 64 simulated sensors
+  through the device serializer and the full equipment and events fixture.
+
 - PERF-003. Local replay checks sensor and I²C evidence at an inventory
   stop. A replacement sensor cannot conceal a missing required source.
 

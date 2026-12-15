@@ -322,6 +322,17 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run(device_command,cwd=root,check=True)
     subprocess.run([str(device_binary)],cwd=root,check=True)
 
+    inventory_binary = Path(temp) / "founder_inventory.exe"
+    inventory = Path(temp) / "device_catalog.json"
+    inventory_command = [a.compiler] + (["c++"] if a.zig else [])
+    inventory_command += ["-std=c++17", "-Wall", "-Wextra", "-I.pio/libdeps/grova_founder_s3/ArduinoJson/src",
+                          "-Itests/controller/include", "-Isrc", "-Iinclude", "tests/controller/full_inventory.cpp",
+                          "src/controller/i2c_bus.cpp", "src/modules/signal_registry.cpp", "-o", str(inventory_binary)]
+    subprocess.run(inventory_command, cwd=root, check=True)
+    with inventory.open("wb") as output:
+        subprocess.run([str(inventory_binary)], cwd=root, stdout=output, check=True)
+    subprocess.run([str(api_binary), "--status-capacity-inventory", str(inventory)], cwd=root, check=True)
+
     wifi_binary=Path(temp)/'founder_wifi_tests.exe'
     wifi_command=[a.compiler]+(['c++'] if a.zig else [])
     wifi_command+=['-std=c++17','-DGROVA_FOUNDER_APP=1','-Itests/host/wifi_include','-Itests/host/include','-Isrc','-Iinclude','tests/controller/wifi_identity_test.cpp','tests/controller/wifi_glue.cpp','src/modules/wifi_ota.cpp','src/modules/rest_mode.cpp','-o',str(wifi_binary)]
