@@ -1,5 +1,20 @@
 # Software validation
 
+## Named sensor edits during Pause repair on Founder 412
+
+The browser previously offered the save button during a failed Pause even
+though the controller would reject the change. The automation fixture
+now checks a failed save, invalid application settings and an invalid
+Rest check separately. Save and remove stay disabled, form submission
+sends no command and the name survives status recovery. The normal rename
+then succeeds. The targeted browser test, controller suite and all 13
+browser suites passed. Two local browser contexts loaded the compiled
+dashboard (106,512 encoded bytes and 386,285 decoded bytes each).
+
+Local S3 image and verified package (1,864,624 application bytes,
+SHA-256 `da755ec4d04cb05fd3ff5da6680abd33bbb0415ec576df96b039072cef6c85a7`).
+Hardware interruption and output timing remain untested.
+
 ## Remapped pump restart and daily limit
 
 The .411 host fixture exhausted 1,000 ms on OUT5_1, swapped the logical

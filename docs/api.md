@@ -849,6 +849,11 @@ Local clients can create, edit or remove entries with `POST /api/v1/control`.
 Use the current `virtual_sensors.revision` as `expected_revision`. Omit `id`
 when creating. Supply the existing ID when renaming, editing or deleting.
 
+From Founder .412 the editor keeps a draft but disables saving and
+deleting if pause_save_failed is true or the application or Pause settings
+check failed. Persist Pause and refresh status before submitting the draft.
+The controller still verifies the expected revision.
+
 ```json
 {"cmd":"save_virtual_sensor","expected_revision":0,"name":"Zone A","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"}
 ```

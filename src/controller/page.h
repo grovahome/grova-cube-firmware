@@ -382,6 +382,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </select></label>
 <label id="namedLeafSourceField" hidden>Temperatur am Blatt<select id="namedLeafSource" required></select></label>
 <label id="namedLeafOffsetField" hidden>Abweichung zur Lufttemperatur in K<input type="number" id="namedLeafOffset" min="-100" max="100" step="any" required></label>
+<p id="namedClimatePauseHint" role="status" hidden>Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.</p>
 <div class="actions"><button id="saveNamedClimateButton" class="primary">Speichern</button>
 <button type="button" id="removeNamedClimate" onclick="saveNamedClimate(true)" hidden>Entfernen</button>
 <button type="button" onclick="closeNamedClimate()">Abbrechen</button></div>
@@ -1676,10 +1677,13 @@ function gateNamedClimate(){
  const registry=state?.virtual_sensors;
  const editable=connected&&!busy&&registryUsable(registry);
  el('addNamedClimate').disabled=!editable||registry.items.length>=registry.capacity;
- el('saveNamedClimateButton').disabled=!editable||!namedClimateDraft;
+ const blocked=state?.pause_save_failed===true||state?.settings_checks?.application===false||
+  state?.settings_checks?.pause===false;
+ el('namedClimatePauseHint').hidden=!blocked;
+ el('saveNamedClimateButton').disabled=blocked||!editable||!namedClimateDraft;
  const saved=registry?.items.find(item=>item.id===namedClimateDraft?.id);
  const inUse=!!saved?.in_use,locks=saved?.rule_input_locks;
- el('removeNamedClimate').disabled=!editable||!namedClimateDraft?.id||inUse;
+ el('removeNamedClimate').disabled=blocked||!editable||!namedClimateDraft?.id||inUse;
  updateNamedClimateImpact(registry,saved);
  el('namedClimateTemperature').disabled=!editable||inUse;
  el('namedClimateHumidity').disabled=!editable||inUse;
@@ -1780,7 +1784,7 @@ function closeNamedClimate(){
 }
 async function saveNamedClimate(remove){
  const draft=namedClimateDraft;
- if(!draft)return;
+ if(!draft||(!remove&&el('saveNamedClimateButton').disabled))return;
  const request={cmd:remove?'delete_virtual_sensor':'save_virtual_sensor',expected_revision:draft.revision};
  if(draft.id)request.id=draft.id;
  if(remove){

@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .412 preserves virtual sensor drafts and disables
+  save and delete while the stored Pause needs repair.
+
 - CFG-001. Founder .411 revokes Run during the same control pass when
   equipment storage fails and the controller enters Pause.
 

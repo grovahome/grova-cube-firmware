@@ -182,6 +182,22 @@ const {chromium}=require(args['--playwright']||'playwright');
  await page.evaluate(()=>refresh());
  assert((await page.locator('#namedClimateHumidity option:checked').innerText()).includes('Nicht verbunden'));
  await page.locator('#namedClimateName').fill('Zone A');
+ const editsBeforeFault=packets.length;
+ const savedChecks=d.settings_checks;
+ for(const fault of [{pause_save_failed:true},{settings_checks:{application:false}},{settings_checks:{pause:false}}]){
+  Object.assign(d,{pause_save_failed:false,settings_checks:savedChecks},fault);
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#saveNamedClimateButton').isDisabled());
+  assert(await page.locator('#removeNamedClimate').isDisabled());
+  assert(await page.locator('#namedClimatePauseHint').isVisible());
+  await page.evaluate(()=>document.getElementById('namedClimateForm').requestSubmit());
+  assert.equal(packets.length,editsBeforeFault);
+ }
+ d.pause_save_failed=false;d.settings_checks=savedChecks;
+ await page.evaluate(()=>refresh());
+ assert(await page.locator('#namedClimatePauseHint').isHidden());
+ assert(await page.locator('#removeNamedClimate').isEnabled());
+ assert.equal(await page.locator('#namedClimateName').inputValue(),'Zone A');
  await page.locator('#saveNamedClimateButton').click();
  await idle();
  assert.equal(d.virtual_sensors.items[0].id,1);

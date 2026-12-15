@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .412.** [Named sensor edits during Pause repair](software-validation.md#named-sensor-edits-during-pause-repair-on-founder-412) keeps drafts while blocking writes when Pause needs repair. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001 / CORE-003.** [Three fresh-process remaps](software-validation.md#remapped-pump-restart-and-daily-limit) preserve a spent daily limit across logical slot changes. Hardware confirmation is open.
 
 - **CFG-001 / OTA-001.** [Receipt size checks](software-validation.md#bounded-configuration-receipts) now apply the release selector’s 16 KiB limit to offline capture and postflight files. Board acceptance remains open.
