@@ -1298,6 +1298,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       if (!j["expected_revision"].is<uint32_t>()) {
         return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
       }
+    } else if (!applicationSettingsReady() || !restMode_settingsReady()) {
+      // A temporary read failure can hide a valid Run until the next restart.
+      return result(response, false, "Persist Pause before repairing equipment", "PAUSE_REQUIRED");
     }
     // Repair can recreate a released revision or inherit an unpinned legacy Run.
     // Close both gates first, including a failed attempt to persist Pause at boot.

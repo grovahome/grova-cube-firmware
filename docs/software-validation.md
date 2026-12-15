@@ -306,6 +306,30 @@ v1 compatibility fixture and alias and bounded-response cases. All five HTTP
 route documentation tests passed. This closes API-001 for the measured
 three-client read workload. Long-run workload coverage has its own PERF-003 gate.
 
+## Unreadable release during equipment repair on Founder .391
+
+With truncated equipment JSON, a transient read failure on either
+`founder-app/operation` or `vgrow-rest/enabled` concealed a valid release.
+Before the fix the host accepted a replacement without a start request
+and resumed after the next cold start. Both ordinary saves now return
+`PAUSE_REQUIRED` without modifying NVS. The operation case recovered via
+`stop_all`, the Rest case via `pause_before_save` with revision 0.
+
+The full Founder host suite passed, including all six repair cases,
+four intermediate write states, both stale record directions and the
+matched control. The repaired snapshots kept the simulated light and
+pump off through the due slot until explicit release. Physical power
+loss and pin timing remain unverified.
+
+The S3 application built with 132,412 bytes of static RAM. The image
+verifier read `founder-dev.20261215.391`, and the first-flash package
+verifier matched the independent application digest.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder .391 application | 1,863,024 | `08464c9b36b8576703d94ce39524a80fb9bcd203205242e61be9c66cc8e84311` |
+| Merged first-flash image | 1,928,560 | `152b9672e767b3ccc7450841fa81bd797806020a9a6cae6deb20265754d1e807` |
+
 ## Equipment repair before schedule restart on Founder .390
 
 The previous host build drove a simulated output after a truncated

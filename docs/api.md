@@ -625,6 +625,13 @@ leaves the assignment unchanged. Saving a repaired configuration with
 `start_plans` omitted or false leaves schedules paused even if it exactly
 matches the former release. An explicit release is still required.
 
+From Founder .391, if the operation record or Rest byte could not be
+read at boot, an ordinary equipment save returns `PAUSE_REQUIRED` and
+leaves stored data unchanged. Persist Pause with `stop_all` first, or
+request `pause_before_save: true` with the current `expected_revision`.
+The latter still validates the proposed assignment before writing Pause.
+The controller must be able to persist and verify both Pause records.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

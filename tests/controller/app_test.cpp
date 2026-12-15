@@ -1873,10 +1873,14 @@ int main(int argc, char** argv) {
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
+  const bool unreadableIntent = !strcmp(mode, "--plan-repair-intent-read");
+  const bool unreadableRest = !strcmp(mode, "--plan-repair-rest-read");
+  const bool unreadableGate = unreadableIntent || unreadableRest;
   const bool legacyRepair = !strcmp(mode, "--plan-repair-legacy");
   const bool missingConfig = legacyRepair || !strcmp(mode, "--plan-repair-missing");
   const bool repairWriteFault = !strcmp(mode, "--plan-repair-write-fault");
-  const bool repairConfig = missingConfig || repairWriteFault || !strcmp(mode, "--plan-repair-config");
+  const bool repairConfig = unreadableGate || missingConfig || repairWriteFault ||
+                            !strcmp(mode, "--plan-repair-config");
   const bool pausedCut = !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
@@ -1896,6 +1900,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
   }
+  if (unreadableGate) testNvs::failReadKey = unreadableIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   if (missingConfig) testNvs::data.erase("founder-devices/configuration");
   else if (repairConfig) testNvs::data.at("founder-devices/configuration").pop_back();
   std::vector<uint8_t> originalRegistry;
@@ -8403,6 +8408,10 @@ int main(int argc, char** argv) {
         founderApp::loop();
         assert(!founderApp::setRest(false));
       }
+      if (unreadableGate) {
+        assert(!testNvs::failReadKey.empty());
+        testNvs::failReadKey.clear();
+      }
       // A local save can arrive before the first control loop when the record is absent.
       // Recreate the exact revision and fingerprint of the old release, without a start request.
       JsonDocument repair;
@@ -8410,6 +8419,23 @@ int main(int argc, char** argv) {
       repair["start_plans"] = false;
       String request;
       serializeJson(repair, request);
+      if (unreadableGate) {
+        const auto before = testNvs::data;
+        String response;
+        assert(!founderApp::command(request, response, false));
+        JsonDocument result;
+        assert(!deserializeJson(result, response) && result["error"] == "PAUSE_REQUIRED");
+        assert(testNvs::data == before);
+        if (unreadableIntent) {
+          assert(run(R"({"cmd":"stop_all"})"));
+        } else {
+          // The dashboard requests Pause and the reviewed repair in one command.
+          repair["expected_revision"] = 0;
+          repair["pause_before_save"] = true;
+          request = "";
+          serializeJson(repair, request);
+        }
+      }
       if (legacyRepair) {
         const auto before = testNvs::data;
         assert(!run(R"({"cmd":"configure_equipment","expected_revision":9,"equipment":[]})"));

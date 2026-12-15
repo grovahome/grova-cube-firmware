@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .391 requires an explicit Pause before equipment repair if a boot read failed for either schedule release record.
+
 - CFG-001. Founder .390 revokes a pending schedule release before equipment repair can recreate the original revision. A failed Pause must be persisted before saving the assignment.
 
 - TEST-004. Optionally compare saved status endpoints around analog meter readings and share the identity checks with pump trace analysis.
