@@ -1867,7 +1867,10 @@ rule references before pausing or writing the configuration.
 A brownout, panic or watchdog reset starts the Founder controller paused and
 revokes any earlier automatic release. The firmware saves Pause using its
 existing configuration. If that write fails, it reports `schedule_resume_error`
-and tries to revoke the separate operation record. If neither write succeeds,
+and tries to revoke the separate operation record. From Founder .408, a
+mandatory Pause also revokes a readable Run record if the Rest byte or
+its namespace could not be read. The damaged or unreadable setting remains
+available for diagnosis. If neither write succeeds,
 Pause is enforced for the current boot. A successful explicit release is
 required to restore an automatically resumable schedule after a persisted
 fault pause.

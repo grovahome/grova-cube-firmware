@@ -201,6 +201,9 @@ with build_directory('grova-founder-tests-') as temp:
     equipment_restart('--plan-lost-save-ack', prefix + 'no-ack')
     equipment_restart('--plan-cut-load', prefix + 'no-ack', '2')
     equipment_restart('--plan-interrupted-save', prefix)
+    for fault in ('brownout-read', 'watchdog-storage', 'ota-rest-read'):
+        equipment_restart('--plan-' + fault, prefix + 'initial', prefix + fault)
+        equipment_restart('--plan-cut-load', prefix + fault, '1')
     for scenario in ('paused-settings', 'manual-clock', 'manual-rtc', 'mqtt-input-restore'):
         equipment_restart('--plan-' + scenario, prefix + 'initial', prefix + scenario)
         equipment_restart('--plan-cut-load', prefix + scenario, '1')

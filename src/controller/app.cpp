@@ -373,7 +373,10 @@ void bootSafetyBegin(const char* resetReason) {
   bootReleased = previouslyReleased && !requirePause;
   resumePlans = intentActive = false;
   // Persist Pause only when a blocked boot must revoke a recorded release.
-  resumeFailed = !restMode_setEnabled(true, previouslyReleased && requirePause);
+  // An unreadable Rest byte can hide a Run. On a mandatory Pause, revoke
+  // its independent operation record in settingsBegin even if no write was possible here.
+  resumeFailed = !restMode_setEnabled(true, previouslyReleased && requirePause) ||
+                 (requirePause && !restMode_settingsReady());
 }
 static bool allSettingsReady() {
   return applicationSettingsReady() && founderEquipment::settingsReady() && restMode_settingsReady() &&

@@ -1954,6 +1954,10 @@ int main(int argc, char** argv) {
   const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
   const bool writeClock = !strcmp(mode, "--plan-manual-rtc");
   const bool pendingClock = writeClock || !strcmp(mode, "--plan-manual-clock");
+  const bool brownoutRead = !strcmp(mode, "--plan-brownout-read");
+  const bool watchdogStorage = !strcmp(mode, "--plan-watchdog-storage");
+  const bool pendingOtaRead = !strcmp(mode, "--plan-ota-rest-read");
+  const bool blockedRest = brownoutRead || watchdogStorage || pendingOtaRead;
   const bool pendingSettings = !strcmp(mode, "--plan-paused-settings");
   const bool pendingInputs = !strcmp(mode, "--plan-mqtt-input-restore");
   const bool setupPause = !strcmp(mode, "--plan-setup-pause");
@@ -1981,7 +1985,8 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
+       budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -2198,11 +2203,36 @@ int main(int argc, char** argv) {
   assert(founderEvents::resetAllowsScheduleResume("EXTERNAL"));
   assert(founderEvents::resetAllowsScheduleResume("DEEP_SLEEP"));
   assert(founderEvents::resetAllowsScheduleResume("SDIO"));
-  founderApp::bootSafetyBegin("POWER_ON");
+  if (blockedRest) {
+    if (watchdogStorage) testNvs::failBegin = "vgrow-rest";
+    else testNvs::failReadKey = "vgrow-rest/enabled";
+    if (pendingOtaRead) {
+      runningPartition = &fakeOta1;
+      runningState = ESP_OTA_IMG_PENDING_VERIFY;
+      runningStateResult = ESP_OK;
+    }
+  }
+  founderApp::bootSafetyBegin(brownoutRead ? "BROWNOUT" : watchdogStorage ? "TASK_WATCHDOG" : "POWER_ON");
   founderApp::settingsBegin();
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (blockedRest) {
+    assert(argc == 4);
+    founderApp::finishBootAcceptance();
+    assert(!confirmCalls && !restMode_settingsReady());
+    nowMs = 600000;
+    minuteOfDay = 481;
+    founderApp::loop();
+    assert(restMode_isEnabled() && !founderApp::setRest(false));
+    for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+    assert(statusJson()["pause_save_failed"] == true);
+    assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+    // The next process can read the original Rest byte again.
+    assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{0});
+    saveNvs(argv[3]);
+    return 0;
+  }
   if (sensorLoad) {
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44");
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");

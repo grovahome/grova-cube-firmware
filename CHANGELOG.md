@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .408 revokes the stored Run on a mandatory Pause
+  even if the Rest byte is temporarily unreadable at boot.
+
 - CFG-001. Backup validation rejects a missing ELF identity encoded as zeros.
   Preview checks target hardware and firmware across both status reads.
 

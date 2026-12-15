@@ -1,5 +1,20 @@
 # Software validation
 
+## Mandatory Pause with unreadable Rest on Founder 408
+
+A simulated brownout on .407 with a blocked Rest read left a Run
+that resumed in the next process. Founder .408 revoked the independent
+operation record without overwriting the unreadable Rest byte. The
+fresh-process checks covered brownout, watchdog with unavailable Rest
+storage and pending OTA with a failed read. There was no OTA confirmation
+or simulated HIGH on the blocked boot. A following normal boot remained
+paused through the due slot until explicit release. The full controller
+suite passed. If both stores reject writes, durability is still unknown.
+
+Local S3 image and verified package (1,864,096 application bytes,
+SHA-256 `57a6552a4e42a86926361f30fcbba776968fb0c130db8c5de7f107ddcc5c34d5`).
+Hardware interruption and output timing remain untested.
+
 ## Lost equipment acknowledgement at a due slot
 
 The .407 fixture started a scheduled light and pump and submitted a
