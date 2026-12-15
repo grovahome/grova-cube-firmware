@@ -163,7 +163,10 @@ logical device slot is retained, not an unlimited log or manual-run history.
 From Founder .392, the controller checks the calendar day of each nonzero
 schedule token before loading or migrating the journal. Schema 2 also
 requires a token for every recorded run, a nonzero duration for nonlegacy
-runs and a command start time for STARTED and COMPLETED. Invalid records
+runs and a command start time for STARTED and COMPLETED. Founder .399
+also requires a nonzero recorded time for nonlegacy runs. This preserves
+the sensor cooldown check when the clock becomes available after boot.
+Invalid records
 keep the controller paused and block release. The original journal stays
 in storage for diagnosis.
 

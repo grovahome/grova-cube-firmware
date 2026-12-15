@@ -1,5 +1,18 @@
 # Software validation
 
+## Sensor cooldown on Founder 399
+
+With a valid checksum but a zero reservation timestamp, .398 issued a
+simulated HIGH at 59 seconds of a 60-second cooldown. The test removes
+only the timestamp from a real host reservation and restores the clock
+after boot. Founder .399 preserved the bad journal, blocked release and
+kept the output off. The intact control with the same delayed clock
+stayed off at 59 seconds and permitted the 500 ms request at 60 seconds.
+
+Local S3 image and verified package (1,863,552 application bytes,
+SHA-256 `319b1346ab993bef5999986ff58b597415e742e602acb58df2b4ea9f3d26b62c`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Windows host directory cleanup
 
 A completed Founder executable was briefly locked during cleanup on

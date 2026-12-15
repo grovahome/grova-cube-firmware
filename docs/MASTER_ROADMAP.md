@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / CFG-001, Founder .399.** [Sensor cooldown](software-validation.md#sensor-cooldown-on-founder-399) survives a delayed clock after restart. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **TEST-001.** [Host runner cleanup](software-validation.md#windows-host-directory-cleanup) now retries transient Windows file locks in both native suites. Three cleanup tests and both host runners passed.
 
 - **CFG-001, Founder .398.** [Repair commands](software-validation.md#repair-commands-with-unreadable-gates-on-founder-398) require readable release records. Both fault cases, the controller suite and offline S3 package passed. Physical interruption tests remain open.

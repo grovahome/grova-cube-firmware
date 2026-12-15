@@ -130,6 +130,9 @@ with build_directory('grova-founder-tests-') as temp:
                                    ('auto', '--auto-pump-budget', '500')]:
         prefix = pump_prefix + path
         subprocess.run([str(api_binary), scenario, prefix], cwd=root, check=True)
+        if path == 'auto':
+            subprocess.run([str(api_binary), '--auto-budget-missing-time', prefix + '-reserved'], cwd=root, check=True)
+            subprocess.run([str(api_binary), '--auto-budget-delayed-clock', prefix + '-reserved', '0'], cwd=root, check=True)
         for state, reserved in [('-reserved', '0'), ('-charged', charge)]:
             subprocess.run([str(api_binary), f'--{path}-budget-load', prefix + state, reserved], cwd=root, check=True)
     print('Pump restart: manual, scheduled and sensor reservations survived both write boundaries', flush=True)

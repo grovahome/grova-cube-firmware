@@ -277,7 +277,8 @@ static bool validRunRecord(const RunRecord& r, uint32_t token) {
   if (state == RunState::None) return token == 0;
   if (!validPlanToken(token)) return false;
   if (state == RunState::LegacyUnknown) return true;  // Schema 1 saved only the token.
-  if (!r.requestedMs) return false;
+  // A real reservation always records the calendar epoch. Zero would bypass sensor cooldown.
+  if (!r.requestedMs || !r.recordedAt) return false;
   if ((state == RunState::Started || state == RunState::Completed) && !r.commandStartedAt) return false;
   return state != RunState::Completed || r.elapsedMs == r.requestedMs;
 }

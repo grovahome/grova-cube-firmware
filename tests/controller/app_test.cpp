@@ -1937,7 +1937,9 @@ int main(int argc, char** argv) {
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool eventJournal = !strcmp(mode, "--event-journal-load");
   const bool invalidJournal = !strcmp(mode, "--plan-invalid-journal");
-  const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
+  const bool missingCooldown = !strcmp(mode, "--auto-budget-missing-time");
+  const bool delayedClock = !strcmp(mode, "--auto-budget-delayed-clock");
+  const bool sensorBudgetBoot = missingCooldown || delayedClock || !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
   const bool budgetIntent = !strcmp(mode, "--plan-budget-repair-intent");
@@ -2001,6 +2003,19 @@ int main(int argc, char** argv) {
     savedEvents = bytes;
   }
   std::vector<uint8_t> damagedJournal;
+  if (missingCooldown) {
+    auto& bytes = testNvs::data.at("founder-devices/plan-ledger");
+    constexpr size_t first = 6, checksum = first + 5 * 17;
+    uint32_t words[checksum + 1];
+    assert(bytes.size() == sizeof(words));
+    memcpy(words, bytes.data(), sizeof(words));
+    assert(words[0] == 2 && words[first + 1] == 1 && words[first + 5] == testEpoch);
+    words[first + 5] = 0;  // Remove recordedAt from a real reservation.
+    words[checksum] = founderStorage::bytesChecksum(words, checksum * sizeof(uint32_t));
+    memcpy(bytes.data(), words, sizeof(words));
+    damagedJournal = bytes;
+  }
+  if (missingCooldown || delayedClock) clockReady = false;  // No replacement timestamp during boot recovery.
   if (invalidJournal) {
     assert(argc == 4);
     auto& bytes = testNvs::data.at("founder-devices/plan-ledger");
@@ -2262,7 +2277,20 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  if (missingCooldown) {
+    nowMs = 600000;
+    ++minuteOfDay;
+    testEpoch += 59;
+    clockReady = true;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+    founderApp::loop();
+    assert(highWrites[founder::OUTPUTS[1].pin] == 0);
+    assert(restMode_isEnabled() && !founderEquipment::settingsReady() && !founderApp::setRest(false));
+    assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
+    return 0;
+  }
   if (sensorBudgetBoot) {
+    clockReady = true;
     assert(argc == 4 && founderEquipment::settingsReady());
     const unsigned reserved = std::stoul(argv[3]);
     const auto pin = founder::OUTPUTS[1].pin;

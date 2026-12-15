@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .399 rejects pump reservations missing
+  the timestamp needed to enforce sensor cooldown after restart.
+
 - CFG-001. Founder .398 rejects pump budget repair and virtual sensor
   reset when either schedule release record was unreadable at boot.
 
