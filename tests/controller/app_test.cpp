@@ -2053,7 +2053,17 @@ int main(int argc, char** argv) {
       memcpy(words, bytes.data(), sizeof(words));
       assert(words[0] == 2 && words[token] == founderSchedule::token(getDateKey(), 480));
       assert(words[record] == words[token] && words[record + 1] == 2 && words[record + 2] == 500);
-      if (fault == "zero-token") words[token] = words[record] = 0;
+      if (fault == "empty-with-run") {
+        // Erased state and both tokens, but the stored command still describes a run.
+        words[token] = words[record] = words[record + 1] = 0;
+      } else if (fault == "empty-with-time") {
+        const auto time = words[record + 5];
+        memset(words + record, 0, 17 * sizeof(uint32_t));
+        words[token] = 0;
+        words[record + 5] = time;
+      } else if (fault == "legacy-with-run") {
+        words[record + 1] = 7;  // A migrated v1 token has no run details.
+      } else if (fault == "zero-token") words[token] = words[record] = 0;
       else if (fault == "bad-day") words[token] = words[record] = founderSchedule::token(2025365, 480);
       else if (fault == "bad-century") words[token] = words[record] = founderSchedule::token(2100365, 480);
       else if (fault == "zero-duration") words[record + 2] = 0;
@@ -9507,6 +9517,9 @@ int main(int argc, char** argv) {
       const auto* raw = reinterpret_cast<const uint8_t*>(old);
       testNvs::data["founder-devices/plan-ledger"] = std::vector<uint8_t>(raw, raw + sizeof(old));
       founderEquipment::begin();
+      assert(testNvs::data.at("founder-devices/plan-ledger").front() == 2);
+      founderEquipment::begin();  // Read the migrated record through the current validator.
+      assert(founderEquipment::settingsReady());
       nowMs = 600000;
       minuteOfDay = 480;
       founderApp::loop();

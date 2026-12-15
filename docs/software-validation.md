@@ -1,5 +1,18 @@
 # Software validation
 
+## Pump journal slot consistency on Founder 407
+
+A .406 host restart issued a simulated HIGH when a checksummed entry
+claimed an unused slot with zero tokens but retained the previous
+command. On .407 that entry, a slot with only a timestamp left and a
+legacy marker with command details were rejected without a HIGH or
+journal replacement. The existing schema 1 control was also reloaded
+after migration and remained consumed. The full controller suite passed.
+
+Local S3 image and verified package (1,864,048 application bytes,
+SHA-256 `5f78a35ba950ab7806dd8425938b4079b5bf26e3b6870b23a1ec6b4a2000ccf1`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Pause storage evidence from earlier firmware
 
 A pre-.406 status can contain a failed Rest check even when the save

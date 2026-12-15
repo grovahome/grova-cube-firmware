@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .407 rejects leftover command data in
+  unused or migrated pump journal slots before schedules can resume.
+
 - CFG-001 / DIAG-004. Founder .406 offers a Pause retry for invalid
   or unreadable Rest storage as well as a damaged operation record.
 

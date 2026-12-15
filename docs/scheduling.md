@@ -176,8 +176,9 @@ requires a token for every recorded run, a nonzero duration for nonlegacy
 runs and a command start time for STARTED and COMPLETED. Founder .399
 also requires a nonzero recorded time for nonlegacy runs. This preserves
 the sensor cooldown check when the clock becomes available after boot.
-Invalid records
-keep the controller paused and block release. The original journal stays
+From Founder .407, an empty slot cannot contain run details. A migrated
+legacy slot carries only its token and the LEGACY_UNKNOWN state. Invalid
+records keep the controller paused and block release. The original journal stays
 in storage for diagnosis.
 
 Pump boot lock remains 10 minutes; max runtime is 10 seconds or a lower saved

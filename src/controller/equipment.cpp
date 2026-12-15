@@ -274,9 +274,13 @@ static bool validRunRecord(const RunRecord& r, uint32_t token) {
   if (r.state > unsigned(RunState::Interrupted) || r.token != token || r.name[39] != 0 ||
       r.output >= 5 || r.requestedMs > 10000 || r.elapsedMs > r.requestedMs) return false;
   const auto state = static_cast<RunState>(r.state);
-  if (state == RunState::None) return token == 0;
+  if (state == RunState::None || state == RunState::LegacyUnknown) {
+    // An unused slot is empty. Migration adds only the schema 1 token and state.
+    if (r.requestedMs || r.elapsedMs || r.commandStartedAt || r.recordedAt || r.output) return false;
+    for (char c : r.name) if (c) return false;
+    return state == RunState::None ? token == 0 : validPlanToken(token);
+  }
   if (!validPlanToken(token)) return false;
-  if (state == RunState::LegacyUnknown) return true;  // Schema 1 saved only the token.
   // A real reservation always records the calendar epoch. Zero would bypass sensor cooldown.
   if (!r.requestedMs || !r.recordedAt) return false;
   if ((state == RunState::Started || state == RunState::Completed) && !r.commandStartedAt) return false;
