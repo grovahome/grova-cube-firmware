@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-002, offline HTTP regression.** [An interrupted compressed status write](software-validation.md#compressed-status-disconnect-on-the-host) released the workspace and the next request completed. The Founder host suite passed. Physical WLAN timing remains open.
+
 - **PERF-001, host MQTT status.** [Exact packet and append limits](software-validation.md#mqtt-status-byte-boundaries) produced full, compact or empty results as expected in both equipment capacity fixtures. Physical heap peaks remain open.
 
 - **SEC-004, offline image verification.** [Chip revision limits](software-validation.md#empty-founder-silicon-compatibility-range) now reject a standalone application whose only candidate is the reserved upper bound. The .391 image passed. Production trust and physical recovery remain open.

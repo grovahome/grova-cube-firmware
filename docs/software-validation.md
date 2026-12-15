@@ -1,5 +1,14 @@
 # Software validation
 
+## Compressed status disconnect on the host
+
+The simulated socket interrupted the first body write, accepted two bytes
+including a zero byte on retry and then returned a zero write count.
+The handler closed the connection after one simulated millisecond of retry
+delay, recorded two of three body bytes and released its external memory.
+The other status alias then delivered the complete binary fixture. The
+full controller host suite passed. This test measures no network latency.
+
 ## MQTT status byte boundaries
 
 The Founder status capacity cases with zero and thirteen curves passed

@@ -3603,6 +3603,37 @@ int main(int argc, char** argv) {
     assert(status["status_http_timing"]["response_count"] == 3 &&
            status["status_http_send_failures"] == 2 &&
            status["status_http_timing"]["unavailable_count"] == 1);
+    // The binary deflate fixture contains a NUL. Losing the peer after it must
+    // account for both accepted bytes and release the compression workspace.
+    const unsigned blocks = testExternalBlocks;
+    server.arguments["compression"] = "deflate";
+    server.requestHeaders["Accept-Encoding"] = "deflate";
+    testSocket::sent.clear();
+    testSocket::attempts = 0;
+    testSocket::onSend = [](size_t length) {
+      if (testSocket::attempts == 1) return int(length);
+      if (testSocket::attempts == 2) { errno = EINTR; return -1; }
+      if (testSocket::attempts == 3) return 2;
+      return 0;
+    };
+    const uint32_t beforeWrite = nowMs;
+    server.request("/api/v1/status", HTTP_GET);
+    testSocket::onSend = nullptr;
+    const auto split = testSocket::sent.find("\r\n\r\n");
+    assert(server.client().stopped && split != std::string::npos && testSocket::attempts == 4);
+    assert(testSocket::sent.substr(split + 4) == std::string("a\0", 2));
+    assert(uint32_t(nowMs) - beforeWrite == 1 && testExternalBlocks == blocks);
+    const auto afterZero = statusJson();
+    const auto failure = afterZero["last_status_write_failure"];
+    assert(afterZero["status_http_send_failures"] == 3 && failure["reason"] == "zero_write");
+    assert(failure["phase"] == "body" && failure["requested_bytes"] == 3 && failure["accepted_bytes"] == 2);
+
+    testSocket::sent.clear();
+    server.request("/api/status", HTTP_GET);
+    const auto retry = testSocket::sent.find("\r\n\r\n");
+    assert(!server.client().stopped && server.responseHeaders.at("Content-Encoding") == "deflate");
+    assert(retry != std::string::npos && testSocket::sent.substr(retry + 4) == std::string("a\0b", 3));
+    assert(testExternalBlocks == blocks && statusJson()["status_http_send_failures"] == 3);
     std::cout << "Founder status shared HTTP send budget, short header, 503 and recovery passed\n";
     return 0;
   }
