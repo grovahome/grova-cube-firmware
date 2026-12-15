@@ -206,6 +206,18 @@ image and the selector compares it with the release label. Use
 artifact. The trusted manifest assigns the channel. Installation and
 manual recovery still use the existing Founder flow.
 
+To stage exactly the verified application, add
+`--export-application selected.bin` to the selection command. This
+requires an embedded version and a new file in an existing directory.
+The selector retains the chosen bytes through signature, target, version
+and optional digest and receipt checks. It compares the staged file
+with the selected digest before publishing it with the same no-replace
+rule as the catalog. Only the selected application is written. The JSON
+result adds `exported_application`. Without this option the selector
+still prints a report only. Export does not flash a controller or infer
+that an earlier preflight is still current. The manual packaging
+workflow compares this export with the input application before upload.
+
 The offline selector can verify a detached OpenSSH signature over the
 exact catalog bytes. Supply `--signature releases.json.sig` and
 `--publisher-key trusted-publisher.pub` together. Obtain the Ed25519

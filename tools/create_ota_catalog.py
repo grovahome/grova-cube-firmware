@@ -2,13 +2,12 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from firmware_image import read_ota_image, verify_ota_image_data
 from manifest_signature import OTA_SIGNATURE_NAMESPACE, read_signature, verify_signature_bytes
+from ota_artifact import new_artifact
 from package_firmware import TARGET
 from select_ota_release import CHANNELS, RELEASE_FILENAME, check_channel_artifacts, release_version
 
@@ -49,23 +48,16 @@ def create_catalog(output, applications, *, bundle=False, signature=None, publis
     if signature is not None:
         signed = read_signature(signature)
         verify_signature_bytes(payload, signed, publisher_key, OTA_SIGNATURE_NAMESPACE)
-    with TemporaryDirectory(prefix=".grova-catalog-", dir=directory) as temporary:
-        staged = Path(temporary) / "catalog"
-        with staged.open("xb") as stream:
-            if bundle:
-                with ZipFile(stream, "w") as archive:
-                    archive.writestr("releases.json", payload)
-                    if signed is not None:
-                        archive.writestr("releases.json.sig", signed)
-                    for filename, data in images.items():
-                        archive.writestr(filename, data)
-            else:
-                stream.write(payload)
-        # Both operations publish a complete file and fail if a competing producer won.
-        if os.name == "nt":
-            staged.rename(output)
+    with new_artifact(output, ".grova-catalog-") as stream:
+        if bundle:
+            with ZipFile(stream, "w") as archive:
+                archive.writestr("releases.json", payload)
+                if signed is not None:
+                    archive.writestr("releases.json.sig", signed)
+                for filename, data in images.items():
+                    archive.writestr(filename, data)
         else:
-            os.link(staged, output)
+            stream.write(payload)
 
 
 def main():

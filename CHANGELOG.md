@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and OTA-002. The offline selector supports
+  `--export-application selected.bin` for verified local builds and
+  distribution ZIPs. An existing file is preserved.
+
 - PERF-001. Founder .433 retries missing HTTP receiver allocations at
   five-second intervals. Existing requests keep their deadlines and
   remain available when a second receiver recovers.

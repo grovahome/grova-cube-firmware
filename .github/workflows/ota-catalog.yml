@@ -31,7 +31,8 @@ jobs:
         run: |
           python tools/create_ota_catalog.py channels.zip --bundle "--$CHANNEL" .pio/build/grova_founder_s3/firmware.bin
           digest=$(sha256sum .pio/build/grova_founder_s3/firmware.bin | cut -d ' ' -f 1)
-          python tools/select_ota_release.py channels.zip --bundle --channel "$CHANNEL" --expect-application-sha256 "$digest"
+          python tools/select_ota_release.py channels.zip --bundle --channel "$CHANNEL" --expect-application-sha256 "$digest" --export-application selected.bin
+          cmp selected.bin .pio/build/grova_founder_s3/firmware.bin
       - uses: actions/upload-artifact@v4
         with:
           name: founder-ota-${{ inputs.channel }}

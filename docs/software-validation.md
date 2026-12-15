@@ -1,5 +1,23 @@
 # Software validation
 
+## Verified application export from a local catalog
+
+On 15 December a local .433 beta bundle was selected against the
+saved Board 1 .336 preflight, including the board ID and independently
+measured digest. The selected 1,873,600 bytes matched the [S3 build](#founder-433-memory-pressure).
+Default stable selection returned an error without creating a file.
+A second export to the same destination failed and preserved its hash.
+No controller was contacted and no catalog workflow was dispatched.
+
+The package suite ran 65 cases on Windows. 64 passed, with one
+filesystem symlink case skipped for privileges. The tests covered a
+signed ZIP with and without its trusted key, both catalog formats,
+mismatched pins and installed evidence, missing embedded version,
+staged digest mismatch and pre-existing output. A simulated source
+replacement after image verification left the exported bytes identical
+to those verified. The manual workflow now includes a byte comparison.
+Its hosted run and production signer provisioning remain separate.
+
 ## Founder 433 memory pressure
 
 The .432 fixture failed to recover either HTTP input slot after a

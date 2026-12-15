@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -10,8 +11,9 @@ import zlib
 
 from check_ota import preflight_evidence
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, parse_application_digest,
-                            receipt_chip_revision, verify_ota_image, verify_ota_image_data)
+                            read_ota_image, receipt_chip_revision, verify_ota_image_data)
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
+from ota_artifact import new_artifact
 from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
 
 CHANNELS = ("stable", "beta")
@@ -113,8 +115,8 @@ def release_report(image, channel, entry, transition, verified, require_embedded
             "transition": transition, "catalog_signature_verified": verified, **image}
 
 
-def verify_release_manifest(path, channel="stable", installed=None, allow_switch=False, *,
-                            require_embedded_version=False, signature=None, publisher_key=None, chip_revision=None):
+def _read_manifest(path, channel="stable", installed=None, allow_switch=False, *,
+                   require_embedded_version=False, signature=None, publisher_key=None, chip_revision=None):
     raw = read_manifest_bytes(path)
     verified = verify_manifest_signature(raw, signature, publisher_key, OTA_SIGNATURE_NAMESPACE)
     entries, transition = select_entry(raw, channel, installed, allow_switch)
@@ -122,11 +124,12 @@ def verify_release_manifest(path, channel="stable", installed=None, allow_switch
     application = path.parent.resolve() / entry["file"]
     if application.resolve() != application:
         raise ValueError("Release image resolves through a link")
-    image = verify_ota_image(application, chip_revision=chip_revision)
-    return release_report(image, channel, entry, transition, verified, require_embedded_version)
+    data = read_ota_image(application)
+    image = verify_ota_image_data(data, application.name, chip_revision=chip_revision)
+    return release_report(image, channel, entry, transition, verified, require_embedded_version), data
 
 
-def verify_release_bundle(path, channel="stable", installed=None, allow_switch=False, *, publisher_key=None, chip_revision=None):
+def _read_bundle(path, channel="stable", installed=None, allow_switch=False, *, publisher_key=None, chip_revision=None):
     limits = {"releases.json": MAX_MANIFEST_BYTES, "releases.json.sig": MAX_SIGNATURE_BYTES,
               "stable.bin": FOUNDER_OTA_SLOT_BYTES, "beta.bin": FOUNDER_OTA_SLOT_BYTES}
     # Bound the complete input, including the ZIP central directory, before opening it.
@@ -154,8 +157,28 @@ def verify_release_bundle(path, channel="stable", installed=None, allow_switch=F
             if not catalog_names_match or files != names - {"releases.json", "releases.json.sig"}:
                 raise ValueError("Bundle applications do not match the catalog channels")
             entry = entries[channel]
-            image = verify_ota_image_data(archive.read(entry["file"]), entry["file"], chip_revision=chip_revision)
-            return release_report(image, channel, entry, transition, signed, True)
+            data = archive.read(entry["file"])
+            image = verify_ota_image_data(data, entry["file"], chip_revision=chip_revision)
+            return release_report(image, channel, entry, transition, signed, True), data
+
+
+def verify_release_manifest(*args, **kwargs):
+    return _read_manifest(*args, **kwargs)[0]
+
+
+def verify_release_bundle(*args, **kwargs):
+    return _read_bundle(*args, **kwargs)[0]
+
+
+def export_application(output, data, digest):
+    if output.suffix.lower() != ".bin":
+        raise ValueError("Use a new .bin destination for the OTA application")
+    with new_artifact(output, ".grova-application-") as staged:
+        if staged.write(data) != len(data):
+            raise OSError("Incomplete OTA application write")
+        staged.seek(0)
+        if hashlib.sha256(staged.read(len(data) + 1)).hexdigest() != digest:
+            raise ValueError("Staged OTA application SHA-256 mismatch")
 
 
 def main():
@@ -174,6 +197,8 @@ def main():
     parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the release catalog")
     parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     parser.add_argument("--chip-revision", type=int, help="Check an observed ESP32-S3 revision (major * 100 + minor)")
+    parser.add_argument("--export-application", type=Path, metavar="FILE.bin",
+                        help="Copy the verified application to a new file after all selection checks")
     args = parser.parse_args()
     try:
         expected = parse_application_digest(args.expect_application_sha256) if args.expect_application_sha256 is not None else None
@@ -192,12 +217,13 @@ def main():
         if args.bundle:
             if args.signature:
                 raise ValueError("Use the signature inside the distribution ZIP with --publisher-key")
-            report = verify_release_bundle(args.manifest, args.channel, version, args.allow_channel_switch,
-                                           publisher_key=args.publisher_key, chip_revision=chip_revision)
+            report, data = _read_bundle(args.manifest, args.channel, version, args.allow_channel_switch,
+                                        publisher_key=args.publisher_key, chip_revision=chip_revision)
         else:
-            report = verify_release_manifest(args.manifest, args.channel, version, args.allow_channel_switch,
-                                             require_embedded_version=args.require_embedded_version or observed is not None,
-                                             signature=args.signature, publisher_key=args.publisher_key, chip_revision=chip_revision)
+            require_version = args.require_embedded_version or observed is not None or args.export_application is not None
+            report, data = _read_manifest(args.manifest, args.channel, version, args.allow_channel_switch,
+                                          require_embedded_version=require_version, signature=args.signature,
+                                          publisher_key=args.publisher_key, chip_revision=chip_revision)
         if expected is not None and report["application_sha256"] != expected:
             raise ValueError("Selected release differs from the expected application SHA-256")
         if observed:
@@ -207,6 +233,11 @@ def main():
                     report["application_sha256"] != observed["application_sha256"]):
                 raise ValueError("Same release version differs from the application SHA-256 in the installed receipt")
             report["installed_observation"] = observed
+        if args.export_application:
+            # The verified bytes are retained through the final receipt checks.
+            # Reopening a catalog or ZIP member could return different bytes.
+            export_application(args.export_application, data, report["application_sha256"])
+            report["exported_application"] = str(args.export_application)
     except (BadZipFile, OSError, ValueError, RuntimeError, zlib.error) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

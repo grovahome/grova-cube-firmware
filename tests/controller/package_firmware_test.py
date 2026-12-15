@@ -17,6 +17,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
+import select_ota_release
 from create_ota_catalog import create_catalog
 from firmware_image import FOUNDER_VERSION_PREFIX, verify_ota_image_data
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
@@ -786,6 +787,50 @@ class OtaReleaseManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct"):
             verify_release_bundle(bundle)
 
+    def test_exports_verified_bytes_without_reopening_a_changed_source(self):
+        folder = self.manifest_path.parent
+        image = folder / "stable.bin"
+        data = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.2.0\x00")
+        image.write_bytes(data)
+        create_catalog(self.manifest_path, {"stable": image})
+        destination = folder / "new.bin"
+
+        def change_source(*args, **kwargs):
+            result = verify_ota_image_data(*args, **kwargs)
+            image.write_bytes(b"replacement")
+            return result
+
+        cli = ["selector", str(self.manifest_path), "--export-application", str(destination)]
+        with patch.object(select_ota_release, "verify_ota_image_data", side_effect=change_source) as verify, \
+                patch.object(sys, "argv", cli), patch("builtins.print"):
+            select_ota_release.main()
+        verify.assert_called_once()
+        self.assertEqual(image.read_bytes(), b"replacement")
+        self.assertEqual(destination.read_bytes(), data)
+
+    def test_export_requires_embedded_version_and_never_replaces_an_artifact(self):
+        folder = self.manifest_path.parent
+        destination = folder / "checked.bin"
+        self.verify()  # The existing legacy manifest permits inspection only.
+        cli = [sys.executable, str(ROOT / "tools/select_ota_release.py"), str(self.manifest_path),
+               "--export-application", str(destination)]
+        result = subprocess.run(cli, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing", result.stderr)
+        self.assertFalse(destination.exists())
+        data = (folder / "stable.bin").read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            select_ota_release.export_application(destination, data, "0" * 64)
+        self.assertFalse(destination.exists())
+        with self.assertRaisesRegex(ValueError, "bin destination"):
+            select_ota_release.export_application(folder / "target.json", data, digest)
+        destination.write_bytes(b"other image")
+        with self.assertRaises(FileExistsError):
+            select_ota_release.export_application(destination, data, digest)
+        self.assertEqual(destination.read_bytes(), b"other image")
+        self.assertFalse(list(folder.glob(".grova-application-*")))
+
     def test_stable_default_and_explicit_beta(self):
         self.assertEqual(self.verify()["version"], "v1.2.0")
         self.assertFalse(self.verify()["catalog_signature_verified"])
@@ -877,7 +922,10 @@ class OtaReleaseManifestTest(unittest.TestCase):
             other = verify_ota_image_data(other_image, "other.bin")
             self.assertEqual(other["firmware_elf_sha256"], observation["firmware_elf_sha256"])
             for invalid in (other["application_sha256"], True, None, "abc"):
-                rejected = select({**observation, "application_sha256": invalid}, "--board-id", board, zipped=zipped)
+                destination = folder / "rejected.bin"
+                rejected = select({**observation, "application_sha256": invalid}, "--board-id", board,
+                                  "--export-application", str(destination), zipped=zipped)
+                self.assertFalse(destination.exists())
                 self.assertNotEqual(rejected.returncode, 0)
                 self.assertEqual(rejected.stdout, "")
                 self.assertIn("application SHA-256", rejected.stderr)
@@ -902,10 +950,12 @@ class OtaReleaseManifestTest(unittest.TestCase):
         bundle = self.manifest_path.with_suffix(".zip")
         for path, options in ((self.manifest_path, []), (bundle, ["--bundle"])):
             create_catalog(path, applications, bundle=bool(options))
-            for channel, pin, error in (("beta", digest, None), ("stable", digest, "differs from the expected"),
+            destination = path.with_suffix(path.suffix + ".selected.bin")
+            for channel, pin, error in (("stable", digest, "differs from the expected"), ("beta", digest, None),
                                         ("beta", digest[:-1], "64-digit")):
                 result = subprocess.run([sys.executable, str(ROOT / "tools/select_ota_release.py"), str(path),
-                                         *options, "--channel", channel, "--expect-application-sha256", pin],
+                                         *options, "--channel", channel, "--expect-application-sha256", pin,
+                                         "--export-application", str(destination)],
                                         capture_output=True, text=True)
                 if error:
                     self.assertNotEqual(result.returncode, 0)
@@ -914,6 +964,10 @@ class OtaReleaseManifestTest(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(json.loads(result.stdout)["application_sha256"], digest.lower())
+                    self.assertEqual(json.loads(result.stdout)["exported_application"], str(destination))
+                    self.assertEqual(destination.read_bytes(), applications["beta"].read_bytes())
+                    destination.unlink()
+                self.assertFalse(destination.exists())
 
     def test_cross_channel_and_older_selection_policy(self):
         self.assertEqual(self.verify(installed="v1.1.9")["transition"], "upgrade")
@@ -1105,10 +1159,10 @@ catalog.create_catalog(Path(sys.argv[2]), {"stable": Path(sys.argv[3])}, bundle=
         with self.assertRaisesRegex(ValueError, "does not match"):
             self.verify(signature=signature, publisher_key=other.with_suffix(".pub"))
         self.manifest["channels"]["beta"]["version"] = "founder-dev.20261205.231"
-        with (patch("select_ota_release.verify_ota_image") as verify_image,
+        with (patch("select_ota_release.read_ota_image") as read_image,
               self.assertRaisesRegex(ValueError, "does not match")):
             self.verify(**options)
-        verify_image.assert_not_called()
+        read_image.assert_not_called()
         with self.assertRaisesRegex(ValueError, "Supply both"):
             self.verify(signature=signature)
 
@@ -1137,6 +1191,14 @@ catalog.create_catalog(Path(sys.argv[2]), {"stable": Path(sys.argv[3])}, bundle=
                                          publisher_key=key, require_embedded_version=True)
         self.assertTrue(report["catalog_signature_verified"])
         self.assertEqual(verify_release_bundle(output, publisher_key=key), report)
+        target = folder / "verified.bin"
+        command = [sys.executable, str(ROOT / "tools/select_ota_release.py"), str(output), "--bundle",
+                   "--export-application", str(target)]
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        self.assertFalse(target.exists())
+        exported = subprocess.run([*command, "--publisher-key", str(key)], check=True, capture_output=True)
+        self.assertTrue(json.loads(exported.stdout)["catalog_signature_verified"])
+        self.assertEqual(target.read_bytes(), stable.read_bytes())
         with self.assertRaisesRegex(ValueError, "trusted publisher key"):
             verify_release_bundle(output)
         stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.1\x00"))
