@@ -81,6 +81,25 @@ sources and a disagreement with the server report. The 15 December
 recorder and its deployed audit scripts were left running unchanged.
 Use the current checkout for the final independent replay.
 
+#### Distinguishing sensor loss in the host harness
+
+The accepted rows span 8,035 completed root scans with no increase in
+scope or transport failures. No such reading survives from the stop.
+The same three host cases passed against the sensor and bus sources of
+.327 (`4ad7aea`) and .427. Only the commissioned SCD41 on channel 2 and
+SHT4x on channel 3 were simulated. Both had fresh readings initially.
+
+| Simulated fault for 27 seconds | Visible devices | Root scan observation |
+| --- | ---: | --- |
+| No device service | 2 ready with stale readings | No new failure |
+| Timeouts on both downstream channels | 0 | Completed scans still increased without root failures |
+| Mux mask writes failed | 0 | Isolation required and scope failures increased |
+
+All three cases yielded zero valid sources. Both exact sources had new
+valid readings after 15 seconds of normal simulated service. These are
+distinguishable examples for interpreting future evidence. They do not
+identify the cause on Board 2 or measure physical recovery time.
+
 **Retry started 15 December at 16:57:35 UTC.** The original 2,100 s
 pretest was reverified against the .327 image and the new first two
 records. Board 2 was healthy, accepted in ota_1, on boot

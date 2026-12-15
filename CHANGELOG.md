@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003. Host checks distinguish stale readings, downstream timeouts
+  and mux isolation failures for the two commissioned sensor sources.
+
 - PERF-001. The capacity regression now passes 64 simulated sensors
   through the device serializer and the full equipment and events fixture.
 

@@ -101,7 +101,71 @@ static void testSharedRuleInputs() {
   nowMs = savedNow;
 }
 
-int main() {
+// A zero count alone cannot distinguish missing hardware from stale samples.
+static void checkCommissionedPair(const char* fault) {
+  const bool stalled = !strcmp(fault, "stale");
+  const bool isolation = !strcmp(fault, "mux");
+  assert(stalled || isolation || !strcmp(fault, "channels"));
+  founderBus::begin();
+  signalRegistry_begin();
+  Wire.sht[3] = Wire.scd = true;
+  founderDevices::begin();
+  const founderDevices::SignalRef co2{"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM};
+  const founderDevices::SignalRef temp{"SHT4x@ch3/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const auto checkRows = [&](unsigned present, bool fresh) {
+    String catalog;
+    assert(founderDevices::appendJson(catalog));
+    JsonDocument doc;
+    assert(!deserializeJson(doc, std::string("{") + catalog.c_str() + "}"));
+    const auto rows = doc["devices"].as<JsonArrayConst>();
+    assert(rows.size() == present);
+    unsigned valid = 0;
+    for (auto row : rows) {
+      bool any = false;
+      for (auto signal : row["signals"].as<JsonArrayConst>()) any |= signal["valid"] == true;
+      valid += any;
+      assert(row["ready"] == true && row["valid"] == fresh);
+    }
+    assert(valid == (fresh ? 2U : 0U));
+    for (const auto ref : {co2, temp}) {
+      const auto reading = founderDevices::readInstance(ref);
+      assert((reading.quality == grovaSignal::Quality::Valid) == fresh);
+      assert(founderDevices::readSignal(ref.quantity, ref.source).valid == fresh);
+    }
+  };
+  advance(15000);
+  checkRows(2, true);
+  const auto before = founderDevices::rootScanStatus();
+  const auto started = nowMs;
+  if (stalled) {
+    nowMs += 27000;
+    founderDevices::loop();
+  } else {
+    Wire.failMask = isolation;
+    Wire.timedOutMask = isolation ? 0 : (1U << 2) | (1U << 3);
+    advance(27000);
+  }
+  checkRows(stalled ? 2 : 0, false);
+  const auto after = founderDevices::rootScanStatus();
+  assert(after.transportFailures == before.transportFailures);
+  assert(founderBus::hasMux() == !isolation);
+  if (isolation) assert(after.scopeFailures > before.scopeFailures);
+  else assert(after.scopeFailures == before.scopeFailures);
+  if (!isolation && !stalled) assert(Wire.downstreamTimeouts && after.completed > before.completed);
+  Wire.failMask = false;
+  Wire.timedOutMask = 0;
+  advance(15000);
+  checkRows(2, true);
+  assert(founderBus::hasMux() && Wire.mask == 0);
+  for (const auto ref : {co2, temp}) assert(founderDevices::readInstance(ref).sampledAtMs > started + 27000);
+  std::cout << "Commissioned sensor pair: " << fault << " gave zero valid sources and recovered\n";
+}
+
+int main(int argc, char** argv) {
+  if (argc == 2) {
+    checkCommissionedPair(argv[1]);
+    return 0;
+  }
   testSharedRuleInputs();
   auto& inputs = founderMqttInputs::bank();
   JsonDocument settings;
