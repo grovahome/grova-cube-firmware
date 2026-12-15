@@ -415,11 +415,28 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
 </details></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled>Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
-<details class="card" id="equipmentResetPanel"><summary>Gerätebelegung zurücksetzen</summary>
+<details class="card" id="resetPanel"><summary>Einstellungen zurücksetzen</summary>
+<p class="sub">Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.</p>
+<fieldset id="resetFields" style="min-width:0;margin:0;padding:0;border:0">
+<label>Bereich auswählen<select id="resetScope" onchange="selectResetScope()">
+<option value="">Bitte auswählen</option><option value="equipment">Geräte, Zeitpläne und Regeln</option>
+<option value="sensors">Benannte Klimasensoren</option><option value="targets">Klimazielwerte</option>
+<option value="layout">Gespeichertes Core-Layout</option></select></label>
+<div data-reset="equipment" hidden>
 <p class="sub" id="equipmentResetHint">Entfernt alle Geräte, Zeitpläne und zugehörigen Regeln. Beide Lüfteranschlüsse werden deaktiviert. Pumpenjournale und Tageskonten, Sensoren, Lüftergrenzen und Netzwerk bleiben erhalten. Sichere bei Bedarf zuerst die Konfiguration. Speichere oder verwirf offene Entwürfe und pausiere den Betrieb.</p>
-<button type="button" id="resetEquipment" onclick="resetEquipment()" aria-describedby="equipmentResetHint" disabled>Gerätebelegung zurücksetzen</button></details>
-<section class="card"><h3>Klimazielwerte</h3><p id="targetResetHint" class="sub">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
-<button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled>Klimazielwerte zurücksetzen</button></section>
+<button type="button" id="resetEquipment" onclick="resetEquipment()" aria-describedby="equipmentResetHint" disabled>Gerätebelegung zurücksetzen</button>
+</div><div data-reset="sensors" hidden>
+<p class="sub" id="resetVirtualHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
+<button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled>Benannte Klimasensoren zurücksetzen</button>
+<p class="sub">Das Löschen betrifft auch unbestätigte Änderungen. Physische Sensoren bleiben verfügbar.</p>
+</div><div data-reset="targets" hidden>
+<p id="targetResetHint" class="sub">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
+<button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled>Klimazielwerte zurücksetzen</button>
+</div><div data-reset="layout" hidden>
+<p class="sub" id="sharedResetHint">Stellt die Standardansicht auf dem Core wieder her. Das Layout in diesem Browser bleibt erhalten. Der Betrieb läuft unverändert weiter.</p>
+<button type="button" id="resetSystemDashboard" onclick="syncDashboardLayout('reset',el('resetLayoutStatus'))" aria-describedby="sharedResetHint" disabled>Core-Layout zurücksetzen</button>
+<p id="resetLayoutStatus" role="status" class="sub"></p>
+</div></fieldset></details>
 <details class="card" id="virtualBackupPanel" hidden>
 <summary>Virtuelle Klimasensoren sichern</summary>
 <p class="sub">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
@@ -428,8 +445,6 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <p id="virtualBackupStatus" class="sub" role="status">Noch keine Sicherung ausgewählt.</p>
 <button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled>Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled>Klimasensoren wiederherstellen</button>
 <p class="sub" id="virtualWriteHint" role="status" hidden>Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.</p>
-<p class="sub" id="resetVirtualHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
-<button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled>Benannte Klimasensoren zurücksetzen</button>
 </details>
 <section class="card"><h3>Display</h3><p id="displayStatus" class="sub"></p>
 <details><summary>Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
@@ -891,15 +906,22 @@ function saveDashboardCards(){
  }catch(e){el('dashboardLayoutStatus').textContent='Browserspeicher nicht verfügbar. Das Layout gilt für diese Sitzung.';return false;}
 }
 let dashboardLayoutBusy=false;
+function selectResetScope(){
+ const scope=el('resetScope').value;
+ for(const panel of el('resetPanel').querySelectorAll('[data-reset]'))panel.hidden=panel.dataset.reset!==scope;
+ el('resetLayoutStatus').textContent='';
+}
 function gateDashboardLayout(){
  const disabled=!connected||busy||dashboardLayoutBusy;
  el('checkDashboardBackup').disabled=disabled||!dashboardBackup;
- for(const id of ['loadSharedDashboard','saveSharedDashboard','resetSharedDashboard'])el(id).disabled=disabled||(id==='resetSharedDashboard'&&!state?.boot_session_id);
+ for(const id of ['loadSharedDashboard','saveSharedDashboard'])el(id).disabled=disabled;
+ for(const id of ['resetSharedDashboard','resetSystemDashboard'])el(id).disabled=disabled||!state?.boot_session_id||coreChanged;
+ el('resetFields').disabled=coreChanged||dashboardLayoutBusy||busy;
 }
-async function syncDashboardLayout(action){
+async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  if(!connected||!state||busy||dashboardLayoutBusy)return;
  if(action==='reset'&&(!state.boot_session_id||!confirm('Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?')))return;
- const {cube_id,boot_session_id}=state,status=el('dashboardLayoutStatus');
+ const {cube_id,boot_session_id}=state;
  const layout=action==='save'?dashboardCardLayout():undefined;
  dashboardLayoutBusy=true;
  gateDashboardLayout();
@@ -2055,6 +2077,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
   (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
  if(restarted){
+  el('resetScope').value='';selectResetScope();
   clearRedundancyResult();
   clearSensorReferences();
   seenOverviewSignals.clear();
@@ -3669,7 +3692,7 @@ async function resetVirtualSensors(){
  if(saved||lastCommandUncertain){
   virtualBackupDraft=null;
   el('virtualBackupFile').value='';
-  el('virtualBackupStatus').textContent=saved?'Benannte Klimasensoren zurückgesetzt.':
+  el('message').textContent=el('virtualBackupStatus').textContent=saved?'Benannte Klimasensoren zurückgesetzt.':
    'Antwort fehlt. Prüfe die Sensorliste vor einem weiteren Versuch.';
  }
  gateVirtualBackup();

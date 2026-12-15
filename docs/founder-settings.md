@@ -46,6 +46,33 @@ Firmware through .437 cannot enforce the new recovery block. Verify
 both Pause records before changing to such a build. See the
 [storage fault procedure](api.md#schedule-recovery-after-a-storage-fault).
 
+## Resetting one scope
+
+On Founder .448 open **System → Einstellungen zurücksetzen**.
+Select one area and review its effects. Choosing an area does
+not send a command. Cancel the confirmation to leave all settings
+in place. Save any needed backups before confirming.
+
+| Selection | Requirements | Effect |
+| --- | --- | --- |
+| Geräte, Zeitpläne und Regeln | Confirm Pause, finish drafts and check the current revision | Clears equipment and associated automation, disables both fan ports and preserves pump reservations |
+| Benannte Klimasensoren | Confirm Pause and remove equipment or fan references | Clears the named registry while keeping its ID sequence and physical sensors |
+| Klimazielwerte | Confirm Pause and check the current pair | Sets the targets to 23 °C and 65% |
+| Gespeichertes Core-Layout | Current shared revision | Restores the shared default layout and preserves this browser's layout and current operation |
+
+To clear both bound sensors and their equipment, clear equipment
+first, then check the updated sensor list. Confirm each action
+separately. After a missing response check the current boot and
+the affected scope before deciding whether to retry. A changed boot
+clears the selection. A different Core blocks control until reload.
+
+These four actions preserve network credentials, usage journals and
+other independent settings. Fault-specific repairs stay with the
+fan and pump warnings. Use the [WLAN setup](wifi-setup.md) to
+re-provision the network. There is no bulk erase or automatic release
+in this workflow. See the [reset commands](api.md) and
+[restart matrix](software-validation.md#independent-resets-on-founder-447).
+
 ## Stored records
 
 The tables use NVS namespaces and keys. Sizes describe stored payloads,

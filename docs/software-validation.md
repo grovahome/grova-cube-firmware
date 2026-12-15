@@ -1,5 +1,30 @@
 # Software validation
 
+## Reset selection on Founder .448
+
+On 15 December the browser opened System with no reset selected.
+Each of four selections exposed a single action. In a running session
+the three setting resets required Pause. The shared layout could
+return to its defaults without changing operation. Cancellation sent
+no command. The accepted layout request contained the current boot
+ID and the revision returned by the preceding layout read.
+
+In Pause the test verified the current target pair, registry revision,
+rule locks, unsaved equipment edits, pending schedule release,
+rejected writes and a lost acknowledgement without automatic replay.
+A simulated reboot cleared the selection without a command.
+The settings page fit the tested mobile widths. The 390 px equipment
+view also received a visual check.
+
+The Founder S3 image passed offline checks at 1,887,600 bytes
+(SHA-256 `9a86ebd41feac7ac541e0e58af57827397066a692f7c0264e9cee393b0a84652`).
+The full controller suite, including the 120 reset pairs, staged
+images .441 and .448, and all 13 browser suites passed.
+
+The bench gate requires comparing the four stored scopes and actual
+outputs across reset and power interruption, checking retained
+reservations, and re-provisioning WLAN on a designated board.
+
 ## Independent resets on Founder .447
 
 On 15 December the earlier climate target reset accepted a request

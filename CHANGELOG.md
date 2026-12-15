@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-003. The .448 System view groups four independent reset
+  actions. A new boot clears the selection.
+
 - CFG-003. Founder .447 rejects mixed reset scopes and invalid
   confirmations. The dashboard binds each reset or repair to the
   current boot. Older single-scope API requests remain supported.

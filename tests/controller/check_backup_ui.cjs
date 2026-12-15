@@ -81,8 +81,10 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(statusUnavailable)return route.fulfill({status:503,json:{message:'Status unavailable'}});
     return route.fulfill({json:d});
    }
+   if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:{version:1,revision:7,layout:null}});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);if(p.cmd==='restore_equipment'){assert.equal(p.expected_revision,d.equipment_revision);d.rest_mode.enabled=true;if(writeMode==='reject')return route.fulfill({json:{ok:false,message:'Speichern fehlgeschlagen'}});d.equipment=p.backup.configuration.equipment.map(e=>({...e,applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,max_runtime_ms:0,reason:'REST'}));d.fan_ports=p.backup.configuration.fan_ports;d.equipment_revision++;if(writeMode==='drop-ack')return route.abort();return route.fulfill({json:{ok:true,message:'Restored and paused'}});}
+    if(p.cmd==='reset_dashboard_layout')return route.fulfill({json:{ok:true,message:'Layout reset'}});
     if(p.cmd==='reset_equipment'){
      assert.equal(d.rest_mode.enabled,true);
      assert.deepEqual(p,{cmd:'reset_equipment',expected_revision:d.equipment_revision,boot_session_id:d.boot_session_id,confirm:true});
@@ -472,6 +474,34 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(packets.at(-1).cmd,'set_rest_mode');
   assert.equal(packets.at(-1).enabled,false);
   await page.evaluate(()=>showView('settings'));
+  const panel=page.locator('#resetPanel'),scope=panel.getByRole('combobox',{name:'Bereich auswählen'});
+  const beforeSelection=packets.length;
+  await panel.locator('summary').click();
+  assert.equal(await scope.inputValue(),'');
+  assert.equal(await panel.locator('button:visible').count(),0);
+  async function selectScope(value,button){
+   await scope.selectOption(value);
+   assert.equal(await panel.locator('button:visible').count(),1);
+   assert(await panel.locator('#'+button).isVisible());
+  }
+  await selectScope('equipment','resetEquipment');
+  assert(await panel.locator('#resetEquipment').isDisabled());
+  await selectScope('targets','resetTargets');
+  assert(await panel.locator('#resetTargets').isDisabled());
+  await selectScope('layout','resetSystemDashboard');
+  const resetLayout=panel.locator('#resetSystemDashboard');
+  assert(await resetLayout.isEnabled());
+  page.once('dialog',dialog=>dialog.dismiss());
+  await resetLayout.click();
+  assert.equal(packets.length,beforeSelection);
+  page.once('dialog',dialog=>dialog.accept());
+  await resetLayout.click();
+  await page.waitForFunction(()=>el('resetLayoutStatus').textContent.includes('zurückgesetzt'));
+  await idle();
+  assert.deepEqual(packets.slice(beforeSelection),[{cmd:'reset_dashboard_layout',boot_session_id:d.boot_session_id,
+   expected_layout_revision:7,confirm:true}]);
+  assert.equal(d.rest_mode.enabled,false);
+  await selectScope('sensors','resetVirtualSensors');
   const resetVirtual=page.locator('#resetVirtualSensors');
   assert(await resetVirtual.isDisabled());
   d.rest_mode.enabled=true;
@@ -488,6 +518,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refresh());
   d.targets={temperature_c:25,humidity_pct:61};
   await page.evaluate(()=>refresh());
+  await selectScope('targets','resetTargets');
   const resetTargetsButton=page.locator('#resetTargets'), beforeTargets=packets.length;
   page.once('dialog',dialog=>dialog.dismiss());
   await resetTargetsButton.click();
@@ -497,6 +528,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await idle();
   assert.deepEqual(packets.slice(beforeTargets),[{cmd:'reset_climate_targets',confirm:true,boot_session_id:d.boot_session_id,
    expected_targets:{temperature_c:25,humidity_pct:61}}]);
+  await selectScope('sensors','resetVirtualSensors');
   const beforeReset=packets.length, resetRevision=d.virtual_sensors.revision;
   page.once('dialog',dialog=>dialog.dismiss());
   await resetVirtual.click();
@@ -524,7 +556,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const clear=page.locator('#resetEquipment'),beforeClear=packets.length;
   const assignments=structuredClone(d.fan_ports);
   const clearRevision=d.equipment_revision;
-  await page.locator('#equipmentResetPanel > summary').click();
+  await selectScope('equipment','resetEquipment');
   assert(await clear.isEnabled());
   for(const field of ['pause_save_failed','schedule_resume_pending','schedule_run_enabled']){
    d[field]=true;await page.evaluate(()=>refresh());assert(await clear.isDisabled());d[field]=false;
@@ -556,6 +588,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await clear.isDisabled()&&d.rest_mode.enabled);
   assert.match(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
-  assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
+  const afterResets=packets.length;
+  d.boot_session_id='0011223344556677';
+  await page.evaluate(()=>refresh());await idle();
+  assert.equal(await scope.inputValue(),'');
+  assert.equal(await panel.locator('button:visible').count(),0);
+  assert.equal(packets.length,afterResets);
+  assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay, four separate reset scopes and mobile');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
