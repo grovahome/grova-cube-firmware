@@ -374,7 +374,26 @@ static bool allSettingsReady() {
          time_settingsReady() && fanPolicy_settingsReady() && wifiOTA_storageReady();
 }
 
+static void checkPendingRelease() {
+  if (!resumePlans) return;
+  uint32_t fingerprint = 0;
+  uint32_t registry = 0;
+  if (!founderEquipment::settingsReady() ||
+      (releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
+      (releaseRevisionPinned && releaseRevision != founderEquipment::localRevision()) ||
+      !founderVirtualSensors::releaseFingerprint(registry) ||
+      (registryPinned ? releasedRegistry != registry : founderEquipment::usesVirtualSource(nullptr)) ||
+      (releaseFingerprintPinned && (!founderEquipment::releaseFingerprint(fingerprint) ||
+                                    savedFingerprint != fingerprint))) {
+    // Revoke both release records before a clock or network recovery can resume a different plan.
+    setRest(true);
+    resumeFailed = true;
+  }
+}
+
 void finishBootAcceptance() {
+  // Web and serial commands can restore a missing record before the first control pass.
+  checkPendingRelease();
   if (bootAcceptance == BootAcceptance::Pending) {
     if (resumeFailed || !restMode_isEnabled() || !allSettingsReady() || !founderOutputs::ready()) {
       bootAcceptance = BootAcceptance::SafetyFailed;
@@ -544,19 +563,8 @@ void loop() {
   if (intentActive && restMode_isEnabled() && !resumeFailed) {
     resumePlans = true;
   }
-  uint32_t fingerprint = 0;
-  uint32_t registry = 0;
-  if (resumePlans && founderEquipment::settingsReady() &&
-      ((releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
-       (releaseRevisionPinned && releaseRevision != founderEquipment::localRevision()) ||
-       !founderVirtualSensors::releaseFingerprint(registry) ||
-       (registryPinned ? releasedRegistry != registry : founderEquipment::usesVirtualSource(nullptr)) ||
-       (releaseFingerprintPinned && (!founderEquipment::releaseFingerprint(fingerprint) ||
-                                     savedFingerprint != fingerprint)))) {
-    // Revoke both release records before a clock or network recovery can resume a different plan.
-    setRest(true);
-    resumeFailed = true;
-  } else if (resumePlans && !scheduleResumeBlocker(calendar)) {
+  checkPendingRelease();
+  if (resumePlans && !scheduleResumeBlocker(calendar)) {
     resumeFailed = !setRest(false);
   }
   founderVirtualSensors::loop();
@@ -1282,13 +1290,18 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     if (!j["pause_before_save"].isUnbound() && !j["pause_before_save"].is<bool>()) {
       return result(response, false, "Invalid pause flag", "COMMAND_VALIDATION");
     }
-    if (j["pause_before_save"] | false) {
+    const bool pauseBeforeSave = j["pause_before_save"] | false;
+    if (pauseBeforeSave) {
       if (j["start_plans"] | false) {
         return result(response, false, "A paused save cannot start plans", "COMMAND_VALIDATION");
       }
       if (!j["expected_revision"].is<uint32_t>()) {
         return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
       }
+    }
+    // Repair can recreate a released revision or inherit an unpinned legacy Run.
+    // Close both gates first, including a failed attempt to persist Pause at boot.
+    if (pauseBeforeSave || (restMode_isEnabled() && (intentActive || pauseSaveFailed))) {
       if (!founderEquipment::configure(j.as<JsonObjectConst>(), message, true)) {
         return result(response, false, message.c_str());
       }

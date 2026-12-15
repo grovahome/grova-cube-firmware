@@ -612,6 +612,19 @@ persists Pause and then saves the configuration. Combining this option with
 `start_plans: true` is rejected. A save failure after Pause leaves
 operation paused.
 
+From Founder .390, startup checks a pending schedule release against the
+loaded settings before the first local control request. If equipment
+storage is unreadable or a pinned value differs, the controller attempts
+to persist Pause and reports `schedule_resume_error`. If Pause could not
+be saved, `pause_save_failed` is also set.
+
+When already paused with a pending release or failed Pause write,
+`configure_equipment` validates the request and persists Pause before
+changing assignments. If that fails, it returns `SETTINGS_STORAGE` and
+leaves the assignment unchanged. Saving a repaired configuration with
+`start_plans` omitted or false leaves schedules paused even if it exactly
+matches the former release. An explicit release is still required.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

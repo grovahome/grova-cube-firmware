@@ -306,6 +306,36 @@ v1 compatibility fixture and alias and bounded-response cases. All five HTTP
 route documentation tests passed. This closes API-001 for the measured
 three-client read workload. Long-run workload coverage has its own PERF-003 gate.
 
+## Equipment repair before schedule restart on Founder .390
+
+The previous host build drove a simulated output after a truncated
+assignment was saved again with `start_plans: false`. The repair recreated
+revision 1 and its original fingerprint. A missing record gave the same
+result when the repair arrived before the first control pass. A separate
+fault injection showed that losing both Pause writes could leave the old
+release usable on the next cold start.
+
+The Founder controller host suite passed with the following repairs.
+
+| Initial condition | Check |
+| --- | --- |
+| Truncated equipment JSON | Release refused while invalid. Saving the same assignment kept Pause. |
+| Missing equipment record | A save before the first control pass kept Pause. |
+| Missing record with eight-byte legacy Run | A stale revision request changed no stored bytes. A valid repair persisted Pause. |
+| Truncated JSON with both Pause writes failing | A further failed Rest write blocked the repair and preserved the damaged bytes. Saving after storage recovery persisted both Pause records. |
+
+Each repaired snapshot was loaded in a fresh host process. Neither assigned
+pin received a HIGH write through the 08:01 pump slot, and explicit release
+started the light. The matched control resumed automatically. The host
+cannot establish physical output levels during reset or flash failure.
+
+The `grova_founder_s3` build used 132,412 bytes of static RAM. Offline
+image inspection found `founder-dev.20261215.390` in the 1,862,960-byte
+application (SHA-256 `7c2b621e69f070cec0f720b804c82f363fab38e0a0ae0b3f97a90e48c398f664`).
+The first-flash package passed verification against that digest. The
+merged image was 1,928,496 bytes (SHA-256
+`3fa04664a492c03101580af69d30afec06bf293655c51875969c1c08138612a8`).
+
 ## Equipment change and release write boundaries
 
 The Founder host fixture starts with a released light and pump, changes the

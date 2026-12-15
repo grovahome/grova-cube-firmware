@@ -1873,6 +1873,10 @@ int main(int argc, char** argv) {
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
+  const bool legacyRepair = !strcmp(mode, "--plan-repair-legacy");
+  const bool missingConfig = legacyRepair || !strcmp(mode, "--plan-repair-missing");
+  const bool repairWriteFault = !strcmp(mode, "--plan-repair-write-fault");
+  const bool repairConfig = missingConfig || repairWriteFault || !strcmp(mode, "--plan-repair-config");
   const bool pausedCut = !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
@@ -1884,7 +1888,7 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       sensorLoad || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -1892,6 +1896,8 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
   }
+  if (missingConfig) testNvs::data.erase("founder-devices/configuration");
+  else if (repairConfig) testNvs::data.at("founder-devices/configuration").pop_back();
   std::vector<uint8_t> originalRegistry;
   if (sensorChanged) {
     auto& blob = testNvs::data.at("founder-app/virtual-sensors");
@@ -1920,7 +1926,7 @@ int main(int argc, char** argv) {
     bytes.assign(replaced.begin(), replaced.end());
   }
   if (!strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-      truncatedIntent || flippedIntent || legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
+      legacyRepair || truncatedIntent || flippedIntent || legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
     auto& intent = testNvs::data.at("founder-app/operation");
     assert(intent.size() == 10 * sizeof(uint32_t));
     if (legacyTimezone) {
@@ -1931,7 +1937,7 @@ int main(int argc, char** argv) {
       const uint32_t oldMarker[] = {0x47525632U, ~0x47525632U};
       memcpy(intent.data(), oldMarker, sizeof(oldMarker));
       intent.resize(6 * sizeof(uint32_t));
-    } else if (legacyRevision || !strcmp(mode, "--plan-legacy-intent-load")) {
+    } else if (legacyRepair || legacyRevision || !strcmp(mode, "--plan-legacy-intent-load")) {
       const uint32_t legacy[] = {0x47525631U, ~0x47525631U};
       memcpy(intent.data(), legacy, sizeof(legacy));
       intent.resize((legacyRevision ? 4 : 2) * sizeof(uint32_t));
@@ -3776,7 +3782,12 @@ int main(int argc, char** argv) {
     assert(founderApp::setRest(false) == accepted);
     return 0;
   }
+  if (repairWriteFault) testNvs::failWrites = true;
   founderApp::finishBootAcceptance();
+  if (repairWriteFault) {
+    testNvs::failWrites = false;
+    assert(statusJson()["pause_save_failed"] == true);
+  }
   assert(!confirmCalls);
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
@@ -8386,6 +8397,43 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (repairConfig) {
+      assert(argc == 4 && founderEquipment::settingsReady() == missingConfig && restMode_isEnabled());
+      if (!missingConfig) {
+        founderApp::loop();
+        assert(!founderApp::setRest(false));
+      }
+      // A local save can arrive before the first control loop when the record is absent.
+      // Recreate the exact revision and fingerprint of the old release, without a start request.
+      JsonDocument repair;
+      assert(!deserializeJson(repair, config));
+      repair["start_plans"] = false;
+      String request;
+      serializeJson(repair, request);
+      if (legacyRepair) {
+        const auto before = testNvs::data;
+        assert(!run(R"({"cmd":"configure_equipment","expected_revision":9,"equipment":[]})"));
+        assert(testNvs::data == before);
+      }
+      if (repairWriteFault) {
+        const auto damaged = testNvs::data.at("founder-devices/configuration");
+        testNvs::failKey = "vgrow-rest/enabled";
+        assert(!run(request.c_str()));
+        assert(testNvs::data.at("founder-devices/configuration") == damaged);
+        testNvs::failKey.clear();
+      }
+      assert(run(request.c_str()));
+      assert(founderEquipment::settingsReady() && founderEquipment::localRevision() == 1);
+      assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{1});
+      assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+      nowMs = 600000;
+      minuteOfDay = 481;
+      founderApp::loop();
+      assert(highWrites[founder::OUTPUTS[0].pin] == 0 && highWrites[founder::OUTPUTS[1].pin] == 0);
+      assert(restMode_isEnabled() && statusJson()["schedule_run_enabled"] == false);
+      saveNvs(argv[3]);
+      return 0;
+    }
     if (!strcmp(mode, "--plan-calendar-restart-save") || !strcmp(mode, "--plan-calendar-restart-load")) {
       constexpr uint32_t janFirstAtEight = 1861945200;  // 2029-01-01 08:00 Europe/Berlin.
       const auto pumpPin = founder::OUTPUTS[1].pin;
@@ -9065,6 +9113,7 @@ int main(int argc, char** argv) {
       constexpr char Equipment[] = "founder-devices/configuration";
       const auto oldRelease = testNvs::data.at(Intent);
       const auto oldConfig = testNvs::data.at(Equipment);
+      saveNvs((prefix + "initial").c_str());
       JsonDocument next;
       assert(!deserializeJson(next, config));
       next["equipment"][0]["plan"]["slots"][0]["end_minute"] = 541;

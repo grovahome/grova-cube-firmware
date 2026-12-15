@@ -92,6 +92,9 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .390 software.** [Equipment repair](software-validation.md#equipment-repair-before-schedule-restart-on-founder-390) previously let an old release start a restored plan. The full Founder host suite passed with missing and truncated records, an unpinned legacy release and failed Pause writes. All four repairs stayed paused through another cold start until explicit release. The S3 build and offline application and package checks passed.
+  **Hardware acceptance remains open.** Power interruption and output timing still require bench evidence.
+
 - **CFG-001, Founder .389 host regression.** [Cold starts after each write](software-validation.md#equipment-change-and-release-write-boundaries) held Pause through four intermediate states. Only the completed release resumed. A stale assignment or stale release also held Pause through a second cold start after repair.
   **Hardware acceptance remains open.** The fixture models stale storage. Physical power interruption and output timing were not tested.
 

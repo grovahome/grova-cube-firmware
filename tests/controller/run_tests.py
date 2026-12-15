@@ -180,6 +180,9 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     prefix = str(Path(temp) / 'equipment-write-')
     equipment_restart('--plan-interrupted-save', prefix)
+    for repair in ('legacy', 'write-fault', 'missing', 'config'):
+        equipment_restart('--plan-repair-' + repair, prefix + 'initial', prefix + 'restored')
+        equipment_restart('--plan-cut-load', prefix + 'restored', '1')
     for step, revision in enumerate(('1', '1', '2', '2'), start=1):
         equipment_restart('--plan-cut-load', prefix + str(step), revision)
     equipment_restart('--plan-completed-load', prefix + '5', '2')
@@ -187,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         repaired = prefix + stale + '-repaired'
         equipment_restart('--plan-interrupted-load', prefix + stale, revision, repaired)
         equipment_restart('--plan-cut-load', repaired, revision)
-    print('Founder equipment restart: four interrupted writes, completed release and both stale records passed', flush=True)
+    print('Founder equipment restart: four write boundaries, two stale records, four repairs and control passed', flush=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
     for scenario in ('--plan-configuration-readback', '--plan-baseline-readback', '--plan-baseline-write-failure'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)
