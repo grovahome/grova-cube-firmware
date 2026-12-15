@@ -1,5 +1,17 @@
 # Software validation
 
+## Empty Founder silicon compatibility range
+
+The standalone checker previously accepted a header with both revision
+bounds at 65535 when no board revision was supplied. No observed revision
+can match that interval. The checker now validates the lower bound even
+without an observed revision. The 65534 boundary still passed with an open
+upper bound. First-flash packages rejected the invalid interval in either
+the bootloader or the application with consistent hashes.
+
+The .391 application passed offline verification. Of 61 package and
+selection tests, 60 passed. Windows skipped the symbolic-link case.
+
 ## Build and silicon in bench snapshot pairs
 
 A changed chip revision or build environment previously left the pump

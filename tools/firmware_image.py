@@ -53,7 +53,8 @@ def chip_revision_range(data):
         return legacy * 100, 65535
     if minimum > maximum:
         raise ValueError("Inverted ESP32-S3 image chip revision range")
-    return minimum, maximum
+    # An open upper bound (65535) cannot be the only eligible revision.
+    return validate_chip_revision(minimum), maximum
 
 
 def check_image_revision(bounds, revision):

@@ -152,6 +152,16 @@ class PackageFirmwareTest(unittest.TestCase):
         update("firmware.bin", 203, 205)
         self.assertIn("no common", self.verify().stderr)
 
+        # The open upper bound is not itself an observable chip revision.
+        for component in ("bootloader.bin", "firmware.bin"):
+            with self.subTest(component=component):
+                update("bootloader.bin", 0, 65535)
+                update("firmware.bin", 0, 65535)
+                update(component, 65535, 65535)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("chip revision", result.stderr)
+
     def test_verifies_package_independently_of_component_order(self):
         self.manifest["components"].reverse()
         result = self.verify()
@@ -715,6 +725,7 @@ class OtaReleaseManifestTest(unittest.TestCase):
         for legacy, minimum, maximum, accepted, rejected in (
                 (2, 0, 0, [200, 305], [199]), (2, 0, 65535, [200], [199]),
                 (1, 105, 203, [105, 203], [104, 204]),
+                (0, 65534, 65535, [65534], [65533, 65535]),
                 (0, 1, 65535, [1, 300], [0]), (0, 0, 0, [0, 1], [-1, 65535, True])):
             data = bytearray(application_image(9))
             struct.pack_into("<BHH", data, 14, legacy, minimum, maximum)
@@ -726,6 +737,12 @@ class OtaReleaseManifestTest(unittest.TestCase):
             for revision in rejected:
                 with self.assertRaisesRegex(ValueError, "chip revision"):
                     verify_ota_image_data(data, "app.bin", chip_revision=revision)
+
+        data = bytearray(application_image(9))
+        struct.pack_into("<BHH", data, 14, 0, 65535, 65535)
+        data[-32:] = hashlib.sha256(data[:-32]).digest()
+        with self.assertRaisesRegex(ValueError, "chip revision"):
+            verify_ota_image_data(data, "app.bin")
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SEC-004, offline image verification.** [Chip revision limits](software-validation.md#empty-founder-silicon-compatibility-range) now reject a standalone application whose only candidate is the reserved upper bound. The .391 image passed. Production trust and physical recovery remain open.
+
 - **TEST-004, offline fixture comparison.** [Saved status pairs](software-validation.md#build-and-silicon-in-bench-snapshot-pairs) now check reported build environment and chip revision for both pump and analog evidence. Ten pump and five analog tests passed. Physical measurements remain open.
 
 - **OTA-001, offline Pause checks.** [Status and archived receipts](software-validation.md#pause-evidence-in-ota-receipts) now reject pending schedules, active Run intent and failed Pause saves. All 59 OTA and backup tests and 15 update tests passed. No update was performed.
