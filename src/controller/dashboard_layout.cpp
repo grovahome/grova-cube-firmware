@@ -69,7 +69,9 @@ bool validLayout(JsonVariantConst value) {
 
 bool read(Preferences& preferences, String& raw, uint32_t& revision) {
   revision = 0;
-  if (!preferences.isKey(StorageKey)) {
+  const auto presence = founderStorage::probeKey(preferences, StorageKey);
+  if (presence == founderStorage::KeyState::Inconsistent) return false;
+  if (presence == founderStorage::KeyState::Missing) {
     raw = Empty;
     return raw == Empty;
   }

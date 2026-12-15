@@ -693,6 +693,12 @@ int main() {
   const auto original = saved;
   assert(original.size() == 4);
   testNvs::data["founder-oled/panel"] = {42, 1};
+  testNvs::missKeyOnce = "founder-oled/panel-v2";
+  founderDisplay::begin();
+  assert(founderDisplay::rotation() == 0 && founderDisplay::offset() == 80);
+  assert(saved == original && testNvs::writeAttempts == savedWrites);
+  founderDisplay::begin();
+  assert(founderDisplay::rotation() == (original[1] & 3) && founderDisplay::offset() == original[0]);
   for (size_t i = 0; i < original.size(); ++i) {
     saved = original;
     saved[i] ^= 1;

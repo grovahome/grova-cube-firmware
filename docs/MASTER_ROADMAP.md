@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .421.** [Shared layout and OLED lookup consistency](software-validation.md#shared-layout-and-oled-lookup-consistency-on-founder-421) protects a saved dashboard from stale revision-zero writes. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .420.** [Unavailable configuration exports](software-validation.md#unavailable-configuration-exports-on-founder-420) rejects empty exports from an inconsistent lookup and flags optional climate defaults. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .419.** [MQTT settings after missed lookups](software-validation.md#mqtt-settings-after-missed-lookups-on-founder-419) prevents false confirmation of empty input bindings. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

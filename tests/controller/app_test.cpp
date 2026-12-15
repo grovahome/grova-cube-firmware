@@ -4536,6 +4536,16 @@ int main(int argc, char** argv) {
       assert(server.code == 400 && !deserializeJson(body, server.body));
       assert(body["ok"] == false && body["message"].is<const char*>() && body["error"] == error);
     };
+    const auto dashboardWrites = testNvs::writeAttempts;
+    testNvs::missKeyOnce = "founder-app/dashboard";
+    assert(sendLayout(0, R"({"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":[]})") == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_UNAVAILABLE");
+    testNvs::missKeyOnce = "founder-app/dashboard";
+    server.request("/api/v1/dashboard/layout", HTTP_GET);
+    assert(server.code == 503);
+    assert(statusJson()["snapshot_http_timing"]["dashboard_layout"]["unavailable_count"] == 1);
+    assert(testNvs::data.at("founder-app/dashboard") == stored && testNvs::writeAttempts == dashboardWrites);
+    assert(snapshot()["revision"] == 1);
     assert(sendLayout(0, valid) == 400);
     checkLayoutError("DASHBOARD_LAYOUT_REVISION");
     assert(sendLayout(1, R"({"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":["card<script>"]})") == 400);
@@ -4609,7 +4619,8 @@ int main(int argc, char** argv) {
     const auto status = statusJson();
     assert(status["healthy"] == true);
     const auto timing = status["snapshot_http_timing"]["dashboard_layout"];
-    assert(timing["last_status"] == 503 && timing["unavailable_count"] == 1 && timing["send_failure_count"] == 0);
+    // One inconsistent lookup and one malformed record.
+    assert(timing["last_status"] == 503 && timing["unavailable_count"] == 2 && timing["send_failure_count"] == 0);
     return 0;
   }
   if (!strcmp(mode, "--event-pages")) {

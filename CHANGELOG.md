@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .421 blocks stale dashboard writes and legacy OLED
+  fallback when the saved settings cannot be located consistently.
+
 - CFG-001. Founder .420 rejects misleading empty exports and marks
   optional climate settings unavailable after conflicting key lookups.
 

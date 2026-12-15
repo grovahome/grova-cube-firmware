@@ -740,6 +740,12 @@ From `.239`, rejected saves and resets retain HTTP 400, `ok` and
 | `DASHBOARD_LAYOUT_SERIALIZE` | The next layout record could not be built within its storage limit. |
 | `DASHBOARD_LAYOUT_WRITE` | The storage write failed. |
 
+From Founder .421, conflicting key lookups return HTTP 503 for a dashboard
+read and DASHBOARD_LAYOUT_UNAVAILABLE for a save or reset. Revision zero
+is reserved for a confirmed empty layout store. For OLED preferences a
+conflicting lookup selects the safe default for that field without using
+a potentially older legacy value.
+
 ### Signal snapshot
 
 `GET /api/v1/signals` returns a local read-only snapshot as JSON with

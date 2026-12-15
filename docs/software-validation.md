@@ -1,5 +1,20 @@
 # Software validation
 
+## Shared layout and OLED lookup consistency on Founder 421
+
+On .420 the dashboard host accepted revision zero after a missed lookup
+of a revision-one layout. An OLED fixture loaded a stale panel setting
+despite a newer checked record. Founder .421 rejects the stale request
+without a write, returns HTTP 503 for an uncertain read, and reports
+revision one after recovery. The OLED uses its default geometry during
+the fault and reads the checked value on a clean start. The focused
+fixtures and controller suite passed. The HTTP timing counters include
+both the lookup failure and the independently malformed layout.
+
+Local S3 image and verified package (1,865,136 application bytes,
+SHA-256 `01f5d748ea42e404905a566d536baf7387a81de120fe851011ae5156fb62abeb`).
+Hardware interruption and output timing remain untested.
+
 ## Unavailable configuration exports on Founder 420
 
 Both .419 exports reported success after a missed lookup despite a

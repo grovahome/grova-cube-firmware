@@ -31,7 +31,9 @@ static bool storageReady = false;
 template <typename T>
 static bool loadSetting(const char* key, const char* legacyKey, T& value) {
   if (!storageReady) return false;
-  if (!displaySettings.isKey(key)) {
+  const auto presence = founderStorage::probeKey(displaySettings, key);
+  if (presence == founderStorage::KeyState::Inconsistent) return false;
+  if (presence == founderStorage::KeyState::Missing) {
     return displaySettings.getBytesLength(legacyKey) == sizeof(T) &&
            displaySettings.getBytes(legacyKey, &value, sizeof(T)) == sizeof(T);
   }
