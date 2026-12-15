@@ -1,5 +1,20 @@
 # Software validation
 
+## RTC repair on Founder 396
+
+On .395, restoring clock settings before the first control pass let an
+old release run. The app fixture now models invalid clock storage with
+a valid calendar. Both ordinary repair and a failed Pause write followed
+by retry left light and pump at zero with no simulated HIGH, including
+another process start. Explicit release then ran the light. The clock
+fixture separately covers damaged RTC records and readback. A pending
+plan waiting only for time still resumed in the controller suite.
+
+The local S3 build and offline package check passed (1,863,536 application
+bytes, SHA-256
+`2d3ce9874e21a05e50a401461fcf7c49c0a476503fe6be9b78a8dab015ed6187`).
+RTC retention and physical output timing still require bench acceptance.
+
 ## Analog worksheet Pause consistency
 
 All twelve conflicting synthetic cases previously passed the endpoint

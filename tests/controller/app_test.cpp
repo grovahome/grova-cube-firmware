@@ -152,8 +152,9 @@ const char* wifiOTA_getIP() {
 bool wifiOTA_storageReady() {
   return true;
 }
+static bool timeStorageOk = true;
 bool time_settingsReady() {
-  return true;
+  return timeStorageOk;
 }
 bool isTimeSynced() {
   return clockReady;
@@ -223,6 +224,7 @@ bool rtc_lastWriteOk() {
   return true;
 }
 bool rtc_setEnabled(bool) {
+  timeStorageOk = true;
   return true;
 }
 const char* time_getSourceName() {
@@ -1938,6 +1940,9 @@ int main(int argc, char** argv) {
   const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
+  const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
+  const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
+  if (rtcRepair) timeStorageOk = false;
   const bool interruptedSave = !strcmp(mode, "--plan-interrupted-load");
   const bool unreadableIntent = !strcmp(mode, "--plan-repair-intent-read");
   const bool unreadableRest = !strcmp(mode, "--plan-repair-rest-read");
@@ -1959,7 +1964,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -4045,7 +4050,7 @@ int main(int argc, char** argv) {
     assert(founderApp::setRest(false) == accepted);
     return 0;
   }
-  if (repairWriteFault) testNvs::failWrites = true;
+  if (repairWriteFault || rtcRepairFault) testNvs::failWrites = true;
   founderApp::finishBootAcceptance();
   if (repairWriteFault) {
     testNvs::failWrites = false;
@@ -8599,7 +8604,7 @@ int main(int argc, char** argv) {
       assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
       return 0;
     }
-    if (interruptedSave || pausedCut || completedSave) {
+    if (rtcRepair || interruptedSave || pausedCut || completedSave) {
       assert(argc >= 4 && founderEquipment::settingsReady());
       assert(statusJson()["equipment_revision"] == std::stoul(argv[3]));
       const auto checkPaused = [] {
@@ -8610,6 +8615,28 @@ int main(int argc, char** argv) {
           assert(founderOutputs::applied(port) == 0 && highWrites[founder::OUTPUTS[port].pin] == 0);
         }
       };
+      if (rtcRepair) {
+        // A calendar can be available even if the stored RTC policy is invalid.
+        assert(argc == 5 && !time_settingsReady());
+        checkPaused();
+        assert(statusJson()["pause_save_failed"] == rtcRepairFault);
+        const char* repair = R"({"cmd":"set_rtc_config","enabled":false})";
+        if (rtcRepairFault) {
+          testNvs::failWrites = false;
+          testNvs::failKey = "vgrow-rest/enabled";
+          assert(!run(repair) && !time_settingsReady());
+          testNvs::failKey.clear();
+        }
+        assert(run(repair) && time_settingsReady());
+        nowMs = 600000;
+        minuteOfDay = 481;
+        founderApp::loop();
+        checkPaused();
+        assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{1});
+        assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+        saveNvs(argv[4]);
+        return 0;
+      }
       founderApp::loop();
       if (!completedSave) {
         checkPaused();

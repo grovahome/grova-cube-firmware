@@ -378,7 +378,7 @@ static void checkPendingRelease() {
   if (!resumePlans) return;
   uint32_t fingerprint = 0;
   uint32_t registry = 0;
-  if (!founderEquipment::settingsReady() ||
+  if (!founderEquipment::settingsReady() || !time_settingsReady() ||
       (releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
       (releaseRevisionPinned && releaseRevision != founderEquipment::localRevision()) ||
       !founderVirtualSensors::releaseFingerprint(registry) ||
@@ -1460,6 +1460,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     if (writeRtc) return result(response, true, "Hardware clock verified; operation remains paused");
     return result(response, true, "Manual time set; operation remains paused");
   } else if (!strcmp(cmd, "set_rtc_config") && j["enabled"].is<bool>()) {
+    // Restoring clock storage must not reactivate an earlier schedule release.
+    if (!time_settingsReady() && !setRest(true))
+      return result(response, false, "Could not persist Pause before RTC repair", "SETTINGS_STORAGE");
     ok = rtc_setEnabled(j["enabled"]);
   } else if (!strcmp(cmd, "restore_mqtt_inputs") && !remote) {
     const auto backup = j["backup"].as<JsonObjectConst>();

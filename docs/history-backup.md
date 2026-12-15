@@ -386,7 +386,10 @@ flag with the current one, and postflight requires a matching flag. RTC time, re
 success and battery status are runtime observations outside this scope.
 Founder .377 reads the legacy flag until an explicit save creates the checked
 RTC policy. A damaged checked record disables calendar access and requires a
-successful explicit save. Firmware predating .377 reads the legacy flag or its
+successful explicit save. From Founder .396, invalid clock storage cancels
+a pending schedule release. Repair requires a confirmed Pause. Review and
+explicitly release the plans after repair. Waiting for time synchronization
+alone does not revoke a release. Firmware predating .377 reads the legacy flag or its
 original default. Recheck the active RTC setting after a downgrade.
 
 Add `--mqtt-inputs` to both receipts to compare external MQTT sensor assignments

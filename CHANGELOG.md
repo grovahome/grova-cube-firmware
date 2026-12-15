@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .396 revokes pending schedule release on invalid clock
+  storage and requires durable Pause before repairing RTC settings.
+
 - CFG-001. Founder .395 preserves a setup key across transient read failures
   and verifies setup key, direct mode and Wi-Fi credential writes.
 
