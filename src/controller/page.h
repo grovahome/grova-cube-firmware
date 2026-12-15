@@ -440,7 +440,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <details id="otaHostnamePanel" hidden><summary>Lokaler OTA-Hostname</summary>
 <form onsubmit="event.preventDefault();saveOtaHostname()"><label>Namenspräfix<input id="otaPrefix" maxlength="24" pattern="[a-z0-9]([a-z0-9\-]{0,22}[a-z0-9])?" aria-describedby="otaPrefixHelp"></label>
 <p class="sub" id="otaPrefixHelp">Kleinbuchstaben, Ziffern und Bindestriche. Leer lassen für GROVA. Die eindeutige Boardkennung folgt automatisch. Wirksam ab dem nächsten Neustart.</p>
-<p id="otaPrefixFault" role="status" hidden>Gespeicherter Namenspräfix nicht lesbar. Der Standardname gilt. Zum Reparieren in Pause speichern.</p>
+<p id="otaPrefixFault" role="status" hidden>Der gespeicherte Präfix ist unbestätigt. Der aktuelle OTA-Hostname bleibt bis zum Neustart aktiv. Prüfe den Präfix und speichere ihn in Pause erneut.</p>
 <button type="submit" id="saveOtaPrefix" disabled>Namen speichern</button></form></details>
 <details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary>Externe MQTT-Messwerte</summary>
 <ul id="mqttInputList"></ul>
@@ -524,7 +524,7 @@ async function send(payload){lastCommandUncertain=false;if(!connected){el('messa
  try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';await refresh();return true;
  }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
   el('message').textContent=e.message;
-  if(payload.cmd==='stop_all'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
+  if(payload.cmd==='stop_all'||payload.cmd==='set_ota_hostname'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
  }return false;}finally{busy=false;gateControls();}}
 
 function confirmedPause(d){
@@ -2041,7 +2041,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   (state?.schedule_timezone!==d.schedule_timezone||JSON.stringify(state?.event_log)!==JSON.stringify(d.event_log));
  const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
   state?.equipment_settings_ok!==d.equipment_settings_ok;
- if(restarted||state?.cube_id!==d.cube_id||state?.ota_hostname_prefix!==d.ota_hostname_prefix)
+ if(restarted||state?.cube_id!==d.cube_id||(d.ota_hostname_settings_ok!==false&&state?.ota_hostname_prefix!==d.ota_hostname_prefix))
   el('otaPrefix').value=d.ota_hostname_prefix||'';
  state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  if(el('mqttInputs').open)renderMqttInputs();

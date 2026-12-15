@@ -204,6 +204,42 @@ int main() {
   WiFi.link = WL_CONNECTED;
   wifiOTA_loop();
   assert(wifiOTA_otaReady() && ArduinoOTA.hostname == "rack-CCBBAA332211");
+  const std::string prefixKey = "grova-wifi/ota-prefix";
+  const auto advertised = ArduinoOTA.hostname;
+  // A rejected write that leaves the old bytes intact preserves readiness.
+  testNvs::failKey = prefixKey;
+  assert(!wifiOTA_saveHostnamePrefix("row-a") && rec == checked && wifiOTA_hostnameSettingsOk());
+  testNvs::failKey.clear();
+  assert(!strcmp(wifiOTA_savedHostnamePrefix(), "rack"));
+  for (int fault = 0; fault < 6; ++fault) {
+    if (fault == 0) testNvs::failCommitKey = prefixKey;
+    if (fault == 1) testNvs::failLengthKey = prefixKey;
+    if (fault == 2) testNvs::failReadKey = prefixKey;
+    if (fault >= 3) testNvs::afterWrite = [&](const std::string& name) {
+      assert(name == prefixKey && rec.size() == checked.size());
+      if (fault == 3) rec.pop_back();
+      if (fault == 4) rec[4] ^= 1;
+      if (fault == 5) rec = checked;
+    };
+    assert(!wifiOTA_saveHostnamePrefix("row-a"));
+    assert(!wifiOTA_hostnameSettingsOk() && wifiOTA_storageReady());
+    assert(!*wifiOTA_savedHostnamePrefix() && wifiOTA_hostname() == advertised && ArduinoOTA.hostname == advertised);
+    testNvs::failCommitKey.clear();
+    testNvs::failLengthKey.clear();
+    testNvs::failReadKey.clear();
+    testNvs::afterWrite = nullptr;
+    // Retrying the previous label must repair flash even if RAM once held it.
+    const auto attempts = testNvs::writeAttempts;
+    assert(wifiOTA_saveHostnamePrefix("rack") && wifiOTA_hostnameSettingsOk() && rec == checked);
+    assert(wifiOTA_saveHostnamePrefix("rack") && testNvs::writeAttempts == attempts + 1);
+  }
+  testNvs::failCommitKey = prefixKey;
+  assert(!wifiOTA_saveHostnamePrefix("row-a") && !wifiOTA_hostnameSettingsOk());
+  testNvs::failCommitKey.clear();
+  wifiOTA_begin();
+  assert(wifiOTA_hostnameSettingsOk() && !strcmp(wifiOTA_hostname(), "row-a-CCBBAA332211"));
+  assert(wifiOTA_saveHostnamePrefix("rack") && rec == checked);
+  std::cout << "Founder OTA prefix: six unconfirmed writes, retry and reboot recovery passed\n";
   rec[4] = 'b'; // A valid label with a mismatched stored checksum.
   const auto damaged = rec;
   wifiOTA_begin();

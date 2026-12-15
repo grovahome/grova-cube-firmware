@@ -49,6 +49,14 @@ const {chromium}=require(args['--playwright']||'playwright');
      assert.deepEqual(p.expected_inputs,(d.mqtt.inputs||[]).map(({id,signal})=>({id,signal})));
      d.mqtt.inputs=p.inputs.map(input=>({...input,unit:'%',value:0,age_ms:1000}));
     }
+    if(p.cmd==='set_ota_hostname'){
+     assert.equal(p.boot_session_id,d.boot_session_id);
+     if(d.ota_hostname_settings_ok!==false){
+      d.ota_hostname_settings_ok=false;d.ota_hostname_prefix='';
+      return route.fulfill({status:400,json:{ok:false,error:'OTA_HOSTNAME',message:'Save failed'}});
+     }
+     d.ota_hostname_settings_ok=true;d.ota_hostname_prefix=p.prefix;
+    }
     if(p.cmd==='set_schedule_timezone')d.schedule_timezone=p.timezone;
     if(p.cmd==='set_manual_time'){
      assert(d.rest_mode.enabled&&d.manual_time_available);
@@ -372,10 +380,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await system.textContent(),/OTA-Hostnamerack-2-001122AABBCC\.local/);
   assert.equal(await page.locator('#otaPrefix').inputValue(),'rack-2');
   assert.equal(await page.locator('#saveOtaPrefix').isDisabled(),!d.rest_mode.enabled);
-  d.ota_hostname_settings_ok=false;await refreshFixture();
-  assert.equal(await page.locator('#otaPrefixFault').evaluate(node=>node.hidden),false);
-  d.ota_hostname_settings_ok=true;await refreshFixture();
-  assert.equal(await page.locator('#otaPrefixFault').evaluate(node=>node.hidden),true);
+  await page.locator('#otaHostnamePanel > summary').click();
+  const beforePrefix=packets.length;
+  await page.locator('#otaPrefix').fill('row-a');
+  await page.locator('#saveOtaPrefix').click();
+  await page.waitForFunction(()=>!busy&&!document.querySelector('#otaPrefixFault').hidden);
+  assert.match(await page.locator('#otaPrefixFault').textContent(),/unbestätigt/);
+  assert.match(await system.textContent(),/OTA-Hostnamerack-2-001122AABBCC\.local/);
+  assert.equal(await page.locator('#otaPrefix').inputValue(),'row-a');
+  assert.equal(packets.length,beforePrefix+1);
+  await page.locator('#saveOtaPrefix').click();
+  await page.waitForFunction(()=>!busy&&document.querySelector('#otaPrefixFault').hidden);
+  const prefixCommand={cmd:'set_ota_hostname',prefix:'row-a',boot_session_id:d.boot_session_id};
+  assert.deepEqual(packets.splice(beforePrefix),[prefixCommand,prefixCommand]);
+  assert.equal(d.ota_hostname_prefix,'row-a');
   const savedPause=d.rest_mode.enabled;
   d.rest_mode.enabled=false;await refreshFixture();
   assert(await page.locator('#saveOtaPrefix').isDisabled());

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 and NET-002. Founder .432 verifies the saved OTA hostname
+  prefix. An uncertain save leaves the current name in service. The
+  System page flags the saved value and retains the draft for a retry.
+
 - SEC-001 and SEC-002. The Founder host suite now takes Wi-Fi forms,
   scan and direct commissioning through the same receiver as control.
 

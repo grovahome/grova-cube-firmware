@@ -2091,6 +2091,13 @@ prefix remains readable. An explicit save upgrades it. A failed read or
 checksum selects the MAC-derived default for this boot and reports
 `ota_hostname_settings_ok: false` in local status. System allows repair in
 Pause. Firmware .350–.357 uses its default hostname on seeing the new record.
+From .432 a save requires a write acknowledgement and exact readback.
+If the result is uncertain, the current advertised hostname stays active,
+`ota_hostname_settings_ok` becomes false and the reported saved prefix
+is empty. This does not confirm a reset to the default. Review the draft
+and save explicitly in Pause. On reboot a valid stored record determines
+the active label even if the previous acknowledgement was lost.
+
 For a post-boot receipt from .358 or later, add `--expect-ota-hostname LABEL`
 to the usual `check_ota.py` command. The check requires a healthy prefix
 record and agreement between the expected label, the active label in local

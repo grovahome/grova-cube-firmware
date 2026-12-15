@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder 432 OTA hostname readback
+
+The original hostname fixture failed when a commit returned an error
+after the new bytes became visible. On .432 an unconfirmed commit, an
+unreadable length, a failed read, a truncated record, a changed byte
+and a return to the old record all report an uncertain saved prefix.
+The active OTA name and Wi-Fi readiness remain intact. A rejected
+write with unchanged old data keeps the old confirmed prefix. Explicit
+repair rewrites once. A subsequent identical save adds no write.
+A simulated reboot accepted a complete record after a lost acknowledgement.
+
+The shared and Founder native suites passed. The diagnostic browser
+suite preserved a new draft and showed the existing advertised name
+after a simulated failed save. Only a second explicit click retried.
+The final .432 S3 image contained 1,873,584 bytes, SHA-256
+`02b6df244a9ec9f3d1b82fa41e6155aefbc80908e03301e4f73caa7c03a5fd34`.
+A real power interruption and mDNS checks still require bench evidence.
+
 ## Commissioning through the Founder HTTP receiver
 
 On .431 the app fixture links the production Wi-Fi route registration,

@@ -125,10 +125,14 @@ bool wifiOTA_saveHostnamePrefix(const char* prefix) {
   record.version = 1;
   memcpy(record.prefix, prefix, length + 1);
   record.checksum = founderStorage::bytesChecksum(&record, offsetof(HostnameRecord, checksum));
-  if (settings.putBytes("ota-prefix", &record, sizeof(record)) != sizeof(record)) return false;
+  if (!founderStorage::saveFixed(settings, "ota-prefix", record, hostnameSettingOk)) {
+    // An uncertain next-boot name must not be advertised as the saved one.
+    // Keep the current session and the independently validated Wi-Fi record.
+    if (!hostnameSettingOk) savedPrefix[0] = 0;
+    return false;
+  }
   legacyHostname = false;
-  strcpy(savedPrefix, prefix);
-  hostnameSettingOk = true;
+  strcpy(savedPrefix, record.prefix);
   return true;
 }
 
