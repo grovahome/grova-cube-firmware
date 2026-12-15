@@ -485,7 +485,11 @@ python tools/preview_configuration.py founder-configuration.zip http://CONTROLLE
 
 The tool verifies the whole archive locally, checks the target board ID, previews
 the sensor and equipment files using their **current** revisions, and rechecks
-both revisions and the boot session. On .293 a saved dashboard file is also
+both revisions and the boot session. A zero ELF fingerprint invalidates
+the archive before any target request. Both target readings must agree
+on any reported firmware version, ELF fingerprint, build environment,
+chip revision and running slot. The archive can come from an earlier
+firmware version. On .293 a saved dashboard file is also
 checked using its current controller revision. A second layout read detects
 changes during the checks. An archive marked unset requests no layout change. This also works while the controller is
 operating. Each preview sees the currently installed configuration. A successful

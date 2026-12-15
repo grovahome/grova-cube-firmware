@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
+from bench_identity import fixture_identity
+from firmware_image import valid_elf_fingerprint
 from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH,
                        VIRTUAL_SENSORS_PATH, get_status, request_json)
 from configuration_backup import (
@@ -27,7 +29,19 @@ def checkpoint(status, board_id):
     if (not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or
             any(type(value) is not int or not 0 <= value <= UINT32_MAX for value in (equipment, sensors))):
         raise ValueError("Controller must report its boot session and both current revisions")
-    return boot, equipment, sensors
+    # Compare the target with itself. A backup may predate a firmware upgrade.
+    identity = fixture_identity(status)
+    if "firmware_version" in status:
+        version = status["firmware_version"]
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError("Invalid target firmware version")
+        identity["firmware_version"] = version
+    if "firmware_elf_sha256" in status:
+        fingerprint = status["firmware_elf_sha256"]
+        if not valid_elf_fingerprint(fingerprint):
+            raise ValueError("Invalid target ELF fingerprint")
+        identity["firmware_elf_sha256"] = fingerprint.lower()
+    return boot, equipment, sensors, identity
 
 
 def missing_rule_sensors(origin, board_id, configuration, sensors):
@@ -109,7 +123,7 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
         active_zone = read_schedule_timezone(first_status)
         if zone not in first_status["schedule_timezones"]:
             raise ValueError("Archived schedule timezone is unavailable on the target")
-    boot, equipment_revision, sensor_revision = initial
+    boot, equipment_revision, sensor_revision, _ = initial
     scopes = [("virtual_sensors", sensor_revision, sensors), ("equipment", equipment_revision, equipment)]
     if layout is not None:
         current = request_json(origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
@@ -138,7 +152,7 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
             raise ValueError("Controller dashboard changed during preview")
     last_status = get_status(origin)
     if checkpoint(last_status, board_id) != initial:
-        raise ValueError("Controller boot or configuration changed during preview")
+        raise ValueError("Controller identity, boot or configuration changed during preview")
     if "display_geometry" in manifest and read_display_geometry(last_status) != geometry:
         raise ValueError("Display geometry changed during preview")
     if zone is not None and (read_schedule_timezone(last_status) != active_zone or zone not in last_status["schedule_timezones"]):

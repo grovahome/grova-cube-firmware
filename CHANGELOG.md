@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Backup validation rejects a missing ELF identity encoded as zeros.
+  Preview checks target hardware and firmware across both status reads.
+
 - CORE-003 / CFG-001. Founder .407 rejects leftover command data in
   unused or migrated pump journal slots before schedules can resume.
 

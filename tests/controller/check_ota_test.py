@@ -721,7 +721,15 @@ class CheckOtaTest(unittest.TestCase):
             stream = io.BytesIO(json.dumps(doc).encode())
             stream.status, stream.headers = 200, {}
             return stream
+        status.update(chip_revision=1, firmware_ota={"running_slot": "ota_0"})
         cases = ((status, {}, {}, None),
+                 ({**status, "chip_revision": 2}, {}, {}, "changed"),
+                 ({**status, "chip_revision": True}, {}, {}, "revision"),
+                 ({**status, "firmware_ota": {"running_slot": "ota_1"}}, {}, {}, "changed"),
+                 ({**status, "firmware_build_env": "grova_core_v1"}, {}, {}, "firmware_build_env"),
+                 ({**status, "firmware_version": "other"}, {}, {}, "changed"),
+                 ({**status, "firmware_elf_sha256": "bb" * 32}, {}, {}, "changed"),
+                 ({k: v for k, v in status.items() if k != "firmware_elf_sha256"}, {}, {}, "changed"),
                  ({**status, "equipment_revision": 10}, {}, {}, "changed"),
                  ({**status, "boot_session_id": "fedcba9876543210"}, {}, {}, "changed"),
                  (status, {"scope": "equipment"}, {}, "virtual_sensors"),
@@ -1491,6 +1499,16 @@ class CheckOtaTest(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, "schema"):
                         bundles.verify(path)
+            # A structurally valid ZIP must still identify a real firmware build.
+            with ZipFile(path, "w") as archive:
+                for name, data in members.items():
+                    if name == bundles.MANIFEST:
+                        data = json.dumps(dict(manifest, firmware_elf_sha256="0" * 64))
+                    archive.writestr(name, data)
+            with patch.object(preflight, "get_status") as fetch:
+                with self.assertRaisesRegex(ValueError, "identity"):
+                    preflight.preview_configuration(path, "http://unused.test")
+                fetch.assert_not_called()
             unknown_cube = {**registry, "controller": "private-zone", "items": []}
             for updates in ({bundles.EQUIPMENT: json.dumps(bad_equipment),
                              bundles.MANIFEST: json.dumps({**manifest, "equipment_sha256": bundles.json_digest(bad_config)})},

@@ -1,5 +1,15 @@
 # Software validation
 
+## Configuration preview target identity
+
+A valid ZIP structure with a zero ELF fingerprint used to reach the
+mock target. Verification now stops before the first request. With
+board ID, boot session and revisions held constant, the preview also
+rejected seven previously accepted changes or invalid values involving
+silicon, slot, build environment, version and ELF. The unchanged control
+still passed. Only target readings are compared to each other, allowing
+older archives. All 60 cases in check_ota_test.py passed.
+
 ## Pump journal slot consistency on Founder 407
 
 A .406 host restart issued a simulated HIGH when a checksummed entry

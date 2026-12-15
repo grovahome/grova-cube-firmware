@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001.** [Archive and preview identity](software-validation.md#configuration-preview-target-identity) reject a zero archive fingerprint and inconsistent target snapshots. All 60 host tests passed. No physical restore was attempted.
+
 - **CORE-003 / CFG-001, Founder .407.** [Pump journal slot consistency](software-validation.md#pump-journal-slot-consistency-on-founder-407) blocks replay when an empty slot still carries command data. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **OTA-001 / CFG-001.** [Storage evidence](software-validation.md#pause-storage-evidence-from-earlier-firmware) rejects an explicit failed Pause or application check in a saved status or receipt. 140 offline tests passed, one Windows symlink test skipped. No hardware update.

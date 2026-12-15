@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from equipment_backup_fields import validate_equipment_rows
+from firmware_image import valid_elf_fingerprint
 from record_soak import (BOOT_SESSION_HEX, EQUIPMENT_EXPORT_MAX, SHA256_HEX, UINT32_MAX,
                          equipment_digest, json_digest, parse_controller_json)
 
@@ -323,8 +324,9 @@ def read_verified_backup(path):
         if (not all(isinstance(manifest[key], str) and 0 < len(manifest[key]) <= 128 for key in IDENTITY_FIELDS) or
                 not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", manifest["cube_id"]) or
                 not BOOT_SESSION_HEX.fullmatch(manifest["boot_session_id"]) or
+                not valid_elf_fingerprint(manifest["firmware_elf_sha256"]) or
                 not all(isinstance(manifest[key], str) and SHA256_HEX.fullmatch(manifest[key])
-                        for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
+                        for key in DIGEST_FIELDS) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
         if "display_geometry" in manifest:
