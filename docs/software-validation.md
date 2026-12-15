@@ -1,5 +1,14 @@
 # Software validation
 
+## Windows host directory cleanup
+
+A completed Founder executable was briefly locked during cleanup on
+Windows (error 5). The controller runner now shares the host runner's
+bounded backoff. Three tests cover transient and wrapped locks, permanent
+and unrelated failures and propagation of the original test error.
+Both native suites completed on Windows with Zig. This is test infrastructure
+only.
+
 ## Repair commands with unreadable gates on Founder 398
 
 On .397 a failed operation read let a budget repair through. Resetting

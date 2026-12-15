@@ -1,10 +1,13 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
 from pathlib import Path
-import argparse,gzip,subprocess,sys,tempfile
+import argparse,gzip,subprocess,sys
 from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
+sys.path.insert(0, str(root / 'tests'))
+from host_build import build_directory
+
+with build_directory('grova-founder-tests-') as temp:
     history_binary=Path(temp)/'history_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/history_test.cpp','-o',str(history_binary)],cwd=root,check=True)
     subprocess.run([str(history_binary)],cwd=root,check=True)

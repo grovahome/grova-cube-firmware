@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-001.** [Host runner cleanup](software-validation.md#windows-host-directory-cleanup) now retries transient Windows file locks in both native suites. Three cleanup tests and both host runners passed.
+
 - **CFG-001, Founder .398.** [Repair commands](software-validation.md#repair-commands-with-unreadable-gates-on-founder-398) require readable release records. Both fault cases, the controller suite and offline S3 package passed. Physical interruption tests remain open.
 
 - **CFG-001, Founder .397.** [Pause during provisioning](software-validation.md#pause-during-provisioning-on-founder-397) cancels a pending start. The restart fixture, controller suite and offline S3 package passed. Radio and output checks remain open.
