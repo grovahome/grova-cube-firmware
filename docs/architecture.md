@@ -532,6 +532,17 @@ verify the battery and measure retention after real power loss.
 RTC INT is not used for wake or interrupts by this application.
 Register reference: [Micro Crystal application manual, rev 1.3](https://www.microcrystal.com/fileadmin/Media/Products/RTC/App.Manual/RV-3032-C7_App-Manual.pdf).
 
+## Founder local access decision
+
+On 15 December 2026 the project owner retained full access to the
+operational interface for clients that can reach it. There is no
+individual login, pairing code, role or session expiry for dashboard
+commands. Treat network reachability as access to control and settings.
+The protected Wi-Fi setup flow, direct-mode address and header checks,
+browser origin checks, command validation and output interlocks still
+apply. The same holds for the existing MQTT configuration and command
+rules. Individual authorization remains deferred.
+
 ## API and MQTT
 
 The Founder provisioning interface serves the setup page and WLAN API.
