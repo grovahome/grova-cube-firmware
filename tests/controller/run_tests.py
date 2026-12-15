@@ -218,7 +218,12 @@ with build_directory('grova-founder-tests-') as temp:
         repaired = prefix + stale + '-repaired'
         equipment_restart('--plan-interrupted-load', prefix + stale, revision, repaired)
         equipment_restart('--plan-cut-load', repaired, revision)
-    print('Founder equipment restart: four write boundaries, two stale records, six repairs and control passed', flush=True)
+    # Combine the opposite Rest byte with the four remaining configuration/intent pairs.
+    for source, revision, gate in [('old-release', '2', 'close-rest'), ('old-config', '1', 'close-rest'),
+                                   ('2', '1', 'open-rest'), ('3', '2', 'open-rest')]:
+        equipment_restart('--plan-cut-load', prefix + source, revision, gate)
+    equipment_restart('--plan-completed-load', prefix + 'initial', '1')
+    print('Founder equipment restart: 12 configuration, operation and Rest combinations passed', flush=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
     for scenario in ('--plan-configuration-readback', '--plan-baseline-readback', '--plan-baseline-write-failure'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)

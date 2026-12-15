@@ -1988,6 +1988,13 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+    if (pausedCut && argc == 5) {
+      auto& gate = testNvs::data.at("vgrow-rest/enabled");
+      assert(gate.size() == 1 && gate[0] <= 1);
+      const bool close = !strcmp(argv[4], "close-rest");
+      assert((close || !strcmp(argv[4], "open-rest")) && gate[0] == (close ? 0 : 1));
+      gate[0] = close ? 1 : 0;
+    }
   }
   std::vector<uint8_t> savedEvents;
   if (eventJournal) {

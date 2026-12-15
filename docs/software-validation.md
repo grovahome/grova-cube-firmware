@@ -747,6 +747,29 @@ process with the stored bytes at that point.
 | Save release | 2 | Run 2 | 1 | Paused |
 | Open Rest gate | 2 | Run 2 | 0 | Light and pump active at 08:01 |
 
+### Complete two-revision restart matrix
+
+On 15 December the .406 host runner also inverted only the Rest byte
+in the two revoked snapshots and the two rolled-back snapshots. It
+loaded the original released revision in another process as a control.
+Together the cases cover all 12 combinations below. The five write
+boundaries above are a subset of this table.
+
+| Equipment | Operation | Rest 0 | Rest 1 |
+| --- | --- | --- | --- |
+| 1 | Run 1 | Resumed | Paused |
+| 1 | Run 2 | Revoked | Paused |
+| 1 | Pause | Paused | Paused |
+| 2 | Run 1 | Revoked | Paused |
+| 2 | Run 2 | Resumed | Paused |
+| 2 | Pause | Paused | Paused |
+
+Both matching releases started the light and pump. In all ten other
+cases the two simulated pins recorded zero HIGH writes through the
+due slot, and the light ran after explicit release. The full controller
+suite passed. This matrix covers the selected intact records. Missing
+keys and damaged bytes are separate fault cases.
+
 With Rest open, replacing just the release or just the equipment with the
 previous valid record produced a resume error and persisted both Pause
 records. Each repaired snapshot started paused in a separate process.
