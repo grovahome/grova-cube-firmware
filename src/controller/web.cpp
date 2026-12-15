@@ -49,6 +49,7 @@ class FounderWebServer final : public WebServer {
   using WebServer::WebServer;
 
   void prepareRequests() {
+    lastPrepareMs = millis();
     input.slots = input.externalSlots = 0;
     for (auto& slot : requests) {
       slot.prepare();
@@ -62,6 +63,10 @@ class FounderWebServer final : public WebServer {
   // pass. Each slot has an absolute deadline, including the first byte.
   void advanceRequest() {
     const auto started = esp_timer_get_time();
+    // A transient allocation failure during startup must not require a
+    // reboot. Revisit only missing receivers and retain partial requests.
+    if (input.slots < RequestSlots && uint32_t(millis()) - lastPrepareMs >= PrepareRetryMs)
+      prepareRequests();
     for (auto& pending : requests) {
       if (pending.active || !pending.frame) continue;
       pending.client = _server.available();
@@ -230,9 +235,12 @@ class FounderWebServer final : public WebServer {
 
  private:
   static constexpr unsigned RequestSlots = 2;
+  static constexpr uint32_t PrepareRetryMs = 5000;
+  uint32_t lastPrepareMs = 0;
   struct PendingRequest {
     decltype(_currentClient) client{};
     using Frame = founderHttp::Request;
+    static_assert(sizeof(Frame) <= 5 * 1024, "HTTP input header budget");
     Frame* frame = nullptr;
     void* external = nullptr;
 

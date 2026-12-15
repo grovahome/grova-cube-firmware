@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001. Founder .433 retries missing HTTP receiver allocations at
+  five-second intervals. Existing requests keep their deadlines and
+  remain available when a second receiver recovers.
+
 - CFG-001 and NET-002. Founder .432 verifies the saved OTA hostname
   prefix. An uncertain save leaves the current name in service. The
   System page flags the saved value and retains the draft for a retry.

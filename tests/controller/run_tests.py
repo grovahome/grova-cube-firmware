@@ -164,7 +164,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
-    for mode in ('--pump-startup-wrap', '--http-wifi', '--http-service-test', '--http-stop-order', '--dashboard-cutoff', '--control-send-budget', '--http-rejection-budget', '--status-send-budget'):
+    for mode in ('--pump-startup-wrap', '--http-memory-recovery', '--http-wifi', '--http-service-test', '--http-stop-order', '--dashboard-cutoff', '--control-send-budget', '--http-rejection-budget', '--status-send-budget'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)
@@ -172,6 +172,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--history-median-condition'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--weekly-temperature-reference'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-allocation-failures'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-fragmentation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-recipe-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
     for mode in ('--auto-simple-safety', '--auto-advanced-safety', '--auto-curve-outputs', '--auto-exclusive-events', '--auto-override-diagnostics'):

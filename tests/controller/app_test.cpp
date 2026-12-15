@@ -32,6 +32,7 @@
 #include "controller/event_log_policy.h"
 #include "controller/history.h"
 #include "controller/history_policy.h"
+#include "controller/http_request.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/storage_checksum.h"
 #include "controller/json_response.h"
@@ -53,8 +54,10 @@
 #include "modules/wifi_ota.h"
 // Size the fault from the host library's actual make_shared allocation.
 static size_t lastAllocationSize = 0, failAllocationSize = 0;
+static size_t rejectAllocationSize = 0;
 void* operator new(size_t bytes) {
   lastAllocationSize = bytes;
+  if (bytes && bytes == rejectAllocationSize) throw std::bad_alloc();
   if (bytes && bytes == failAllocationSize) {
     failAllocationSize = 0;
     throw std::bad_alloc();
@@ -813,6 +816,56 @@ static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
       }
     }
     assert(samples == 136);
+    // Host regression budgets with spare room for additional diagnostics.
+    // These are serialized object lengths, not total allocator consumption.
+    constexpr size_t localBudget = 128 * 1024, signalBudget = 48 * 1024;
+    assert(combinedBytes > 64 * 1024 && combinedBytes * 5 <= localBudget * 4);
+    assert(signalBytes * 5 <= signalBudget * 4);
+    const auto saved = testNvs::data;
+    const auto blocks = testExternalBlocks;
+    const auto attempts = testExternalAttempts;
+    assert(blocks == 6 && founderWeb::inputTiming().externalSlots == 2);
+    const std::string get = "GET /api/v1/status?compression=deflate HTTP/1.1\r\nHost: cube\r\nAccept-Encoding: deflate\r\n\r\n";
+    const std::string release = "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: 16384\r\n\r\n{";
+    testWeb::nextClient = 1;
+    testSocket::input[1] = release;
+    founderWeb::loop();
+    assert(founderWeb::inputTiming().active == 1);
+    size_t peak = 0;
+    for (unsigned pass = 0; pass < 32; ++pass) {
+      // Vary the maximum contiguous String size while a second client
+      // remains incomplete. The request slots themselves must be reused.
+      const bool constrained = !(pass % 2);
+      testString::appendLimit = constrained ? 64 * 1024 : localBudget;
+      testString::reserveLimit = constrained ? 8192 : localBudget;
+      testSocket::secondSent.clear();
+      testSocket::input[2] = get;
+      testWeb::nextClient = 2;
+      founderWeb::loop();
+      founderWeb::loop();
+      testString::appendLimit = testString::reserveLimit = testString::NoLimit;
+      assert(testSocket::input[2].empty() && !testSocket::secondSent.empty());
+      assert(testExternalBlocks == blocks && testExternalAttempts == attempts);
+      assert(testNvs::data == saved && restMode_isEnabled());
+      if (constrained) {
+        assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+      } else {
+        assert(server.code == 200 && server.responseHeaders.at("X-GROVA-Status-Encoding") == "input_limit");
+        peak = std::max(peak, size_t(server.body.length()));
+        JsonDocument reply;
+        assert(!deserializeJson(reply, server.body));
+        assert(reply["http_input"]["active"] == 1);
+        assert(reply["devices"].as<JsonArrayConst>() == rows && reply["equipment"].size() == 5 &&
+               reply["virtual_sensors"]["items"].size() == 8);
+      }
+    }
+    testSocket::readError[1] = 0;
+    founderWeb::loop();
+    testSocket::readError[1] = EAGAIN;
+    assert(!founderWeb::inputTiming().active && testNvs::data == saved);
+    assert(peak >= combinedBytes && peak * 5 <= localBudget * 4);
+    std::cout << "Full inventory under contention: 16 bounded failures, 16 recoveries, " << peak
+              << " peak local bytes, " << localBudget - peak << " spare, fixed PSRAM allocations\n";
     std::cout << "Full inventory: 64 sensors, " << samples << " readings, " << strlen(inventory) << " bytes\n";
   }
   const auto readings = signals["mqtt_inputs"].as<JsonArrayConst>();
@@ -2023,6 +2076,39 @@ int main(int argc, char** argv) {
     String bytes;
     assert(founderHistory::weeklyJson(source, "climate.temperature_c", bytes) == 404);
     std::cout << "Weekly temperature reference: coverage threshold, clock jumps, source reset, ring eviction and uptime wrap passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-fragmentation")) {
+    // Each allocation is limited by the largest contiguous block. Failure
+    // of a larger tier must not prevent a later small allocation.
+    testExternalMaxBlock = 256 * 1024;
+    founderHistory::begin();
+    JsonDocument storage;
+    founderHistory::appendStorageFootprint(storage.to<JsonObject>());
+    assert(storage["daily_bytes"].as<unsigned>() && storage["sample_ages_bytes"].as<unsigned>());
+    assert(storage["weekly_bytes"] == 0 && storage["monthly_bytes"] == 0);
+    assert(testExternalBlocks == 2 && testExternalAttempts == 4);
+    const auto daily = storage["daily_bytes"].as<unsigned>();
+    const auto ages = storage["sample_ages_bytes"].as<unsigned>();
+    String json;
+    assert(founderHistory::liveJson(json) == 200);
+    assert(founderHistory::dailyJson("", "", json) == 200);
+    assert(founderHistory::weeklyJson("absent", "climate.temperature_c", json) == 503);
+    assert(founderHistory::monthlyJson("absent", "climate.temperature_c", json) == 503);
+    testExternalMaxBlock = 320 * 1024;
+    founderHistory::begin();
+    founderHistory::appendStorageFootprint(storage.to<JsonObject>());
+    assert(storage["weekly_bytes"].as<unsigned>() && storage["monthly_bytes"] == 0);
+    assert(testExternalBlocks == 3 && testExternalAttempts == 6);
+    testExternalMaxBlock = 600 * 1024;
+    founderHistory::begin();
+    founderHistory::appendStorageFootprint(storage.to<JsonObject>());
+    assert(storage["monthly_bytes"].as<unsigned>() && storage["daily_bytes"] == daily &&
+           storage["sample_ages_bytes"] == ages);
+    assert(testExternalBlocks == 4 && testExternalAttempts == 7);
+    founderHistory::begin();
+    assert(testExternalBlocks == 4 && testExternalAttempts == 7);
+    std::cout << "History contiguous limits: 256, 320 and 600 KiB, tier isolation and reinitialization passed\n";
     return 0;
   }
   if (!strcmp(mode, "--history-allocation-failures")) {
@@ -4144,6 +4230,80 @@ int main(int argc, char** argv) {
     const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
     assert(mqtt.length() && !strstr(mqtt.c_str(), "http_input"));
     std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--http-memory-recovery")) {
+    using Frame = founderHttp::Request;
+    constexpr size_t full = sizeof(Frame) + Frame::BodyBytes + 1;
+    const auto saved = testNvs::data;
+    const unsigned blocks = testExternalBlocks;
+    const uint32_t boot = UINT32_MAX - 1500;
+    const auto at = [&](uint32_t offset) {
+      nowMs = uint32_t(boot + offset);
+      founderWeb::loop();
+    };
+    // Total free bytes alone do not make a contiguous allocation possible.
+    testExternalMaxBlock = full - 1;
+    rejectAllocationSize = sizeof(Frame);
+    nowMs = boot;
+    founderWeb::begin();
+    assert(founderWeb::inputTiming().slots == 0 && testExternalBlocks == blocks);
+    const auto attempts = testExternalAttempts;
+    for (uint32_t elapsed = 0; elapsed < 5000; elapsed += 5) at(elapsed);
+    assert(testExternalAttempts == attempts && testSocket::receives == 0);
+
+    testExternalMaxBlock = full;
+    testExternalBlockLimit = blocks + 1;
+    at(5000);
+    assert(founderWeb::inputTiming().slots == 1 && founderWeb::inputTiming().externalSlots == 1);
+    assert(testExternalBlocks == blocks + 1);
+    const std::string get = "GET /api/v1/status HTTP/1.1\r\nHost: cube\r\n\r\n";
+    testSocket::input[1] = get;
+    testWeb::nextClient = 1;
+    at(5005);
+    assert(testSocket::sent.find("HTTP/1.1 200") == 0);
+    testSocket::sent.clear();
+    const std::string form = R"({"cmd":"set_rest_mode","enabled":false})";
+    const auto command = [](const std::string& body) {
+      return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
+             std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+    const auto wire = command(form);
+    testSocket::input[1] = wire.substr(0, wire.size() - 1);
+    testWeb::nextClient = 1;
+    at(9999);
+    assert(founderWeb::inputTiming().active == 1 && testSocket::sent.empty());
+    // The second receiver regains only a small header allocation. Preparing
+    // it must leave the partially read first request intact.
+    rejectAllocationSize = 0;
+    testWeb::nextClient = 2;
+    testSocket::input[2] = get;
+    at(10000);
+    auto timing = founderWeb::inputTiming();
+    assert(timing.slots == 2 && timing.externalSlots == 1 && timing.active == 1 && timing.maxActive == 2);
+    assert(testSocket::secondSent.find("HTTP/1.1 200") == 0);
+    assert(restMode_isEnabled() && testNvs::data == saved);
+
+    const auto large = form + std::string(Frame::BodyBytes - form.size(), ' ');
+    // Keep slot one busy while denying just the internal POST body.
+    testSocket::secondSent.clear();
+    testWeb::nextClient = 2;
+    testSocket::input[2] = command(large).substr(0, 1024);
+    rejectAllocationSize = Frame::BodyBytes + 1;
+    at(10005);
+    at(10010);
+    rejectAllocationSize = 0;
+    assert(testSocket::secondSent.find("HTTP/1.1 503") == 0);
+    assert(testNvs::data == saved && founderWeb::inputTiming().active == 1);
+    testSocket::input[1] = "}";
+    at(10015);
+    assert(testSocket::sent.find("HTTP/1.1 200") == 0 && !restMode_isEnabled());
+    const auto prepared = testExternalAttempts;
+    at(20000);
+    assert(testExternalAttempts == prepared && testExternalBlocks == blocks + 1);
+    assert(founderWeb::inputTiming().active == 0);
+    std::cout << "HTTP input recovery: no slots, then one and two, header " << sizeof(Frame)
+              << " bytes, full " << full << " bytes, partial command and failed POST allocation passed\n";
     return 0;
   }
   if (!strcmp(mode, "--http-wifi")) {

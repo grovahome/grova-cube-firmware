@@ -1,5 +1,46 @@
 # Software validation
 
+## Founder 433 memory pressure
+
+The .432 fixture failed to recover either HTTP input slot after a
+transient shortage. With .433 the simulated clock crossed rollover and
+1,000 loop passes made no allocation retry before five seconds. The
+first retry restored one full input frame. The next added a header-only
+frame while preserving a partially received command. Denial of a 16 KiB
+POST body on the second receiver returned 503 without an NVS change.
+The original command succeeded only when its final byte arrived.
+Healthy slots required no more allocation attempts.
+
+One request header object occupies 5,072 bytes on the host, with a
+compile-time upper bound of 5 KiB. The full host frame uses 21,457
+bytes including the body and terminator. This excludes socket and
+allocator overhead. The S3 application used 134,148 bytes of static
+RAM and contained 1,873,600 application bytes, SHA-256
+`f78b34ee5603eff4c39ec51e188e484e72e52bf8c0333631a7e70d11ebbf30e2`.
+
+With a simulated largest free PSRAM block of 256 KiB, live history,
+daily buckets and sample ages survived failed weekly and monthly
+allocations. At explicit history initialization with 320 KiB and then
+600 KiB, each missing tier became available in turn. Existing buffers
+were reused. Only HTTP slots retry automatically.
+
+The [full inventory fixture](#combined-sensor-and-equipment-capacity-on-founder-427)
+ran with four allocated history objects and both HTTP slots. One
+unfinished POST overlapped 32 status requests. Alternating simulated
+64 KiB and 128 KiB contiguous String limits produced 16 complete 503
+errors and 16 complete recoveries with no further explicit PSRAM
+allocations or stored changes. Peak status was 87,137 bytes with
+43,935 bytes spare. Signals used 35,759 of 49,152 bytes. Both checks
+require at least 20% headroom in those **host response budgets**.
+They measure serialized lengths. They do not imply an S3 heap reserve.
+
+The full controller suite also covered the 32-node history recipe
+over 120 captures with allocation failure and recovery. The portable
+profile fixture returned 48 candidates for one role and rejected
+oversize bindings and import responses without a partial draft.
+Confirm real stack and heap low-water marks, fragmentation over time,
+concurrent Wi-Fi costs and the maximum installed layout on hardware.
+
 ## Founder 432 OTA hostname readback
 
 The original hostname fixture failed when a commit returned an error

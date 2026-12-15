@@ -107,6 +107,13 @@ the content of requests, addresses and credentials.
 | `max_elapsed_ms` | Longest time from acceptance to an input outcome, including time waiting across passes |
 | `max_step_us` | Longest single receive step including framing, excluding route processing and response writes |
 
+From .433 the controller retries missing receive slots at most once
+every five seconds. With one slot the next client waits until the
+current request completes or expires. With zero slots use local USB
+`status` to inspect the counters. An existing slot keeps its frame and
+original deadline during recovery. A missing POST body allocation
+returns HTTP 503 before command dispatch.
+
 The offline recorder retains validated readings in `http_input_window`.
 Peaks and counter changes are separate. The latter need at least two
 observations, a matching controller boot and counters without decrease
