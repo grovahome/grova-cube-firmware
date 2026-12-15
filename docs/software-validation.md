@@ -1,5 +1,15 @@
 # Software validation
 
+## MQTT status byte boundaries
+
+The Founder status capacity cases with zero and thirteen curves passed
+the same four limits for the MQTT payload and independently for simulated
+String appends. One byte below the full length yielded the exact compact
+summary. One byte below the compact length returned no payload and cleared
+the compact flag. Each exact limit reproduced the corresponding complete
+payload byte for byte after the failed attempt. These tests do not measure
+on-device allocation peaks.
+
 ## Empty Founder silicon compatibility range
 
 The standalone checker previously accepted a header with both revision

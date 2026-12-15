@@ -668,6 +668,25 @@ static void checkStatusCapacity(bool complex) {
   assert(!mqttBudget.compact && !deserializeJson(summary, full));
   assert(summary["event_log"]["events"].size() == founderEvents::Capacity &&
          summary["equipment"].size() == devices.size() && summary["mqtt_status_compact"].isUnbound());
+  // Exercise the exact MQTT payload limit and the String append limit independently.
+  // Even a late failure must discard every partial section before returning the root.
+  const auto boundedStatus = [&](size_t packetBytes, size_t appendBytes, const String& expected) {
+    mqttBudget.maxBytes = packetBytes;
+    testString::appendLimit = appendBytes;
+    const String actual = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
+    testString::appendLimit = testString::NoLimit;
+    assert(actual.length() <= packetBytes && actual == expected.c_str());
+    assert(mqttBudget.compact == (expected.length() == compact.length()));
+  };
+  for (bool memory : {false, true}) {
+    const auto check = [&](size_t limit, const String& expected) {
+      boundedStatus(memory ? full.length() : limit, memory ? limit : testString::NoLimit, expected);
+    };
+    check(full.length() - 1, compact);
+    check(compact.length() - 1, String{});
+    check(compact.length(), compact);
+    check(full.length(), full);
+  }
   mqttBudget.maxBytes = 64;
   assert(!founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget).length() && !mqttBudget.compact);
   std::cout << "Founder full equipment and event status (" << acceptedCurves << " curves): " << configBytes << " stored bytes, "
