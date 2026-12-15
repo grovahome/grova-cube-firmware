@@ -40,19 +40,34 @@ def reconcile(server, result, replay, replay_exit):
     aborted = replay.get("terminal_record") == "aborted"
     abort = {}
     if aborted:
-        # Only a recorded inventory stop below the pinned sensor floor is
-        # supported here. Never infer a result from a truncated capture.
-        required = {"terminal_record": "aborted", "abort_reason": "inventory_below_requirement",
+        reason = replay.get("abort_reason")
+        required = {"terminal_record": "aborted", "abort_reason": reason,
                     "completion_failure": "recording_aborted", "complete": False, "finished_at_utc": None,
                     "min_valid_sensors": len(REQUIRED_SENSORS)}
         verify_fields(required, server, "report")
-        count = replay.get("abort_valid_sensor_count")
-        if type(count) is not int or not 0 <= count < len(REQUIRED_SENSORS):
-            raise ValueError("Invalid sensor count at abort")
         if replay_exit != 1 or "finished_utc" not in result or "last_record_at_utc" not in server:
             raise ValueError("Expected failed replay and dated result for aborted capture")
-        abort = {"abort_reason": required["abort_reason"], "abort_valid_sensor_count": count,
-                 "min_valid_sensors": len(REQUIRED_SENSORS)}
+        abort = {"abort_reason": reason, "min_valid_sensors": len(REQUIRED_SENSORS)}
+        if reason == "inventory_below_requirement":
+            count = replay.get("abort_valid_sensor_count")
+            if type(count) is not int or not 0 <= count < len(REQUIRED_SENSORS):
+                raise ValueError("Invalid sensor count at abort")
+            abort["abort_valid_sensor_count"] = count
+        elif reason == "required_sensor_source_unavailable":
+            missing = replay.get("abort_missing_sources")
+            if (not isinstance(missing, list) or not missing or any(name not in REQUIRED_SENSORS for name in missing)
+                    or len(set(missing)) != len(missing)):
+                raise ValueError("Invalid commissioned sensor list at abort")
+            abort["abort_missing_sources"] = missing
+        else:
+            raise ValueError("Unsupported abort reason")
+        if "sensor_stop" in replay:
+            # The local replay validates diagnostic fields against the raw run plan.
+            stop = replay["sensor_stop"]
+            if (not isinstance(stop, dict) or not isinstance(stop.get("required_sources"), dict)
+                    or stop["required_sources"].keys() != set(REQUIRED_SENSORS)):
+                raise ValueError("Expected both commissioned sources in stop diagnostics")
+            abort["sensor_stop"] = stop
     elif replay.get("terminal_record") != "finished" or replay.get("completion_failure") is not None:
         raise ValueError("Raw capture needs a valid finished record")
     # A newer reader may add diagnostics. Every original field and every acceptance gate must agree.

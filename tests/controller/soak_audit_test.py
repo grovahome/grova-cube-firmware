@@ -294,6 +294,27 @@ class SoakAuditTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             reconcile(report, result, replay, 0)
 
+    def test_replaced_commissioned_source_is_blocked_even_if_inventory_is_full(self):
+        server = dict(self.replay, terminal_record="aborted", completion_failure="recording_aborted",
+                      abort_reason="required_sensor_source_unavailable", min_valid_sensors=2, complete=False,
+                      recorded_duration_s=30, finished_at_utc=None, last_record_at_utc="2026-12-14T18:03:42Z")
+        result = dict(result="BLOCKED", recorder_exit=2, report_exit=1, finished_utc="2026-12-14T18:03:46Z")
+        sources = {REQUIRED_SENSORS[0]: dict(matches=1, signals=2, valid_signals=1), REQUIRED_SENSORS[1]: dict(matches=0)}
+        stop = dict(required_sources=sources, i2c_root_scan=None, uptime_s=123)
+        replay = dict(server, abort_missing_sources=[REQUIRED_SENSORS[1]], sensor_stop=stop)
+        summary = reconcile(server, result, replay, 1)
+        self.assertEqual(summary["qualification"], "BLOCKED")
+        self.assertEqual(summary["sensor_stop"], stop)
+        self.assertEqual(summary["abort_missing_sources"], [REQUIRED_SENSORS[1]])
+        self.assertNotIn("abort_valid_sensor_count", summary)
+        for missing in ([], [REQUIRED_SENSORS[0]] * 2, ["other"], None):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                reconcile(server, result, dict(replay, abort_missing_sources=missing), 1)
+        with self.assertRaises(ValueError):
+            reconcile(server, result, dict(replay, sensor_stop=dict(stop, required_sources={})), 1)
+        with self.assertRaises(ValueError):
+            reconcile(dict(server, sensor_stop=dict(stop, uptime_s=124)), result, replay, 1)
+
     def test_pass_and_consistent_failure(self):
         server = dict(self.replay)
         replay = {**self.replay, "new_diagnostic": 3}

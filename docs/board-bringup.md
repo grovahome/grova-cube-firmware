@@ -68,6 +68,19 @@ evidence still exits 2 without a verdict. All 169 soak tests passed.
 Future inventory stops record per-required-source presence, readiness,
 age and valid signal counts where available, plus root scan diagnostics.
 
+The local auditor now includes `sensor_stop` from a validated raw replay
+when available. Duplicate source identities have only a match count.
+An unavailable commissioned source can also block the run if another
+sensor keeps the total count above the minimum. Check
+`abort_missing_sources` in that case. The stopped observation stays
+outside all accepted sample statistics. Neither condition identifies
+a physical cause. The original 80,406 s recording still replays as
+BLOCKED without per-source diagnostics. The local run of 172 soak
+tests included inconsistent counts, malformed diagnostics, replacement
+sources and a disagreement with the server report. The 15 December
+recorder and its deployed audit scripts were left running unchanged.
+Use the current checkout for the final independent replay.
+
 **Retry started 15 December at 16:57:35 UTC.** The original 2,100 s
 pretest was reverified against the .327 image and the new first two
 records. Board 2 was healthy, accepted in ota_1, on boot

@@ -640,6 +640,57 @@ def sensor_stop_evidence(status, required_sources):
             **uint32_fields(status, ("uptime_s",))}
 
 
+def sensor_abort_report(last, recorded_sources):
+    """Keep diagnostics from the rejected observation out of the accepted sample series."""
+    result = {}
+    reason = last.get("reason")
+    if reason == "inventory_below_requirement":
+        result["abort_valid_sensor_count"] = last.get("valid_sensor_count")
+    elif reason == "required_sensor_source_unavailable":
+        missing = last.get("missing_sensor_sources")
+        if (not isinstance(missing, list) or not missing or any(name not in recorded_sources for name in missing)
+                or len(set(missing)) != len(missing)):
+            raise ValueError("Invalid missing sensor list at abort")
+        result["abort_missing_sources"] = missing
+    else:
+        return result
+    if "sensor_stop" not in last:
+        return result  # Earlier recorders did not retain the triggering observation.
+    stop = last["sensor_stop"]
+    if (not isinstance(stop, dict) or stop.keys() - {"required_sources", "uptime_s", "i2c_root_scan"}
+            or "uptime_s" in stop and not uint32_fields(stop, ("uptime_s",))):
+        raise ValueError("Invalid sensor stop diagnostics")
+    scan = stop.get("i2c_root_scan")
+    if "i2c_root_scan" not in stop or scan is not None and i2c_root_scan(scan) != scan:
+        raise ValueError("Invalid sensor stop scan")
+    sources = stop.get("required_sources")
+    if not isinstance(sources, dict) or sources.keys() != set(recorded_sources):
+        raise ValueError("Sensor stop does not cover the required sources")
+    valid = 0
+    for source, row in sources.items():
+        matches = uint32_fields(row, ("matches",)).get("matches")
+        if matches is None or matches != 1 and len(row) != 1:
+            raise ValueError("Invalid sensor match count at abort")
+        if matches > 1:
+            continue  # No individual signal counts for duplicate identities.
+        if matches == 1:
+            counts = uint32_fields(row, ("signals", "valid_signals", "age_ms"))
+            if (row.keys() - {"matches", "signals", "valid_signals", "age_ms", "ready"}
+                    or "ready" in row and type(row["ready"]) is not bool
+                    or "age_ms" in row and "age_ms" not in counts
+                    or "signals" not in counts or "valid_signals" not in counts
+                    or counts["valid_signals"] > counts["signals"]):
+                raise ValueError("Invalid sensor readings at abort")
+        available = matches == 1 and row["valid_signals"] > 0
+        valid += int(available)
+        if "abort_missing_sources" in result and available == (source in result["abort_missing_sources"]):
+            raise ValueError("Sensor stop contradicts missing sources")
+    count = result.get("abort_valid_sensor_count")
+    if "abort_valid_sensor_count" in result and (type(count) is not int or count < valid):
+        raise ValueError("Sensor stop contradicts the inventory count")
+    return {**result, "sensor_stop": stop}
+
+
 def update_timing_peaks(peaks, timing):
     for field in TIMING_PEAK_FIELDS:
         if field in timing:
@@ -1513,8 +1564,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "terminal_record": terminal_record,
         **({"interim_status_checks_passed": healthy_samples} if interim else {}),
         "abort_reason": last.get("reason") if last["type"] == "aborted" else None,
-        **({"abort_valid_sensor_count": last.get("valid_sensor_count")}
-           if terminal_record == "aborted" and last.get("reason") == "inventory_below_requirement" else {}),
+        **(sensor_abort_report(last, recorded_sources) if terminal_record == "aborted" else {}),
         "samples": counts["sample"],
         "changed_fixture_fields": sorted(changed_fixture_fields),
         "errors": errors,

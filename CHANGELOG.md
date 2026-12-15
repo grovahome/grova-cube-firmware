@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003. Local replay checks sensor and I²C evidence at an inventory
+  stop. A replacement sensor cannot conceal a missing required source.
+
 - PROF-001. The shared profile tests cover a combined schema 2
   descriptor, missing capabilities and script fields in six sections.
 

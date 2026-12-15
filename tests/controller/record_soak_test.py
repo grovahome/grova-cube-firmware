@@ -209,6 +209,7 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["configured_equipment_min"], 1)
                     self.assertEqual(report["valid_sensors_min"], 1)
                     self.assertEqual(report["abort_valid_sensor_count"], counts[1])
+                    self.assertEqual(report["sensor_stop"], rows[-1]["sensor_stop"])
                     self.assertFalse(report["status_checks_passed"])
 
     def test_report_requires_inventory_evidence_in_every_sample(self):
@@ -261,6 +262,11 @@ class RecordSoakTest(unittest.TestCase):
             result, requests, rows = self.record_responses(path, [
                 status_response(first), mock_response(b"{}"), status_response(lost),
             ], 10, 5, ("--min-valid-sensors", "1", "--require-sensor-source", required, "--history-route", "live"))
+            report = record_soak.summarize(path)
+            self.assertEqual(report["abort_missing_sources"], [required])
+            self.assertEqual(report["sensor_stop"], rows[-1]["sensor_stop"])
+            self.assertEqual(report["samples"], 1)
+            self.assertNotIn("abort_valid_sensor_count", report)
         self.assertEqual(result, 2)
         self.assertEqual(len(requests), 3)
         self.assertEqual(rows[0]["required_sensor_sources"], [required])
@@ -283,6 +289,32 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(evidence["i2c_root_scan"], scan)
         self.assertEqual(record_soak.sensor_stop_evidence(dict(devices=[device, device]), ["A"]),
                          {"required_sources": {"A": {"matches": 2}}, "i2c_root_scan": None})
+
+    def test_sensor_stop_replay_validates_diagnostics_and_inventory(self):
+        scan = dict(completed_count=1, scope_failure_count=0, transport_failure_count=1,
+                    mux_state="available", inventory_age_ms=372)
+        state = dict(matches=1, signals=2, valid_signals=1, age_ms=25, ready=True)
+        stop = dict(required_sources={"A": state, "B": {"matches": 0}}, uptime_s=123, i2c_root_scan=scan)
+        inventory = dict(reason="inventory_below_requirement", valid_sensor_count=1)
+        replaced = dict(reason="required_sensor_source_unavailable", missing_sensor_sources=["B"])
+        def summary(last, evidence=stop):
+            return record_soak.sensor_abort_report(dict(last, sensor_stop=evidence), ["A", "B"])
+        for last in (inventory, replaced):
+            self.assertEqual(summary(last)["sensor_stop"], stop)
+            self.assertNotIn("sensor_stop", record_soak.sensor_abort_report(last, ["A", "B"]))
+        for change in (dict(uptime_s=True), dict(private="hidden"), dict(required_sources={"A": state}),
+                       dict(i2c_root_scan=dict(scan, mux_state="invalid")), dict(i2c_root_scan={})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                summary(inventory, dict(stop, **change))
+        for change in (dict(signals=False), dict(matches=0), dict(matches=2), dict(ready=1),
+                       dict(valid_signals=3), dict(age_ms=-1), dict(extra="private")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                summary(inventory, dict(stop, required_sources={"A": dict(state, **change), "B": {"matches": 0}}))
+        with self.assertRaises(ValueError):
+            summary(dict(inventory, valid_sensor_count=0))
+        for missing in ([], ["B", "B"], ["C"], ["A"], ["A", "B"], None):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                summary(dict(replaced, missing_sensor_sources=missing))
 
     def test_report_requires_each_source_in_every_sample(self):
         required = "SHT4x@ch3/0x44"
