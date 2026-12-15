@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002. The optional `--restore-plan` compares a ZIP with a paused
+  Founder and identifies the next scope for manual review.
+
 - CFG-002. ZIP previews flag changed virtual sensor inputs even when
   the saved rule and the installed sensor have the same source ID.
 

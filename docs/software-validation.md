@@ -1,5 +1,26 @@
 # Software validation
 
+## Same-Core restore planning
+
+On 15 December the loopback test in
+`tests/controller/configuration_restore_plan_test.py` ran the CLI six
+times against a simulated target with a newer build and revisions.
+Only the fixture advanced through MQTT bindings, named sensors, timezone,
+equipment and dashboard layout. The last report showed no differences.
+The archive stayed byte-identical. Every POST used the preview route.
+
+Other cases covered changes to the boot, revisions, Pause, duties,
+setpoints, settings health, identity and indirect MQTT bindings. Even
+with a valid firmware preview the plan blocked a ZIP that would remove
+the only definition or binding of a required source. A missing layout
+in the ZIP produced no dashboard request.
+
+Four saved configuration ZIPs from Founder .252, .279, .310 and .325
+also matched loopback targets populated with the archived values at
+newer revisions. The .310 and .325 runs included the original capture
+receipts. No board was contacted. Coordinated writes, physical output
+levels and two-board recovery remain unverified.
+
 ## Virtual inputs in the ZIP preview
 
 On 15 December the ZIP preview sent an equipment draft to the simulated

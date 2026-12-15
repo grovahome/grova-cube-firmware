@@ -88,7 +88,8 @@ def endpoint(routes, boot):
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             received.append(("POST", self.path, request))
-            scope = {"grova-virtual-climate": "virtual_sensors", "grova-core-equipment": "equipment"}
+            scope = {"grova-virtual-climate": "virtual_sensors", "grova-core-equipment": "equipment",
+                     "grova-dashboard-layout": "dashboard_layout"}
             if self.path != check_ota.RESTORE_PREVIEW_PATH:
                 self.send_error(404)
                 return
@@ -940,9 +941,9 @@ class CheckOtaTest(unittest.TestCase):
 
         def check(expected, main=sensor, other=pair):
             installed = {**registry, "items": [other, main]}
-            with patch.object(preflight, "request_json", return_value=installed) as get:
-                missing, changed = preflight.virtual_rule_conflicts("test", BOARD, config, registry)
-            get.assert_called_once_with("test", check_ota.VIRTUAL_SENSORS_PATH, check_ota.BACKUP_MAX_BYTES)
+            bundles.virtual_sensor_digest(installed, BOARD)
+            missing, changed = preflight.virtual_rule_conflicts(preflight.virtual_rule_requirements(config),
+                                                                registry, installed)
             self.assertEqual(missing, [])
             self.assertEqual(changed, [{"source": sensor["source"], "signal": f"climate.{signal}", "name": sensor["name"]}
                                        for signal in sorted(expected)])

@@ -97,6 +97,9 @@ jobs:
       - name: Test Founder OTA status check
         run: python tests/controller/check_ota_test.py
 
+      - name: Test read-only configuration restore planning
+        run: python tests/controller/configuration_restore_plan_test.py
+
       - name: Test Founder package verification offline
         run: python tests/controller/package_firmware_test.py
 

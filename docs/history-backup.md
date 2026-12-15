@@ -527,6 +527,47 @@ another references an absent virtual sensor, the preview identifies the
 absent sensor first. After restoring the sensor definitions, repeat the
 preview to check the quantities against the installed definitions.
 
+### Review a restore in Pause
+
+Run the optional planner against the original Core. Include the capture
+receipt when available.
+
+~~~sh
+python tools/preview_configuration.py before.zip http://CONTROLLER --capture-receipt before.json --restore-plan
+~~~
+
+The planner checks saved Pause, seven zero output duties, both zero analog
+setpoints and readable sensor and equipment settings at the beginning and
+end. It reads the installed exports and uses the same firmware preview
+routes as the ordinary check. It sends no control commands. An older build
+that lacks the required status fields can still use the ordinary preview.
+
+Read `restore_plan.status` before making any change.
+
+- `blocked` lists a required virtual definition missing from the archive
+  or a missing or incompatible MQTT assignment. Resolve those dependencies
+  before restoring. The planner checks archived MQTT assignments when present
+  and current assignments otherwise. This includes reserve inputs, fixed
+  climate inputs and physical quantities used by named virtual sensors.
+- `review` lists the differing scopes in order. Review only the file or
+  setting named in `review_next`. A file can replace an entire registry,
+  including entries used only on the target. Keep a current backup. Use the
+  existing dashboard controls for the chosen change and rerun the plan.
+  Manifest values are for comparison. Only the MQTT assignments have a
+  separate file extractor as described above.
+- `matches` means the compared values already agree. A newer equipment
+  revision, a larger next sensor ID or a newer layout revision alone needs
+  no action. A layout marked unset in the archive leaves the current one
+  alone. This result says nothing about live sensor quality or permission
+  to run equipment.
+
+The CLI exits with code 1 for a blocked plan, an incompatible current
+preview or a failed check. For example, a missing installed sensor can
+yield a valid review step while equipment preview is still blocked.
+Conversely, the firmware can accept the individual drafts while the plan
+warns that a replacement would remove a required input. Check both fields.
+All steps remain manual. Pause and output reports are snapshots.
+
 ### Export selected live series for InfluxDB
 
 Save **Live-Verlauf als JSON** and choose the source and signal to export.
