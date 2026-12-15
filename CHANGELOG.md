@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Founder .451 can show written OTA bytes in System through
+  a read-only connection opened before the transfer. A full byte count,
+  transfer completion and acceptance after reboot are separate checks.
+
 - CFG-002. The optional `--restore-plan` compares a ZIP with a paused
   Founder and identifies the next scope for manual review.
 

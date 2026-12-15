@@ -362,6 +362,61 @@ const {chromium}=require(args['--playwright']||'playwright');
   for(const [key,bytes] of Object.entries(psram))assert.equal(ruleExport[key],bytes);
   const system=page.locator('#system');
   assert.match(await system.textContent(),/OTA-HostnameGROVA-001122AABBCC\.local/);
+  const beforeWatch=packets.length;
+  await page.locator('#otaWatchPanel > summary').click();
+  const watchButton=page.locator('#otaWatch');
+  const watchRequests=[];
+  await page.route('http://grova.test/api/v1/ota/progress',async route=>{
+   const req=route.request();
+   watchRequests.push([req.method(),req.headers()['x-grova-core']]);
+   return route.fulfill({status:503,json:{error:'OTA_WATCH_UNAVAILABLE'}});
+  });
+  await watchButton.click();
+  await page.waitForFunction(()=>document.querySelector('#otaWatchStatus').textContent.includes('belegt'));
+  assert.deepEqual(watchRequests,[['GET',d.cube_id]]);
+  await page.evaluate(()=>{
+   const original=window.fetch;
+   window.fetch=(url,options)=>{
+    if(url!=='/api/v1/ota/progress')return original(url,options);
+    if(options.headers['X-GROVA-Core']!==state.cube_id||options.redirect!=='error')throw Error('Controller mismatch');
+    const body=new ReadableStream({start(stream){
+     window.pushOta=value=>stream.enqueue(new TextEncoder().encode(value));
+     window.closeOta=()=>stream.close();
+     options.signal.addEventListener('abort',()=>stream.error(Error('cancelled')),{once:true});
+    }});
+    return Promise.resolve(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}}));
+   };
+   window.restoreWatch=()=>{window.fetch=original;};
+  });
+  const feed=async data=>page.evaluate(chunk=>window.pushOta(chunk),data);
+  const event=(state,written,total=2048)=>JSON.stringify({state,written,total})+'\n';
+  const ready=JSON.stringify({state:'ready',boot:d.boot_session_id})+'\n';
+  const waitWatch=async text=>page.waitForFunction(part=>document.querySelector('#otaWatchStatus').textContent.includes(part),text);
+  await watchButton.click();
+  await feed(ready.slice(0,9));await feed(ready.slice(9)+event('progress',0)+event('progress',1024));
+  await waitWatch('1024 von 2048');
+  assert.equal(await page.locator('#otaBytes').evaluate(node=>node.position),0.5);
+  await feed(event('progress',2048));
+  await waitWatch('Abschluss wird geprüft');
+  await feed(event('failed',2048));
+  await waitWatch('fehlgeschlagen');
+  await watchButton.click();
+  await feed(ready+event('progress',0)+event('progress',2048)+event('finished',2048));
+  await waitWatch('Boot-Status prüfen');
+  for(const input of [ready+event('finished',2048),ready+event('progress',0)+event('progress',5)+event('progress',4),
+      ready+event('progress',0)+event('progress',1,1024),ready.replace(d.boot_session_id,'ffffeeeeaaaa1111'),
+      ready+event('progress',0)+' '.repeat(2049),ready+event('progress',0)+event('progress',2049)]){
+   await watchButton.click();await feed(input);
+   await waitWatch('unterbrochen');
+  }
+  await watchButton.click();await feed(ready+event('progress',0));
+  await page.evaluate(()=>window.closeOta());await waitWatch('unterbrochen');
+  await watchButton.click();await feed(ready);await waitWatch('Warte auf OTA');
+  await watchButton.click();await waitWatch('Anzeige beendet');
+  assert.equal(await watchButton.textContent(),'Anzeige starten');
+  assert.equal(packets.length,beforeWatch);
+  await page.evaluate(()=>window.restoreWatch());
+  await page.locator('#otaWatchPanel > summary').click();
   const failedTransferLabel='Letzter fehlgeschlagener OTA-Transfer';
   assert(!(await system.textContent()).includes(failedTransferLabel));
   for(const [phase,label] of [['PAUSE','Pause oder Gerätespeicher nicht bestätigt'],['TARGET','Nur Anwendungsupdates zulässig'],

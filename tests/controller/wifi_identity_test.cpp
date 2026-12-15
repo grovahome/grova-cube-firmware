@@ -353,11 +353,21 @@ int main(int argc, char** argv) {
   assert(otaOutputsInhibited && otaFansStopped && restMode_isEnabled());
   assert(!strcmp(wifiOTA_lastError(), "BEGIN"));
   const auto saved = testNvs::data;
+  static unsigned reports = 0, errors = 0, completed = 0;
+  static OtaTransferProgress last = {};
+  wifiOTA_setObserver([](OtaTransferEvent event, OtaTransferProgress progress) {
+    last = progress;
+    if (event == OtaTransferEvent::Progress) ++reports;
+    else if (event == OtaTransferEvent::Failed) ++errors;
+    else ++completed;
+  });
   ArduinoOTA.progress(0, 20000);
+  assert(reports == 1 && last.totalBytes == 20000 && !last.writtenBytes);
   assert(Serial.written.empty());
   ArduinoOTA.error(OTA_CONNECT_ERROR);
   assert(wifiOTA_lastFailedTransfer().totalBytes == 20000 && !wifiOTA_lastFailedTransfer().writtenBytes);
   assert(!strcmp(wifiOTA_lastError(), "CONNECT"));
+  assert(errors == 1 && !completed && last.totalBytes == 20000);
   ArduinoOTA.start();
   wifiOTA_setUsbProgress(true);
   Update.announced = 12345;
@@ -371,6 +381,7 @@ int main(int argc, char** argv) {
   ArduinoOTA.progress(2500, 12345);
   Serial.open = true;
   ArduinoOTA.progress(4096, 12345);
+  assert(reports == 5 && last.writtenBytes == 4096 && last.totalBytes == 12345);
   assert(Serial.written == "OTA written 0/12345 bytes\nOTA written 4096/12345 bytes\n");
   ArduinoOTA.error(OTA_RECEIVE_ERROR);
   assert(wifiOTA_lastFailedTransfer().writtenBytes == 4096 && wifiOTA_lastFailedTransfer().totalBytes == 12345);
@@ -390,7 +401,10 @@ int main(int argc, char** argv) {
   ArduinoOTA.start();
   prepareStage(1024);
   ArduinoOTA.progress(1024, 1024);
+  assert(reports == 7 && !completed && errors == 4);
   ArduinoOTA.finish();
+  assert(completed == 1 && last.writtenBytes == 1024 && last.totalBytes == 1024);
+  wifiOTA_setObserver(nullptr);
   assert(Serial.written.empty());
   ArduinoOTA.error(OTA_AUTH_ERROR);
   assert(!wifiOTA_lastFailedTransfer().totalBytes);

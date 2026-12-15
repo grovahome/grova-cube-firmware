@@ -150,6 +150,68 @@ class FounderWebServer final : public WebServer {
 
   const founderApp::HttpWriteFailure& writeFailure() const { return failure; }
 
+  void startOtaWatch() {
+    if (watch.active || !wifiOTA_otaReady()) {
+      sendHeader("Cache-Control", "no-store");
+      sendBoundedJson(503, {}, R"({"error":"OTA_WATCH_UNAVAILABLE"})");
+      return;
+    }
+    // Close-delimited NDJSON. The first line binds the stream to this boot.
+    char response[320];
+    const int length = snprintf(response, sizeof(response),
+        "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
+        "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
+        "Cross-Origin-Resource-Policy: same-origin\r\n\r\n"
+        "{\"state\":\"ready\",\"boot\":\"%s\"}\n", founderApp::bootSession());
+    const int fd = _currentClient.fd();
+    if (fd < 0 || length <= 0 || size_t(length) >= sizeof(response) ||
+        lwip_send(fd, response, length, MSG_DONTWAIT) != length) {
+      _currentClient.stop();
+      return;
+    }
+    watch.client = _currentClient;
+    watch.started = watch.checked = millis();
+    watch.active = true;
+    watch.finished = false;
+  }
+
+  void advanceOtaWatch() {
+    if (!watch.active) return;
+    const uint32_t now = millis();
+    const int fd = watch.client.fd();
+    if (!watch.finished && fd >= 0 && wifiOTA_otaReady() && now - watch.started < WatchMs) {
+      if (now - watch.checked < 250) return;
+      watch.checked = now;
+      // No pipelined commands. Also release a cancelled browser before the timeout.
+      char extra;
+      if (lwip_recv(fd, &extra, 1, MSG_DONTWAIT) < 0 &&
+          (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
+    }
+    watch.client.stop();
+    watch.active = false;
+  }
+
+  // ArduinoOTA owns the loop during the transfer. Never dispatch HTTP here.
+  // One short or blocked write retires the observer without retrying or closing
+  // a socket from inside Update. The main loop handles cleanup on return.
+  void sendOtaEvent(OtaTransferEvent event, OtaTransferProgress progress) {
+    if (!watch.active || watch.finished) return;
+    const int fd = watch.client.fd();
+    if (fd < 0 || uint32_t(millis()) - watch.started >= WatchMs) {
+      watch.finished = true;
+      return;
+    }
+    const char* state = event == OtaTransferEvent::Progress ? "progress" :
+                        event == OtaTransferEvent::Finished ? "finished" : "failed";
+    char line[100];
+    const int length = snprintf(line, sizeof(line),
+        "{\"state\":\"%s\",\"written\":%u,\"total\":%u}\n", state,
+        unsigned(progress.writtenBytes), unsigned(progress.totalBytes));
+    if (length <= 0 || size_t(length) >= sizeof(line) ||
+        lwip_send(fd, line, length, MSG_DONTWAIT) != length || event != OtaTransferEvent::Progress)
+      watch.finished = true;
+  }
+
   void startDashboard(bool gzip) {
     for (auto& page : pages) {
       if (page.body) continue;
@@ -328,6 +390,13 @@ class FounderWebServer final : public WebServer {
     _responseHeaders = String();
   }
 
+  static constexpr uint32_t WatchMs = 120000;
+  struct OtaWatch {
+    decltype(_currentClient) client{};
+    uint32_t started = 0, checked = 0;
+    bool active = false, finished = false;
+  };
+  OtaWatch watch;
   static constexpr unsigned PageSlots = 2;
   static constexpr uint32_t PageBudgetMs = 5000;
   static constexpr size_t PageChunk = 16 * 1024;
@@ -813,6 +882,18 @@ void begin() {
                     R"({"message":"Restore preview exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
                     R"({"message":"Restore preview unavailable","error":"RESTORE_PREVIEW_UNAVAILABLE"})");
   });
+  wifiOTA_setObserver([](OtaTransferEvent event, OtaTransferProgress progress) {
+    server.sendOtaEvent(event, progress);
+  });
+  server.on("/api/v1/ota/progress", HTTP_GET, []() {
+    if (rejectSetupInterface() || rejectForeignOrigin()) return;
+    if (!server.hasHeader("X-GROVA-Core") || server.header("X-GROVA-Core") != founderApp::deviceId()) {
+      server.sendHeader("Cache-Control", "no-store");
+      server.sendBoundedJson(409, {}, R"({"error":"CORE_CHANGED"})");
+      return;
+    }
+    server.startOtaWatch();
+  });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
@@ -865,6 +946,7 @@ void begin() {
   server.begin();
 }
 void loop() {
+  server.advanceOtaWatch();
   server.advanceRequest();
   server.advanceDashboard();
 }

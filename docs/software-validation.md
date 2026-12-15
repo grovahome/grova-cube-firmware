@@ -1,5 +1,32 @@
 # Software validation
 
+## OTA progress on Founder .451
+
+The [HTTP observer](api.md#current-founder-esp32-s3-api) retains one
+client before ArduinoOTA takes over the loop. It uses a fixed-size line
+and one nonblocking send per event. The callback never dispatches other
+HTTP requests. A partial write or a full socket retires the observer.
+The web loop closes the connection when it regains control.
+
+On 15 December the native HTTP fixture exercised setup, foreign origin,
+missing and wrong Core ID, OTA unavailable, a competing observer,
+disconnect, a wrapping millisecond timer, expiry and both terminal events.
+It checked that blocked and short writes made one attempt, with no
+subsequent send or change to saved settings or output drivers. The Wi-Fi
+fixture covered decile reporting, USB enabled and disabled, a failed end
+after the final byte, and a successful completion callback.
+
+Edge received simulated split and coalesced messages, an occupied observer,
+a wrong boot ID, invalid sizes, decreasing counts, conflicting totals,
+an early close and a manual cancel. It only displayed transfer completion
+after a full count followed by the finish event. Monitoring sent no
+control request. The local S3 image (1,907,760 bytes) and first-flash
+bundle passed offline verification. All three PlatformIO environments,
+25 lifecycle scenarios, 23 Wi-Fi scenarios, the native controller suite
+and all 13 browser suites passed. Live delivery under flash writes,
+the last message before restart, interrupted transfers and recovery
+still need physical acceptance.
+
 ## Same-Core restore planning
 
 On 15 December the loopback test in

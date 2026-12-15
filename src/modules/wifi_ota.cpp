@@ -51,6 +51,9 @@ static uint32_t otaFailureCount = 0;
 static OtaTransferProgress transferProgress, failedTransfer;
 static bool usbProgress = false;
 static unsigned nextProgressStep = 0;
+static OtaObserver observer = nullptr;
+
+void wifiOTA_setObserver(OtaObserver value) { observer = value; }
 
 void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
 
@@ -76,10 +79,12 @@ static void updateTransferProgress(unsigned written, unsigned total) {
     return;
   }
   transferProgress = total && written <= total ? OtaTransferProgress{written, total} : OtaTransferProgress{};
-  if (!usbProgress || !transferProgress.totalBytes) return;
+  if (!transferProgress.totalBytes) return;
   const unsigned step = uint64_t(written) * 10 / total;
   if (step < nextProgressStep) return;
   nextProgressStep = step + 1;
+  if (observer) observer(OtaTransferEvent::Progress, transferProgress);
+  if (!usbProgress) return;
   char line[64];
   const int count = snprintf(line, sizeof(line), "OTA written %u/%u bytes\n", written, total);
   if (Serial && count > 0 && size_t(count) < sizeof(line) && Serial.availableForWrite() >= count)
@@ -472,7 +477,10 @@ void wifiOTA_loop() {
       advertisedIp = static_cast<uint32_t>(address);
       ArduinoOTA.setHostname(activeHostname);
       ArduinoOTA.onProgress(updateTransferProgress);
-      ArduinoOTA.onEnd([]() { transferProgress = {}; });
+      ArduinoOTA.onEnd([]() {
+        if (observer) observer(OtaTransferEvent::Finished, transferProgress);
+        transferProgress = {};
+      });
       ArduinoOTA.onError([](ota_error_t reason) {
         switch (reason) {
           case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;
@@ -487,6 +495,7 @@ void wifiOTA_loop() {
         // Keep the local reason through CONNECT and the final END callback.
         if (started && rejectedTransfer) lastOtaError = rejectedTransfer;
         failedTransfer = started ? transferProgress : OtaTransferProgress{};
+        if (observer) observer(OtaTransferEvent::Failed, failedTransfer);
         if (reason != OTA_CONNECT_ERROR) rejectedTransfer = nullptr;
         transferProgress = {};
         if (otaFailureCount < UINT32_MAX) ++otaFailureCount;

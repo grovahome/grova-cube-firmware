@@ -37,6 +37,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | --- | --- |
 | `GET /` | Founder dashboard on the station or direct interface and Wi-Fi setup on the provisioning interface. |
 | `GET /wifi` | Wi-Fi setup page. |
+| `GET /api/v1/ota/progress` | Open a single read-only OTA progress stream before transfer. Requires the current `X-GROVA-Core` header. |
 | `GET /api/v1/status`, `GET /api/status` | System health, time, signals and sources, devices, outputs, automation and recent events. The second route is an alias. |
 | `GET /api/v1/signals` | Physical inventory and compact named virtual measurements. |
 | `GET /api/v1/events` | Bounded event log. |
@@ -1461,6 +1462,34 @@ for the latest failed transfer whenever both are available. For an approved inte
 advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
+
+**Founder OTA progress**
+
+From .451, select **System → Erweitert → OTA-Übertragung beobachten →
+Anzeige starten** before starting the transfer separately. The progress
+button opens a read-only connection. Closing it ends only the observation.
+Regular status polling may time out while ArduinoOTA owns the main loop.
+
+`GET /api/v1/ota/progress` needs a matching `X-GROVA-Core` header.
+A mismatched or missing ID returns 409. The setup interface and
+foreign browser origins get 403. A second client or unavailable OTA
+service gets 503. HTTP 200 starts a close-delimited
+`application/x-ndjson` stream lasting up to 120 seconds.
+
+~~~jsonl
+{"state":"ready","boot":"0123456789abcdef"}
+{"state":"progress","written":0,"total":1907760}
+{"state":"progress","written":1907760,"total":1907760}
+{"state":"finished","written":1907760,"total":1907760}
+~~~
+
+Check the boot ID against the current status. The writer emits an initial
+count and at most one sample per ten-percent band. A transfer may skip
+bands. A final `failed` record may arrive before the first byte or after the
+full count. Only `finished` reports a successful transfer callback. Neither
+the byte count nor that callback verifies the next boot. Check the new
+boot ID, version, ELF, accepted slot and Pause with the existing postflight
+procedure. A truncated stream gives no final result.
 
 **Founder station addresses**
 

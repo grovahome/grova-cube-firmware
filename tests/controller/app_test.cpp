@@ -126,6 +126,8 @@ bool wifiOTA_setupActive() {
   return setup || setupPortalActive;
 }
 static bool otaAvailable = true;
+static OtaObserver otaObserver = nullptr;
+void wifiOTA_setObserver(OtaObserver value) { otaObserver = value; }
 bool wifiOTA_otaReady() { return otaAvailable; }
 static const char* otaLastError = nullptr;
 static uint32_t otaFailures = 0;
@@ -4397,6 +4399,92 @@ int main(int argc, char** argv) {
     testTimer::fire();
     assert(gpio[founder::OUTPUTS[1].pin] == LOW && !run(pulse));
     std::cout << "Pump boot guard holds for ten minutes once and remains released after millis wrap\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--http-ota-watch")) {
+    nowMs = UINT32_MAX - 100;
+    founderWeb::begin();
+    assert(otaObserver && otaAvailable);
+    const auto saved = testNvs::data;
+    const auto writes = outputDriverWrites;
+    auto& server = *testWeb::started;
+    const std::string pin = std::string("X-GROVA-Core: ") + founderApp::deviceId() + "\r\n";
+    const auto requestWatch = [](int socket, const std::string& fields) {
+      testSocket::input[socket] = "GET /api/v1/ota/progress HTTP/1.1\r\nHost: cube\r\n" + fields + "\r\n";
+      testWeb::nextClient = socket;
+      founderWeb::loop();
+      assert(testSocket::input[socket].empty());
+    };
+    requestWatch(1, "");
+    assert(server.code == 409);
+    requestWatch(1, "X-GROVA-Core: wrong\r\n");
+    assert(server.code == 409);
+    requestWatch(1, pin + "Origin: http://other\r\n");
+    assert(server.code == 403);
+    server.localAddress = 2;
+    setupPortalActive = true;
+    requestWatch(1, pin);
+    assert(server.code == 403);
+    setupPortalActive = false;
+    server.localAddress = 1;
+    otaAvailable = false;
+    requestWatch(1, pin);
+    assert(server.code == 503);
+    otaAvailable = true;
+    const auto start = [&]() {
+      testSocket::sent.clear();
+      requestWatch(1, pin);
+      assert(testSocket::sent.find("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson") == 0);
+      assert(testSocket::sent.find("Cache-Control: no-store") != std::string::npos);
+      assert(testSocket::sent.find(std::string("\r\n\r\n{\"state\":\"ready\",\"boot\":\"") +
+                                  founderApp::bootSession() + "\"}\n") != std::string::npos);
+    };
+    start();
+    requestWatch(2, pin);
+    assert(server.code == 503);
+    nowMs += 300;
+    founderWeb::loop();
+    const auto offset = testSocket::sent.size();
+    otaObserver(OtaTransferEvent::Progress, {0, 2048});
+    otaObserver(OtaTransferEvent::Progress, {2048, 2048});
+    otaObserver(OtaTransferEvent::Failed, {2048, 2048});
+    otaObserver(OtaTransferEvent::Finished, {2048, 2048});
+    assert(testSocket::sent.substr(offset) ==
+        "{\"state\":\"progress\",\"written\":0,\"total\":2048}\n"
+        "{\"state\":\"progress\",\"written\":2048,\"total\":2048}\n"
+        "{\"state\":\"failed\",\"written\":2048,\"total\":2048}\n");
+    start();
+    otaObserver(OtaTransferEvent::Finished, {5000, 5000});
+    assert(testSocket::sent.find("\"state\":\"finished\"") != std::string::npos);
+    for (int fault = 0; fault < 2; ++fault) {
+      start();
+      if (fault) testSocket::onSend = [](size_t n) { return int(n) - 1; };
+      else testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+      const auto before = testSocket::attempts;
+      otaObserver(OtaTransferEvent::Progress, {0, 4096});
+      otaObserver(OtaTransferEvent::Progress, {2048, 4096});
+      otaObserver(OtaTransferEvent::Finished, {4096, 4096});
+      assert(testSocket::attempts == before + 1);
+      testSocket::onSend = nullptr;
+    }
+    start();
+    nowMs += 120000;
+    auto before = testSocket::attempts;
+    otaObserver(OtaTransferEvent::Progress, {0, 4096});
+    assert(testSocket::attempts == before);
+    start();
+    testSocket::readError[1] = 0;
+    nowMs += 250;
+    founderWeb::loop();
+    testSocket::readError[1] = EAGAIN;
+    start();
+    otaAvailable = false;
+    founderWeb::loop();
+    before = testSocket::attempts;
+    otaObserver(OtaTransferEvent::Failed, {});
+    assert(testSocket::attempts == before);
+    assert(testNvs::data == saved && outputDriverWrites == writes);
+    std::cout << "OTA progress: identity, isolation, slow observers, end states and timeout passed\n";
     return 0;
   }
   if (!strcmp(mode, "--http-ingress") || !strcmp(mode, "--http-ingress-internal")) {

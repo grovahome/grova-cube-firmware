@@ -459,6 +459,11 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button id="saveDisplay" type="submit" disabled>Display speichern</button></form></details></section>
 <section class="card"><details><summary>Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> TLS mit privater CA</label><label id="mqttCaField" hidden>Öffentliches CA-Zertifikat (PEM)<textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small>Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
+<details id="otaWatchPanel" hidden><summary>OTA-Übertragung beobachten</summary>
+<p class="sub">Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.</p>
+<button type="button" id="otaWatch" disabled onclick="toggleOtaWatch()">Anzeige starten</button>
+<progress id="otaBytes" hidden max="1" value="0" aria-label="Übertragene Firmware"></progress>
+<p id="otaWatchStatus" role="status"></p></details>
 <details id="otaHostnamePanel" hidden><summary>Lokaler OTA-Hostname</summary>
 <form onsubmit="event.preventDefault();saveOtaHostname()"><label>Namenspräfix<input id="otaPrefix" maxlength="24" pattern="[a-z0-9]([a-z0-9\-]{0,22}[a-z0-9])?" aria-describedby="otaPrefixHelp"></label>
 <p class="sub" id="otaPrefixHelp">Kleinbuchstaben, Ziffern und Bindestriche. Leer lassen für GROVA. Die eindeutige Boardkennung folgt automatisch. Wirksam ab dem nächsten Neustart.</p>
@@ -2000,7 +2005,62 @@ async function repairPumpBudget(){
  if(!confirm('Pumpen-Laufzeitkonto prüfen und reparieren? Lesbare Reservierungen bleiben erhalten. Bei Datenverlust werden alle drei Schaltausgänge für Pumpen mit Tageslimit bis zum nächsten UTC-Tag vollständig reserviert.'))return;
  await send({cmd:'repair_pump_budget',confirm:true,boot_session_id:state.boot_session_id,expected_revision:revision});
 }
+let otaWatch=null;
+function gateOtaWatch(){
+ const available=state?.ota_ready===true&&typeof state.boot_session_id==='string'&&state.boot_session_id.length===16;
+ el('otaWatchPanel').hidden=!available&&!otaWatch&&!el('otaWatchStatus').textContent;
+ el('otaWatch').disabled=!otaWatch&&(!available||!connected||coreChanged||!controlCore);
+ el('otaWatch').textContent=otaWatch?'Anzeige beenden':'Anzeige starten';
+}
+async function toggleOtaWatch(){
+ if(otaWatch){otaWatch.abort();return;}
+ if(el('otaWatch').disabled)return;
+ const watch=otaWatch=new AbortController(),boot=state.boot_session_id;
+ const note=el('otaWatchStatus'),bar=el('otaBytes');
+ bar.hidden=true;note.textContent='Verbindung wird aufgebaut…';gateOtaWatch();
+ let expired=false,ready=false,received=0,total=0,written=0;
+ const timer=setTimeout(()=>{expired=true;watch.abort();},125000);
+ try{
+  const response=await fetch('/api/v1/ota/progress',{cache:'no-store',redirect:'error',signal:watch.signal,
+   headers:{'X-GROVA-Core':controlCore}});
+  if(response.status===503){note.textContent='Anzeige belegt oder OTA nicht verfügbar.';return;}
+  if(!response.ok||response.headers.get('Content-Type')!=='application/x-ndjson')throw Error();
+  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+  let buffer='';
+  while(true){
+   const chunk=await reader.read();
+   if(chunk.done||watch.signal.aborted||state?.boot_session_id!==boot||coreChanged)throw Error();
+   received+=chunk.value.length;
+   if(received>2048)throw Error();
+   buffer+=decoder.decode(chunk.value,{stream:true});
+   const lines=buffer.split('\n');buffer=lines.pop();
+   for(const line of lines){
+    const event=JSON.parse(line);
+    if(!ready){
+     if(event.state!=='ready'||event.boot!==boot)throw Error();
+     ready=true;note.textContent='Warte auf OTA-Übertragung…';continue;
+    }
+    if(event.state==='failed'){note.textContent='Übertragung fehlgeschlagen. OTA-Diagnose prüfen.';return;}
+    if(!Number.isSafeInteger(event.written)||event.written<written||!Number.isSafeInteger(event.total)||
+       event.total<=0||event.total>16777216||event.written>event.total||(total&&event.total!==total))throw Error();
+    if(event.state==='finished'){
+     if(!total||written!==total||event.written!==total)throw Error();
+     note.textContent='Übertragung abgeschlossen. Nach dem Neustart Firmware und Boot-Status prüfen.';return;
+    }
+    if(event.state!=='progress'||(!total&&event.written!==0))throw Error();
+    written=event.written;total=event.total;
+    bar.max=total;bar.value=written;bar.hidden=false;
+    note.textContent=written+' von '+total+' Bytes geschrieben. '+(written===total?'Abschluss wird geprüft.':'');
+   }
+  }
+ }catch{
+  note.textContent=watch.signal.aborted&&!expired?'Anzeige beendet.':'Anzeige unterbrochen. Update-Status am Core prüfen.';
+ }finally{
+  clearTimeout(timer);watch.abort();otaWatch=null;gateOtaWatch();
+ }
+}
 function gateControls(){
+ gateOtaWatch();
  gateMqttRestore();
  gateSensorReferences();
  el('resetEquipment').disabled=!canResetEquipment();
@@ -2077,6 +2137,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
   (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
  if(restarted){
+  if(otaWatch)otaWatch.abort();
   el('resetScope').value='';selectResetScope();
   clearRedundancyResult();
   clearSensorReferences();
