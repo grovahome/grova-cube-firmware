@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / CFG-001, Founder .410.** [Sensor cooldown chronology](software-validation.md#sensor-cooldown-chronology-on-founder-410) rejects journals with a recorded time earlier than command start. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CORE-003 / CFG-001, Founder .409.** [Timed plan baseline](software-validation.md#timed-plan-baseline-on-founder-409) blocks catch-up before plan creation when the stored date is invalid. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .408.** [Mandatory Pause with unreadable Rest](software-validation.md#mandatory-pause-with-unreadable-rest-on-founder-408) survives a second boot after a transient Rest fault. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

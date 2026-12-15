@@ -179,6 +179,8 @@ requires a token for every recorded run, a nonzero duration for nonlegacy
 runs and a command start time for STARTED and COMPLETED. Founder .399
 also requires a nonzero recorded time for nonlegacy runs. This preserves
 the sensor cooldown check when the clock becomes available after boot.
+Founder .410 also requires the recorded time to be at least the command
+start time. The writer retains the later timestamp if the clock moves back.
 From Founder .407, an empty slot cannot contain run details. A migrated
 legacy slot carries only its token and the LEGACY_UNKNOWN state. Invalid
 records keep the controller paused and block release. The original journal stays

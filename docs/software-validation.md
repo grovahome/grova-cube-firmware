@@ -1,5 +1,19 @@
 # Software validation
 
+## Sensor cooldown chronology on Founder 410
+
+A fresh host process booted without time from a real simulated STARTED
+snapshot. Moving recordedAt back one second and recomputing the checksum
+caused .409 to issue HIGH after 59 seconds of a 60-second sensor cooldown.
+On .410 the damaged record remains unchanged, Pause holds and release
+fails. With the original snapshot and no daily cap, demand stays off at
+59 seconds and starts a 500 ms pulse at 60 seconds. The targeted restart
+and full controller suite passed.
+
+Local S3 image and verified package (1,864,112 application bytes,
+SHA-256 `5f272071d0cd84d08c5abff045d1ef6b86b2cc0576d26fa2a63674e8e4dda128`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Timed plan baseline on Founder 409
 
 On .408 a zero since_token let a pump plan saved at 08:10 issue a HIGH

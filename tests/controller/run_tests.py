@@ -124,6 +124,10 @@ with build_directory('grova-founder-tests-') as temp:
     for state in ('partial', 'wrapped', 'other-slot', 'cursor', 'gap', 'shortened', 'control', 'duplicate'):
         source = wrapped if state == 'wrapped' else event_snapshot
         subprocess.run([str(api_binary), '--event-journal-load', source, state], cwd=root, check=True)
+    started_snapshot = Path(temp) / 'sensor-started.bin'
+    subprocess.run([str(api_binary), '--auto-pump-started', started_snapshot], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--auto-budget-started', started_snapshot, '0'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--auto-budget-reversed-time', started_snapshot], cwd=root, check=True)
     pump_prefix = str(Path(temp) / 'pump-')
     for path, scenario, charge in [('manual', '--pump-budget', '600'),
                                    ('plan', '--plan-pump-budget', '500'),

@@ -1945,8 +1945,10 @@ int main(int argc, char** argv) {
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool eventJournal = !strcmp(mode, "--event-journal-load");
   const bool invalidJournal = !strcmp(mode, "--plan-invalid-journal");
-  const bool missingCooldown = !strcmp(mode, "--auto-budget-missing-time");
-  const bool delayedClock = !strcmp(mode, "--auto-budget-delayed-clock");
+  const bool reversedTime = !strcmp(mode, "--auto-budget-reversed-time");
+  const bool missingCooldown = reversedTime || !strcmp(mode, "--auto-budget-missing-time");
+  const bool startedControl = !strcmp(mode, "--auto-budget-started");
+  const bool delayedClock = startedControl || !strcmp(mode, "--auto-budget-delayed-clock");
   const bool sensorBudgetBoot = missingCooldown || delayedClock || !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
@@ -2034,8 +2036,14 @@ int main(int argc, char** argv) {
     uint32_t words[checksum + 1];
     assert(bytes.size() == sizeof(words));
     memcpy(words, bytes.data(), sizeof(words));
-    assert(words[0] == 2 && words[first + 1] == 1 && words[first + 5] == testEpoch);
-    words[first + 5] = 0;  // Remove recordedAt from a real reservation.
+    assert(words[0] == 2 && words[first + 5] == testEpoch);
+    if (reversedTime) {
+      assert(words[first + 1] == 2 && words[first + 4] == testEpoch);
+      --words[first + 5];  // End of cooldown accounting now precedes command start.
+    } else {
+      assert(words[first + 1] == 1);
+      words[first + 5] = 0;
+    }
     words[checksum] = founderStorage::bytesChecksum(words, checksum * sizeof(uint32_t));
     memcpy(bytes.data(), words, sizeof(words));
     damagedJournal = bytes;
@@ -2401,10 +2409,15 @@ int main(int argc, char** argv) {
     testEpoch += 59;
     nowMs += 59000;
     demand();
-    assert(highWrites[pin] == 0 && statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == reserved);
+    assert(highWrites[pin] == 0);
+    if (!startedControl) assert(statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == reserved);
     ++testEpoch;
     nowMs += 1000;
     demand();
+    if (startedControl) {
+      assert(founderOutputs::remainingMs(1) == 500);
+      return 0;
+    }
     assert(statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == 500);
     if (reserved) {
       assert(highWrites[pin] == 0 && founderOutputs::applied(1) == 0);
@@ -7218,6 +7231,15 @@ int main(int argc, char** argv) {
       nowMs += 500;
       testTimer::fire();
       assert(founderOutputs::applied(1) == 0);
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-pump-started")) {
+      assert(argc == 3 && run(cfg));
+      nowMs = 600000;
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+      founderApp::loop();
+      assert(founderOutputs::remainingMs(1) == 500);
+      saveNvs(argv[2]);
       return 0;
     }
     if (!strcmp(mode, "--auto-pump-budget")) {

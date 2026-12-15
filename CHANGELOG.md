@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .410 blocks a sensor restart with a saved
+  cooldown timestamp earlier than the recorded command start.
+
 - CORE-003 / CFG-001. Founder .409 rejects invalid saved pump plan dates
   before catch-up can select an occurrence from before plan creation.
 

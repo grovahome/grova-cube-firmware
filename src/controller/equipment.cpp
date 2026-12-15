@@ -282,7 +282,8 @@ static bool validRunRecord(const RunRecord& r, uint32_t token) {
   }
   if (!validPlanToken(token)) return false;
   // A real reservation always records the calendar epoch. Zero would bypass sensor cooldown.
-  if (!r.requestedMs || !r.recordedAt) return false;
+  // The writer only advances recordedAt, including after a backward clock correction.
+  if (!r.requestedMs || !r.recordedAt || r.recordedAt < r.commandStartedAt) return false;
   if ((state == RunState::Started || state == RunState::Completed) && !r.commandStartedAt) return false;
   return state != RunState::Completed || r.elapsedMs == r.requestedMs;
 }
