@@ -1,5 +1,27 @@
 # Software validation
 
+## Commissioning through the Founder HTTP receiver
+
+On .431 the app fixture links the production Wi-Fi route registration,
+setup page, form and request authorization. The normal network and AP
+use different simulated local addresses. A station form delivered one
+byte at a time preserved UTF-8, spaces, escaped punctuation and the
+password. A second submission without its key failed. The receiver
+rejected a query, a duplicate decoded SSID and a decoded null. No
+password or setup key was returned. The AP required the setup request
+header even with a valid station key. Both scan methods, an open
+network, direct commissioning and exact AP authority passed. A stalled
+setup-page write expired in 250 simulated milliseconds. The next
+request succeeded.
+
+The setup interface rejected all 16 operational GET and eight POST
+handlers before dispatch. The integrated API error test distinguishes
+a setup-interface denial (403) from an active Wi-Fi trial on the
+station (400). The complete controller suite, 25 lifecycle scenarios
+and 23 Wi-Fi scenarios passed. The app fixture substitutes the radio
+coordinator. The separate Wi-Fi tests exercise that coordinator against
+a fake radio. Real browser-to-S3 commissioning still needs both networks.
+
 ## Founder 431 overload tests
 
 The Wire fixture held a root probe and a channel 3 probe inside the

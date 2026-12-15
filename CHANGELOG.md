@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-001 and SEC-002. The Founder host suite now takes Wi-Fi forms,
+  scan and direct commissioning through the same receiver as control.
+
 - PERF-002. Founder .431 checks the supervised output test during
   HTTP and MQTT send retries on the main loop. Added I²C timeout and
   concurrent release regressions for the seven test ports.

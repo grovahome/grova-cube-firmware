@@ -4,6 +4,7 @@
 
 #include <Preferences.h>
 #include <WebServer.h>
+#include <WiFi.h>
 #include <driver/timer.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
@@ -63,14 +64,6 @@ void* operator new(size_t bytes) {
 }
 void operator delete(void* value) noexcept { std::free(value); }
 void operator delete(void* value, size_t) noexcept { std::free(value); }
-void wifiWeb_register(WebServer& server) {
-  static const char* headers[] = {"Host", "Origin", "Content-Type", "Sec-Fetch-Site", "Accept-Encoding",
-                                  "X-GROVA-Local-Request"};
-  server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
-}
-static bool webSetupNetwork = false;
-bool wifiWeb_setupRequest(WebServer&) { return webSetupNetwork; }
-void wifiWeb_page(WebServer&) {}
 static bool setup = false, testing = false, clockReady = true;
 static bool oledPresent = true;
 static unsigned long nowMs = 1000;
@@ -166,6 +159,24 @@ const char* wifiOTA_getIP() {
 bool wifiOTA_storageReady() {
   return true;
 }
+// Use the production Wi-Fi routes and capture their calls at the radio boundary.
+static std::string trialSsid, trialPassword;
+static unsigned trials = 0, scans = 0, directRequests = 0;
+const char* wifiOTA_setupPassword() { return "fixture-setup-key"; }
+const char* wifiOTA_setupState() { return "ready"; }
+const char* wifiOTA_setupError() { return ""; }
+unsigned wifiOTA_disconnectReason() { return 0; }
+unsigned wifiOTA_setupCloseDelayMs() { return 5000; }
+const char* wifiOTA_savedSSID() { return "saved"; }
+bool wifiOTA_submit(const char* ssid, const char* password) {
+  ++trials;
+  trialSsid = ssid;
+  trialPassword = password;
+  return !trialSsid.empty();
+}
+bool wifiOTA_startScan() { ++scans; return true; }
+bool wifiOTA_useDirect() { ++directRequests; return true; }
+
 static bool timeStorageOk = true;
 bool time_settingsReady() {
   return timeStorageOk;
@@ -1309,11 +1320,94 @@ static void checkStatusWriteFailures(WebServer& server) {
   std::cout << "Fan status failure: final delimiter and both status aliases recover\n";
 }
 
+static void checkWifiHttpInput() {
+  founderWeb::begin();
+  auto& server = *testWeb::started;
+  const auto saved = testNvs::data;
+  const std::string station = "Host: grova.local\r\nOrigin: http://grova.local\r\nSec-Fetch-Site: same-origin\r\n";
+  const std::string ap = "Host: 192.168.4.1\r\nOrigin: http://192.168.4.1\r\nSec-Fetch-Site: same-origin\r\n";
+  const std::string key = "x-grova-setup-key: fixture-setup-key\r\n";
+  const std::string local = "X-GROVA-Setup-Request: 1\r\n";
+  const std::string mime = "Content-Type: application/x-www-form-urlencoded;charset=UTF-8\r\n";
+  const std::string form = "ssid=Gr%C3%BCn+%2B+A%26B&password=fixture%2Bword%3D%25%23";
+  const auto wire = [](const std::string& methodPath, const std::string& headers, const std::string& body) {
+    return methodPath + " HTTP/1.1\r\n" + headers + "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+  };
+  const auto transfer = [&](const std::string& request, int expected, size_t chunk = 13) {
+    testSocket::sent.clear();
+    for (size_t offset = 0; offset < request.size(); offset += chunk) {
+      assert(testSocket::sent.empty() && testSocket::input[1].empty());
+      if (!offset) testWeb::nextClient = 1;
+      testSocket::input[1] = request.substr(offset, chunk);
+      founderWeb::loop();
+    }
+    assert(testSocket::sent.find("HTTP/1.1 " + std::to_string(expected)) == 0);
+    for (const char* value : {"fixture-setup-key", "fixture+word", "fixture%2Bword"})
+      assert(testSocket::sent.find(value) == std::string::npos);
+  };
+  // Station clients need the OLED key even after a successful submission.
+  transfer(wire("POST /api/v1/wifi", station + mime + key, form), 202, 1);
+  assert(trials == 1 && trialSsid == "Grün + A&B" && trialPassword == "fixture+word=%#");
+  transfer(wire("POST /api/v1/wifi", station + mime, form), 403);
+  assert(testSocket::sent.find("WIFI_SETUP_KEY") != std::string::npos);
+  transfer(wire("POST /api/v1/wifi", "Host: grova.local\r\nOrigin: http://other\r\n" + mime + key, form), 403);
+  transfer(wire("POST /api/v1/wifi?password=ignored", station + mime + key, form), 400, 1024);
+  transfer(wire("POST /api/v1/wifi", station + mime + key, form + "&%73sid=other"), 400);
+  transfer(wire("POST /api/v1/wifi", station + mime + key, form + "%00"), 400);
+  transfer(wire("POST /api/v1/wifi/direct", station + key, ""), 403);
+  assert(trials == 1 && !directRequests);
+
+  // On the setup AP the custom header takes the place of the OLED key.
+  setup = setupPortalActive = true;
+  stationConnected = false;
+  server.localAddress = 2;
+  transfer(wire("GET /", ap, ""), 200);
+  assert(server.usedSendP && server.responseHeaders.at("X-Content-Type-Options") == "nosniff");
+  transfer(wire("GET /api/v1/wifi", ap, ""), 200);
+  JsonDocument state;
+  assert(!deserializeJson(state, server.body) && state["requires_key"] == false && state["direct_available"] == true);
+  transfer(wire("POST /api/v1/wifi/scan", ap + local, ""), 202);
+  WiFi.scan = 1;
+  transfer(wire("GET /api/v1/wifi/scan", ap + local, ""), 200);
+  assert(!deserializeJson(state, server.body) && state["networks"][0]["ssid"] == WiFi.SSID(0));
+  transfer(wire("GET /api/v1/wifi/scan", ap, ""), 403);
+  transfer(wire("POST /api/v1/wifi/scan", "Host: 192.168.4.1\r\nSec-Fetch-Site: cross-site\r\n" + local, ""), 403);
+  assert(scans == 1);
+  transfer(wire("POST /api/v1/wifi", ap + mime + key, form), 403);
+  transfer(wire("POST /api/v1/wifi", ap + mime + local, "ssid=Open+network&password="), 202);
+  assert(trials == 2 && trialSsid == "Open network" && trialPassword.empty());
+  transfer(wire("GET /api/v1/status", ap, ""), 403);
+  transfer(wire("POST /api/v1/wifi/direct", ap, ""), 403);
+  transfer(wire("POST /api/v1/wifi/direct", ap + local, ""), 200);
+  assert(directRequests == 1);
+
+  setup = false;
+  directWifi = true;
+  transfer(wire("GET /api/v1/status", station, ""), 403);
+  transfer(wire("GET /api/v1/status", ap, ""), 200);
+  assert(!deserializeJson(state, server.body) && state["wifi_direct"] == true);
+  // A direct client that stops reading the setup page cannot keep the loop.
+  testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+  const auto before = nowMs;
+  testSocket::input[1] = wire("GET /wifi", ap, "");
+  testWeb::nextClient = 1;
+  founderWeb::loop();
+  assert(nowMs == before + 250);
+  testSocket::onSend = nullptr;
+  transfer(wire("GET /api/v1/wifi", ap, ""), 200);
+  assert(restMode_isEnabled() && testNvs::data == saved);
+  std::cout << "Wi-Fi HTTP ingress: station key, AP header, form, scan, direct mode and stalled page passed\n";
+}
+
+static bool setupRoute(const std::string& path) {
+  return path == "/wifi" || path == "/api/v1/wifi" ||
+         path == "/api/v1/wifi/direct" || path == "/api/v1/wifi/scan";
+}
+
 static std::vector<std::string> operationalPosts(const WebServer& server) {
-  // The fixture stubs Wi-Fi setup registration, leaving only Founder operations.
   std::vector<std::string> posts;
   for (const auto& entry : server.routes) {
-    if (entry.first.second == HTTP_POST) posts.push_back(entry.first.first);
+    if (entry.first.second == HTTP_POST && !setupRoute(entry.first.first)) posts.push_back(entry.first.first);
   }
   assert(posts.size() >= 8);
   return posts;
@@ -1559,15 +1653,15 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   const auto writes = testNvs::writeAttempts;
   const auto driverWrites = outputDriverWrites;
   unsigned reads = 0, posts = 0;
-  webSetupNetwork = true;
+  setupPortalActive = true;
+  server.localAddress = 2;
   server.requestHeaders["Content-Type"] = "application/json";
   server.requestHeaders["Host"] = "grova.local";
   server.requestHeaders["Origin"] = "http://grova.local";
   server.requestHeaders["X-GROVA-Local-Request"] = "1";
-  // Wi-Fi setup handlers are stubbed. Only the landing page is shared.
   for (const auto& entry : server.routes) {
     const auto& [path, method] = entry.first;
-    if (path == "/" && method == HTTP_GET) continue;
+    if (setupRoute(path) || (path == "/" && method == HTTP_GET)) continue;
     if (method == HTTP_POST) ++posts;
     if (method == HTTP_GET) ++reads;
     server.setRequestBody(method == HTTP_POST ? R"({"cmd":"set_rest_mode","enabled":false})" : "");
@@ -1584,7 +1678,8 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   std::cout << "Setup isolation: " << reads << " GET and " << posts << " POST handlers denied before dispatch\n";
   server.requestHeaders.clear();
   server.setRequestBody("");
-  webSetupNetwork = false;
+  setupPortalActive = false;
+  server.localAddress = 1;
   const auto afterSetup = statusJson();
   for (const char* key : {"status_http_timing", "history_http_timing", "snapshot_http_timing",
                          "preview_http_timing"}) {
@@ -1765,7 +1860,6 @@ int main(int argc, char** argv) {
     assert(argc == 4);
     founderWeb::begin();
     auto& server = *testWeb::started;
-    webSetupNetwork = false;
     std::string page;
     const auto fetch = [&](const char* offer) {
       testSocket::sent.clear();
@@ -1884,9 +1978,10 @@ int main(int argc, char** argv) {
     assert(timing["max_step_us"] == 37 && timing["max_elapsed_ms"] == 5000);
     const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
     assert(mqtt.length() && !strstr(mqtt.c_str(), "dashboard_http_timing"));
-    webSetupNetwork = true;
+    setupPortalActive = true;
+    server.localAddress = 2;
     server.request("/", HTTP_GET);
-    assert(!server.usedSendP && !server.responseHeaders.count("Content-Encoding"));
+    assert(server.code == 200 && server.usedSendP && !server.responseHeaders.count("Content-Encoding"));
     return 0;
   }
   if (!strcmp(mode, "--weekly-temperature-reference")) {
@@ -4051,6 +4146,10 @@ int main(int argc, char** argv) {
     std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--http-wifi")) {
+    checkWifiHttpInput();
+    return 0;
+  }
   if (!strcmp(mode, "--http-service-test")) {
     assert(founderApp::setRest(true));
     assert(founderOutputTest::available());
@@ -5095,7 +5194,8 @@ int main(int argc, char** argv) {
       if (server.code != 200) std::cerr << server.code << ' ' << server.body.c_str() << '\n';
       assert(server.code == 200);
     }
-    webSetupNetwork = true;
+    setupPortalActive = true;
+    server.localAddress = 2;
     server.request("/api/v1/profiles/catalog", HTTP_GET);
     assert(server.code == 403);
     assert(restMode_isEnabled() && testNvs::data == stored);
@@ -5438,8 +5538,13 @@ int main(int argc, char** argv) {
     expect(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":50})", "SETTINGS_STORAGE");
     testNvs::failKey = "";
     setup = true;
-    expect(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":50})", "CONTROL_INTERLOCK");
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 403 && server.indexedArgumentReads == 0 &&
+           !deserializeJson(reply, server.body) && reply["error"] == "SETUP_INTERFACE");
     setup = false;
+    testing = true;
+    expect(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":50})", "CONTROL_INTERLOCK");
+    testing = false;
     expect(R"({"cmd":"set_manual_time","epoch_s":1704067200})", "CLOCK_UNAVAILABLE");
     server.request("/api/v1/unknown", HTTP_GET);
     assert(server.code == 404 && !deserializeJson(reply, server.body) && reply["error"] == "API_NOT_FOUND");
@@ -5493,12 +5598,14 @@ int main(int argc, char** argv) {
     assert(usageStatus["fan1"]["commanded_usage_since_boot"]["on_ms"].as<uint64_t>() == UINT64_C(4294968295));
     assert(usageStatus["fan1"]["commanded_usage_since_boot"]["starts"] == 3);
     assert(usageStatus["fan2"]["commanded_usage_since_boot"]["starts"] == 0);
-    directWifi = true;
+    directWifi = setupPortalActive = true;
     stationConnected = false;
     assert(restMode_setEnabled(true, true));
     founderWeb::begin();
     assert(testWeb::started);
     auto& server = *testWeb::started;
+    server.localAddress = 2;
+    server.requestHeaders["Host"] = wifiOTA_setupIP();
     server.request("/api/v1/status", HTTP_GET);
     JsonDocument status;
     assert(server.code == 200 && !deserializeJson(status, server.body));
@@ -5540,7 +5647,7 @@ int main(int argc, char** argv) {
     minuteOfDay = 540;
     founderApp::loop();
     assert(founderOutputs::applied(0) == 0);
-    webSetupNetwork = true;
+    server.localAddress = 1;
     server.request("/api/v1/status", HTTP_GET);
     assert(server.code == 403);
     server.request("/api/v1/control", HTTP_POST);
