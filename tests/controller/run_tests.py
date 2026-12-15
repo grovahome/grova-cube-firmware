@@ -164,7 +164,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
-    for mode in ('--pump-startup-wrap', '--http-stop-order', '--dashboard-cutoff', '--control-send-budget', '--http-rejection-budget', '--status-send-budget'):
+    for mode in ('--pump-startup-wrap', '--http-service-test', '--http-stop-order', '--dashboard-cutoff', '--control-send-budget', '--http-rejection-budget', '--status-send-budget'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)

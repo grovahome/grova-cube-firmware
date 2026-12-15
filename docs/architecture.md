@@ -137,6 +137,39 @@ total**. Each entry in `max_stage_us` is the independent peak for that stage
 across all passes. These peaks can occur on different passes. A status response
 can only include timings already recorded when the response was built.
 
+### Founder overload behavior
+
+* A Wire transaction uses a 40 ms timeout. The mux scope takes the
+  bus lock for at most 100 ms of waiting. A transfer may involve
+  several transactions. A failed isolation write blocks downstream
+  access until the mux can be isolated again.
+* Two HTTP input slots share one nonblocking read of up to 1 KiB per
+  pass. A partial or idle connection expires after five seconds when its
+  slot is serviced. If both are occupied, the TCP backlog can delay or
+  refuse a new client, including a stop request. A stop takes effect at
+  dispatch. The [HTTP ordering rule](api.md#current-founder-esp32-s3-api)
+  cancels earlier partially read activations across that transition.
+* An ordinary HTTP reply shares 250 ms of socket retries across header
+  and body. A short write closes the connection. Two dashboard transfers
+  use separate slots and take turns. A third gets 503. An interrupted
+  acknowledgement can follow an applied command. Check state before
+  retrying, especially for pumps.
+* Broker lookup and connection work run outside the control loop.
+  Connected MQTT input reads at most 512 bytes per pass. Incomplete
+  packets expire after one second. Ordinary session writes share 100 ms
+  of retries per pass. An incomplete write drops the session.
+* On .431 the main loop services a supervised port test between HTTP
+  and MQTT send attempts and again on leaving the retry loop. The broker
+  handshake worker has no such driver access. Analog and fan tests still
+  rely on cooperative checks. A single driver call or scheduling stall
+  can postpone them. These retry budgets do not bound the whole loop or
+  provide a physical emergency stop.
+* Armed timed digital pulses use their own interrupt. Inspect
+  `timed_digital_cutoff`, the per-stage peaks and HTTP outcome counts
+  separately. The [host regressions](software-validation.md#founder-431-overload-tests)
+  cover simulated waits. Check jitter, actual switch-off and recovery
+  under load on the bench.
+
 ## Firmware release trust boundaries
 
 The offline Founder OTA selector accepts a trusted JSON manifest with

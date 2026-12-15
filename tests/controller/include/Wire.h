@@ -46,7 +46,9 @@ struct FakeWire {
   std::vector<uint8_t> tx, rx;
   unsigned cursor = 0;
   void begin(int, int, int) {}
-  void setTimeOut(int) {}
+  int timeoutMs = 0;
+  void (*onTimeout)(int) = nullptr;
+  void setTimeOut(int ms) { timeoutMs = ms; }
   void beginTransmission(uint8_t a) {
     address = a;
     tx.clear();
@@ -57,11 +59,15 @@ struct FakeWire {
   int endTransmission(bool = true) {
     if (address != 0x70 && (mask & timedOutMask)) {
       ++downstreamTimeouts;
+      if (onTimeout) onTimeout(timeoutMs);
       return 5;
     }
     if (!mask && tx.empty() && address != 0x70) {
       ++rootProbes;
-      if (address == rootTimeoutAddress) return 5;
+      if (address == rootTimeoutAddress) {
+        if (onTimeout) onTimeout(timeoutMs);
+        return 5;
+      }
     }
     if(address==0x3C){
       if(!oled || (failOledData&&!tx.empty()&&tx[0]==0x40))return 4;

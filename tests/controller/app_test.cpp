@@ -91,7 +91,17 @@ unsigned long millis() {
   nowMs += millisStep;
   return now;
 }
-void delay(unsigned long ms) { nowMs += ms; }
+static bool tickDuringDelay = false;
+void delay(unsigned long ms) {
+  if (!tickDuringDelay) {
+    nowMs += ms;
+    return;
+  }
+  while (ms--) {
+    ++nowMs;
+    testTimer::fire();
+  }
+}
 static int gpio[49] = {};
 static unsigned highWrites[49] = {};
 static unsigned outputDriverWrites = 0;
@@ -4039,6 +4049,60 @@ int main(int argc, char** argv) {
     const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
     assert(mqtt.length() && !strstr(mqtt.c_str(), "http_input"));
     std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--http-service-test")) {
+    assert(founderApp::setRest(true));
+    assert(founderOutputTest::available());
+    founderWeb::begin();
+    const auto post = [](const std::string& body) {
+      return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
+             std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+    const auto pause = post(R"({"cmd":"set_rest_mode","enabled":true})");
+    const auto release = post(R"({"cmd":"set_rest_mode","enabled":false})");
+    static unsigned current;
+    static uint32_t deadline;
+    tickDuringDelay = true;
+    testSocket::onThirdSend = [](size_t) {
+      if (current < 3) assert(gpio[founder::OUTPUTS[current].pin] == (nowMs < deadline ? HIGH : LOW));
+      assert(restMode_isEnabled() && founderOutputTest::running() == (nowMs < deadline));
+      if (current == 3 || current == 4)
+        assert(founderOutputs::applied(current) == (nowMs < deadline ? 40 : 0));
+      if (current >= 5) assert(fan_testing() == (nowMs < deadline));
+      errno = EAGAIN;
+      return -1;
+    };
+    for (current = 0; current < founderOutputTest::PortCount; ++current) {
+      assert(founderOutputTest::start(current, current < 3 ? 100 : 40));
+      const auto saved = testNvs::data;
+      deadline = nowMs + founderOutputTest::DurationMs;
+      nowMs = deadline - 100;
+      // A slow Pause occupies one receiver. A second peer asks to release
+      // operation and stops reading the denial across the test deadline.
+      testSocket::sent.clear();
+      testSocket::input[1] = pause.substr(0, pause.size() - 1);
+      testWeb::nextClient = 1;
+      founderWeb::loop();
+      assert(testSocket::input[1].empty() && testSocket::sent.empty());
+      testSocket::input[3] = release;
+      testWeb::nextClient = 3;
+      founderWeb::loop();
+      assert(testSocket::input[3].empty() && testWeb::started->code == 400);
+      assert(nowMs == deadline + 150 && testNvs::data == saved && restMode_isEnabled());
+      assert(!founderOutputTest::remainingMs());
+      // No display pass has occurred since the test began.
+      assert(!founderOutputTest::running() && !founderOutputs::testing() && !fan_testing());
+      if (current < 5) assert(founderOutputs::applied(current) == 0);
+      testSocket::input[1] = "}";
+      founderWeb::loop();
+      assert(testSocket::sent.find("HTTP/1.1 200") == 0 && restMode_isEnabled());
+    }
+    const auto local = statusJson();
+    assert(local["control_http_timing"]["send_failure_count"] == 7);
+    assert(local["timed_digital_cutoff"]["deadline_count"] == 3);
+    assert(local["timed_digital_cutoff"]["max_lag_us"] == 0);
+    std::cout << "Seven service tests under HTTP contention: release denied, digital expiry and cooperative stop passed\n";
     return 0;
   }
   if (!strcmp(mode, "--http-stop-order")) {

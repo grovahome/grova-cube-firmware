@@ -42,6 +42,46 @@ void ledcWrite(int ch, int v) {
 }
 void neopixelWrite(int, int, int, int) {}
 
+static void testBusCutoffs() {
+  assert(Wire.timeoutMs == 40);
+  // Consume the configured Wire timeout inside the failing transaction.
+  // Only the periodic interrupt runs while the loop is waiting.
+  const auto before = nowMs;
+  const auto count = founderDigital::cutoffTiming().deadlineCount;
+  Wire.onTimeout = [](int timeout) {
+    for (int tick = 1; tick <= timeout; ++tick) {
+      ++nowMs;
+      testTimer::fire();
+      assert(pins[founder::OUT12_1] == LOW);
+      assert(pins[founder::OUT5_1] == (tick < 20 ? HIGH : LOW));
+      assert(pins[founder::OUT12_2] == (tick < timeout ? HIGH : LOW));
+    }
+  };
+  for (const int port : {-1, 3}) {
+    assert(founderDigital::pulse(0, 1));
+    assert(founderDigital::pulse(1, 20));
+    assert(founderDigital::pulse(2, Wire.timeoutMs));
+    assert(pins[founder::OUT12_1] && pins[founder::OUT5_1] && pins[founder::OUT12_2]);
+    {
+      founderBus::Scope bus(port);
+      assert(bus);
+      Wire.rootTimeoutAddress = port < 0 ? 0x44 : -1;
+      Wire.timedOutMask = port < 0 ? 0 : 8;
+      assert(founderBus::probeAddress(0x44) == founderBus::ProbeResult::Failed);
+    }
+    assert(Wire.mask == 0 && founderBus::hasMux());
+    Wire.rootTimeoutAddress = -1;
+    Wire.timedOutMask = 0;
+    founderBus::Scope recovered;
+    assert(recovered && founderBus::probe(founder::RTC_ADDRESS));
+    const auto timing = founderDigital::cutoffTiming();
+    for (const auto& output : timing.outputs) assert(output.lastLagUs == 0);
+  }
+  Wire.onTimeout = nullptr;
+  assert(nowMs == before + 80 && founderDigital::cutoffTiming().deadlineCount == count + 6);
+  std::cout << "Root and mux Wire timeouts: six in-transaction digital cutoffs and bus recovery passed\n";
+}
+
 static void checkCalendarSnapshot() {
 #ifdef _WIN32
   assert(_putenv_s("TZ", "UTC0") == 0);
@@ -308,6 +348,7 @@ int main(int argc, char**) {
   testTimer::fire();
   assert(founderDigital::cutoffTiming().deadlineCount == 3);
   nowMs -= 7;
+  testBusCutoffs();
   assert(founderOutputs::startTest(3, 50, 10000));
   founderOutputs::interlock(true, false);
   assert(pwm[2] == 2048 && pwm[3] == 0);

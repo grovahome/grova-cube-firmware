@@ -1,5 +1,36 @@
 # Software validation
 
+## Founder 431 overload tests
+
+The Wire fixture held a root probe and a channel 3 probe inside the
+driver for its configured 40 ms timeout. In each transaction the
+production digital timer callback stopped three simulated pulses at
+1, 20 and 40 ms. Both probes reported failure, the mux returned to zero
+and the next direct RTC probe succeeded. The simulated callback ran
+once per millisecond. This does not measure hardware interrupt latency.
+
+A slow Pause occupied one HTTP receiver. Another client requested
+release 100 ms before the end of each of the seven supervised port
+tests, then stalled while reading the rejection. Each reply timed out
+after 250 ms. With .430 the two analog and two fan tests were still
+active 150 ms after expiry until the next cooperative check. With .431
+all seven stopped on the simulated deadline during the reply. No
+release changed storage. Digital expiry used the timer. The test
+links the analog driver and substitutes the fan interface. The separate
+fan fixture exercises both production fan channels and stall handling.
+
+The MQTT fixture records main-loop service calls at every retry from
+75 to 100 ms across clock rollover. Writes outside the service pass
+made no driver calls. The existing delayed DNS, broker connection and
+snapshot scenarios cover three further timer cutoffs. See the
+[overload behavior](architecture.md#founder-overload-behavior) for
+the distinction between interrupt and cooperative operation.
+
+The full .431 controller suite and the S3 build passed. Static RAM was
+134,140 bytes. The application contained 1,873,376 bytes, SHA-256
+`964cb9aee39427698383a02a770a77ebaa055a27d811cbbf124c994d60d8444b`.
+Measure cutoff, jitter and bus recovery on physical hardware separately.
+
 ## Overlapping HTTP commands on Founder 430
 
 Before the fix, withholding the final byte of an HTTP release,

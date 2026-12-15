@@ -7,17 +7,21 @@
 #include <freertos/task.h>
 #include <lwip/sockets.h>
 #include <lwip/tcpip.h>
+#include <algorithm>
 #include <cassert>
 #include <cerrno>
 #include <iostream>
 
 #include "controller/app.h"
+#include "controller/output_test.h"
 #include "controller/network.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/mqtt_tls.h"
 #include "controller/virtual_sensors.h"
 
 static uint32_t uptime = 0;
+static std::vector<uint32_t> serviceChecks;
+void founderOutputTest::loop() { serviceChecks.push_back(uptime); }
 static unsigned long fixtureEpoch = 1796731200;
 unsigned long getEpochSeconds() { return fixtureEpoch; }
 namespace founderNetwork {
@@ -792,8 +796,14 @@ static void testWriteBudget(JsonDocument& config) {
     assert(testMqtt::transport->write(uint8_t(1)) == 1);
     assert(testMqtt::transport->write(two, sizeof(two)) == 0);
   };
+  // Out-of-pass writes (including handshake work) must not call a
+  // main-loop driver. Then exercise every retry across clock rollover.
+  assert(serviceChecks.empty());
   const uint32_t passStarted = uptime;
   founderNetwork::loop();
+  for (unsigned tick = 75; tick <= 100; ++tick) {
+    assert(std::find(serviceChecks.begin(), serviceChecks.end(), uint32_t(passStarted + tick)) != serviceChecks.end());
+  }
   assert(uptime - passStarted == 100 && !founderNetwork::connected());
   assert(networkStatus()["transport_write_failures"] == 3);
   testMqtt::onService = nullptr;

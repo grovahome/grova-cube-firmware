@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002. Founder .431 checks the supervised output test during
+  HTTP and MQTT send retries on the main loop. Added I²C timeout and
+  concurrent release regressions for the seven test ports.
+
 - CORE-005 and PERF-002. Founder .430 rejects an unfinished HTTP
   activation after a global stop or release. Refresh status and review
   the command when the controller reports `CONTROL_CHANGED`.

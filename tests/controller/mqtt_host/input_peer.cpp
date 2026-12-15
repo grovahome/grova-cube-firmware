@@ -7,6 +7,7 @@
 #include <lwip/dns.h>
 #include "controller/network.h"
 #include "controller/app.h"
+#include "controller/output_test.h"
 #include "controller/virtual_sensors.h"
 #include "controller/mqtt_inputs.h"
 
@@ -24,6 +25,7 @@ void delay(unsigned long ms) { usleep(ms * 1000); }
 bool wifiOTA_isConnected() { return online; }
 bool wifiOTA_requiresSetup() { return false; }
 bool wifiOTA_isTesting() { return false; }
+void founderOutputTest::loop() {}
 namespace founderApp {
 const char* deviceId() { return getenv("FIXTURE_ID"); }
 String status(StatusView, StatusBudget*) {

@@ -21,6 +21,7 @@
 #include <new>
 
 #include "controller/app.h"
+#include "controller/output_test.h"
 #include "controller/json_response.h"
 #include "controller/storage_checksum.h"
 #include "controller/storage_readback.h"
@@ -177,6 +178,9 @@ class BrokerTransport : public WiFiClient {
     const uint32_t budget = inWritePass ? serviceWriteBudgetMs : WriteBudgetMs;
     size_t written = 0;
     while (written < length && uint32_t(millis()) - started < budget) {
+      // Only the main loop owns supervised output tests. The handshake
+      // worker writes outside WritePass and must never touch the drivers.
+      if (inWritePass) founderOutputTest::loop();
       const auto sent = sendSome(bytes + written, length - written);
       if (sent > 0) {
         written += size_t(sent);
@@ -186,7 +190,10 @@ class BrokerTransport : public WiFiClient {
         break;
       }
     }
-    if (inWritePass) serviceWriteBudgetMs -= std::min(budget, uint32_t(millis()) - started);
+    if (inWritePass) {
+      founderOutputTest::loop();
+      serviceWriteBudgetMs -= std::min(budget, uint32_t(millis()) - started);
+    }
     if (written != length) {
       countShortWrite();
       stop();

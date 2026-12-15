@@ -10,6 +10,7 @@
 #include <cerrno>
 
 #include "controller/app.h"
+#include "controller/output_test.h"
 #include "controller/automation.h"
 #include "controller/dashboard_layout.h"
 #include "controller/equipment.h"
@@ -199,6 +200,8 @@ class FounderWebServer final : public WebServer {
     // write independently, and ignores a short write when sending the body.
     while (socket >= 0 && written < length &&
            uint32_t(millis()) - boundedSendStarted < SendBudgetMs) {
+      // This loop can span the end of a supervised OLED port test.
+      founderOutputTest::loop();
       const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
       if (sent > 0) {
         written += size_t(sent);
@@ -209,6 +212,7 @@ class FounderWebServer final : public WebServer {
         break;
       }
     }
+    founderOutputTest::loop();
     if (written != length) {
       failure = {reason, uint32_t(length), uint32_t(written), headerSent ? "body" : "header"};
       _currentClient.stop();
