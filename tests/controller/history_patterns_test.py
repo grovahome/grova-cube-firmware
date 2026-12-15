@@ -119,6 +119,35 @@ class JournalComparisonTest(unittest.TestCase):
             self.assertEqual([p["journal_comparison"]["status"] for p in report["pulses"]],
                              ["ambiguous_capture_time"] * 2)
 
+    def test_repeated_clock_without_second_hypothesis(self):
+        cube = "grova-core-001122334455"
+        for mode in ("watering", "opening"):
+            commands = [0, 0, 100, 0, 0, 0] if mode == "watering" else [0] * 6
+            history = capture(commands + [0] * 6, [40, 40, 45, 50, 50, 40] * 2)
+            history["capture"] = {"cube_id": cube, "boot_session_id": "ab" * 8}
+            history["series"].extend([
+                dict(kind="sensor", source="light", signal="light.lux", unit="lx", values=[80, 80] + [120] * 10),
+                dict(kind="sensor", source="air", signal="climate.co2_ppm", unit="ppm", values=[800, 800] + [700] * 10),
+            ])
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "cycle.sqlite"
+                initialize(path, "private", 100, cube)
+                observe(path, 147, mode, "private note")
+                for second_start, expected in [(101, "ambiguous_capture_time"), (149, "one_observation")]:
+                    for i, sample in enumerate(history["samples"]):
+                        sample["epoch_s"] = (100 if i < 6 else second_start) + 30 * (i % 6)
+                    if mode == "watering":
+                        report = {"pulses": pulses(history)}
+                        event, = report["pulses"]
+                    else:
+                        report = opening_patterns(history, "light", "air", 100, 50)
+                        event, = report["brightenings"]
+                    compare_observations(path, history, report, mode)
+                    self.assertEqual(event["assessment"], "possible_" + mode)
+                    self.assertEqual(event["journal_comparison"]["status"], expected)
+                    self.assertEqual("observed_epoch_s" in event["journal_comparison"], expected == "one_observation")
+                    self.assertNotIn("private note", str(report))
+
     def test_same_controller_observations_in_transition_window(self):
         history = capture([0, 0, 100, 0, 0], [40, 40, 45, 50, 50])
         cube = "grova-core-001122334455"

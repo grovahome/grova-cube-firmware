@@ -4,7 +4,7 @@
 
 ### Status summary on 15 December 2026
 
-**82 of 117 items (70.1%) have reached software testing or hardware validation in the feature matrix.**
+**83 of 117 items (70.9%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **114 of 117 items (97.4%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,13 +12,13 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 6 | 5.1% |
-| Software tested | 76 | 65.0% |
-| Partially implemented | 32 | 27.4% |
+| Software tested | 77 | 65.8% |
+| Partially implemented | 31 | 26.5% |
 | Not started | 3 | 2.6% |
 
 **25 of 117 items (21.4%) have reached their final listed validation milestone.**
 These are the six hardware-validated items and nineteen software-tested items with
-no separate bench check. The other 57 software-tested items carry the **H**
+no separate bench check. The other 58 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, one is hardware validated, 16 are software tested and
@@ -1496,7 +1496,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | INS-003 | P2 | Software tested | The [climate score](history-backup.md#climate-score) normalizes configurable weights over up to three exact climate series. It explains coverage and contributions and withholds the total when evidence is insufficient. | INS-002, PROF-001 | configurable normalized weighted indicators | Explain each contribution; suppress score when coverage is inadequate | Host weights, missing signals, boundary and normalization; browser configuration and display | — |
 | INS-004 | P2 | Software tested · H | The history summary checks isolated sensor spikes with a configurable minimum deviation and five contiguous captures. It reports the latest suspect value and its interpolated baseline. Findings are read-only window observations. | INS-001, HIST-006 | compare a candidate with its neighboring baseline and nearby variation | Isolated deviations traceable to valid captures, with drift and steps distinguished in the fixture | [Host and browser evidence](software-validation.md#isolated-history-spike-check) covers spikes, drift, steps, gaps and stale data | Real fault and normal variation comparisons |
 | INS-005 | P2 | Software tested · H | Founder .313 and the offline tool compare sensor medians around a selected output change and withhold the difference for missing evidence or overlapping commands. The history dashboard uses the selected live range. [Validation](software-validation.md#offline-comparison-around-an-observed-actuator-change) Physical correlation remains open. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | Report a sampled difference with adequate evidence and indicate overlapping changes | Controlled time series, overlap and gaps tested offline | Controlled environmental bench runs |
-| INS-006 | P2 | Partially implemented · H | The history summary detects sustained changes around a user-selected illuminance threshold and returns timing, direction and neighboring measurements. Offline opening and watering hypotheses include supporting readings and suppress matches with incomplete or competing output evidence. Software fixtures passed. Independently observed physical examples remain open. [Validation](software-validation.md#founder-sustained-illuminance-changes) | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
+| INS-006 | P2 | Software tested · H | The history summary detects sustained changes around a user-selected illuminance threshold and returns timing, direction and neighboring measurements. Offline opening and watering hypotheses include supporting readings and suppress matches with incomplete or competing output evidence. [Journal comparisons](software-validation.md#repeated-clock-times-in-history-patterns) distinguish hypotheses from observations even after a clock rollback. Independently observed physical examples remain open. [Validation](software-validation.md#founder-sustained-illuminance-changes) | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
 | INS-007 | P2 | Hardware validated | The five-minute air temperature view shows a five-minute linear estimate only when recent captures support a stable, bounded extrapolation. Gaps, stale data, excessive residuals or fast drift suppress it. | INS-001, INS-004 | reuse the recent history fit and bound residual and extrapolation | Forecast suppressed without stable evidence and labelled as estimate | [Host and browser checks](software-validation.md#short-horizon-air-temperature-estimate) cover steady and changing series, spikes, steps, gaps and stale data | [Measured five-minute comparisons on Board 1](software-validation.md#prospective-board-1-temperature-estimates-on-8-december-2026) |
 | INS-008 | P2 | Software tested · H | Digital estimates use command counters and fixed ratings. The [variable-load workflow](history-backup.md#calibrate-a-curve-from-meter-observations) calibrates from matched meter windows, integrates covered commands and reports measured and estimated amounts separately. Eleven host tests passed. Qualification with a physical power or flow meter remains open. | VS-006, HIST-003 | optional device ratings, curves and rates; integrate duration with explicit units | Measured and estimated energy/water separate; no PWM-to-power shortcut | unit conversions, missing curves, pulse integration | Compare to power/flow measurements |
 | INS-009 | P2 | Software tested · H | The live sensor reference-check hint expires with its evidence. The [offline meter review](history-backup.md#review-an-estimate-against-a-meter) checks coverage and tolerance and binds acknowledgement to the selected interval, readings and curve. Browser and CLI tests passed. Installation review remains open. | INS-004, INS-005, INS-008 | rule-based evidence summaries and user acknowledgement | Traceable suggestions never write configuration implicitly | recommendation evidence, conflicting signals and timeout | Review with supported sample installations |

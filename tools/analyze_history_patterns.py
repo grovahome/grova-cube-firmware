@@ -174,9 +174,32 @@ def opening_patterns(history, light_source, co2_source, threshold, minimum_drop,
     return report
 
 
+def clock_spans(history):
+    """Split the captured clock at missing times or steps against monotonic uptime."""
+    first = previous = None
+    for sample in history["samples"]:
+        epoch = sample.get("epoch_s")
+        tick = sample["uptime_ms"]
+        valid = type(epoch) is int and 0 < epoch <= UINT32_MAX
+        if first is not None:
+            elapsed = (tick - previous_tick) & UINT32_MAX
+            if not valid or epoch < previous or abs((epoch - previous) * 1000 - elapsed) >= 1000:
+                yield first, previous
+                first = None
+        if valid:
+            if first is None:
+                first = epoch
+            previous, previous_tick = epoch, tick
+    if first is not None:
+        yield first, previous
+
+
 def compare_observations(path, history, report, mode):
     """Annotate hypotheses with same-controller observations in the onset window."""
     events = report["pulses" if mode == "watering" else "brightenings"]
+    # A rollback can repeat an observation time even if the second span
+    # has no candidate (for example, the light was already on).
+    spans = list(clock_spans(history))
     windows = [event["transition_time"] for event in events
                if event["assessment"] == "possible_" + mode and event.get("transition_time")]
     with closing(connect_journal(path)) as db:
@@ -200,7 +223,8 @@ def compare_observations(path, history, report, mode):
             comparison = {"after_epoch_s": first, "through_epoch_s": last}
             if len(rows) == 1:
                 epoch = rows[0][0]
-                if sum(w["first_epoch_s"] < epoch <= w["last_epoch_s"] for w in windows) == 1:
+                if (sum(lo <= epoch <= hi for lo, hi in spans) == 1 and
+                        sum(w["first_epoch_s"] < epoch <= w["last_epoch_s"] for w in windows) == 1):
                     comparison.update(status="one_observation", observed_epoch_s=epoch)
                 else:
                     comparison["status"] = "ambiguous_capture_time"

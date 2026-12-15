@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-006. Offline opening and watering hypotheses no longer assign a
+  journal timestamp that the capture clock passed more than once.
+
 - SEC-002. Founder .426 checks browser request origins on Wi-Fi setup,
   scan and direct commissioning alongside the operational JSON routes.
 - PERF-003. The auditor distinguishes a matched sensor-floor abort from

@@ -1,5 +1,20 @@
 # Software validation
 
+## Repeated clock times in history patterns
+
+On 15 December 2026 the offline journal comparison incorrectly attributed
+a single observation to a possible opening or watering when the clock
+repeated the observation time without a second matching pattern.
+The analyzer now splits the time series at missing clock readings or
+discontinuities relative to monotonic uptime. A single observation needs
+one matching clock span and one candidate window to expose its timestamp.
+The pattern remains a hypothesis in every case.
+
+All 13 history pattern tests passed. Both detectors retained the
+unambiguous match outside the overlap and withheld the ambiguous time
+inside it. The new cases cross the uptime wrap and keep journal text
+private. Real opening, light and watering observations are still needed.
+
 ## MQTT stalls and timed output cutoffs
 
 On 15 December 2026 both host suites passed on Founder .426. The
@@ -3217,8 +3232,9 @@ looks after the last dark sample through the first bright sample. For watering,
 it looks after the previous off sample through the first subsequent off sample.
 The report counts matching entries of the same kind as zero, one or multiple.
 It includes the observed time when a single entry belongs to one transition
-window. If a clock rollback places the same observation in two candidate
-windows, both comparisons report `ambiguous_capture_time`. It also flags
+window. If a clock rollback repeats an observation time across two capture
+spans, the comparison reports `ambiguous_capture_time` even when only one
+span contains a candidate. It also flags
 missing clock evidence and windows outside the cycle.
 
 ### Reconnect and availability
