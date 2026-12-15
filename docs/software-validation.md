@@ -1,5 +1,19 @@
 # Software validation
 
+## MQTT settings after missed lookups on Founder 419
+
+The host previously reported healthy settings when a one-shot lookup
+missed the MQTT broker or four saved inputs. Conflicting probes now
+report unhealthy MQTT settings. The input case also clears inputs_ok,
+so an empty runtime bank cannot stand in for a verified saved list.
+The four original bindings and both broker formats recovered on clean
+reload. The focused network fixture and full controller suite passed
+using mocked transport. No broker or board connection was made.
+
+Local S3 image and verified package (1,865,024 application bytes,
+SHA-256 `f06eed95be985366ab7ccf925afce72922f47b8768f4e1887bd8bd15d18ddacd`).
+Hardware interruption and output timing remain untested.
+
 ## Stored clock and network selections on Founder 418
 
 A missed RTC lookup previously enabled the calendar despite a saved

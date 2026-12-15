@@ -268,6 +268,13 @@ static void testExternalInputs(JsonDocument& config) {
   assert(founderNetwork::configureInputs(full.as<JsonVariantConst>()));
   auto& storedBindings = testNvs::data.at("founder-mqtt/inputs");
   const auto intact = storedBindings;
+  testNvs::missKeyOnce = "founder-mqtt/inputs";
+  founderNetwork::begin();
+  assert(networkStatus()["inputs_ok"] == false && networkStatus()["settings_ok"] == false);
+  assert(founderMqttInputs::bank().count == 0 && storedBindings == intact);
+  founderNetwork::begin();
+  assert(networkStatus()["inputs_ok"] == true && founderMqttInputs::bank().count == 4);
+  assert(networkStatus()["inputs"][1]["id"] == "south" && storedBindings == intact);
   std::string document(storedBindings.begin(), storedBindings.end());
   JsonDocument envelope;
   assert(!deserializeJson(envelope, document) && envelope["v"] == 2);
@@ -521,6 +528,12 @@ static void testBrokerRecords(JsonDocument& config) {
     assert(founderNetwork::configure(config.as<JsonObjectConst>()));
     const auto checked = testNvs::data.at(key);
     assert(checked.front() == (secure ? 4 : 3));
+    testNvs::missKeyOnce = key;
+    founderNetwork::begin();
+    assert(networkStatus()["settings_ok"] == false && networkStatus()["configured"] == false);
+    assert(testNvs::data.at(key) == checked);
+    founderNetwork::begin();
+    assert(networkStatus()["settings_ok"] == true && networkStatus()["configured"] == true);
     for (size_t offset = 0; offset < checked.size(); ++offset) {
       auto bad = checked;
       bad[offset] ^= 1;

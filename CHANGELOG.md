@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .419 reports conflicting MQTT storage lookups as
+  unavailable instead of confirming an empty input list or broker.
+
 - CFG-001. Founder .418 prevents a missed RTC policy or timezone lookup
   from silently restoring default clock settings. An uncertain network
   lookup also blocks fallback to a compiled SSID and marks an uncertain

@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .419.** [MQTT settings after missed lookups](software-validation.md#mqtt-settings-after-missed-lookups-on-founder-419) prevents false confirmation of empty input bindings. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **CFG-001, Founder .418.** [Stored clock and network selections](software-validation.md#stored-clock-and-network-selections-on-founder-418) blocks stale fallback after a failed settings lookup. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CFG-001, Founder .417.** [Factory initialization after inconsistent lookups](software-validation.md#factory-initialization-after-inconsistent-lookups-on-founder-417) preserves saved fan policies and Wi-Fi setup keys. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

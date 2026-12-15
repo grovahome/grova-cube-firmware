@@ -688,8 +688,10 @@ static bool loadBrokerConfig() {
 void begin() {
   ready = prefs.begin("founder-mqtt", false);
   founderMqttInputs::Bank inputs;
-  inputsOk = ready;
-  if (ready && prefs.isKey("inputs")) {
+  using founderStorage::KeyState;
+  const auto bindings = ready ? founderStorage::probeKey(prefs, "inputs") : KeyState::Inconsistent;
+  inputsOk = bindings != KeyState::Inconsistent;
+  if (bindings == KeyState::Present) {
     char stored[512];
     size_t size = prefs.getBytesLength("inputs");
     JsonDocument document;
@@ -700,7 +702,8 @@ void begin() {
   founderMqttInputs::bank() = inputsOk ? inputs : founderMqttInputs::Bank{};
   config = Config{};
   tlsRecord.reset();
-  configurationOk = ready && (!prefs.isKey("config") || loadBrokerConfig());
+  const auto broker = ready ? founderStorage::probeKey(prefs, "config") : KeyState::Inconsistent;
+  configurationOk = broker == KeyState::Missing || (broker == KeyState::Present && loadBrokerConfig());
   base = TopicPrefix;
   base += founderApp::deviceId();
   snprintf(inputPrefix, sizeof(inputPrefix), "%s%s/input/", TopicPrefix, founderApp::deviceId());

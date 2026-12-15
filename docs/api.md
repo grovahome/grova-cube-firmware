@@ -1428,6 +1428,10 @@ the failed checks when available and opens the System diagnostics.
 The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
 `mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
+From Founder .419 a conflicting broker or input key lookup makes that
+check false. A conflicting input lookup also sets `mqtt.inputs_ok` to
+false. A backup must check that flag before treating an empty binding
+list as the saved configuration. No stored bindings are deleted.
 MQTT settings can be unavailable while local control remains available.
 When the application settings are readable, `optional_settings_checks`
 reports `climate_inputs` and `targets` as booleans. Missing records use
