@@ -1,5 +1,34 @@
 # Software validation
 
+## Coordinated restart recovery on Founder .438
+
+On 15 December a host comparison used the same released light and pump
+schedule before and after a cold start with a temporary storage error.
+On .437, five of seven cases produced a simulated pump HIGH at the due
+minute on a **second**, healthy start. The five faults affected the Rest
+byte, the operation record, both together, fan settings and Wi-Fi storage.
+Equipment and clock faults already held Pause.
+
+The .438 controller suite launched two fresh processes for every nonempty
+subset of the six mandatory checks, giving 63 pairs. The harness failed
+the real Rest and operation reads or the equipment namespace open.
+Clock, fan and Wi-Fi readiness came from the subsystem test doubles.
+Each pair kept both simulated outputs low through the due slot. When
+both reads failed the first boot preserved the original records and
+stored a separate block. A refused clear denied release. After a verified
+Stop, a third initialization remained paused and allowed explicit release.
+Eleven further cases covered a missed lookup, failed read, truncation and
+individual byte faults in the block. The existing 60 paired blocked
+boot cases and 81 invalid intent cases also passed.
+
+The offline Founder S3 application passed embedded version and integrity
+checks at 1,876,816 bytes, SHA-256
+`1478b2bc7d38bbe62abbc9bd38d2aab96d8d060c9f1ab1073c6a89558c099d46`.
+No board was updated. Flash interruption and physical output observation
+during restart remain open. If the application namespace is unavailable
+and neither primary record can be closed, the firmware cannot guarantee
+persistence of the block.
+
 ## Daily budget history on Founder .437
 
 The controller fixture spent the daily allowance in two manual runs

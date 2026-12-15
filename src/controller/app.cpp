@@ -215,7 +215,7 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
   }
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
-static bool operationIntentValid = true;
+static bool operationIntentValid = true, recoveryBlocked = false;
 static bool pauseSaveFailed = false, bootRequiresPause = false;
 
 // One retained word avoids flash writes on every start. The tag also
@@ -255,11 +255,11 @@ static void noteControlPass() {
 }
 
 static bool pauseNeedsSave() {
-  return pauseSaveFailed || !operationIntentValid || !restMode_settingsReady();
+  return pauseSaveFailed || recoveryBlocked || !operationIntentValid || !restMode_settingsReady();
 }
 
 static bool applicationSettingsReady() {
-  return settingsReady && operationIntentValid;
+  return settingsReady && operationIntentValid && !recoveryBlocked;
 }
 
 static bool pausedForMaintenance() {
@@ -320,6 +320,33 @@ static bool releaseFingerprintPinned = false;
 static uint32_t savedFingerprint = 0;
 static bool releaseRevisionPinned = false;
 static uint32_t releaseRevision = 0;
+// If neither gate can be read, preserve both records for diagnosis. A
+// separate block survives their recovery until both Pause writes verify.
+static constexpr char RecoveryKey[] = "resume-block";
+static bool loadRecoveryBlock() {
+  using founderStorage::KeyState;
+  if (!settingsReady) return false;
+  const auto state = founderStorage::probeKey(prefs, RecoveryKey);
+  if (state == KeyState::Missing) return false;
+  uint32_t value[2];
+  return state != KeyState::Present || prefs.getBytesLength(RecoveryKey) != sizeof(value) ||
+         prefs.getBytes(RecoveryKey, value, sizeof(value)) != sizeof(value) ||
+         value[0] != 0 || value[1] != UINT32_MAX;
+}
+static bool storeRecoveryBlock(bool blocked) {
+  if (blocked == recoveryBlocked) return true;
+  const uint32_t flag = blocked ? 1U : 0U;
+  const uint32_t value[] = {flag, ~flag};
+  uint8_t saved[sizeof(value)];
+  const bool confirmed = settingsReady &&
+      founderStorage::writeWithBuffer(prefs, RecoveryKey, value, sizeof(value), saved) ==
+          founderStorage::StorageWrite::Confirmed;
+  // An unconfirmed write can still be visible on reboot. Force an explicit
+  // verified clear before accepting a release in this session.
+  recoveryBlocked = blocked || !confirmed;
+  return confirmed;
+}
+
 static bool saveOperationIntent(bool paused) {
   uint32_t fingerprint = 0;
   if (!paused && !founderEquipment::releaseFingerprint(fingerprint)) return false;
@@ -390,7 +417,7 @@ static void checkPendingRelease() {
   uint32_t fingerprint = 0;
   uint32_t registry = 0;
   // Provisioning or equipment faults can persist Pause after the boot snapshot.
-  if (!restMode_hasSavedRelease() || !founderEquipment::settingsReady() || !time_settingsReady() ||
+  if (!restMode_hasSavedRelease() || !allSettingsReady() ||
       (releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
       (releaseRevisionPinned && releaseRevision != founderEquipment::localRevision()) ||
       !founderVirtualSensors::releaseFingerprint(registry) ||
@@ -439,6 +466,7 @@ void settingsBegin() {
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(identity, sizeof(identity), "grova-core-%s", suffix);
   settingsReady = prefs.begin("founder-app", false);
+  recoveryBlocked = loadRecoveryBlock();
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
   releasedZone = founderClock::TimezoneCount;
@@ -460,6 +488,7 @@ void settingsBegin() {
         (legacy || stored.checksum == founderStorage::bytesChecksum(&stored.values, sizeof(stored.values)));
     if (climateInputsOk) climateInputs = stored.values;
   }
+  bool observedPause = false;
   const auto operationKey = settingsReady ? founderStorage::probeKey(prefs, "operation") : KeyState::Missing;
   if (operationKey != KeyState::Missing) {
     // A second lookup may recover a record for mandatory revocation only.
@@ -482,6 +511,9 @@ void settingsBegin() {
         (zonePinned && (record[6] >= founderClock::TimezoneCount || record[7] != ~record[6]))) {
       operationIntentValid = false;
     } else {
+      // Even after a conflicting presence lookup, a verified Pause can
+      // rule out a hidden Run. It never authorizes operation on this boot.
+      observedPause = record[0] == IntentPause;
       registryPinned = hasRegistry;
       releasedRegistry = record[8];
       if (zonePinned) releasedZone = record[6];
@@ -495,15 +527,32 @@ void settingsBegin() {
         operationIntentValid = false;
         if (bootRequiresPause) resumeFailed = pauseSaveFailed = true;
       }
-      intentActive = resumePlans = operationIntentValid && bootReleased && record[0] == runMarker;
-      if (resumeFailed && record[0] == runMarker) {
-        // Rest storage failed. Revoke the other half of the persisted release.
-        saveOperationIntent(true);
+      intentActive = resumePlans = applicationSettingsReady() && bootReleased && record[0] == runMarker;
+      if ((resumeFailed || (!restMode_settingsReady() && operationIntentValid)) && record[0] == runMarker) {
+        // Even a normal boot must revoke Run if the Pause byte is unreadable.
+        resumeFailed = true;
+        if (!saveOperationIntent(true)) {
+          pauseSaveFailed = true;
+          storeRecoveryBlock(true);
+        }
       }
     }
   } else if (settingsReady && restMode_hasSavedRelease()) {
     // A saved open gate without its operation record is not a factory blank.
     operationIntentValid = false;
+  }
+  if (!applicationSettingsReady() && !observedPause) {
+    if (restMode_hasSavedRelease()) {
+      // Leave an unreadable operation record untouched. Close its independent gate.
+      resumeFailed = true;
+      if (!restMode_setEnabled(true, true)) {
+        pauseSaveFailed = true;
+        storeRecoveryBlock(true);
+      }
+    } else if (!restMode_settingsReady()) {
+      resumeFailed = true;
+      if (!storeRecoveryBlock(true)) pauseSaveFailed = true;
+    }
   }
   targets = Targets{};
   const auto targetKey = settingsReady ? founderStorage::probeKey(prefs, "targets") : KeyState::Inconsistent;
@@ -546,6 +595,7 @@ bool setRest(bool enabled) {
     fan_forceOff();
     restSaved = restMode_setEnabled(true, true);
     intentSaved = saveOperationIntent(true);
+    if (restSaved && intentSaved) intentSaved = storeRecoveryBlock(false);
   } else if (restMode_isEnabled() && !intentActive && !restMode_setEnabled(true, true)) {
     // A Pause can survive with only one valid record. Close the Rest gate
     // before replacing a Pause intent with a new release.
@@ -1479,7 +1529,7 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     intentActive = resumePlans = false;
     const bool restSaved = restMode_setEnabled(true, true);
     const bool intentSaved = saveOperationIntent(true);
-    pauseSaveFailed = !restSaved || !intentSaved;
+    pauseSaveFailed = !restSaved || !intentSaved || !storeRecoveryBlock(false);
     if (pauseSaveFailed || !fanPolicy_reset(fan))
       return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
     fan_applyPolicyConfig(fan);

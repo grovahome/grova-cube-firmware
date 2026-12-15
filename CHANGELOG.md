@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .438 revokes a pending schedule release on a mandatory
+  storage fault during a normal boot. If both release records are unreadable,
+  a separate recovery block requires verified Pause before another release.
+
 - CORE-003 and CFG-001. Founder .437 remembers prior use of a daily
   pump budget even after removing a limit from the assignment. A lost
   budget requires review in Pause before a limit can be enabled again.

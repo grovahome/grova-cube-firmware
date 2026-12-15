@@ -2006,6 +2006,27 @@ download. A supported sensor that is disconnected is represented by its
 runtime input quality. Device backup restore rejects unsupported physical
 rule references before pausing or writing the configuration.
 
+### Schedule recovery after a storage fault
+
+From .438 a normal boot checks all six mandatory storage groups before
+automatic release. A clock awaiting synchronization or a station awaiting
+connection is distinct from a failed clock or network settings store.
+If a pending release encounters a storage fault, the controller attempts
+to persist Pause. An unreadable operation record leaves the separate Rest
+byte available to close. An unreadable Rest byte leaves a readable Run
+record available to revoke.
+
+When both records are unreadable, `founder-app/resume-block` can retain
+the lock across a later boot without overwriting either unreadable record.
+A short, unreadable or inconsistent block also prevents release.
+`pause_save_failed` and `settings_checks.application` indicate that
+verified Pause is required. Save Pause or use Stop, check the settings
+and release separately. Firmware through .437 cannot enforce this block.
+Confirm that both Pause records were saved before a downgrade.
+
+If all relevant storage writes fail, only the current boot is guaranteed
+to stay paused. Keep loads isolated through storage diagnosis and recovery.
+
 ### Schedule recovery after a fault reset
 
 A brownout, panic or watchdog reset starts the Founder controller paused and

@@ -252,6 +252,13 @@ with build_directory('grova-founder-tests-') as temp:
     equipment_restart('--plan-lost-save-ack', prefix + 'no-ack')
     equipment_restart('--plan-cut-load', prefix + 'no-ack', '2')
     equipment_restart('--plan-interrupted-save', prefix)
+    for mask in range(1, 64):
+        recovered = prefix + 'storage-' + str(mask)
+        equipment_restart('--storage-boot', prefix + 'initial', str(mask), recovered)
+        equipment_restart('--storage-recovered', recovered, str(mask))
+    for fault in ('probe', 'read', 'short', *map(str, range(8))):
+        equipment_restart('--storage-recovered', prefix + 'storage-3', '3', fault)
+    print('Founder storage recovery: 63 paired boots and 11 recovery block read faults passed', flush=True)
     for write in ('rest', 'operation', 'intact'):
         repaired = prefix + 'fan-repair-' + write
         equipment_restart('--plan-fan-repair', prefix + 'initial', '1', write, repaired)

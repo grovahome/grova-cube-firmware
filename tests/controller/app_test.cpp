@@ -159,8 +159,9 @@ int wifiOTA_signalStrengthDbm() {
 const char* wifiOTA_getIP() {
   return "127.0.0.1";
 }
+static bool wifiStorageOk = true;
 bool wifiOTA_storageReady() {
-  return true;
+  return wifiStorageOk;
 }
 // Use the production Wi-Fi routes and capture their calls at the radio boundary.
 static std::string trialSsid, trialPassword;
@@ -2179,6 +2180,9 @@ int main(int argc, char** argv) {
   const bool brownoutRead = brownoutProbe || !strcmp(mode, "--plan-brownout-read");
   const bool watchdogStorage = !strcmp(mode, "--plan-watchdog-storage");
   const bool pendingOtaRead = !strcmp(mode, "--plan-ota-rest-read");
+  const bool storageBoot = !strcmp(mode, "--storage-boot");
+  const bool storageRecovered = !strcmp(mode, "--storage-recovered");
+  const unsigned missingStores = storageBoot ? std::stoul(argv[3]) : 0;
   const bool blockedRest = brownoutRead || watchdogStorage || pendingOtaRead;
   const bool pendingSettings = !strcmp(mode, "--plan-paused-settings");
   const bool pendingInputs = !strcmp(mode, "--plan-mqtt-input-restore");
@@ -2216,7 +2220,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        historyLoad || eventJournal || presenceTest || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
+       sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || storageBoot || storageRecovered || blockedRest ||
        movedPump || budgetRepair || fanRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        baselineLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
@@ -2529,7 +2533,25 @@ int main(int argc, char** argv) {
       runningStateResult = ESP_OK;
     }
   }
+  if (storageRecovered && argc == 5) {
+    auto& value = testNvs::data.at("founder-app/resume-block");
+    assert(value.size() == 8);
+    const std::string fault = argv[4];
+    if (fault == "probe") testNvs::missKeyOnce = "founder-app/resume-block";
+    else if (fault == "read") testNvs::failReadKey = "founder-app/resume-block";
+    else if (fault == "short") value.pop_back();
+    else value.at(std::stoul(fault)) ^= 1;
+  }
+  if (storageBoot) {
+    assert(argc == 5 && missingStores && missingStores < 64);
+    if (missingStores & 1) testNvs::failReadKey = "vgrow-rest/enabled";
+    if (missingStores & 4) testNvs::failBegin = "founder-devices";
+    timeStorageOk = !(missingStores & 8);
+    policyHealthy[1] = !(missingStores & 16);
+    wifiStorageOk = !(missingStores & 32);
+  }
   founderApp::bootSafetyBegin(brownoutRead ? "BROWNOUT" : watchdogStorage ? "TASK_WATCHDOG" : "POWER_ON");
+  if (missingStores & 2) testNvs::failReadKey = "founder-app/operation";
   if (bothProbes || brownoutBoth) {
     assert(testNvs::missKeyOnce.empty());
     testNvs::missKeyOnce = "founder-app/operation";
@@ -2538,6 +2560,52 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (storageRecovered) {
+    const bool blocked = (std::stoul(argv[3]) & 3) == 3;
+    founderApp::finishBootAcceptance();
+    nowMs = 600000;
+    minuteOfDay = 481;
+    founderApp::loop();
+    const auto restored = statusJson();
+    assert(restMode_isEnabled() && restored["schedule_resume_pending"] == false);
+    assert(restored["schedule_run_enabled"] == false && restored["pause_save_failed"] == blocked);
+    for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+    testNvs::failReadKey.clear();
+    if (blocked) {
+      assert(!founderApp::setRest(false));
+      testNvs::failKey = "founder-app/resume-block";
+      assert(!run(R"({"cmd":"set_rest_mode","enabled":true})") && !founderApp::setRest(false));
+      testNvs::failKey.clear();
+      assert(run(R"({"cmd":"stop_all"})") && statusJson()["pause_save_failed"] == false);
+      founderApp::bootSafetyBegin("POWER_ON");
+      founderApp::settingsBegin();
+      founderOutputs::begin();
+      founderEquipment::begin();
+      founderApp::finishBootAcceptance();
+      founderApp::loop();
+      assert(restMode_isEnabled() && !highWrites[founder::OUTPUTS[1].pin]);
+    }
+    assert(founderApp::setRest(false));
+    return 0;
+  }
+  if (storageBoot) {
+    founderApp::finishBootAcceptance();
+    nowMs = 600000;
+    minuteOfDay = 481;
+    founderApp::loop();
+    assert(restMode_isEnabled() && !founderApp::setRest(false));
+    for (unsigned port : {0U, 1U}) assert(!highWrites[founder::OUTPUTS[port].pin]);
+    const auto status = statusJson();
+    const char* stores[] = {"pause", "application", "equipment", "clock", "fan", "wifi"};
+    for (unsigned i = 0; i < 6; ++i) {
+      if (missingStores & (1U << i)) assert(status["settings_checks"][stores[i]] == false);
+    }
+    if (missingStores & 1) assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{0});
+    if (missingStores & 2) assert(testNvs::data.at("founder-app/operation").size() == 40);
+    assert(bool(testNvs::data.count("founder-app/resume-block")) == ((missingStores & 3) == 3));
+    saveNvs(argv[4]);
+    return 0;
+  }
   if (presenceTest) {
     const std::string fault = argv[4];
     const auto pin = founder::OUTPUTS[1].pin;
@@ -5095,6 +5163,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (repairWriteFault || rtcRepairFault) testNvs::failWrites = true;
+  if (fanRepair && !strcmp(argv[4], "rest")) testNvs::failKey = "vgrow-rest/enabled";
   founderApp::finishBootAcceptance();
   if (repairWriteFault) {
     testNvs::failWrites = false;
@@ -9785,7 +9854,8 @@ int main(int argc, char** argv) {
       if (fanRepair) {
         assert(argc == 6);
         founderApp::loop();
-        assert(restMode_isEnabled() && statusJson()["schedule_resume_blocker"] == "STORAGE");
+        assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+        assert(statusJson()["schedule_resume_error"] == true);
         const std::string repair = std::string(R"({"cmd":"repair_fan_policy","fan":2,"boot_session_id":")") +
             founderApp::bootSession() + R"("})";
         const bool fault = strcmp(argv[4], "intact") != 0;
@@ -11977,7 +12047,8 @@ int main(int argc, char** argv) {
   founderApp::loop();
   const auto doubleFailure = statusJson();
   assert(restMode_isEnabled() && doubleFailure["schedule_resume_pending"] == false);
-  assert(doubleFailure["schedule_resume_error"] == true && doubleFailure["warning"] == "RESUME_FAILED");
+  assert(doubleFailure["schedule_resume_error"] == true && doubleFailure["warning"] == "PAUSE_SAVE_FAILED");
+  assert(doubleFailure["pause_save_failed"] == true);
   for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
   assert(testNvs::data == persistedBeforeFault);
   testNvs::failWrites = false;
