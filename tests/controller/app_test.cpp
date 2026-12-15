@@ -63,7 +63,11 @@ void* operator new(size_t bytes) {
 }
 void operator delete(void* value) noexcept { std::free(value); }
 void operator delete(void* value, size_t) noexcept { std::free(value); }
-void wifiWeb_register(WebServer&) {}
+void wifiWeb_register(WebServer& server) {
+  static const char* headers[] = {"Host", "Origin", "Content-Type", "Sec-Fetch-Site", "Accept-Encoding",
+                                  "X-GROVA-Local-Request"};
+  server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
+}
 static bool webSetupNetwork = false;
 bool wifiWeb_setupRequest(WebServer&) { return webSetupNetwork; }
 void wifiWeb_page(WebServer&) {}
@@ -3921,6 +3925,107 @@ int main(int argc, char** argv) {
     testTimer::fire();
     assert(gpio[founder::OUTPUTS[1].pin] == LOW && !run(pulse));
     std::cout << "Pump boot guard holds for ten minutes once and remains released after millis wrap\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--http-ingress") || !strcmp(mode, "--http-ingress-internal")) {
+    const unsigned initial = testExternalBlocks;
+    const bool internal = !strcmp(mode, "--http-ingress-internal");
+    if (internal) testExternalBlockLimit = initial;
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
+    assert(founderApp::setRest(false));
+    nowMs = 600000;
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const std::string header = "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\n";
+    const std::string get = "GET /api/v1/status HTTP/1.1\r\nHost: cube\r\n\r\n";
+    const std::string command = R"({"cmd":"set_rest_mode","enabled":true})";
+    const auto post = [&](const std::string& extra, const std::string& body) {
+      return header + extra + "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+    const auto step = [](int client = -1) {
+      assert(testWeb::nextClient == -1);
+      const auto before = nowMs;
+      const auto reads = testSocket::receives;
+      testWeb::nextClient = client;
+      founderWeb::loop();
+      assert(testSocket::receives - reads <= 1 && nowMs == before);
+    };
+    assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"ingress"})"));
+    const auto before = testNvs::data;
+    const auto full = post("", command);
+    testSocket::input[1] = full.substr(0, full.size() - 1);
+    step(1);
+    assert(!restMode_isEnabled() && testSocket::sent.empty());
+    testSocket::input[2] = get;
+    step(2);
+    assert(server.code == 200 && testSocket::secondSent.find("HTTP/1.1 200") == 0);
+    for (unsigned tick = 1; tick <= 120; ++tick) {
+      ++nowMs;
+      step();
+      testTimer::fire();
+      assert(gpio[founder::OUT5_1] == (tick < 100 ? HIGH : LOW));
+    }
+    testSocket::input[1] = "}";
+    nowMs = 605000;
+    step();
+    assert(!restMode_isEnabled() && testSocket::sent.empty() && testSocket::input[1] == "}");
+    assert(testNvs::data == before && highWrites[founder::OUT5_1] == 1);
+
+    // An idle peer and a peer sending one byte at a time share the same
+    // absolute lifetime, even across the millisecond counter rollover.
+    nowMs = UINT32_MAX - 1000;
+    testSocket::input[1] = "P";
+    step(1);
+    step(2);
+    for (unsigned i = 1; i < 5; ++i) {
+      nowMs = uint32_t(nowMs + 1000);
+      testSocket::input[1] = "O";
+      step();
+      step();
+    }
+    nowMs = uint32_t(nowMs + 1000);
+    testSocket::input[2] = get;
+    step();
+    step();
+    assert(testSocket::input[2] == get && testSocket::sent.empty());
+    testSocket::input[2].clear();
+
+    const auto single = [&](const std::string& wire, int code) {
+      testSocket::sent.clear();
+      testSocket::input[1] = wire;
+      step(1);
+      while (!testSocket::input[1].empty()) {
+        const auto remaining = testSocket::input[1].size();
+        step();
+        assert(testSocket::input[1].size() < remaining);
+      }
+      assert(testSocket::sent.find("HTTP/1.1 " + std::to_string(code)) == 0);
+    };
+    single(header + "Content-Length: 16385\r\n\r\n", 400);
+    assert(testSocket::sent.find("REQUEST_BODY_TOO_LARGE") != std::string::npos);
+    single(post("Origin: http://other\r\n", command), 403);
+    single(post("Sec-Fetch-Site: cross-site\r\n", command), 403);
+    single(post("Origin: http://cube\r\norigin: http://other\r\n", command), 400);
+    single(post("Transfer-Encoding: chunked\r\n", command), 400);
+    for (int error : {0, ECONNRESET}) {
+      testSocket::sent.clear();
+      testSocket::input[1] = full.substr(0, full.size() - 1);
+      step(1);
+      testSocket::readError[1] = error;
+      step();
+      assert(testSocket::sent.empty());
+    }
+    testSocket::readError[1] = EAGAIN;
+    assert(testNvs::data == before && !restMode_isEnabled());
+    const auto large = command + std::string(16384 - command.size(), ' ');
+    single(post("Origin: http://CUBE:80\r\n", large), 200);
+    assert(restMode_isEnabled());
+    single(get, 200);
+    assert(!server.hasHeader("Origin") && !server.hasHeader("Content-Type") && !server.args());
+    single("GET /api/v1/history?source=SHT4x%40ch3%2F0x44&signal=climate.temperature_c HTTP/1.0\r\n\r\n", 200);
+    assert(server.arg("source") == "SHT4x@ch3/0x44");
+    assert(testExternalBlocks == initial + (internal ? 0 : 2));
+    std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
     return 0;
   }
   if (!strcmp(mode, "--dashboard-cutoff")) {

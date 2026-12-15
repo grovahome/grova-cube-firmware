@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cassert>
+#include <cerrno>
+#include <cstring>
 #include <cstdint>
 #include <string>
 
@@ -9,8 +11,25 @@ inline constexpr int MSG_DONTWAIT = 8;
 namespace testSocket {
 inline std::string sent, secondSent, thirdSent;
 inline unsigned attempts = 0;
+inline unsigned receives = 0;
+inline std::string input[4];
+inline int readError[4] = {EAGAIN, EAGAIN, EAGAIN, EAGAIN};
 inline int (*onThirdSend)(size_t length) = nullptr;
 inline int (*onSend)(size_t length) = nullptr;
+}
+
+inline int lwip_recv(int socket, void* buffer, size_t length, int flags) {
+  assert(socket >= 1 && socket <= 3 && flags == MSG_DONTWAIT && length <= 1024);
+  ++testSocket::receives;
+  auto& data = testSocket::input[socket];
+  if (data.empty()) {
+    errno = testSocket::readError[socket];
+    return errno ? -1 : 0;
+  }
+  const auto n = std::min(length, data.size());
+  memcpy(buffer, data.data(), n);
+  data.erase(0, n);
+  return int(n);
 }
 
 inline int lwip_send(int socket, const void* buffer, size_t length, int flags) {

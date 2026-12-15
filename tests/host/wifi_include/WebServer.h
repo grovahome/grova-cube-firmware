@@ -6,9 +6,11 @@
 #include <set>
 #define HTTP_GET 0
 #define HTTP_POST 1
+#define CONTENT_LENGTH_NOT_SET ((size_t)-2)
 class WebServer;
 namespace testWeb {
 inline WebServer* started = nullptr;
+inline int nextClient = -1;
 inline void (*afterHeader)() = nullptr;
 inline void (*afterSend)() = nullptr;
 }
@@ -37,6 +39,8 @@ public:
   std::set<std::string> collectedHeaders;
   void collectHeaders(const char** names, size_t count) {
     collectedHeaders = std::set<std::string>(names, names + count);
+    _headerKeysCount = int(count);
+    for (size_t i = 0; i < count; ++i) _currentHeaders[i].key = names[i];
   }
   void on(const char* path, int method, std::function<void()> callback) { routes[{path, method}] = callback; }
   void onNotFound(std::function<void()> callback) { notFound = callback; }
@@ -106,6 +110,42 @@ protected:
     std::string header = "HTTP/1.1 " + std::to_string(status) + "\r\n";
     for (const auto& field : responseHeaders) header += field.first + ": " + field.second.c_str() + "\r\n";
     output = (header + "\r\n").c_str();
+  }
+  struct Listener {
+    Client available() {
+      int socket = testWeb::nextClient;
+      testWeb::nextClient = -1;
+      return {1, false, socket};
+    }
+  } _server;
+  struct RequestArgument { String key, value; };
+  struct Handler {
+    Handler* next() { return nullptr; }
+    bool canHandle(int, const String&) const { return true; }
+  } handler;
+  Handler* _firstHandler = &handler;
+  Handler* _currentHandler = nullptr;
+  int _currentMethod = 0, _currentVersion = 0, _clientContentLength = 0;
+  int _currentArgCount = 0, _headerKeysCount = 0;
+  bool _chunked = false;
+  size_t _contentLength = 0;
+  String _currentUri, _responseHeaders;
+  RequestArgument* _currentArgs = nullptr;
+  RequestArgument _currentHeaders[16];
+  void _handleRequest() {
+    arguments.clear();
+    requestHeaders.clear();
+    setRequestBody("");
+    for (int i = 0; i < _headerKeysCount; ++i)
+      requestHeaders[_currentHeaders[i].key.c_str()] = _currentHeaders[i].value;
+    for (int i = 0; i < _currentArgCount; ++i) {
+      auto& arg = _currentArgs[i];
+      if (arg.key == "plain") setRequestBody(arg.value);
+      else arguments[arg.key.c_str()] = arg.value;
+    }
+    declaredBodyLength = _clientContentLength;
+    clientSocket = _currentClient.fd();
+    request(_currentUri.c_str(), _currentMethod);
   }
   Client _currentClient{1};
   virtual size_t _currentClientWrite(const char*, size_t size) { return size; }

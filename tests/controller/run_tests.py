@@ -8,6 +8,12 @@ sys.path.insert(0, str(root / 'tests'))
 from host_build import build_directory
 
 with build_directory('grova-founder-tests-') as temp:
+    http_binary = Path(temp) / "http_request_tests.exe"
+    subprocess.run([a.compiler] + (["c++"] if a.zig else []) + [
+        "-std=c++17", "-Wall", "-Wextra", "-Isrc", "tests/controller/http_request_test.cpp",
+        "-o", str(http_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(http_binary)], cwd=root, check=True)
     history_binary=Path(temp)/'history_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/history_test.cpp','-o',str(history_binary)],cwd=root,check=True)
     subprocess.run([str(history_binary)],cwd=root,check=True)
@@ -107,6 +113,8 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--auto-source-policy', str(rule_trace)], cwd=root, check=True)
     subprocess.run([sys.executable, 'tests/controller/record_redundancy_test.py', '--native-trace', str(rule_trace)],
                    cwd=root, check=True)
+    subprocess.run([str(api_binary), '--http-ingress'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--http-ingress-internal'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity-complex'], cwd=root, check=True)

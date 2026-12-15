@@ -1,5 +1,29 @@
 # Software validation
 
+## Bounded Founder HTTP input
+
+On 15 December the .428 host suites passed. The parser checked 437
+split points across a history URL, a JSON command and a Wi-Fi form.
+The tests covered header, argument and body limits, truncated requests,
+invalid encoding, repeated headers and unsupported framing.
+
+The two simulated sockets passed both with fixed external buffers and
+with external allocation denied. A paused input transfer did not block
+a second status response. Each pass attempted at most one 1,024-byte
+receive without advancing the simulated clock. A 100 ms pulse ended on
+its timer tick. A late final command byte after five seconds produced
+no write. Slow and idle clients expired across millisecond rollover.
+Both a disconnect and a socket error discarded a partial command.
+A fresh same-origin 16 KiB command succeeded. A following GET had no
+stale body or origin. The five API route checks passed.
+
+PlatformIO reported 134,076 bytes static RAM, up 1,664 from .427.
+The verified S3 application contained 1,870,304 bytes, SHA-256
+`7655836ab886dd9ec222d06eb2855cb13e6cbc68bef3c2c9b83b2b78a6b072a6`.
+The host substitutes sockets and the WebServer dispatch layer.
+Verify station and direct AP setup, simultaneous browser requests,
+S3 heap, input latency and electrical cutoff on a separate bench run.
+
 ## History poll during a controller change
 
 The [PR run on b767bbc](https://github.com/grovahome/grova-cube-firmware/actions/runs/49601500817/job/152745774830)

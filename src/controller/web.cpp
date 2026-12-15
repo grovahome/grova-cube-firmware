@@ -16,6 +16,7 @@
 #include "controller/devices.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/http_request.h"
 #include "controller/json_response.h"
 #include "controller/page.h"
 #include "controller/profile_bindings.h"
@@ -40,6 +41,49 @@ const char BundledProfileCatalog[] PROGMEM =
 class FounderWebServer final : public WebServer {
  public:
   using WebServer::WebServer;
+
+  void prepareRequests() {
+    for (auto& slot : requests) slot.prepare();
+  }
+
+  // The framework's handleClient() reads to the end of the request in a
+  // single call. Instead, accept at most one peer and service one slot per
+  // pass. Each slot has an absolute deadline, including the first byte.
+  void advanceRequest() {
+    for (auto& pending : requests) {
+      if (pending.active || !pending.frame) continue;
+      pending.client = _server.available();
+      if (pending.client.fd() >= 0) {
+        pending.active = true;
+        pending.started = millis();
+      }
+      break;
+    }
+    for (unsigned i = 0; i < RequestSlots; ++i) {
+      auto& pending = requests[nextRequest];
+      nextRequest = (nextRequest + 1) % RequestSlots;
+      if (!pending.active) continue;
+      int socket = pending.client.fd();
+      if (socket >= 0 && uint32_t(millis()) - pending.started < founderHttp::Request::DeadlineMs) {
+        const int count = lwip_recv(socket, incoming, sizeof(incoming), MSG_DONTWAIT);
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
+        if (count > 0) {
+          const int status = pending.frame->feed(incoming, count);
+          memset(incoming, 0, count);
+          if (!status) return;
+          _currentClient = pending.client;
+          dispatch(*pending.frame, status);
+          _currentClient = {};
+        }
+      }
+      // A dashboard transfer may still own a copy of this client.
+      pending.client = {};
+      pending.frame->clear();
+      pending.active = false;
+      return;
+    }
+  }
+
 
   bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr, size_t binaryLength = 0) {
     boundedSendActive = true;
@@ -136,6 +180,95 @@ class FounderWebServer final : public WebServer {
   }
 
  private:
+  static constexpr unsigned RequestSlots = 2;
+  struct PendingRequest {
+    decltype(_currentClient) client{};
+    using Frame = founderHttp::Request;
+    Frame* frame = nullptr;
+    void* external = nullptr;
+
+    void prepare() {
+      if (frame) return;
+      // Reserve one complete input frame per slot in PSRAM. Without PSRAM,
+      // keep only the header and allocate an exact-sized POST body on demand.
+      external = heap_caps_malloc(sizeof(Frame) + Frame::BodyBytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      if (external) frame = new (external) Frame(static_cast<char*>(external) + sizeof(Frame));
+      else frame = new (std::nothrow) Frame;
+    }
+    ~PendingRequest() {
+      if (external) {
+        frame->~Frame();
+        heap_caps_free(external);
+      } else delete frame;
+    }
+
+    uint32_t started = 0;
+    bool active = false;
+  };
+  PendingRequest requests[RequestSlots];
+  unsigned nextRequest = 0;
+  char incoming[1024];
+  RequestArgument arguments[founderHttp::Request::ArgumentCount];
+
+  // Populate only the protected fields consumed by the pinned WebServer's
+  // route, argument, header and response helpers. No unverified short copies.
+  bool install(const founderHttp::Request& frame) {
+    _currentMethod = frame.post ? HTTP_POST : HTTP_GET;
+    _currentUri = frame.path;
+    if (_currentUri.length() != strlen(frame.path)) return false;
+    _clientContentLength = frame.length;
+    for (int i = 0; i < _headerKeysCount; ++i) {
+      auto& field = _currentHeaders[i];
+      if (!field.key.length()) return false;
+      const char* value = frame.header(field.key.c_str());
+      if (!value) continue;
+      field.value = value;
+      if (field.value.length() != strlen(value)) return false;
+    }
+    for (unsigned i = 0; i < frame.argCount; ++i) {
+      const auto& source = frame.args[i];
+      auto& dest = arguments[i];
+      dest.key = source.name;
+      dest.value = source.value;
+      if (dest.key.length() != strlen(source.name) || dest.value.length() != strlen(source.value)) return false;
+    }
+    _currentArgCount = frame.argCount;
+    _currentArgs = arguments;
+    _currentHandler = _firstHandler;
+    while (_currentHandler && !_currentHandler->canHandle(_currentMethod, _currentUri))
+      _currentHandler = _currentHandler->next();
+    return true;
+  }
+
+  void dispatch(const founderHttp::Request& frame, int status) {
+    _currentVersion = frame.version;
+    _contentLength = CONTENT_LENGTH_NOT_SET;
+    _chunked = false;
+    if (status == 200 && !install(frame)) status = 503;
+    if (status == 200) {
+      // The shared setup handlers also use send()/send_P() directly.
+      boundedSendActive = true;
+      boundedSendStarted = millis();
+      headerSent = false;
+      failure = {};
+      _handleRequest();
+      boundedSendActive = false;
+    } else {
+      sendHeader("Cache-Control", "no-store");
+      if (status == 413 && frame.path && !strcmp(frame.path, "/api/v1/control"))
+        sendBoundedJson(400, {}, R"({"ok":false,"message":"Invalid command JSON","error":"REQUEST_BODY_TOO_LARGE"})");
+      else
+        sendBoundedJson(status, {}, R"({"ok":false,"error":"HTTP_REQUEST"})");
+    }
+    for (unsigned i = 0; i < frame.argCount; ++i) arguments[i] = {};
+    for (int i = 0; i < _headerKeysCount; ++i) _currentHeaders[i].value = String();
+    _currentHandler = nullptr;
+    _currentArgs = nullptr;
+    _currentArgCount = 0;
+    _currentUri = String();
+    _responseHeaders = String();
+  }
+
   static constexpr unsigned PageSlots = 2;
   static constexpr uint32_t PageBudgetMs = 5000;
   static constexpr size_t PageChunk = 16 * 1024;
@@ -438,6 +571,7 @@ static bool offersEncoding(const String& header, const char* encoding) {
 }
 
 void begin() {
+  server.prepareRequests();
   wifiWeb_register(server);
   server.on("/", HTTP_GET, []() {
     if (wifiWeb_setupRequest(server)) {
@@ -663,7 +797,7 @@ void begin() {
   server.begin();
 }
 void loop() {
-  server.handleClient();
+  server.advanceRequest();
   server.advanceDashboard();
 }
 }  // namespace founderWeb

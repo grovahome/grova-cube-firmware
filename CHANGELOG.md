@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-002 and PERF-002. Founder .428 reads two HTTP connections in
+  turns and expires incomplete requests after five seconds. The API
+  documents the request limits and Wi-Fi form requirements.
+
 - VS-005. History browser tests verify the simulated controller identity
   before checking the saved light calibration during a pending poll.
 

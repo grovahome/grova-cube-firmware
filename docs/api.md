@@ -66,6 +66,23 @@ registrations in the Founder web application and shared Wi-Fi module. Update the
 table when a registration changes. The setup fallback for unmatched GET requests
 is handled separately by the server.
 
+Founder .428 reads GET and POST requests incrementally, with one request
+per connection. The server accepts HTTP/1.0 or HTTP/1.1 with a local
+path. HTTP/1.1 requires Host. Each of two sockets has five seconds
+from acceptance to complete the request, including idle time. The loop
+makes at most one nonblocking receive of up to 1,024 bytes across both
+sockets per pass. A disconnected or expired request loses its partial
+data without dispatch. Recheck controller state before retrying a write.
+
+The request line and headers together may occupy 4,096 bytes with CRLF
+line endings. Up to 40 unique header names and 16 arguments are allowed,
+including the JSON body as one argument. Use a single decimal
+`Content-Length` for bodies up to 16 KiB. Individual route limits
+can be lower. GET bodies, transfer coding, repeated headers and empty
+browser-origin headers are rejected. Expect handshakes are unsupported.
+Wi-Fi credential submission uses a URL-encoded form of at most 512 bytes
+with unique `ssid` and `password` fields in the body only.
+
 The eight operational JSON POST routes (control, two history operations
 and five previews) check browser headers before the application copies
 the body. A nonempty `Origin` must match the HTTP authority, allowing
