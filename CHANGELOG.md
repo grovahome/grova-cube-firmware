@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .415 blocks replay when storage reports
+  conflicting presence checks for the schedule or manual event journal.
+
 - CFG-001. Founder .414 treats a saved Run with one missing release
   record as incomplete and requires Pause before configuration repair.
 

@@ -121,7 +121,7 @@ with build_directory('grova-founder-tests-') as temp:
     event_snapshot = Path(temp) / 'event-ring.bin'
     wrapped = Path(temp) / 'event-ring-wrapped.bin'
     subprocess.run([str(api_binary), '--event-journal-save', event_snapshot, wrapped], cwd=root, check=True)
-    for state in ('partial', 'wrapped', 'other-slot', 'cursor', 'gap', 'shortened', 'control', 'duplicate'):
+    for state in ('partial', 'wrapped', 'probe', 'other-slot', 'cursor', 'gap', 'shortened', 'control', 'duplicate'):
         source = wrapped if state == 'wrapped' else event_snapshot
         subprocess.run([str(api_binary), '--event-journal-load', source, state], cwd=root, check=True)
     started_snapshot = Path(temp) / 'sensor-started.bin'
@@ -269,7 +269,7 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     ota_snapshot = Path(temp) / 'ota-nvs.bin'
     subprocess.run([str(api_binary), '--plan-save', str(ota_snapshot)], cwd=root, check=True)
-    for fault in ('empty-with-run', 'empty-with-time', 'legacy-with-run',
+    for fault in ('empty-with-run', 'probe', 'empty-with-time', 'legacy-with-run',
                   'zero-token', 'bad-day', 'bad-century', 'legacy-day', 'zero-duration', 'missing-start'):
         subprocess.run([str(api_binary), '--plan-invalid-journal', str(ota_snapshot), fault], cwd=root, check=True)
     # Each cold start reads the same release saved by the production command.

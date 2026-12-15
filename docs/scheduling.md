@@ -181,6 +181,12 @@ force OFF and a blocked state. The legacy high-water ledger migrates without
 inventing successful runs (LEGACY_UNKNOWN). Only the last planned event per
 logical device slot is retained, not an unlimited log or manual-run history.
 
+From Founder .415, a missing schedule or manual event journal prompts a
+second key lookup during startup. Conflicting results block release and
+preserve the bytes for a later clean restart. Two negative results still
+represent an unused journal. A permanently lost record cannot be
+distinguished from first use by these checks.
+
 From Founder .392, the controller checks the calendar day of each nonzero
 schedule token before loading or migrating the journal. Schema 2 also
 requires a token for every recorded run, a nonzero duration for nonlegacy

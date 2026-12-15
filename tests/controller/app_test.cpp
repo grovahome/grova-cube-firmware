@@ -2021,7 +2021,9 @@ int main(int argc, char** argv) {
     constexpr size_t first = 8, stride = 49, last = first + 16 * stride;
     assert(bytes.size() == last + sizeof(uint32_t));
     const std::string fault = argv[3];
-    if (fault != "wrapped") {
+    if (fault == "probe") {
+      testNvs::missKeyOnce = "founder-devices/events";
+    } else if (fault != "wrapped") {
       assert(bytes[4] == 2 && bytes[first] == 'a' && bytes[first + stride] == 'b');
       if (fault == "cursor") bytes[4] = 0;
       else if (fault == "gap") memset(bytes.data() + first, 0, stride);
@@ -2062,7 +2064,9 @@ int main(int argc, char** argv) {
     assert(argc == 4);
     auto& bytes = testNvs::data.at("founder-devices/plan-ledger");
     const std::string fault = argv[3];
-    if (fault == "legacy-day") {
+    if (fault == "probe") {
+      testNvs::missKeyOnce = "founder-devices/plan-ledger";
+    } else if (fault == "legacy-day") {
       uint32_t legacy[] = {1, 0, founderSchedule::token(2025365, 480), 0, 0, 0, 0};
       legacy[6] = founderStorage::bytesChecksum(legacy, 6 * sizeof(uint32_t));
       bytes.resize(sizeof(legacy));
@@ -2428,8 +2432,8 @@ int main(int argc, char** argv) {
       assert(highWrites[founder::OUTPUTS[1].pin] == 0 && pulse("fresh"));
     } else {
       const bool released = founderApp::setRest(false);
-      assert(!released);
       assert(!pulse(state == "duplicate" ? "beta" : "alpha"));
+      assert(!released);
       assert(highWrites[founder::OUTPUTS[1].pin] == 0);
       assert(restMode_isEnabled() && !founderEquipment::settingsReady());
       assert(testNvs::data.at("founder-devices/events") == savedEvents);

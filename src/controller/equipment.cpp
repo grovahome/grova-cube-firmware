@@ -777,6 +777,14 @@ static bool readStoredConfiguration(JsonDocument& configuration) {
          founderJson::readStrictObject(bytes.get(), size, configuration);
 }
 
+// A transient negative lookup must not turn a consumed occurrence or
+// manual event into an empty journal. Check absence again only on a miss.
+static bool journalPresent(const char* key, bool& valid) {
+  if (!storage) return false;
+  if (settings.isKey(key)) return true;
+  if (settings.isKey(key)) valid = false;
+  return false;
+}
 void begin() {
   fingerprintReady = false;
   founderEvents::begin();
@@ -842,7 +850,7 @@ void begin() {
     fanPorts[1] = initialFans[1];
   }
   loadBudget();
-  if (storage && settings.isKey("plan-ledger")) {
+  if (journalPresent("plan-ledger", plansOk)) {
     bool rewrite = false;
     if (settings.getBytesLength("plan-ledger") == sizeof(LegacyPlanLedger)) {
       LegacyPlanLedger old;
@@ -894,7 +902,7 @@ void begin() {
       }
     }
   }
-  if (storage && settings.isKey("events")) {
+  if (journalPresent("events", eventsOk)) {
     Ledger saved;
     eventsOk = settings.getBytesLength("events") == sizeof(saved) &&
                settings.getBytes("events", &saved, sizeof(saved)) == sizeof(saved) &&

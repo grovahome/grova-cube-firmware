@@ -1,5 +1,18 @@
 # Software validation
 
+## Pump journal presence checks on Founder 415
+
+On .414 a one-shot negative key lookup replayed the scheduled 08:00
+pulse from a STARTED snapshot. The manual event fixture accepted the
+previously used alpha ID. On .415 a conflicting second lookup blocks
+release and leaves the journal bytes intact. Both targeted cold starts
+and the full controller suite passed. Two negative lookups remain
+indistinguishable from a genuinely unused journal.
+
+Local S3 image and verified package (1,864,864 application bytes,
+SHA-256 `f65a7ad9df465844833ce71f7dc03ec35ddfa9e24d1824c2ea3e52e425e78d00`).
+The host fixtures do not establish physical output timing or water delivery.
+
 ## Missing half of a release on Founder 414
 
 The host can now simulate a single false negative from Preferences::isKey.
