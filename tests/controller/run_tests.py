@@ -244,13 +244,19 @@ with build_directory('grova-founder-tests-') as temp:
         repaired = prefix + 'fan-repair-' + write
         equipment_restart('--plan-fan-repair', prefix + 'initial', '1', write, repaired)
         equipment_restart('--plan-active-cut-load', repaired, '1')
-    # Block the first boot with either matching Run or either cross-revision
-    # mismatch. A second process sees the open Rest byte during a due slot.
-    for source, revision in (('initial', '1'), ('5', '2'), ('old-config', '1'), ('old-release', '2')):
-        for fault in ('brownout-both', 'brownout-probe', 'brownout-read', 'watchdog-storage', 'ota-rest-read'):
-            recovered = prefix + source + '-' + fault
-            equipment_restart('--plan-' + fault, prefix + source, recovered)
-            equipment_restart('--plan-active-cut-load', recovered, revision)
+    # Exercise both Rest values for each equipment/operation pair. Snapshots
+    # 2 and 3 already contain Pause, the other four contain Run.
+    blocked_boots = 0
+    for source, revision in (('initial', '1'), ('5', '2'), ('old-config', '1'), ('old-release', '2'),
+                             ('2', '1'), ('3', '2')):
+        invert = 'open-rest' if source in ('2', '3') else 'close-rest'
+        for gate in ((), (invert,)):
+            for fault in ('brownout-both', 'brownout-probe', 'brownout-read', 'watchdog-storage', 'ota-rest-read'):
+                recovered = f'{prefix}{source}-{fault}-{blocked_boots}'
+                equipment_restart('--plan-' + fault, prefix + source, recovered, *gate)
+                equipment_restart('--plan-active-cut-load', recovered, revision)
+                blocked_boots += 1
+    print(f'Founder blocked boot: {blocked_boots} two-boot recovery cases passed', flush=True)
     for scenario in ('paused-settings', 'manual-clock', 'manual-rtc', 'mqtt-input-restore'):
         equipment_restart('--plan-' + scenario, prefix + 'initial', prefix + scenario)
         equipment_restart('--plan-cut-load', prefix + scenario, '1')

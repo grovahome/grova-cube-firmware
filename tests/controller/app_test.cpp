@@ -2013,7 +2013,7 @@ int main(int argc, char** argv) {
     if (scopeProbe) testNvs::missKeyOnce = !strcmp(argv[3], "configuration")
         ? "founder-devices/configuration" : "founder-app/virtual-sensors";
     if (historyLoad && !strcmp(argv[3], "probe")) testNvs::missKeyOnce = "founder-devices/pump-budget";
-    if (pausedCut && argc == 5) {
+    if ((pausedCut || blockedRest) && argc == 5) {
       auto& gate = testNvs::data.at("vgrow-rest/enabled");
       assert(gate.size() == 1 && gate[0] <= 1);
       const bool close = !strcmp(argv[4], "close-rest");
@@ -2250,7 +2250,12 @@ int main(int argc, char** argv) {
   assert(founderEvents::resetAllowsScheduleResume("EXTERNAL"));
   assert(founderEvents::resetAllowsScheduleResume("DEEP_SLEEP"));
   assert(founderEvents::resetAllowsScheduleResume("SDIO"));
+  uint8_t originalRest = 0;
   if (blockedRest) {
+    assert(argc == 4 || argc == 5);
+    const auto& gate = testNvs::data.at("vgrow-rest/enabled");
+    assert(gate.size() == 1 && gate[0] <= 1);
+    originalRest = gate[0];
     if (brownoutProbe) testNvs::missKeyOnce = "vgrow-rest/enabled";
     else if (watchdogStorage) testNvs::failBegin = "vgrow-rest";
     else testNvs::failReadKey = "vgrow-rest/enabled";
@@ -2270,7 +2275,6 @@ int main(int argc, char** argv) {
   founderEquipment::begin();
   signalRegistry_begin();
   if (blockedRest) {
-    assert(argc == 4);
     founderApp::finishBootAcceptance();
     assert(!confirmCalls && !restMode_settingsReady());
     nowMs = 600000;
@@ -2282,7 +2286,7 @@ int main(int argc, char** argv) {
     assert(statusJson()["pause_save_failed"] == true);
     assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
     // The next process can read the original Rest byte again.
-    assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{0});
+    assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{originalRest});
     saveNvs(argv[3]);
     return 0;
   }

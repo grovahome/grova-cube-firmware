@@ -1163,6 +1163,26 @@ assigned pins through the 08:01 pump slot. The light ran after explicit
 release. These are simulated storage states. Physical power interruption
 and electrical output timing remain unverified.
 
+### Blocked boot recovery on Founder .425
+
+On 15 December 2026 the controller host suite passed with Zig 0.15.2
+(`python tests/controller/run_tests.py --compiler <zig-path> --zig`).
+Each of the 12 equipment, operation and Rest combinations above faced
+five simulated faults on its first boot. Brownout missed both lookups,
+missed only Rest or failed the Rest read. Watchdog failed to open Rest
+storage. Pending OTA failed to read Rest.
+
+In all 60 cases the first process refused release, left the Rest byte
+unchanged and saved a Pause operation. It made no OTA confirmation and
+recorded no HIGH on the pump or light. A fresh process read the resulting
+snapshot with working storage. Both pins stayed low through the 08:01
+slot and the light ran after explicit release. This includes the 20
+open-Rest Run cases from `46d005d`.
+
+Bench acceptance still requires interrupting real flash writes, reading
+back the stored state and measuring both loaded pins from reset through
+the due slot. Simulated write counters cannot exclude brief pulses.
+
 ## Interrupted schedule release record on the host
 
 On 9 December the Founder host suite saved a released schedule using the

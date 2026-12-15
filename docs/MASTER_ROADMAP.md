@@ -38,12 +38,11 @@ and [clock settings](software-validation.md#unconfirmed-clock-settings-on-founde
 The [lost acknowledgement browser test](software-validation.md#equipment-save-poll-order)
 controls the status poll and checks that the editor sends only one POST.
 
-The controller host suite passed 20 two-boot cases. Each of the four
-open-Rest combinations of configuration and Run revision faced five
-first-boot faults (three brownout lookup/read failures, watchdog storage
-failure and pending OTA read failure). On the next boot with readable
-storage, simulated pump and light stayed low through the due slot until
-explicit release. This adds 15 cases without changing firmware.
+The [blocked boot matrix](software-validation.md#blocked-boot-recovery-on-founder-425)
+now passes all 60 two-boot cases. The 20 open-Rest Run cases from
+`46d005d` are included. The other 40 cover closed Rest with Run and
+both Rest values with Pause. All five first-boot faults left both
+simulated outputs low through the due slot on recovery.
 
 **Hardware still open.** A simulated HIGH counter cannot measure physical
 pulse width. Flash durability, interruption timing and loaded outputs need
