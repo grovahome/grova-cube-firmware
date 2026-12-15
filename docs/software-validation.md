@@ -1,5 +1,18 @@
 # Software validation
 
+## Station IPv4 input validation
+
+The 15 December native Wi-Fi test covered 33 IPv4 prefix lengths
+on two private ranges and 496 masks with an internal gap. Cases
+also covered noncanonical or overflowing octets, network and
+broadcast addresses, a foreign gateway, self-reference, invalid
+DNS addresses and overlap with the setup AP subnet. Rejected
+settings left the preceding valid tuple unchanged.
+
+This test concerns address syntax and network relationships. It
+cannot prove address availability, router reachability, DHCP pool
+exclusion or DNS service on a particular LAN.
+
 ## Reset selection on Founder .448
 
 On 15 December the browser opened System with no reset selected.

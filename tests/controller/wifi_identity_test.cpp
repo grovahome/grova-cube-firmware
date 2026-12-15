@@ -12,6 +12,7 @@
 
 #include "modules/rest_mode.h"
 #include "modules/wifi_ota.h"
+#include "modules/station_ipv4.h"
 extern bool otaOutputsInhibited, otaFansStopped;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
@@ -122,7 +123,42 @@ static void checkStagedImages(int argc, char** argv) {
   std::cout << "Founder OTA: version boundaries, descriptors, slots, read failures and retry passed\n";
 }
 
+static void checkStaticAddresses() {
+  using namespace stationIpv4;
+  Settings saved{};
+  assert(parseSettings("192.168.1.19", "192.168.1.1", "255.255.255.0", "192.168.1.1", saved));
+  assert(saved.address == 0xc0a80113 && saved.gateway == 0xc0a80101 && saved.mask == 0xffffff00);
+  const auto prior = saved;
+  for (const auto* text : {"", ".", ".0.0.1", "a.b.c.d", "1", "1.2.3", "1.2.3.", "1.2.3.4.", "1.2..4",
+                           "1.2.3.4/24", "1.02.3.4", "0xA.0.0.1", " 10.0.0.1", "10.0.0.1 ", "10.0.0.-1",
+                           "256.0.0.1", "10.0.0.256", "10.0.0.4294967297", "10.0.0.1\n"}) {
+    uint32_t value = 42;
+    assert(!parse(text, value) && value == 42);
+  }
+  for (unsigned prefix = 0; prefix <= 32; ++prefix) {
+    const uint32_t mask = prefix ? UINT32_MAX << (32 - prefix) : 0;
+    assert(valid({0x0a000002, 0x0a000001, mask, 0x08080808}) == (prefix >= 8 && prefix <= 30));
+    assert(valid({0xac100002, 0xac100001, mask, 0xac100001}) == (prefix >= 12 && prefix <= 30));
+    for (unsigned gap = 1; gap < prefix; ++gap)
+      assert(!valid({0x0a000002, 0x0a000001, mask & ~(UINT32_C(1) << (32 - gap)), 0x08080808}));
+  }
+  for (const auto* ip : {"192.168.1.0", "192.168.1.255", "192.168.1.1", "192.168.2.2",
+                         "127.0.0.1", "169.254.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255"})
+    assert(!parseSettings(ip, "192.168.1.1", "255.255.255.0", "192.168.1.1", saved));
+  for (const auto* gw : {"192.168.1.0", "192.168.1.255", "192.168.1.19", "192.168.2.1"})
+    assert(!parseSettings("192.168.1.19", gw, "255.255.255.0", "1.1.1.1", saved));
+  for (const auto* dns : {"192.168.1.0", "192.168.1.19", "192.168.1.255", "192.168.4.2", "169.254.0.1",
+                          "127.0.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255"})
+    assert(!parseSettings("192.168.1.19", "192.168.1.1", "255.255.255.0", dns, saved));
+  assert(!parseSettings("192.168.4.20", "192.168.4.1", "255.255.255.0", "1.1.1.1", saved));
+  assert(!parseSettings("192.168.5.20", "192.168.5.1", "255.255.254.0", "1.1.1.1", saved));
+  assert(!parseSettings("172.32.1.20", "172.32.1.1", "255.255.255.0", "1.1.1.1", saved));
+  assert(!memcmp(&prior, &saved, sizeof(saved)));
+  std::cout << "Station IPv4: strict decimal input, 33 prefixes, 496 mask gaps and private subnet checks passed\n";
+}
+
 int main(int argc, char** argv) {
+  checkStaticAddresses();
   ESP.mac = 0x112233AABBCCULL;
   wifiOTA_begin();
   assert(!WiFi.modemSleep);
