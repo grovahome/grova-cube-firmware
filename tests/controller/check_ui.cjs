@@ -231,6 +231,14 @@ const {chromium}=require(args['--playwright']||'playwright');
    await page.waitForFunction(text=>el('redundancyResult').textContent.includes(text),reason);
    assert(await page.locator('#rememberRedundancy').isDisabled());
   }
+  const previousIp=d.ip,previousConnected=d.wifi_connected;
+  d.wifi_connected=true;
+  for(const address of ['192.0.2.11','192.0.2.12']){
+   d.ip=address;await refreshFixture();
+   assert((await page.locator('#connection').textContent()).includes(address));
+   assert(await page.locator('#coreChange').isHidden());
+  }
+  d.ip=previousIp;d.wifi_connected=previousConnected;
   const policyBoard=d.cube_id;
   d.cube_id='grova-core-alternate';await refreshFixture();
   const changedCore=page.locator('#coreChange');

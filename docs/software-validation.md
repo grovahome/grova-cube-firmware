@@ -1,5 +1,33 @@
 # Software validation
 
+## Station lease changes on Founder .446
+
+On 15 December the native Wi-Fi fixture changed the station IP
+1,999 ms into the trial without losing association. On .445 the
+controller had already accepted credentials before the new address
+had lasted two seconds. It also reported OTA readiness with an old
+lease before the next loop. Both checks failed on their respective
+earlier paths.
+
+Founder .446 required the full two seconds on the replacement
+address without extending the trial deadline. Changing the IP
+again while the setup AP was open kept OTA closed. After setup,
+two more changes each caused one ArduinoOTA end and begin pair,
+with a stable hardware-derived name. Ten further loop iterations
+per address caused no re-registration. The station did not rejoin
+and storage received no write attempt. The browser displayed both
+simulated addresses for the same Core without locking the page.
+
+The S3 image passed offline verification at 1,884,640 bytes
+(SHA-256 `620828fd26f739dbd4cf1f02d1249b9455ee754b744bdbc5cd3af4535a624122`).
+The 25 lifecycle and 23 Wi-Fi cases and the controller suite with
+.441 and .446 staged applications passed, as did all 13 browser
+suites. The simulated listener
+records calls only. On the bench, renew the station lease without
+a radio disconnect. Check the new OLED address, expiry of the old
+mDNS response, actual OTA discovery and distinct controller IDs
+on the LAN before accepting this case.
+
 ## Dashboard target on Founder .445
 
 On 15 December the production HTTP receiver ran with both external

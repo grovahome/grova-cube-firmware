@@ -140,9 +140,20 @@ int main(int argc, char** argv) {
   wifiOTA_loop();
   WiFi.link = WL_CONNECTED;
   wifiOTA_loop();
-  now += 2100;
+  const auto trialWrites = testNvs::writeAttempts;
+  now += 1999;
+  WiFi.stationIp = 3;
   wifiOTA_loop();
-  assert(!wifiOTA_requiresSetup());
+  now += 1999;
+  wifiOTA_loop();
+  assert(wifiOTA_requiresSetup() && wifiOTA_isTesting());
+  assert(testNvs::writeAttempts == trialWrites && !wifiOTA_otaReady());
+  ++now;
+  wifiOTA_loop();
+  assert(!wifiOTA_requiresSetup() && !strcmp(wifiOTA_getIP(), "192.168.1.98"));
+  WiFi.stationIp = 1;
+  wifiOTA_loop();
+  assert(!wifiOTA_otaReady() && !strcmp(wifiOTA_getIP(), "192.168.1.97"));
   assert(!wifiOTA_otaReady() && ArduinoOTA.begins == 0 && ArduinoOTA.handles == 0);
   WiFi.stationRssi = -62;
   assert(wifiOTA_signalStrengthDbm() == -62);
@@ -262,6 +273,23 @@ int main(int argc, char** argv) {
   WiFi.link = WL_CONNECTED;
   wifiOTA_loop();
   assert(wifiOTA_otaReady() && ArduinoOTA.begins == 3);
+  // The station can acquire another lease without a link-down event.
+  const auto writesBeforeLease = testNvs::writeAttempts;
+  const int joinsBeforeLease = WiFi.beginCalls;
+  const auto beforeLease = ArduinoOTA.handles;
+  for (int i = 0; i < 2; ++i) {
+    WiFi.stationIp = i ? 1 : 3;
+    assert(wifiOTA_isConnected() && !wifiOTA_otaReady());
+    wifiOTA_loop();
+    assert(wifiOTA_otaReady() && !wifiOTA_setupActive());
+    assert(!strcmp(wifiOTA_getIP(), i ? "192.168.1.97" : "192.168.1.98"));
+    assert(ArduinoOTA.hostname == second);
+    for (int j = 0; j < 10; ++j) wifiOTA_loop();
+    assert(ArduinoOTA.ends == 3 + i && ArduinoOTA.begins == 4 + i);
+    assert(ArduinoOTA.handles == beforeLease + (i + 1) * 11);
+  }
+  assert(testNvs::writeAttempts == writesBeforeLease && WiFi.beginCalls == joinsBeforeLease);
+  std::cout << "Founder DHCP: two changed leases, stable hostname and no extra join or storage write passed\n";
   // Association without a DHCP lease is still an outage on a commissioned board.
   const auto storedWifi = testNvs::data;
   assert(restMode_setEnabled(false, false));

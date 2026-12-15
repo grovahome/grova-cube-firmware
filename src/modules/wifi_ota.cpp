@@ -40,6 +40,7 @@ static uint32_t apAttemptAt = 0;
 static constexpr unsigned SetupKeyLength = 8;
 static constexpr uint32_t RecoveryWindowMs = 10 * 60 * 1000;
 static bool automaticRecoveryUsed = false;
+static uint32_t trialIp = 0, advertisedIp = 0;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
 static const char* rejectedTransfer = nullptr;
@@ -162,6 +163,7 @@ bool wifiOTA_saveHostnamePrefix(const char* prefix) {
 static void stopFounderOta() {
   if (!otaReady) return;
   ArduinoOTA.end();
+  advertisedIp = 0;
   transferProgress = {};
   otaReady = false;
 }
@@ -343,9 +345,16 @@ void wifiOTA_loop() {
   // Starting the radio may consume time. Sample AFTER connectTo updates
   // attemptAt; an older timestamp would underflow the unsigned timeout delta.
   const uint32_t now = millis();
-  const bool connected = WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;
   if (trial) {
+    const uint32_t currentIp = static_cast<uint32_t>(WiFi.localIP());
+    const bool connected = WiFi.status() == WL_CONNECTED && currentIp != 0;
     if (connected && WiFi.SSID() == candidate.ssid) {
+#if defined(GROVA_FOUNDER_APP)
+      if (trialIp != currentIp) {
+        stable = false;
+        trialIp = currentIp;
+      }
+#endif
       if (!stable) { stable = true; stableAt = now; }
       if (now - stableAt >= 2000UL) {
         if (needsSetup && !restMode_setEnabled(true, true)) failTrial("rest_storage_failed");
@@ -359,22 +368,26 @@ void wifiOTA_loop() {
     } else stable = false;
     if (trial && now - attemptAt >= 30000UL) failTrial("connection_failed");
   }
-  const bool online = WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;
+  const auto address = WiFi.localIP();
+  const bool online = WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(address) != 0;
   if (online && !trial && !directMode) {
 #if defined(GROVA_FOUNDER_APP)
     automaticRecoveryUsed = false;
 #endif
-    ipText = WiFi.localIP().toString();
+    ipText = address.toString();
     if (strcmp(state, "failed") && strcmp(state, "saved")) state = "connected";
     if (apOpen) closeSetupAfter(ApClosePolicy::Online, now, wifiOTA_setupCloseDelayMs());
 #if defined(GROVA_FOUNDER_APP)
     const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA;
-    if (!otaAllowed) stopFounderOta();
+    // DHCP can change a lease without a station disconnect. Drop the
+    // old UDP listener and mDNS registration before serving the new IP.
+    if (!otaAllowed || advertisedIp != static_cast<uint32_t>(address)) stopFounderOta();
 #else
     constexpr bool otaAllowed = true;
 #endif
     if (otaAllowed && !otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
+      advertisedIp = static_cast<uint32_t>(address);
       ArduinoOTA.setHostname(activeHostname);
       ArduinoOTA.onProgress(updateTransferProgress);
       ArduinoOTA.onEnd([]() { transferProgress = {}; });
@@ -471,9 +484,12 @@ bool wifiOTA_useDirect() {
 bool wifiOTA_directMode() { return directMode; }
 bool wifiOTA_otaReady() {
 #if defined(GROVA_FOUNDER_APP)
-  if (apOpen || WiFi.getMode() != WIFI_STA) return false;
-#endif
+  if (apOpen || WiFi.getMode() != WIFI_STA || !advertisedIp ||
+      advertisedIp != static_cast<uint32_t>(WiFi.localIP())) return false;
+  return otaReady && !needsSetup && !trial && !directMode && WiFi.status() == WL_CONNECTED;
+#else
   return otaReady && !needsSetup && !trial && wifiOTA_isConnected();
+#endif
 }
 bool wifiOTA_isConnected() {
   return !directMode && WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;

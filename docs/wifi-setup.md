@@ -35,6 +35,20 @@ header. AP clients share the local operator trust of the development
 controller. Individual credentials and roles remain open. OTA and
 broker connections use the station WLAN after a successful handover.
 
+## Founder station address changes
+
+On .446 a Wi-Fi trial requires two consecutive seconds on the same
+assigned IP. An address change restarts this interval within the original
+30-second trial. A commissioned station refreshes its OTA and mDNS
+registration when its address changes, keeping the same per-device
+hostname. Check the current address on the controller. Cached DNS
+answers and existing connections can still refer to the old address.
+
+Before changing settings, compare the device ID. A .445 or newer
+dashboard remembers the first ID seen on the page. A detected change
+blocks controls until reload. Older servers can ignore the request
+header. See the [local API](api.md).
+
 ## User flow
 
 1. With no valid saved or compiled network, the Cube starts a protected

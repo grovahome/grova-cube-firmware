@@ -10,6 +10,7 @@
 struct FakeWiFi {
   int link = 0, scan = -2, beginCalls = 0, stationRssi = -65;
   int currentMode = WIFI_STA;
+  uint32_t stationIp = 1;
   std::function<void()> beginHook;
   bool ap = false, apFailure = false, gotIp = true, stationModeFails = false;
   std::string target, targetPassword;
@@ -22,7 +23,7 @@ struct FakeWiFi {
   bool softAP(const char*, const char*, int, int, int) { ap = !apFailure; return ap; }
   void softAPdisconnect(bool) { ap = false; }
   IPAddress softAPIP() { return {2}; }
-  IPAddress localIP() { return {gotIp && link == WL_CONNECTED ? 1U : 0U}; }
+  IPAddress localIP() { return {gotIp && link == WL_CONNECTED ? stationIp : 0U}; }
   int status() { return link; }
   String SSID() { return String(target.c_str()); }
   String SSID(int) { return "evil\"\\\n<svg>"; }

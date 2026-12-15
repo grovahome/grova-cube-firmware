@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- NET-002. Founder .446 requires a stable station address throughout
+  the two-second Wi-Fi check and renews OTA and mDNS registration
+  after a lease change without a disconnect.
+
 - NET-002. Founder .445 checks the optional Core ID on control requests.
   The dashboard pins its control destination until reload. A different
   device at the same address blocks further writes from the page.
