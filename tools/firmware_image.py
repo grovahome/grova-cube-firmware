@@ -42,6 +42,12 @@ def validate_chip_revision(value):
 def pause_evidence(status):
     # A temporary interlock can park every output while a stored Run can still resume.
     # Keep missing legacy fields absent so that a receipt never invents evidence.
+    checks = status.get("settings_checks", {})
+    if not isinstance(checks, dict):
+        raise ValueError("Expected a settings_checks object for saved Pause")
+    for store in ("pause", "application"):
+        if store in checks and checks[store] is not True:
+            raise ValueError(f"Expected settings_checks.{store} to confirm saved Pause")
     flags = {}
     for field in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"):
         if field in status:

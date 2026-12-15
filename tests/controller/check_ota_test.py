@@ -671,6 +671,20 @@ class CheckOtaTest(unittest.TestCase):
                         self.assertEqual((result, stdout), (2, ""))
                         self.assertIn(field, stderr)
 
+        # Pre-.406 firmware could report a bad Rest byte with no failed-save flag.
+        checks = {"pause": True, "application": True, "clock": False}
+        valid = dict(status, settings_checks=checks)
+        self.assertEqual(self.run_check(valid)[0], 0)
+        for bad in (None, [], {"pause": False}, {"application": False}, {"pause": 1}, {"application": 1}):
+            changed = dict(status, settings_checks=bad)
+            with self.subTest(settings_checks=bad):
+                for result, stdout, stderr in (
+                    self.run_check(changed),
+                    self.run_check(valid, "--equipment", equipment=backup, after_status=changed),
+                ):
+                    self.assertEqual((result, stdout), (2, ""))
+                    self.assertIn("settings_checks", stderr)
+
     def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
                   "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}

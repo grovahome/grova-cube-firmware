@@ -41,6 +41,13 @@ class SoakUpdateTest(unittest.TestCase):
                 with self.subTest(field=field, bad=bad, phase="postflight"), self.assertRaisesRegex(ValueError, field):
                     self.check(changed)
 
+        for key in ("pause", "application"):
+            changed = dict(paused, settings_checks={key: False})
+            with self.assertRaisesRegex(ValueError, "settings_checks"):
+                capture_evidence(changed, result)
+            with self.assertRaisesRegex(ValueError, "settings_checks"):
+                self.check(changed)
+
     def test_optional_ota_evidence_on_each_side_of_the_update(self):
         valid = dict(self.after, ota_failure_count=2, ota_last_error="RECEIVE",
                      ota_last_failed_transfer={"written_bytes": 40, "total_bytes": 80})

@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / CFG-001.** [Storage evidence](software-validation.md#pause-storage-evidence-from-earlier-firmware) rejects an explicit failed Pause or application check in a saved status or receipt. 140 offline tests passed, one Windows symlink test skipped. No hardware update.
+
 - **CFG-001, Founder .406.** The [12-case restart matrix](software-validation.md#complete-two-revision-restart-matrix) resumed only the two matching releases with Rest open. Ten cases held both simulated pins off until explicit release. Hardware interruption remains open.
 
 - **CFG-001, Founder .406.** [Pause retry for damaged Rest storage](software-validation.md#pause-retry-for-damaged-rest-storage-on-founder-406) now covers either invalid release record. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

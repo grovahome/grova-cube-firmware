@@ -1,5 +1,18 @@
 # Software validation
 
+## Pause storage evidence from earlier firmware
+
+A pre-.406 status can contain a failed Rest check even when the save
+warning is false. Six synthetic payloads were previously accepted.
+The shared verifier now rejects failed or nonboolean Pause and application
+checks and malformed settings objects. Missing legacy fields remain
+optional. Unrelated clock health is independent of this check.
+
+Both sides of a simulated backup, saved capture and postflight evidence,
+and ZIP and manifest selection were exercised. Of 141 OTA, update, package
+and analog worksheet tests, 140 passed and one Windows symlink case was
+skipped. This used synthetic evidence only.
+
 ## Pause retry for damaged Rest storage on Founder 406
 
 On .405 an invalid persistent Rest byte blocked release but did not

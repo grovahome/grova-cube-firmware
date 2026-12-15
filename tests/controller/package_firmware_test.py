@@ -799,7 +799,8 @@ class OtaReleaseManifestTest(unittest.TestCase):
             flags = dict(schedule_resume_pending=False, schedule_run_enabled=False, pause_save_failed=False)
             self.assertFalse(flags.keys() & report["installed_observation"].keys())
             for field, invalid in (("schedule_resume_pending", True), ("schedule_run_enabled", True),
-                                   ("pause_save_failed", True), ("pause_save_failed", 0)):
+                                   ("pause_save_failed", True), ("pause_save_failed", 0),
+                                   ("settings_checks", {"pause": False}), ("settings_checks", {"application": False})):
                 with self.subTest(zipped=zipped, field=field, invalid=invalid):
                     bad = select({**observation, **flags, field: invalid}, "--board-id", board, zipped=zipped)
                     self.assertNotEqual(bad.returncode, 0)
