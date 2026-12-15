@@ -95,6 +95,91 @@ int main() {
   server.request("/api/v1/wifi", HTTP_GET);
   assert(std::string(server.body.c_str()).find("\"requires_key\":true") != std::string::npos);
 
+  const char* addressPath = "/api/v1/wifi/address";
+  const auto tick = [](unsigned delta) { clockMs += delta; wifiOTA_loop(); };
+  const auto addressPost = [&](int expected) {
+    server.request(addressPath, HTTP_POST);
+    assert(server.code == expected);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+  };
+  const auto headers = [&]() {
+    server.localAddress = static_cast<uint32_t>(WiFi.localIP());
+    server.requestHeaders = {{"Host", WiFi.localIP().toString()}, {"X-GROVA-Setup-Key", wifiOTA_setupPassword()}};
+  };
+  const auto requestStatic = [&]() {
+    server.arguments = {{"device", wifiOTA_setupSSID()}, {"action", "try"}, {"ip", "192.168.1.31"},
+                        {"gateway", "192.168.1.1"}, {"dns", "1.1.1.1"}, {"mask", "255.255.255.0"}};
+  };
+  headers();
+  requestStatic();
+  addressPost(409);  // The setup AP is still available.
+  tick(5000);
+  assert(!wifiOTA_setupActive() && wifiOTA_otaReady());
+  assert(restMode_setEnabled(false, false));
+  addressPost(409);
+  assert(restMode_setEnabled(true, false));
+  const auto original = testNvs::data;
+  server.arguments["ip"] = "192.168.1.1";
+  addressPost(400);
+  server.arguments["ip"] = "192.168.1.31";
+  server.arguments["device"] = "GROVA-000000000000";
+  addressPost(409);
+  requestStatic();
+  addressPost(202);
+  assert(wifiOTA_isTesting() && !wifiOTA_otaReady() && !wifiOTA_requestSetup() && !wifiOTA_startScan());
+  assert(!wifiOTA_submit("other", "secret-wlan"));
+  tick(999);
+  assert(WiFi.stationIp == 1);
+  tick(1);
+  assert(!strcmp(wifiOTA_getIP(), "192.168.1.31"));
+  const std::string firstTrial = wifiOTA_addressTrial();
+  server.arguments = {{"device", wifiOTA_setupSSID()}, {"action", "confirm"}, {"trial", firstTrial.c_str()}};
+  addressPost(403);  // Still on the previous interface address.
+  headers();
+  tick(1999);
+  addressPost(409);
+  tick(1);
+  assert(wifiOTA_canConfirmAddress());
+  server.request("/api/v1/wifi", HTTP_GET);
+  assert(std::string(server.body.c_str()).find("\"address_ready\":true") != std::string::npos);
+  assert(std::string(server.body.c_str()).find(firstTrial) != std::string::npos);
+  tick(117000);
+  assert(!wifiOTA_isTesting() && !wifiOTA_savedStatic() && WiFi.stationIp == 1 && testNvs::data == original);
+  headers();
+  requestStatic();
+  addressPost(202);
+  tick(1000); tick(2000);
+  headers();
+  server.arguments = {{"device", wifiOTA_setupSSID()}, {"action", "confirm"}, {"trial", firstTrial.c_str()}};
+  addressPost(409);
+  server.arguments["trial"] = wifiOTA_addressTrial();
+  testNvs::failKey = "grova-wifi/station-ipv4";
+  addressPost(409);
+  assert(wifiOTA_isTesting() && testNvs::data == original);
+  testNvs::failKey.clear();
+  addressPost(200);
+  addressPost(409);
+  assert(wifiOTA_savedStatic() && !wifiOTA_isTesting() && restMode_isEnabled());
+  auto clean = testNvs::data;
+  assert(clean.erase("grova-wifi/station-ipv4") == 1 && clean == original);
+  WiFi = {};
+  wifiOTA_begin();
+  WiFi.link = WL_CONNECTED;
+  tick(1);
+  assert(wifiOTA_savedStatic() && WiFi.stationIp == 0xc0a8011f && wifiOTA_otaReady());
+  headers();
+  server.arguments = {{"device", wifiOTA_setupSSID()}, {"action", "dhcp"}, {"confirm", "0"}};
+  addressPost(409);
+  server.arguments["confirm"] = "1";
+  addressPost(202);
+  tick(1);
+  assert(WiFi.stationIp == 1 && !wifiOTA_savedStatic() && wifiOTA_otaReady());
+  WiFi = {};
+  wifiOTA_begin();
+  assert(!wifiOTA_savedStatic() && !WiFi.configCalls);
+  server.arguments = {{"ssid", "home"}, {"password", "private-password"}};
+  std::cout << "Station address HTTP: Pause, old address, token, timeout, reboot and DHCP return passed\n";
+
   // Commission a fresh unit on its AP and verify the saved choice on reboot.
   WiFi = {};
   testNvs::data.clear();

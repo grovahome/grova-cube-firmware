@@ -8,7 +8,15 @@ void wifiOTA_loop();
 bool wifiOTA_isConnected();
 bool wifiOTA_directMode();
 #if defined(GROVA_FOUNDER_APP)
+#include "modules/station_ipv4.h"
 bool wifiOTA_useDirect();
+bool wifiOTA_startAddress(const stationIpv4::Settings& network);
+bool wifiOTA_confirmAddress(const char* token);
+bool wifiOTA_useDhcp();
+bool wifiOTA_savedStatic();
+bool wifiOTA_addressSettingsOk();
+bool wifiOTA_canConfirmAddress();
+const char* wifiOTA_addressTrial();
 struct OtaTransferProgress {
   uint32_t writtenBytes;
   uint32_t totalBytes;

@@ -172,6 +172,14 @@ const char* wifiOTA_setupError() { return ""; }
 unsigned wifiOTA_disconnectReason() { return 0; }
 unsigned wifiOTA_setupCloseDelayMs() { return 5000; }
 const char* wifiOTA_savedSSID() { return "saved"; }
+static unsigned stationAddressAttempts = 0;
+bool wifiOTA_startAddress(const stationIpv4::Settings&) { ++stationAddressAttempts; return true; }
+bool wifiOTA_confirmAddress(const char*) { return false; }
+bool wifiOTA_useDhcp() { return false; }
+bool wifiOTA_savedStatic() { return false; }
+bool wifiOTA_addressSettingsOk() { return true; }
+bool wifiOTA_canConfirmAddress() { return false; }
+const char* wifiOTA_addressTrial() { return ""; }
 bool wifiOTA_submit(const char* ssid, const char* password) {
   ++trials;
   trialSsid = ssid;
@@ -1419,6 +1427,21 @@ static void checkWifiHttpInput() {
   transfer(wire("POST /api/v1/wifi/direct", station + key, ""), 403);
   assert(trials == 1 && !directRequests);
 
+  const std::string address = "POST /api/v1/wifi/address";
+  const std::string literal = "Host: 192.168.1.97\r\nOrigin: http://192.168.1.97\r\n";
+  const std::string change = "action=try&device=GROVA-CCDDEEFF1234&ip=192.168.1.31&mask=255.255.255.0&gateway=192.168.1.1&dns=192.168.1.1";
+  WiFi.link = WL_CONNECTED;
+  transfer(wire(address, station + mime + key, change), 403);
+  transfer(wire(address, literal + mime, change), 403);
+  transfer(wire(address, literal + mime + key + "Sec-Fetch-Site: cross-site\r\n", change), 403);
+  transfer(wire(address, literal + mime + key, change + "&%69p=192.168.1.31"), 400);
+  transfer(wire(address, literal + mime + key, change + "&ssid=other"), 400);
+  transfer(wire(address + "?action=confirm", literal + mime + key, change), 400, 1024);
+  transfer(wire(address, literal + mime + key, change + "%00"), 400);
+  assert(!stationAddressAttempts);
+  transfer(wire(address, literal + mime + key, change), 202, 1);
+  assert(stationAddressAttempts == 1);
+  WiFi.link = 0;
   // On the setup AP the custom header takes the place of the OLED key.
   setup = setupPortalActive = true;
   stationConnected = false;
@@ -1431,6 +1454,8 @@ static void checkWifiHttpInput() {
   transfer(wire("GET /api/v1/wifi", ap, ""), 200);
   JsonDocument state;
   assert(!deserializeJson(state, server.body) && state["requires_key"] == false && state["direct_available"] == true);
+  transfer(wire(address, ap + local + mime, change), 403);
+  assert(stationAddressAttempts == 1);
   transfer(wire("POST /api/v1/wifi/scan", ap + local, ""), 202);
   WiFi.scan = 1;
   transfer(wire("GET /api/v1/wifi/scan", ap + local, ""), 200);
@@ -1466,7 +1491,7 @@ static void checkWifiHttpInput() {
 
 static bool setupRoute(const std::string& path) {
   return path == "/wifi" || path == "/api/v1/wifi" ||
-         path == "/api/v1/wifi/direct" || path == "/api/v1/wifi/scan";
+         path == "/api/v1/wifi/direct" || path == "/api/v1/wifi/scan" || path == "/api/v1/wifi/address";
 }
 
 static std::vector<std::string> operationalPosts(const WebServer& server) {

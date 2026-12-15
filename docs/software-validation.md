@@ -1,5 +1,35 @@
 # Software validation
 
+## Guarded station trials on Founder .449
+
+The 15 December native Wi-Fi test set the timer close to wrap,
+applied an address after a one-second delay and required two seconds
+on the candidate address. Losing the lease restarted that interval.
+At 120 seconds the confirmation was refused. Reboot without a
+confirmed record used DHCP. An old ID could not confirm a later
+trial. A replacement WLAN used DHCP, and restoring the prior
+association recovered the saved address. Another credential checksum
+did not select that profile. Each of 28 one-byte changes, and an
+injected read failure, left the static setting inactive.
+
+With the real HTTP form decoder, a station request in one-byte
+fragments reached the test driver exactly once. Requests with the
+wrong origin, hostname, interface, query string, duplicate field,
+embedded zero or missing setup key did not. The Wi-Fi HTTP fixture
+then combined the production routes and coordinator with simulated
+radio, storage and Pause. It rejected the wrong Core, missing Pause,
+active setup AP, blocked address and old local socket. A timed-out
+trial preserved storage. A later explicit retry after a rejected
+write saved only the station record. Reboot restored the new address,
+and the separate DHCP command survived a second reboot.
+
+The S3 application passed offline verification at 1,894,240 bytes
+(SHA-256 `e409b4270b5c0af610f1e1acb57a8fd0dd31e5840afa5e25a7cd0d76b5ed507e`).
+The 25 lifecycle and 23 Wi-Fi scenarios, controller suite with .449
+and .441 staged applications, and all 13 browser suites passed.
+Physical AP recovery, DHCP, DNS, gateway reachability, conflicts and
+NVS power loss still need a controlled network test.
+
 ## Station IPv4 input validation
 
 The 15 December native Wi-Fi test covered 33 IPv4 prefix lengths

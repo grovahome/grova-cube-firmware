@@ -14,6 +14,7 @@
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include "controller/ota_identity.h"
+#include "modules/station_address.h"
 #include "controller/operation.h"
 #include "controller/storage_checksum.h"
 #include "device_identity.h"
@@ -40,6 +41,8 @@ static uint32_t apAttemptAt = 0;
 static constexpr unsigned SetupKeyLength = 8;
 static constexpr uint32_t RecoveryWindowMs = 10 * 60 * 1000;
 static bool automaticRecoveryUsed = false;
+static stationIpv4::Station station;
+static bool dhcpQueued = false;
 static uint32_t trialIp = 0, advertisedIp = 0;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
@@ -169,9 +172,18 @@ static void stopFounderOta() {
 }
 #endif
 
-static void connectTo(const WifiCredentials& credentials) {
+static void connectTo(const WifiCredentials& credentials, bool replacement = false) {
   WiFi.scanDelete();
-#if !defined(GROVA_FOUNDER_APP)
+#if defined(GROVA_FOUNDER_APP)
+  if (!station.associate(replacement)) {
+    attemptAt = millis();
+    stable = false;
+    error = "address_driver";
+    WiFi.disconnect(false, false);
+    return;
+  }
+#else
+  (void)replacement;
   WiFi.disconnect(false, false);
 #endif
   // begin() handles network changes itself; do not race an extra disconnect.
@@ -239,6 +251,11 @@ static void failTrial(const char* reason) {
 }
 
 static bool saveCredentials(const WifiCredentials& record) {
+#if defined(GROVA_FOUNDER_APP)
+  // A new WLAN is always qualified with DHCP. Retire any earlier
+  // address first, even for a re-submission of identical credentials.
+  if (!station.retire(settings, current.checksum)) return false;
+#endif
   return storageReady && founderStorage::writeVerified(settings, "credentials", &record, sizeof(record), true) ==
       founderStorage::StorageWrite::Confirmed;
 }
@@ -264,6 +281,8 @@ void wifiOTA_begin() {
   closePolicy = ApClosePolicy::None;
 #if defined(GROVA_FOUNDER_APP)
   automaticRecoveryUsed = false;
+  station = {};
+  dhcpQueued = false;
 #endif
   directMode = false;
   wasConnected = scanned = apAttempted = false;
@@ -333,15 +352,76 @@ void wifiOTA_begin() {
     current.checksum = wifiCredentialsChecksum(current);
     haveCurrent = true;
   }
+#if defined(GROVA_FOUNDER_APP)
+  if (storageReady && haveCurrent) station.load(settings, current.checksum);
+#endif
   needsSetup = !haveCurrent && !directMode;
   offlineAt = attemptAt = millis();
   if (haveCurrent) { state = "connecting"; connectTo(current); }
   else { state = directMode ? "direct" : "setup"; openSetup(); }
 }
 
+#if defined(GROVA_FOUNDER_APP)
+static bool canStartAddressChange() {
+  return storageReady && haveCurrent && !apOpen && !directMode && !wifiOTA_isTesting() &&
+         wifiOTA_isConnected() && WiFi.getMode() == WIFI_STA && WiFi.SSID() == current.ssid &&
+         WiFi.scanComplete() != WIFI_SCAN_RUNNING && founderApp::stationChangeAllowed();
+}
+
+bool wifiOTA_startAddress(const stationIpv4::Settings& network) {
+  if (!canStartAddressChange() || !station.start(network, millis())) return false;
+  stopFounderOta();
+  state = "address_testing";
+  error = "";
+  return true;
+}
+
+bool wifiOTA_canConfirmAddress() {
+  return station.canConfirm(millis()) && !apOpen && WiFi.getMode() == WIFI_STA &&
+         WiFi.SSID() == current.ssid && founderApp::stationChangeAllowed();
+}
+
+bool wifiOTA_confirmAddress(const char* token) {
+  if (!wifiOTA_canConfirmAddress() || !station.confirm(settings, current.checksum, token, millis())) return false;
+  state = "connected";
+  error = "";
+  return true;
+}
+
+bool wifiOTA_useDhcp() {
+  if (!canStartAddressChange() || (!station.fixed() && station.storageOk) ||
+      !station.retire(settings, current.checksum)) return false;
+  stopFounderOta();
+  dhcpQueued = true;
+  return true;
+}
+
+bool wifiOTA_savedStatic() { return station.fixed(); }
+bool wifiOTA_addressSettingsOk() { return storageReady && station.storageOk; }
+const char* wifiOTA_addressTrial() { return station.trialId(); }
+#endif
+
 void wifiOTA_loop() {
+#if defined(GROVA_FOUNDER_APP)
+  if (station.testing()) {
+    const char* failure = station.service(millis(), founderApp::stationChangeAllowed());
+    if (!failure) {
+      ipText = wifiOTA_isConnected() ? WiFi.localIP().toString() : String("-");
+      return;
+    }
+    station.cancel();
+    state = "failed";
+    error = failure;
+    connectTo(current);
+  } else if (dhcpQueued) {
+    dhcpQueued = false;
+    state = "connecting";
+    error = "";
+    connectTo(current);
+  }
+#endif
   if (apOpen && !directMode) dns.processNextRequest();
-  if (trialQueued) { trialQueued = false; connectTo(candidate); }
+  if (trialQueued) { trialQueued = false; connectTo(candidate, true); }
   // Starting the radio may consume time. Sample AFTER connectTo updates
   // attemptAt; an older timestamp would underflow the unsigned timeout delta.
   const uint32_t now = millis();
@@ -509,7 +589,12 @@ unsigned wifiOTA_setupCloseDelayMs() {
   return 60000;
 }
 bool wifiOTA_requiresSetup() { return needsSetup; }
-bool wifiOTA_isTesting() { return trial; }
+bool wifiOTA_isTesting() {
+#if defined(GROVA_FOUNDER_APP)
+  if (station.testing() || dhcpQueued) return true;
+#endif
+  return trial;
+}
 bool wifiOTA_storageReady() { return storageReady; }
 const char* wifiOTA_setupSSID() { return setupName; }
 const char* wifiOTA_setupIP() { return setupIpText.c_str(); }
@@ -521,7 +606,7 @@ unsigned wifiOTA_disconnectReason() { return disconnectReason.load(std::memory_o
 const char* wifiOTA_savedSSID() { return haveCurrent ? current.ssid : ""; }
 
 bool wifiOTA_submit(const char* ssid, const char* password) {
-  if (trial || WiFi.scanComplete() == WIFI_SCAN_RUNNING || !storageReady || !wifiCredentialsValid(ssid, password)) return false;
+  if (wifiOTA_isTesting() || WiFi.scanComplete() == WIFI_SCAN_RUNNING || !storageReady || !wifiCredentialsValid(ssid, password)) return false;
   disconnectReason.store(0, std::memory_order_relaxed);
   candidate = {}; candidate.version = 1;
   strcpy(candidate.ssid, ssid); strcpy(candidate.password, password);
@@ -535,13 +620,16 @@ bool wifiOTA_submit(const char* ssid, const char* password) {
 
 bool wifiOTA_startScan() {
   const uint32_t now = millis();
-  if (trial || WiFi.scanComplete() == WIFI_SCAN_RUNNING || (scanned && now - scanAt < 10000UL)) return false;
+  if (wifiOTA_isTesting() || WiFi.scanComplete() == WIFI_SCAN_RUNNING || (scanned && now - scanAt < 10000UL)) return false;
   WiFi.scanDelete(); scanAt = now; scanned = true;
   const int result = WiFi.scanNetworks(true, true);
   return result == WIFI_SCAN_RUNNING || result >= 0;
 }
 
 bool wifiOTA_requestSetup() {
+#if defined(GROVA_FOUNDER_APP)
+  if (station.testing() || dhcpQueued) return false;
+#endif
   const bool reopening = !apOpen;
   const bool opened = openSetup();
   if (opened) closePolicy = ApClosePolicy::None;

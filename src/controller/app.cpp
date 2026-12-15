@@ -268,6 +268,10 @@ static bool pausedForMaintenance() {
          !intentActive && !resumePlans && !pauseSaveFailed;
 }
 
+bool stationChangeAllowed() {
+  return pausedForMaintenance() && !founderOutputTest::running() && !founderOutputs::inhibited();
+}
+
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
 

@@ -279,6 +279,14 @@ void wifiWeb_register(WebServer& server) {
     json += ",\"setup_close_delay_s\":"; json += wifiOTA_setupCloseDelayMs() / 1000;
     json += ",\"setup_ssid\":"; json += quoted(wifiOTA_setupSSID());
 #if defined(GROVA_FOUNDER_APP)
+    if (!onSetupAp(server) && !wifiOTA_directMode() && wifiOTA_isConnected()) {
+      json += ",\"static_saved\":"; json += wifiOTA_savedStatic() ? "true" : "false";
+      json += ",\"address_settings_ok\":"; json += wifiOTA_addressSettingsOk() ? "true" : "false";
+      if (*wifiOTA_addressTrial()) {
+        json += ",\"address_trial\":"; json += quoted(wifiOTA_addressTrial());
+        json += ",\"address_ready\":"; json += wifiOTA_canConfirmAddress() ? "true" : "false";
+      }
+    }
     json += ",\"direct\":"; json += wifiOTA_directMode() ? "true" : "false";
     json += ",\"direct_available\":"; json += wifiOTA_requiresSetup() && apAuthorization(server) &&
       wifiOTA_storageReady() && !wifiOTA_isTesting() ? "true" : "false";
@@ -300,6 +308,45 @@ void wifiWeb_register(WebServer& server) {
     server.send(202, "application/json", "{\"ok\":true}");
   });
 #if defined(GROVA_FOUNDER_APP)
+  server.on("/api/v1/wifi/address", HTTP_POST, [&server]() {
+    server.sendHeader("Cache-Control", "no-store");
+    const IPAddress local = server.client().localIP();
+    String address = local.toString();
+    const String host = server.header("Host");
+    if (onSetupAp(server) || !wifiOTA_isConnected() || !(local == WiFi.localIP()) ||
+        !address.length() || !(host == address.c_str() || (address.concat(":80") && host == address.c_str()))) {
+      server.send_P(403, "application/json",
+                    R"({"message":"Aktuelle WLAN-IP des Core direkt öffnen.","error":"WIFI_ADDRESS_INTERFACE"})");
+      return;
+    }
+    if (!authorize(server)) return;
+    const String device = server.arg("device"), action = server.arg("action");
+    const int count = server.args();
+    if (device == wifiOTA_setupSSID()) {
+      if (count == 6 && action == "try") {
+        const String ip = server.arg("ip"), gateway = server.arg("gateway");
+        const String mask = server.arg("mask"), dns = server.arg("dns");
+        stationIpv4::Settings next{};
+        if (!stationIpv4::parseSettings(ip.c_str(), gateway.c_str(), mask.c_str(), dns.c_str(), next)) {
+          server.send_P(400, "application/json",
+                        R"({"message":"Private IP, Netzmaske, Gateway und DNS prüfen.","error":"WIFI_ADDRESS_INVALID"})");
+          return;
+        }
+        if (wifiOTA_startAddress(next)) {
+          server.send(202, "application/json", "{\"ok\":true}");
+          return;
+        }
+      } else if (count == 3 && action == "confirm" && wifiOTA_confirmAddress(server.arg("trial").c_str())) {
+        server.send(200, "application/json", "{\"ok\":true}");
+        return;
+      } else if (count == 3 && action == "dhcp" && server.arg("confirm") == "1" && wifiOTA_useDhcp()) {
+        server.send(202, "application/json", "{\"ok\":true}");
+        return;
+      }
+    }
+    server.send_P(409, "application/json",
+                  R"({"message":"Gerät, Pause, laufenden Versuch und Speicher prüfen.","error":"WIFI_ADDRESS_REJECTED"})");
+  });
   server.on("/api/v1/wifi/direct", HTTP_POST, [&server]() {
     server.sendHeader("Cache-Control", "no-store");
     if (!apAuthorization(server)) {

@@ -4,6 +4,10 @@
 bool otaOutputsInhibited = false;
 bool otaFansStopped = false;
 
+bool founderApp::stationChangeAllowed() {
+  return restMode_isEnabled() && restMode_settingsReady() && !otaOutputsInhibited;
+}
+
 bool founderApp::prepareOtaTransfer() {
   otaOutputsInhibited = true;
   otaFansStopped = true;

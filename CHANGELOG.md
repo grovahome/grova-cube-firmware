@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- NET-002. Founder .449 adds an optional static IPv4 trial for
+  the connected station in Pause. DHCP remains the default.
+  Confirmation requires access through the new station address.
+
 - CFG-003. The .448 System view groups four independent reset
   actions. A new boot clears the selection.
 

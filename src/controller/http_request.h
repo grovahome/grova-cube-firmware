@@ -132,7 +132,11 @@ class Request {
       else value = key + strlen(key);
       if (!*key || !decode(key) || !decode(value) || !strcmp(key, "plain")) return false;
       if (form) {
-        if (strcmp(key, "ssid") && strcmp(key, "password")) return false;
+        if (!strcmp(path, "/api/v1/wifi/address")) {
+          if (strcmp(key, "action") && strcmp(key, "device") && strcmp(key, "ip") &&
+              strcmp(key, "gateway") && strcmp(key, "mask") && strcmp(key, "dns") &&
+              strcmp(key, "trial") && strcmp(key, "confirm")) return false;
+        } else if (strcmp(key, "ssid") && strcmp(key, "password")) return false;
         for (unsigned i = 0; i < argCount; ++i) if (!strcmp(key, args[i].name)) return false;
       }
       args[argCount++] = {key, value};
@@ -194,7 +198,7 @@ class Request {
       }
     }
     if (!post && length) return 400;
-    form = post && !strcmp(path, "/api/v1/wifi");
+    form = post && (!strcmp(path, "/api/v1/wifi") || !strcmp(path, "/api/v1/wifi/address"));
     if (form) {
       if (query) return 400;
       if (length > 512) return 413;

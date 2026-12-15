@@ -1461,6 +1461,36 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
+**Founder station addresses**
+
+From .449, `POST /api/v1/wifi/address` uses the existing setup key,
+same-origin rules and URL-encoded form limit. Use the station's
+literal IPv4 HTTP origin. Direct mode, the setup AP and a hostname
+in place of the IP are ineligible. Use confirmed Pause with no
+output test. For each form set `device` to the exact `setup_ssid`
+from `GET /api/v1/wifi`. The setup key stays in the request header.
+
+| Action | Other form fields besides `action` and `device` | Expected result |
+| --- | --- | --- |
+| `try` | `ip`, `gateway`, `mask`, `dns` in dotted decimal | HTTP 202 queues a two-minute trial |
+| `confirm` | `trial` equal to the active `address_trial` | HTTP 200 after verified storage |
+| `dhcp` | `confirm=1` | HTTP 202 after saving DHCP, before acquiring a lease |
+
+Use an unused address outside the DHCP pool. The private subnet
+must exclude 192.168.4.0/24. The gateway must be a different
+usable address in that subnet. The controller does not verify
+address ownership or connectivity to a gateway or DNS server.
+
+The station status includes `static_saved` and `address_settings_ok`.
+During a trial, read `address_trial` and `address_ready` from the
+new address. Confirm only after checking the device identity. The
+trial ID distinguishes attempts. It grants no access by itself.
+The new address must be stable for two seconds. The controller
+stops OTA and blocks other setup changes during the trial. On
+timeout it attempts to restore the previous settings. Following
+an uncertain write or missing acknowledgement, check status on
+the controller before attempting further changes.
+
 **Local reset scopes**
 
 From .447 the dashboard sends the current `boot_session_id` and

@@ -11,6 +11,18 @@ struct FakeWiFi {
   int link = 0, scan = -2, beginCalls = 0, stationRssi = -65;
   int currentMode = WIFI_STA;
   uint32_t stationIp = 1;
+  uint32_t gateway = 0, mask = 0, dns = 0;
+  unsigned configCalls = 0;
+  bool rejectConfig = false;
+  bool config(IPAddress address, IPAddress gw, IPAddress subnet, IPAddress resolver) {
+    ++configCalls;
+    if (rejectConfig) return false;
+    stationIp = address.value ? address.value : 1;
+    gateway = gw.value;
+    mask = subnet.value;
+    dns = resolver.value;
+    return true;
+  }
   std::function<void()> beginHook;
   bool ap = false, apFailure = false, gotIp = true, stationModeFails = false;
   std::string target, targetPassword;

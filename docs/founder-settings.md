@@ -1,6 +1,6 @@
 # Founder settings and recovery
 
-This inventory covers the `grova_founder_s3` application at .438.
+This inventory covers the `grova_founder_s3` application at .449.
 The [build filter](../platformio.ini) selects the controller and the
 shared fan, Rest and Wi-Fi services. Each store has its own version.
 A firmware version alone cannot identify which legacy records are still
@@ -105,6 +105,7 @@ These checks confer no access control.
 | `grova-fan` | `fan1`, `fan2` | [Fan policy](../src/modules/fan_policy.cpp) accepts validated v1 and checked v2. Saving writes v2. | First use persists defaults. A failed channel blocks release until repaired in Pause. |
 | `grova-wifi` | `setup-key` | [Wi-Fi](../src/modules/wifi_ota.cpp) stores an eight-character Founder setup key plus terminator. | Verify generated replacements. An uncertain lookup or failed read blocks storage readiness. |
 | `grova-wifi` | `credentials` | Checked station v1 or direct-mode v2. A compiled station fallback requires confirmed absence. | Invalid saved credentials require setup. Keep network secrets local. |
+| `grova-wifi` | `station-ipv4` | Optional checked v1 record of 28 bytes. Includes the credential checksum, four IPv4 fields and an integrity checksum. All-zero network fields select DHCP. | Missing, invalid or mismatched records use DHCP. An invalid read reports an unconfirmed setting. The Wi-Fi key and credentials retain their previous formats. |
 | `grova-wifi` | `ota-prefix` | Legacy text or checked v1. The changed name applies on the next boot. | Check the separate hostname diagnostic and retry the reviewed name. |
 | `founder-mqtt` | `config` | [Broker](../src/controller/network.cpp) reads plain v1 or TLS v2 and checked v3 or v4 respectively. Saves use v3 or v4. | Broker unavailable on a bad load. Local operation is independent. |
 | `founder-mqtt` | `inputs` | Binding JSON up to 512 bytes, v1 or checked v2. | Check input readiness before treating an empty list as confirmed. |

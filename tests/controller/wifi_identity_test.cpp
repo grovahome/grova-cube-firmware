@@ -12,7 +12,7 @@
 
 #include "modules/rest_mode.h"
 #include "modules/wifi_ota.h"
-#include "modules/station_ipv4.h"
+#include "modules/station_address.h"
 extern bool otaOutputsInhibited, otaFansStopped;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
@@ -157,7 +157,85 @@ static void checkStaticAddresses() {
   std::cout << "Station IPv4: strict decimal input, 33 prefixes, 496 mask gaps and private subnet checks passed\n";
 }
 
+static void checkStationTrial() {
+  using namespace stationIpv4;
+  Preferences storage;
+  assert(storage.begin("grova-wifi", false));
+  const Settings validIp{0xc0a8011e, 0xc0a80101, 0xffffff00, 0x08080808};
+  constexpr uint32_t credentials = 555, start = UINT32_MAX - 1500;
+  const auto name = "grova-wifi/station-ipv4";
+  const auto before = testNvs::writeAttempts;
+  Station station;
+  station.load(storage, credentials);
+  assert(station.storageOk && !station.fixed() && station.associate(false) && !WiFi.configCalls);
+  WiFi.link = WL_CONNECTED;
+  assert(!station.start({}, start) && station.start(validIp, start));
+  assert(!station.start(validIp, start));
+  const std::string first = station.trialId();
+  assert(first.size() == 16);
+  assert(!station.service(start + 999, true) && !WiFi.configCalls);
+  assert(!station.service(start + 1000, true) && WiFi.configCalls == 1);
+  assert(WiFi.stationIp == validIp.address && WiFi.gateway == validIp.gateway &&
+         WiFi.mask == validIp.mask && WiFi.dns == validIp.dns);
+  assert(!station.canConfirm(start + 2999) && station.canConfirm(start + 3000));
+  WiFi.gotIp = false;
+  assert(!station.service(start + 3010, true) && !station.canConfirm(start + 3010));
+  WiFi.gotIp = true;
+  assert(!station.service(start + 3500, true) && !station.canConfirm(start + 5499));
+  assert(station.canConfirm(start + 119999));
+  assert(!station.canConfirm(start + 120000) && station.service(start + 120000, true));
+  assert(!station.confirm(storage, credentials, first.c_str(), start + 120000));
+  station.cancel();
+  assert(station.associate(false) && WiFi.stationIp == 1);
+  Station boot;
+  boot.load(storage, credentials);
+  assert(!boot.fixed() && !boot.testing() && !boot.confirm(storage, credentials, first.c_str(), 9999));
+  assert(boot.start(validIp, 0) && !boot.service(1000, true));
+  const std::string second = boot.trialId();
+  assert(first != second && !boot.confirm(storage, credentials, first.c_str(), 3000));
+  assert(!boot.confirm(storage, credentials, second.c_str(), 2999));
+  assert(testNvs::writeAttempts == before && !testNvs::data.count(name));
+  testNvs::failKey = name;
+  assert(!boot.confirm(storage, credentials, second.c_str(), 3000) && !boot.fixed());
+  testNvs::failKey.clear();
+  assert(boot.confirm(storage, credentials, second.c_str(), 3010) && boot.fixed() && !boot.testing());
+  assert(!boot.confirm(storage, credentials, second.c_str(), 3020));
+  const auto checked = testNvs::data.at(name);
+  Station restored;
+  restored.load(storage, credentials);
+  assert(restored.storageOk && restored.fixed() && restored.associate(false) && WiFi.stationIp == validIp.address);
+  assert(restored.associate(true) && WiFi.stationIp == 1);
+  assert(restored.associate(false) && WiFi.stationIp == validIp.address);
+  assert(restored.start(validIp, 1) && restored.service(1001, false));
+  restored.cancel();
+  WiFi.rejectConfig = true;
+  assert(restored.start(validIp, 2) && restored.service(1002, true));
+  restored.cancel();
+  WiFi.rejectConfig = false;
+  restored.load(storage, credentials + 1);
+  assert(!restored.fixed() && restored.storageOk);
+  assert(checked.size() == 28);
+  for (auto& byte : testNvs::data.at(name)) {
+    byte ^= 1;
+    restored.load(storage, credentials);
+    assert(!restored.fixed() && !restored.storageOk);
+    byte ^= 1;
+  }
+  testNvs::failReadKey = name;
+  restored.load(storage, credentials);
+  assert(!restored.fixed() && !restored.storageOk && testNvs::data.at(name) == checked);
+  testNvs::failReadKey.clear();
+  restored.load(storage, credentials);
+  assert(restored.retire(storage, credentials) && !restored.fixed());
+  restored.load(storage, credentials);
+  assert(restored.storageOk && !restored.fixed());
+  testNvs::data.erase(name);
+  WiFi = {};
+  std::cout << "Station address: expiry across rollover, link loss, confirmation, 28 damaged bytes and DHCP fallback passed\n";
+}
+
 int main(int argc, char** argv) {
+  checkStationTrial();
   checkStaticAddresses();
   ESP.mac = 0x112233AABBCCULL;
   wifiOTA_begin();
