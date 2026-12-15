@@ -3,6 +3,8 @@ from pathlib import Path
 import argparse,gzip,shutil,subprocess,sys
 from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path)
+p.add_argument('--ota-application', type=Path, action='append', default=[],
+               help='Also exercise the final OTA callback with a compiled Founder application')
 p.add_argument('--save-app-harness', type=Path, help='Keep a new native executable for cross-version tests')
 a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
@@ -377,7 +379,7 @@ with build_directory('grova-founder-tests-') as temp:
     wifi_command=[a.compiler]+(['c++'] if a.zig else [])
     wifi_command+=['-std=c++17','-DGROVA_FOUNDER_APP=1','-Itests/host/wifi_include','-Itests/host/include','-Isrc','-Iinclude','tests/controller/wifi_identity_test.cpp','tests/controller/wifi_glue.cpp','src/modules/wifi_ota.cpp','src/modules/rest_mode.cpp','-o',str(wifi_binary)]
     subprocess.run(wifi_command,cwd=root,check=True)
-    subprocess.run([str(wifi_binary)],cwd=root,check=True)
+    subprocess.run([str(wifi_binary), *a.ota_application], cwd=root, check=True)
 
     web_binary=Path(temp)/'founder_wifi_web_tests.exe'
     web_command=[a.compiler]+(['c++'] if a.zig else [])

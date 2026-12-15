@@ -26,7 +26,7 @@ EQUIPMENT_PATH = "/api/v1/configuration"
 VIRTUAL_SENSORS_PATH = "/api/v1/virtual-sensors/configuration"
 DASHBOARD_LAYOUT_PATH = "/api/v1/dashboard/layout"
 BACKUP_MAX_BYTES = 16 * 1024
-OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "PAUSE", "TARGET", "UNKNOWN")
+OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "PAUSE", "TARGET", "IMAGE", "UNKNOWN")
 
 
 RESTORE_PREVIEW_PATH = "/api/v1/configuration/restore/preview"
@@ -112,7 +112,8 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
             raise ValueError("Malformed failed OTA transfer")
         written, total = progress.get("written_bytes"), progress.get("total_bytes")
         if (type(written) is not int or type(total) is not int or not 0 < total < 2**32 or not 0 <= written <= total
-                or error not in ("CONNECT", "RECEIVE", "END") or not valid_failures or failures == 0):
+                or error not in ("CONNECT", "RECEIVE", "END", "IMAGE")
+                or (error == "IMAGE" and written != total) or not valid_failures or failures == 0):
             raise ValueError("Inconsistent failed OTA transfer")
         report["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": total}
     if require_partial_ota_transfer and (progress is None or not 0 < written < total):

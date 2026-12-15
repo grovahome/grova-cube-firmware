@@ -2259,6 +2259,7 @@ function renderSystemDiagnostics(){
  if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
  if(d.ota_last_error==='PAUSE')row(el('system'),'Letzter OTA-Abbruch','Pause oder Gerätespeicher nicht bestätigt');
  if(d.ota_last_error==='TARGET')row(el('system'),'Letzter OTA-Abbruch','Nur Anwendungsupdates zulässig');
+ if(d.ota_last_error==='IMAGE')row(el('system'),'Letzter OTA-Abbruch','Founder-Firmware konnte nicht bestätigt werden');
  const transfer=d.ota_last_failed_transfer;
  if(Number.isSafeInteger(transfer?.written_bytes)&&Number.isSafeInteger(transfer?.total_bytes)&&
     transfer.total_bytes>0&&transfer.written_bytes>=0&&transfer.written_bytes<=transfer.total_bytes){

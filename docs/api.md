@@ -1406,6 +1406,13 @@ when Pause persistence or equipment storage failed, or `TARGET` for
 a non-application command that reached the callback. Both refuse the
 payload and omit `ota_last_failed_transfer`. The System panel displays
 the reason. An earlier framework rejection can still report `BEGIN`.
+From .442 `IMAGE` means that the announced size was refused before the
+payload or the staged application identity could not be confirmed. The
+former omits byte counts. The latter reports the full transfer length
+even though activation was stopped. No intermediate count is valid for
+this phase. Verify the standalone image and the intended target before
+retrying. The error alone cannot distinguish bad metadata from a failed
+partition read.
 The field is absent before the first error. If OTA had already started,
 Pause and the output inhibit remain in effect after an error. The error
 record leaves transport readiness and boot acceptance fields independent.

@@ -12,6 +12,8 @@
 #include "controller/storage_readback.h"
 #if defined(GROVA_FOUNDER_APP)
 #include <Update.h>
+#include <esp_ota_ops.h>
+#include "controller/ota_identity.h"
 #include "controller/operation.h"
 #include "controller/storage_checksum.h"
 #include "device_identity.h"
@@ -48,8 +50,27 @@ static unsigned nextProgressStep = 0;
 
 void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
 
+static bool stagedFounderImage(unsigned bytes) {
+  const auto* slot = esp_ota_get_next_update_partition(nullptr);
+  if (!slot || bytes > slot->size ||
+      (slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
+       slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)) return false;
+  return founderOta::stagedIdentity(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
+    return esp_partition_read(slot, offset, out, count) == ESP_OK;
+  });
+}
+
 static void updateTransferProgress(unsigned written, unsigned total) {
   if (rejectedTransfer) return;
+  // ArduinoOTA signals the declared size before receiving bytes and
+  // reports the final Update.write before calling Update.end().
+  if ((!written && (!founderOta::plausibleSize(total) || total != Update.size())) ||
+      (written && written == total && (!Update.isFinished() || !stagedFounderImage(total)))) {
+    rejectedTransfer = "IMAGE";
+    transferProgress = written ? OtaTransferProgress{written, total} : OtaTransferProgress{};
+    Update.abort();
+    return;
+  }
   transferProgress = total && written <= total ? OtaTransferProgress{written, total} : OtaTransferProgress{};
   if (!usbProgress || !transferProgress.totalBytes) return;
   const unsigned step = uint64_t(written) * 10 / total;
@@ -370,7 +391,7 @@ void wifiOTA_loop() {
         // ArduinoOTA reports a transport error after an application abort.
         // Keep the local reason through CONNECT and the final END callback.
         if (started && rejectedTransfer) lastOtaError = rejectedTransfer;
-        failedTransfer = started && !rejectedTransfer ? transferProgress : OtaTransferProgress{};
+        failedTransfer = started ? transferProgress : OtaTransferProgress{};
         if (reason != OTA_CONNECT_ERROR) rejectedTransfer = nullptr;
         transferProgress = {};
         if (otaFailureCount < UINT32_MAX) ++otaFailureCount;

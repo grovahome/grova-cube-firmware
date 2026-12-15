@@ -1,5 +1,40 @@
 # Software validation
 
+## Staged application identity on Founder .442
+
+On 15 December the native Wi-Fi harness accepted 58 distinct local
+Founder versions spanning .236 to .442, including .327 and .336.
+Each standalone file first passed the offline image verifier. The
+harness then erased the first 16 bytes **in memory** to reproduce what
+the pinned Update library exposes before activation. It accepted every
+staged copy and refused all 58 corresponding copies with a zeroed ELF
+fingerprint. CI supplies the newly compiled application to the same
+test with `--ota-application`.
+
+The callback rejects an implausible or inconsistent initial size. At
+the final progress notification it reads the inactive slot in chunks
+of at most 512 bytes. It checks the appended-digest flag, first segment
+bounds, application descriptor, nonzero ELF identity and a single
+terminated Founder version in that segment. The .442 application needed
+1,450 simulated reads. Tests covered 51 placements around a chunk
+boundary, invalid version characters and lengths, wrong slot, duplicate
+marker, missing or truncated metadata, failed reads and retry. An
+`IMAGE` refusal aborts the writer before activation.
+
+The native controller suite, 25 lifecycle cases, 23 Wi-Fi scenarios,
+JavaScript syntax and 13 browser suites passed. Of 483 Python tests,
+482 passed. Windows denied symlink creation in the remaining package
+test, which was skipped.
+
+The verified application was 1,878,448 bytes with SHA-256
+`4ac5f2eafea790a7086d764a53531c215f307bcedcf088b9ae7229f0de6615e2`.
+The offline first-flash package matched this exact digest. The marker
+and fingerprint check does not authenticate the publisher. The harness
+does not emulate silicon checks, bootloader selection or flash timing.
+On isolated hardware measure the final read time, confirm the old slot
+after refusal or interruption, verify retained settings in Pause, and
+exercise successful activation and recovery independently.
+
 ## Founder .441 browser and request isolation
 
 On 15 December 2026, each of the eight operational POST routes

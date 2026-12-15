@@ -250,6 +250,17 @@ station connection stops the listener and its mDNS advertisement. OTA
 becomes available after the access point closes and the radio confirms
 station-only mode again.
 
+From .442 the running Founder application checks the declared size and
+the inactive slot before allowing ArduinoOTA to finish. It expects the
+S3 layout and one Founder version record in the first segment. Earlier
+builds without that record, including releases before .236, cannot be
+installed over this path. Keep a known-good compatible application and
+separately verify the USB recovery path before any supervised update.
+Local development and USB recovery remain available. The version marker
+is public and supplies no publisher authentication. Use trusted build
+sources and the offline integrity and compatibility checks. The SDK
+performs its image checks during activation.
+
 For signed first-flash packages, use
 `python tools/package_firmware.py --verify PACKAGE --signature MANIFEST.sig --publisher-key TRUSTED.pub`.
 The signature covers the exact `manifest.json` bytes under the

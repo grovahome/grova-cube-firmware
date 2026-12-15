@@ -238,6 +238,13 @@ npm run test:browser -- --blank blank.json --dashboard-gzip dashboard.html.gz
 ```
 
 CI uses this same runner and generates the fixture under `.cache/browser/`.
+With a compiled Founder application, pass
+`--ota-application .pio/build/grova_founder_s3/firmware.bin` to the native
+runner. Repeat the option for earlier builds with a Founder version
+record. The callback reads an in-memory copy with the first 16 bytes
+withheld. The test also checks a second copy with no ELF fingerprint.
+No firmware is sent.
+
 The native runner saves the gzip response headers next to the body as
 `dashboard.html.gz.headers`. Regenerate the pair together. The loopback
 transport test uses them for top-level and embedded browser navigation.

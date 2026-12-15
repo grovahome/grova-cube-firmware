@@ -1,6 +1,9 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <Update.h>
+#include <esp_ota_ops.h>
+#include <fstream>
+#include <iterator>
 #include <Preferences.h>
 #include <WiFi.h>
 
@@ -13,7 +16,113 @@ extern bool otaOutputsInhibited, otaFansStopped;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
 unsigned long millis() { return now; }
-int main() {
+static void prepareStage(size_t bytes, size_t marker = 340, std::string version = "founder-dev.test") {
+  auto& image = testOta::image;
+  image.assign(bytes, 0xff);  // Updater still withholds the first 16 bytes.
+  image.at(23) = 1;
+  const uint32_t first = 920;
+  memcpy(image.data() + 28, &first, 4);
+  memcpy(image.data() + 32, "\x32\x54\xcd\xab", 4);
+  const auto record = "\x1eGROVA-FOUNDER-S3:" + version;
+  assert(marker + record.size() < bytes);
+  memcpy(image.data() + marker, record.c_str(), record.size() + 1);
+  Update.announced = bytes;
+}
+
+static void checkStage(bool accepted) {
+  const auto before = Update.aborts;
+  const auto size = testOta::image.size();
+  Update.announced = size;
+  ArduinoOTA.start();
+  ArduinoOTA.progress(0, size);
+  assert(Update.aborts == before);
+  ArduinoOTA.progress(size, size);
+  assert(Update.aborts == before + !accepted);
+  if (accepted) {
+    ArduinoOTA.finish();
+  } else {
+    ArduinoOTA.error(OTA_END_ERROR);
+    assert(!strcmp(wifiOTA_lastError(), "IMAGE") && restMode_isEnabled());
+    const auto evidence = wifiOTA_lastFailedTransfer();
+    assert(evidence.totalBytes == size && evidence.writtenBytes == size);
+  }
+}
+
+static void checkStagedImages(int argc, char** argv) {
+  for (const unsigned announced : {0U, 1U, 320U, 0x640001U, UINT32_MAX, 1024U}) {
+    const auto before = Update.aborts;
+    Update.announced = announced == 1024 ? 1025 : announced;
+    ArduinoOTA.start();
+    ArduinoOTA.progress(0, announced);
+    assert(Update.aborts == before + 1);
+    ArduinoOTA.error(OTA_END_ERROR);
+    assert(!strcmp(wifiOTA_lastError(), "IMAGE") && !wifiOTA_lastFailedTransfer().totalBytes);
+  }
+  // The boundary between the two chunks falls at byte 800.
+  for (unsigned delta = 0; delta <= 50; ++delta) {
+    prepareStage(1024, 800 - delta, "A" + std::string(30, 'z'));
+    checkStage(true);
+  }
+  for (const auto& version : std::vector<std::string>{"", ".start", "_", "-bad", "a/b", "two words", std::string(32, 'a')}) {
+    prepareStage(1024, 795, version);
+    checkStage(false);
+  }
+  prepareStage(1024, 928, "abcdef");  // Record crosses the first segment boundary.
+  checkStage(false);
+  prepareStage(1024, 952);
+  checkStage(false);
+  prepareStage(1024, 288, "1-a_b.c");
+  checkStage(true);
+  auto& image = testOta::image;
+  image[287] = 0x1e;
+  checkStage(true);
+  memcpy(image.data() + 798, image.data() + 288, 26);
+  checkStage(false);
+  for (unsigned offset : {23U, 28U, 31U, 32U, 340U, 352U}) {
+    prepareStage(1024);
+    image[offset] ^= 1;
+    checkStage(false);
+  }
+  prepareStage(1024);
+  memset(image.data() + 176, 0, 32);
+  checkStage(false);
+  image[207] = 1;
+  checkStage(true);
+  for (unsigned fault = 1; fault <= 3; ++fault) {
+    testOta::reads = 0;
+    testOta::failRead = fault;
+    checkStage(false);
+  }
+  testOta::failRead = 0;
+  testOta::available = false;
+  checkStage(false);
+  testOta::available = true;
+  testOta::slot.subtype = 0;
+  checkStage(false);
+  testOta::slot.subtype = ESP_PARTITION_SUBTYPE_APP_OTA_0;
+  testOta::slot.size = 1023;
+  checkStage(false);
+  testOta::slot.size = 0x640000;
+  Update.complete = false;
+  checkStage(false);
+  Update.complete = true;
+  checkStage(true);
+  for (int i = 1; i < argc; ++i) {
+    std::ifstream file(argv[i], std::ios::binary);
+    assert(file);
+    image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    assert(image.size() > 1024);
+    memset(image.data(), 0xff, 16);
+    testOta::reads = 0;
+    checkStage(true);
+    std::cout << "Staged application accepted: " << image.size() << " bytes, " << testOta::reads << " reads\n";
+    memset(image.data() + 176, 0, 32);
+    checkStage(false);
+  }
+  std::cout << "Founder OTA: version boundaries, descriptors, slots, read failures and retry passed\n";
+}
+
+int main(int argc, char** argv) {
   ESP.mac = 0x112233AABBCCULL;
   wifiOTA_begin();
   assert(!WiFi.modemSleep);
@@ -75,6 +184,7 @@ int main() {
   assert(!strcmp(wifiOTA_lastError(), "CONNECT"));
   ArduinoOTA.start();
   wifiOTA_setUsbProgress(true);
+  Update.announced = 12345;
   ArduinoOTA.progress(0, 12345);
   ArduinoOTA.progress(1, 12345);
   ArduinoOTA.progress(12346, 12345);
@@ -90,6 +200,7 @@ int main() {
   assert(wifiOTA_lastFailedTransfer().writtenBytes == 4096 && wifiOTA_lastFailedTransfer().totalBytes == 12345);
   assert(!strcmp(wifiOTA_lastError(), "RECEIVE"));
   ArduinoOTA.start();
+  prepareStage(4321);
   ArduinoOTA.progress(4321, 4321);
   assert(Serial.written.find("OTA written 4321/4321 bytes\n") != std::string::npos);
   wifiOTA_setUsbProgress(false);
@@ -101,6 +212,7 @@ int main() {
   assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 6);
   assert(!wifiOTA_lastFailedTransfer().totalBytes);
   ArduinoOTA.start();
+  prepareStage(1024);
   ArduinoOTA.progress(1024, 1024);
   ArduinoOTA.finish();
   assert(Serial.written.empty());
@@ -131,6 +243,7 @@ int main() {
   ArduinoOTA.error(OTA_RECEIVE_ERROR);
   assert(Update.aborts == 2 && !strcmp(wifiOTA_lastError(), "RECEIVE"));
   assert(wifiOTA_lastFailedTransfer().writtenBytes == 40 && wifiOTA_lastFailedTransfer().totalBytes == 1000);
+  checkStagedImages(argc, argv);
   now += 3000;
   assert(wifiOTA_requestSetup());
   assert(wifiOTA_setupCloseDelayMs() == 60000);

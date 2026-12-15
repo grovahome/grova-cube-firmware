@@ -364,7 +364,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await system.textContent(),/OTA-HostnameGROVA-001122AABBCC\.local/);
   const failedTransferLabel='Letzter fehlgeschlagener OTA-Transfer';
   assert(!(await system.textContent()).includes(failedTransferLabel));
-  for(const [phase,label] of [['PAUSE','Pause oder Gerätespeicher nicht bestätigt'],['TARGET','Nur Anwendungsupdates zulässig']]){
+  for(const [phase,label] of [['PAUSE','Pause oder Gerätespeicher nicht bestätigt'],['TARGET','Nur Anwendungsupdates zulässig'],
+                             ['IMAGE','Founder-Firmware konnte nicht bestätigt werden']]){
    d.ota_last_error=phase;
    await refreshFixture();
    assert((await system.textContent()).includes('Letzter OTA-Abbruch'+label));

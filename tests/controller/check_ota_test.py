@@ -328,6 +328,16 @@ class CheckOtaTest(unittest.TestCase):
             status["ota_last_failed_transfer"] = {"written_bytes": 0, "total_bytes": 1024}
             self.assertEqual(self.run_check(status)[0], 2)
 
+    def test_local_image_refusal_has_no_or_complete_progress(self):
+        status = {**STATUS, "ota_last_error": "IMAGE", "ota_failure_count": 2}
+        self.assertEqual(self.run_check(status, "--expect-ota-error", "IMAGE")[0], 0)
+        for written in (0, 500, 1024, 1025):
+            status["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": 1024}
+            code, out, err = self.run_check(status)
+            self.assertEqual(code, 0 if written == 1024 else 2, err)
+            if not code:
+                self.assertEqual(json.loads(out)["ota_last_failed_transfer"]["written_bytes"], written)
+
     def test_partial_transfer_size_matches_local_candidate(self):
         data = ota_image(elf=bytes.fromhex("ab" * 32))
         self.image.write_bytes(data)

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and SEC-004. Founder .442 checks the staged application
+  descriptor and version before activation. OTA requires the Founder
+  marker introduced in .236. USB development remains available.
+
 - SEC-002. Founder .441 limits dashboard and Wi-Fi setup framing to
   the same origin. Top-level navigation and local API access still work.
 
