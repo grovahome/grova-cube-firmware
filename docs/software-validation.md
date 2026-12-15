@@ -1,5 +1,19 @@
 # Software validation
 
+## Named sensor reconstruction on Founder 401
+
+With the named registry missing and the operation read blocked on .400,
+recreating the same sensor restored the original bytes. The following
+host process failed the fan Pause check. Founder .401 blocks the change
+without a write on failed operation read, failed Rest read or unsuccessful
+Pause persistence. After stop_all, restoring exactly the previous bytes
+and booting again gave no positive fan command until explicit release.
+The original intact sensor and changed-source tests also passed.
+
+Local S3 image and verified package (1,863,664 application bytes,
+SHA-256 `016d166a72d5a9ae7967a475cf8cb36ca1f56d70e0f0f8782ab12fa3fe949754`).
+Hardware interruption and output timing remain untested.
+
 ## Unavailable ELF identity in saved evidence
 
 A preflight with an all-zero ELF fingerprint previously succeeded, and

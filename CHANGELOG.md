@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .401 blocks named sensor changes while a failed
+  Pause or unreadable schedule release could hide a previous Run.
+
 - CORE-003 / CFG-001. Founder .400 blocks budgeted pulses if only the UTC
   day or the reserved duration is present on a switch port.
 

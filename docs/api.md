@@ -878,6 +878,11 @@ reference them.
 durable Pause. From Founder .334, preview and restore also reject unknown fields in the backup, its sensor rows and their nested settings. A definition referenced by a rule must retain its source and
 physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sensor-backup).
 
+From Founder .401, saving or deleting a named sensor returns `PAUSE_REQUIRED`
+if the schedule intent or Rest setting is unreadable, or saving Pause failed.
+Confirm Pause before retrying. Recreating a missing sensor can otherwise
+restore the exact configuration associated with an old release.
+
 Founder .277 accepts the local command `reset_virtual_sensors` with the current
 `expected_revision` while operation is paused. All equipment and fan rule
 bindings to named sensors must be removed first. The reset preserves other

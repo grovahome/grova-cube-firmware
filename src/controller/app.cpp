@@ -1363,6 +1363,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   } else if ((!strcmp(cmd, "save_virtual_sensor") || !strcmp(cmd, "delete_virtual_sensor")) &&
              !remote) {
     String message;
+    // Recreating a missing sensor can restore the exact fingerprint of a hidden Run.
+    if (!applicationSettingsReady() || !restMode_settingsReady() || pauseSaveFailed)
+      return result(response, false, "Persist Pause before repairing virtual sensors", "PAUSE_REQUIRED");
     const bool saved = founderVirtualSensors::change(j.as<JsonObjectConst>(),
                                                       !strcmp(cmd, "delete_virtual_sensor"), message);
     return result(response, saved, message.c_str());

@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .401.** [Named sensor reconstruction](software-validation.md#named-sensor-reconstruction-on-founder-401) cannot revive a hidden release. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
+
 - **OTA-001 / TEST-004.** [ELF identity checks](software-validation.md#unavailable-elf-identity-in-saved-evidence) reject a zero fingerprint. All 75 affected host tests passed. No OTA transfer or hardware measurement was performed.
 
 - **CORE-003 / CFG-001, Founder .400.** [Partial pump reservations](software-validation.md#partial-pump-reservations-on-founder-400) no longer refill a daily allowance. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

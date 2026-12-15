@@ -396,14 +396,17 @@ bool fanPolicy_reset(int fan) {
   return policyHealthy[fan - 1] = true;
 }
 static int manualFans[2] = {};
+static unsigned positiveFanWrites = 0;
 static bool failFanSave = false;
 bool fan_setDemand(int fan, int percent) {
   ++outputDriverWrites;
+  if (percent > 0) ++positiveFanWrites;
   manualFans[fan - 1] = percent;
   return true;
 }
 bool fan_setManual(int fan, int percent, bool) {
   ++outputDriverWrites;
+  if (percent > 0) ++positiveFanWrites;
   manualFans[fan - 1] = percent;
   return !failFanSave;
 }
@@ -1924,6 +1927,11 @@ int main(int argc, char** argv) {
     std::cout << "History allocation: live RAM and each available tier survive simulated PSRAM exhaustion\n";
     return 0;
   }
+  const auto ventSensor =
+      R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Vent","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})";
+  const bool registryIntent = !strcmp(mode, "--bound-sensor-repair-intent");
+  const bool registryPauseFault = !strcmp(mode, "--bound-sensor-repair-pause");
+  const bool registryRepair = registryPauseFault || registryIntent || !strcmp(mode, "--bound-sensor-repair-rest");
   const bool sensorSave = !strcmp(mode, "--bound-sensor-save");
   const bool failRevocationIntent = !strcmp(mode, "--bound-sensor-fail-intent");
   const bool failRevocationRest = !strcmp(mode, "--bound-sensor-fail-rest");
@@ -1931,7 +1939,7 @@ int main(int argc, char** argv) {
   const bool revokedBoot = !strcmp(mode, "--bound-sensor-revoked");
   const bool sensorChanged = revocationFault || !strcmp(mode, "--bound-sensor-changed");
   const bool sensorLegacy = !strcmp(mode, "--bound-sensor-legacy");
-  const bool sensorLoad = revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
+  const bool sensorLoad = registryRepair || revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
@@ -2053,6 +2061,11 @@ int main(int argc, char** argv) {
   if (missingConfig) testNvs::data.erase("founder-devices/configuration");
   else if (repairConfig) testNvs::data.at("founder-devices/configuration").pop_back();
   std::vector<uint8_t> originalRegistry;
+  if (registryRepair) {
+    originalRegistry = testNvs::data.at("founder-app/virtual-sensors");
+    testNvs::data.erase("founder-app/virtual-sensors");
+    if (!registryPauseFault) testNvs::failReadKey = registryIntent ? "founder-app/operation" : "vgrow-rest/enabled";
+  }
   if (sensorChanged) {
     auto& blob = testNvs::data.at("founder-app/virtual-sensors");
     if (revocationFault) originalRegistry = blob;
@@ -2173,6 +2186,20 @@ int main(int argc, char** argv) {
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44");
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
     assert(restMode_isEnabled() && manualFans[0] == 0);
+    if (registryRepair) {
+      testNvs::failWrites = registryPauseFault;
+      founderApp::finishBootAcceptance();
+      testNvs::failWrites = false;
+      testNvs::failReadKey.clear();
+      const auto writes = testNvs::writeAttempts;
+      assert(!run(ventSensor) && testNvs::writeAttempts == writes);
+      assert(run(R"({"cmd":"stop_all"})"));
+      assert(run(ventSensor));
+      assert(testNvs::data.at("founder-app/virtual-sensors") == originalRegistry);
+      assert(restMode_isEnabled() && !positiveFanWrites);
+      saveNvs(argv[3]);
+      return 0;
+    }
     const auto snapshot = statusJson();
     const auto registry = snapshot["virtual_sensors"];
     assert(registry["settings_ok"] == true && registry["revision"] == 1);
@@ -2192,7 +2219,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (revokedBoot) {
-      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(restMode_isEnabled() && manualFans[0] == 0 && !positiveFanWrites);
       assert(!statusJson()["schedule_resume_pending"].as<bool>());
       assert(founderApp::setRest(false));
       founderApp::loop();
@@ -5663,8 +5690,7 @@ int main(int argc, char** argv) {
     const char* physical = "SHT4x@ch0/0x44";
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
-    const auto create =
-        R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Vent","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})";
+    const auto create = ventSensor;
     assert(run(create));
     String backup;
     assert(founderVirtualSensors::backup(backup));
