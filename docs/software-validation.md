@@ -1,5 +1,43 @@
 # Software validation
 
+## Founder .450 address wizard and name conflicts
+
+The 15 December browser test used simulated endpoints at 320 px.
+It required the setup key before a trial, checked all four address
+fields and exercised cancellation, server rejection and a new address
+link. A different setup identifier blocked the password field.
+The expected Core showed the countdown and enabled confirmation
+only after the readiness flag. A lost acknowledgement caused a
+status read and no repeated command. An explicit return to DHCP
+cleared the password field. The link and status requests contained
+no setup key. Both forms received a visual check.
+
+The native fixture booted two stores with the same prefix and
+matching first MAC octets. The full suffixes distinguished them.
+A prefix update while running and an injected failed save left
+the settings unchanged. In Pause only the intended prefix record
+changed. A simulated restart activated the new label on the same
+station address. The second store retained its original name and
+address. A companion resolver test used the same names and IPs.
+Two answers for the first label stopped the OTA check before HTTP.
+The second label still passed. A queued rename failed under both
+names. After a simulated reboot both expected identities passed.
+
+The final S3 image passed verification at 1,901,328 bytes
+(SHA-256 `f96a12e13799b6af347fc1a2e040f8298e26cedb4452e0027a1f9adf0885692d`).
+The controller suite accepted the .441 and .450 application images.
+All 13 browser suites passed. Windows ran 487 Python tests, with
+486 passes and one symlink privilege skip. The five HTTP route
+tests include the new address route after the table correction in
+`efff5d1`.
+
+[Name recovery](wifi-setup.md#recovering-a-local-name-conflict)
+requires an operator. The tests do not demonstrate automatic mDNS
+renaming, packet propagation or the behavior of a real DHCP server.
+Repeat with two physical Cores, an intentional name conflict, a
+lease change, an unused static address and a failed trial. Verify
+normal OTA and setup reachability, including after power loss.
+
 ## Guarded station trials on Founder .449
 
 The 15 December native Wi-Fi test set the timer close to wrap,

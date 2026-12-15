@@ -142,6 +142,8 @@ int main() {
   assert(wifiOTA_canConfirmAddress());
   server.request("/api/v1/wifi", HTTP_GET);
   assert(std::string(server.body.c_str()).find("\"address_ready\":true") != std::string::npos);
+  assert(std::string(server.body.c_str()).find("\"address_remaining_s\":117") != std::string::npos);
+  assert(std::string(server.body.c_str()).find("\"address_available\":false") != std::string::npos);
   assert(std::string(server.body.c_str()).find(firstTrial) != std::string::npos);
   tick(117000);
   assert(!wifiOTA_isTesting() && !wifiOTA_savedStatic() && WiFi.stationIp == 1 && testNvs::data == original);

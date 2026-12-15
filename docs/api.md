@@ -1483,6 +1483,8 @@ usable address in that subnet. The controller does not verify
 address ownership or connectivity to a gateway or DNS server.
 
 The station status includes `static_saved` and `address_settings_ok`.
+From .450 it also reports `address_available` for a new trial and
+`address_remaining_s` during a trial, rounded up to whole seconds.
 During a trial, read `address_trial` and `address_ready` from the
 new address. Confirm only after checking the device identity. The
 trial ID distinguishes attempts. It grants no access by itself.

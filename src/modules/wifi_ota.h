@@ -15,6 +15,8 @@ bool wifiOTA_confirmAddress(const char* token);
 bool wifiOTA_useDhcp();
 bool wifiOTA_savedStatic();
 bool wifiOTA_addressSettingsOk();
+bool wifiOTA_canStartAddress();
+unsigned wifiOTA_addressSeconds();
 bool wifiOTA_canConfirmAddress();
 const char* wifiOTA_addressTrial();
 struct OtaTransferProgress {

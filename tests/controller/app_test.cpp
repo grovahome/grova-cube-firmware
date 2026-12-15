@@ -178,6 +178,8 @@ bool wifiOTA_confirmAddress(const char*) { return false; }
 bool wifiOTA_useDhcp() { return false; }
 bool wifiOTA_savedStatic() { return false; }
 bool wifiOTA_addressSettingsOk() { return true; }
+bool wifiOTA_canStartAddress() { return false; }
+unsigned wifiOTA_addressSeconds() { return 0; }
 bool wifiOTA_canConfirmAddress() { return false; }
 const char* wifiOTA_addressTrial() { return ""; }
 bool wifiOTA_submit(const char* ssid, const char* password) {

@@ -127,8 +127,9 @@ class CheckOtaTest(unittest.TestCase):
         self.image = Path(directory.name) / "firmware.bin"
 
     def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
-                  virtual=None, dashboard=None, after_status=None, expect_followup=True, host="controller.test"):
-        argv = ["check_ota.py", f"http://{host}:8080", "--board-id", BOARD,
+                  virtual=None, dashboard=None, after_status=None, expect_followup=True,
+                  host="controller.test", board=BOARD):
+        argv = ["check_ota.py", f"http://{host}:8080", "--board-id", board,
                 "--revision", "0", *options]
         with (patch.object(sys, "argv", argv),
               patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
@@ -212,6 +213,38 @@ class CheckOtaTest(unittest.TestCase):
                                             dashboard=dict(version=1, revision=0, layout=None))
             self.assertIn("local hostname", err)
             self.assertEqual((code, out, archive.read_bytes()), (2, "", b"prior"))
+
+    def test_conflicting_local_label_recovers_after_one_board_is_renamed(self):
+        def device(suffix, ip):
+            return dict(STATUS, cube_id="grova-core-" + suffix, ip=ip, ota_hostname="rack-" + suffix,
+                        ota_hostname_prefix="rack", ota_hostname_settings_ok=True, wifi_connected=True,
+                        wifi_direct=False, boot_session_id="01"*8)
+        first = device("CCBBAA332211", "192.168.1.97")
+        second = device("CCBBAA665544", "192.168.1.98")
+        def label(unit):
+            return unit["ota_hostname"] + ".local."
+        advertised = {label(first): [first["ip"], second["ip"]], label(second): [second["ip"]]}
+        def resolve(name, port, family, kind):
+            return [(family, kind, 6, "", (ip, 0)) for ip in advertised[name]]
+        def verify(unit, *, expected=None, contact=True):
+            return self.run_check(unit, "--expect-ota-hostname", expected or unit["ota_hostname"],
+                                  "--verify-local-name", host=unit["ip"], board=unit["cube_id"],
+                                  expect_request=contact)
+        with patch.object(check_ota, "getaddrinfo", side_effect=resolve):
+            self.assertEqual(verify(first, contact=False)[:2], (2, ""))
+            self.assertEqual(verify(second)[0], 0)
+            # A pending rename cannot pass under either the old or the new label.
+            pending = dict(first, ota_hostname_prefix="shelf")
+            renamed = dict(pending, boot_session_id="02"*8, ota_hostname="shelf-CCBBAA332211")
+            advertised[label(renamed)] = [first["ip"]]
+            self.assertEqual(verify(pending, contact=False)[:2], (2, ""))
+            self.assertEqual(verify(pending, expected=renamed["ota_hostname"])[:2], (2, ""))
+            for unit in (renamed, second):
+                code, out, err = verify(unit)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out)["cube_id"], unit["cube_id"])
+                self.assertEqual(json.loads(out)["ota_hostname"], unit["ota_hostname"])
+            self.assertEqual(verify(renamed, expected=first["ota_hostname"], contact=False)[:2], (2, ""))
 
     def test_local_name_rejects_malformed_targets_before_io(self):
         label = "GROVA-001122AABBCC"

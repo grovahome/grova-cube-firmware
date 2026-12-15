@@ -78,7 +78,106 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.equal(await page.locator('#directChoice').isVisible(),false);
     assert.equal(await page.locator('#returnLink').isVisible(),true);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert(await page.locator('#addressPanel').isHidden());
+    const device='GROVA-AABBCCDDEEFF',ip='10.42.23.30',old='10.42.23.20',token='1020304050607080';
+    const key='FIXTURE2',sent=[];
+    let addressMode='';
+    status={state:'connected',error:'',connected:true,requires_key:true,testing:false,storage_ready:true,
+     setup_ssid:device,ssid:'Test',ip:old,static_saved:false,address_settings_ok:true,address_available:false};
+    await page.route('**/*',route=>{
+      const request=route.request(),url=new URL(request.url());
+      assert(!url.href.includes(key)&&!url.href.includes(token));
+      if(url.pathname==='/api/v1/wifi'){
+        assert.equal(request.method(),'GET');
+        assert.equal(request.headers()['x-grova-setup-key'],undefined);
+        return route.fulfill({json:status});
+      }
+      if(url.pathname==='/api/v1/wifi/address'){
+        assert.equal(request.method(),'POST');
+        assert.equal(request.headers()['x-grova-setup-key'],key);
+        const data=Object.fromEntries(new URLSearchParams(request.postData()));
+        sent.push([url.hostname,data]);
+        if(addressMode==='reject')return route.fulfill({status:409,json:{message:'Adresse abgelehnt'}});
+        if(data.action==='confirm'){
+          status={...status,static_saved:true,address_available:true,testing:false,connected:true,state:'connected'};
+          delete status.address_trial;
+          delete status.address_ready;
+        }
+        if(addressMode==='lost')return route.abort();
+        return route.fulfill({status:data.action==='confirm'?200:202,json:{ok:true}});
+      }
+      return route.fulfill({contentType:'text/html',body:html});
+    });
+    await page.goto('http://'+old+'/wifi');
+    const panel=page.locator('#addressPanel'),start=page.locator('#tryAddress');
+    await panel.locator('summary').click();
+    assert(await start.isDisabled());
+    status.address_available=true;
+    await page.evaluate(()=>refresh());
+    await start.click();
+    assert.match(await page.locator('#addressResult').innerText(),/GROVA-Passwort/);
+    await page.locator('#key').fill(key);
+    await start.click();
+    assert.match(await page.locator('#addressResult').innerText(),/vollständige/);
+    await page.locator('#stationIp').fill(ip);
+    await page.locator('#stationGateway').fill('10.42.23.1');
+    await page.locator('#stationDns').fill('10.42.23.1');
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    page.once('dialog',dialog=>dialog.dismiss());
+    await start.click();
+    assert.equal(sent.length,0);
+    assert.equal(await page.locator('#addressResult').textContent(),'');
+    addressMode='reject';
+    page.once('dialog',dialog=>dialog.accept());
+    await start.click();
+    await page.locator('#addressResult').filter({hasText:'Adresse abgelehnt'}).waitFor();
+    await page.waitForFunction(()=>!refreshing&&!addressBusy);
+    assert.equal(await page.locator('#key').inputValue(),'');
+    addressMode='';
+    await page.locator('#key').fill(key);
+    page.once('dialog',dialog=>dialog.accept());
+    await start.click();
+    const link=page.locator('#addressLink');
+    await link.waitFor();
+    assert.deepEqual(sent[1],[old,{action:'try',device,ip,mask:'255.255.255.0',gateway:'10.42.23.1',dns:'10.42.23.1'}]);
+    const next='http://'+ip+'/wifi#station='+device;
+    assert.equal(await link.getAttribute('href'),next);
+    status={...status,ip,testing:true,connected:false,address_available:false,address_trial:token,
+     address_ready:false,address_remaining_s:119,setup_ssid:'GROVA-000000000000'};
+    await link.click();
+    await page.locator('#message').filter({hasText:'Andere Gerätekennung'}).waitFor();
+    assert(await page.locator('#key').isHidden()&&await panel.isHidden());
+    assert.equal(sent.length,2);
+    status.setup_ssid=device;
+    await page.reload();
+    const saveAddress=page.locator('#confirmAddress');
+    await saveAddress.waitFor();
+    assert(await saveAddress.isDisabled()&&await page.locator('#networkStep').isHidden());
+    assert.match(await page.locator('#addressInfo').innerText(),/119 s/);
+    await page.locator('#key').fill(key);
+    status.address_ready=true;
+    await page.evaluate(()=>refresh());
+    assert(await saveAddress.isEnabled());
+    page.once('dialog',dialog=>dialog.dismiss());
+    await saveAddress.click();
+    assert.equal(sent.length,2);
+    addressMode='lost';
+    page.once('dialog',dialog=>dialog.accept());
+    await saveAddress.click();
+    await page.locator('#addressResult').filter({hasText:'Antwort fehlt'}).waitFor();
+    await page.waitForFunction(()=>!busy&&!refreshing&&!addressBusy);
+    assert.deepEqual(sent.slice(2),[[ip,{action:'confirm',device,trial:token}]]);
+    assert(await saveAddress.isHidden());
+    assert.match(await page.locator('#addressInfo').innerText(),/Feste Adresse gespeichert/);
+    addressMode='';
+    await page.locator('#key').fill(key);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('#useDhcp').click();
+    await page.locator('#addressResult').filter({hasText:'DHCP aktiviert'}).waitFor();
+    assert.deepEqual(sent.slice(3),[[ip,{action:'dhcp',device,confirm:'1'}]]);
+    assert.equal(await page.locator('#key').inputValue(),'');
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.deepEqual(errors,[]);
-    console.log('Wi-Fi wizard passed: network scan, failed trial, retry, saved connection and paused direct setup');
+    console.log('Wi-Fi wizard passed: network scan, failed trial, retry, saved connection, paused direct setup and station IPv4 trial with separate confirmation');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

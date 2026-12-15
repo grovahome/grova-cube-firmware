@@ -49,6 +49,60 @@ dashboard remembers the first ID seen on the page. A detected change
 blocks controls until reload. Older servers can ignore the request
 header. See the [local API](api.md).
 
+### Recovering a local name conflict
+
+If the same name appears at multiple addresses, stop using that
+name. Check both GROVA names and station IPs on the displays.
+Open the intended Core by numeric IP, verify its board ID and
+confirm Pause. In **System → Erweitert → Lokaler OTA-Hostname**
+save a different prefix. The current label remains active until a
+planned restart. The MAC suffix remains part of every label.
+A prefix change on one device leaves the other's settings intact.
+
+After the restart, verify the new name and ID from the same LAN.
+The optional [OTA check](api.md) accepts `--expect-ota-hostname`
+and `--verify-local-name` with the numeric origin. Repeat it on
+the second controller and allow for the OS resolver cache. A
+duplicate numeric address must be resolved on the network first.
+
+### Optional fixed IPv4 address on Founder .450
+
+DHCP is the default. Use this procedure only for an already connected
+Core with an available address outside the router's DHCP pool.
+
+1. Pause operation and finish any output test. Note the per-device
+   GROVA name, password and current station address on the OLED.
+   Open **System → WLAN einrichten oder wechseln** at that address.
+2. Expand **IPv4-Adresse im Heimnetz**. If the page opened by name,
+   follow the numeric address link. Compare the GROVA name on the
+   page with the one on the display before entering the setup password.
+3. Enter a private IPv4 address, dotted subnet mask, gateway and DNS
+   server. Reserve the setup subnet 192.168.4.0/24 for recovery.
+   Select **Adresse testen**. After the trial starts, follow the new
+   address link. The link contains the expected device name. Enter
+   the password again only after verifying the destination.
+4. Confirm **Feste Adresse speichern** within two minutes. The button
+   becomes available after two seconds on the candidate address.
+   Confirming saves the profile for the current WLAN credentials.
+   The timer starts with the request. Reloading does not extend it.
+5. If the new address fails, let the trial expire. Check the current
+   OLED address and reconnect. A reboot before confirmation uses
+   the prior saved settings. An uncertain storage result requires
+   checking the saved mode on the device. **DHCP wieder aktivieren**
+   clears the fixed profile and requests an automatic address.
+
+The link is a convenience for matching supporting setup pages.
+Check the physical device before entering a password. A wrong or
+legacy destination could serve an unrelated page. Access by IPv4
+alone does not establish an authenticated device identity.
+
+A fresh WLAN credential trial uses DHCP. The firmware retires the
+old static address before saving replacement credentials. A failure
+between those two writes can leave the old WLAN on DHCP. Earlier
+firmware ignores the separate static profile. Review the active
+mode when switching firmware versions. An explicit setup request
+on the controller remains available for local WLAN re-provisioning.
+
 ## User flow
 
 1. With no valid saved or compiled network, the Cube starts a protected

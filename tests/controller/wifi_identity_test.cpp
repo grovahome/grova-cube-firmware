@@ -173,6 +173,8 @@ static void checkStationTrial() {
   assert(!station.start(validIp, start));
   const std::string first = station.trialId();
   assert(first.size() == 16);
+  assert(station.remainingSeconds(start) == 120 && station.remainingSeconds(start + 999) == 120);
+  assert(station.remainingSeconds(start + 119999) == 1 && station.remainingSeconds(start + 120000) == 0);
   assert(!station.service(start + 999, true) && !WiFi.configCalls);
   assert(!station.service(start + 1000, true) && WiFi.configCalls == 1);
   assert(WiFi.stationIp == validIp.address && WiFi.gateway == validIp.gateway &&
@@ -232,6 +234,55 @@ static void checkStationTrial() {
   testNvs::data.erase(name);
   WiFi = {};
   std::cout << "Station address: expiry across rollover, link loss, confirmation, 28 damaged bytes and DHCP fallback passed\n";
+}
+
+// Two independent stores with a shared prefix and matching first MAC
+// octets. The operator reaches one Core by address to recover its name.
+static void checkNameRecovery() {
+  const auto common = testNvs::data;
+  const auto boot = [](uint64_t mac, uint32_t ip) {
+    ESP.mac = mac;
+    WiFi = {};
+    ArduinoOTA = {};
+    wifiOTA_begin();
+    WiFi.stationIp = ip;
+    WiFi.link = WL_CONNECTED;
+    wifiOTA_loop();
+    assert(wifiOTA_otaReady() && wifiOTA_hostnameSettingsOk() && !wifiOTA_setupActive());
+    assert(ArduinoOTA.hostname == wifiOTA_hostname());
+    return ArduinoOTA.hostname;
+  };
+  constexpr uint64_t macA = 0x112233AABBCCULL, macB = 0x445566AABBCCULL;
+  assert(restMode_setEnabled(true, false));
+  boot(macA, 1);
+  assert(wifiOTA_saveHostnamePrefix("rack"));
+  const auto a = testNvs::data;
+  const auto nameA = boot(macA, 1);
+  const std::string idA = wifiOTA_setupSSID();
+  testNvs::data = common;
+  boot(macB, 3);
+  assert(wifiOTA_saveHostnamePrefix("rack"));
+  const auto b = testNvs::data;
+  const auto nameB = boot(macB, 3);
+  assert(nameA == "rack-CCBBAA332211" && nameB == "rack-CCBBAA665544");
+  assert(!strcmp(wifiOTA_getIP(), "192.168.1.98"));
+  testNvs::data = a;
+  assert(boot(macA, 1) == nameA && !strcmp(wifiOTA_getIP(), "192.168.1.97"));
+  assert(restMode_setEnabled(false, false));
+  assert(!wifiOTA_saveHostnamePrefix("shelf") && testNvs::data == a);
+  assert(restMode_setEnabled(true, false));
+  testNvs::failKey = "grova-wifi/ota-prefix";
+  assert(!wifiOTA_saveHostnamePrefix("shelf") && testNvs::data == a);
+  testNvs::failKey.clear();
+  assert(wifiOTA_saveHostnamePrefix("shelf") && nameA == wifiOTA_hostname() && ArduinoOTA.hostname == nameA);
+  auto changed = testNvs::data;
+  changed["grova-wifi/ota-prefix"] = a.at("grova-wifi/ota-prefix");
+  assert(changed == a);
+  assert(boot(macA, 1) == "shelf-CCBBAA332211" && idA == wifiOTA_setupSSID());
+  assert(!strcmp(wifiOTA_getIP(), "192.168.1.97"));
+  testNvs::data = b;
+  assert(boot(macB, 3) == nameB && testNvs::data == b && idA != wifiOTA_setupSSID());
+  std::cout << "Founder LAN identity: two equal prefixes, independent recovery, stable Core IDs and addresses passed\n";
 }
 
 int main(int argc, char** argv) {
@@ -530,5 +581,6 @@ int main(int argc, char** argv) {
   wifiOTA_begin();
   assert(wifiOTA_hostname() == first && wifiOTA_saveHostnamePrefix(""));
   assert(rec.size() == checked.size() && wifiOTA_hostnameSettingsOk());
+  checkNameRecovery();
   std::cout << "Founder WLAN and OTA names stay unique for equal MAC manufacturer bytes\n";
 }

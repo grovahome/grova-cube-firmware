@@ -49,6 +49,10 @@ class Station {
  public:
   bool storageOk = true;
   bool testing() const { return *token; }
+  unsigned remainingSeconds(uint32_t now) const {
+    const uint32_t elapsed = now - started;
+    return !testing() || elapsed >= Timeout ? 0 : (Timeout - elapsed + 999) / 1000;
+  }
   bool fixed() const { return saved.address != 0; }
   const char* trialId() const { return token; }
 

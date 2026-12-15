@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- NET-002. The .450 Wi-Fi wizard guides optional IPv4 trials,
+  checks the destination name and offers a return to DHCP.
+
 - NET-002. Founder .449 adds an optional static IPv4 trial for
   the connected station in Pause. DHCP remains the default.
   Confirmation requires access through the new station address.

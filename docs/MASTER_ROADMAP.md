@@ -4,7 +4,7 @@
 
 ### Status summary on 15 December 2026
 
-**94 of 117 items (80.3%) have reached software testing or hardware validation in the feature matrix.**
+**95 of 117 items (81.2%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **114 of 117 items (97.4%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,17 +12,27 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 6 | 5.1% |
-| Software tested | 88 | 75.2% |
-| Partially implemented | 20 | 17.1% |
+| Software tested | 89 | 76.1% |
+| Partially implemented | 19 | 16.2% |
 | Not started | 3 | 2.6% |
 
 **25 of 117 items (21.4%) have reached their final listed validation milestone.**
 These are the six hardware-validated items and nineteen software-tested items with
-no separate bench check. The other 69 software-tested items carry the **H**
+no separate bench check. The other 70 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, one is hardware validated, 20 are software tested and
 7 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
+
+### Founder .450 handoff on 15 December
+
+NET-002 reached software testing for DHCP, optional local
+[IPv4 configuration](wifi-setup.md#optional-fixed-ipv4-address-on-founder-450)
+and [operator-assisted name recovery](software-validation.md#founder-450-address-wizard-and-name-conflicts).
+Use numeric IPs and verify both board IDs when a name is ambiguous.
+On the bench verify actual leases, mDNS cache expiry, two controllers,
+recovery after an unreachable address, and a power cut during saving.
+No network or firmware settings on either controller were changed.
 
 ### Founder .448 handoff on 15 December
 
@@ -1613,7 +1623,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | NET-001 | P1 | Software tested · H | Founder .257 bounds passive recovery to one ten-minute AP window per station outage. Manual SSID, DHCP failure, credential rollback, timer wrap, radio-close retry and simulated 24-hour loss passed. Physical router and phone qualification remains open. | CORE-004, SEC-002 | wifi_ota/wifi_web; separate active provisioning from passive reconnect and preserve local rules | Router loss does not unexpectedly pause commissioned automation; recovery access bounded | bad DHCP, hidden SSID, long outage, credential failure | Real routers and mobile captive portals |
-| NET-002 | P1 | Partially implemented · H | MAC-derived identities, DHCP and IP display exist. Station-only OTA advertises a per-board mDNS name, and local status exposes the configured hostname. Windows discovered both installed boards by name and verified their distinct identities. Optional custom prefixes passed simulation in .350. [Founder .445](software-validation.md#dashboard-target-on-founder-445) prevents accidental control of another Core after address reuse. [Founder .446](software-validation.md#station-lease-changes-on-founder-446) restarts the connection trial window on an address change and refreshes the station OTA service after lease replacement. An optional [host check](software-validation.md#ota-hostname-and-station-address) compares both local name lookups to the station address before publishing a receipt. [Static address validation](software-validation.md#station-ipv4-input-validation) covers private subnets and the recovery AP boundary. [Founder .449](software-validation.md#guarded-station-trials-on-founder-449) supports an opt-in static IPv4 trial and return to DHCP through the setup API. Dashboard integration, LAN acceptance and name collision recovery remain open. | NET-001, CFG-001 | bounded optional network settings and unique mDNS service names | Two units never impersonate each other; collisions recover | duplicate names, DHCP change, bad static network | DHCP address change and name collisions on LAN |
+| NET-002 | P1 | Software tested · H | MAC-derived identities, DHCP and IP display exist. Station-only OTA advertises a per-board mDNS name, and local status exposes the configured hostname. Windows discovered both installed boards by name and verified their distinct identities. Optional custom prefixes passed simulation in .350. [Founder .445](software-validation.md#dashboard-target-on-founder-445) prevents accidental control of another Core after address reuse. [Founder .446](software-validation.md#station-lease-changes-on-founder-446) restarts the connection trial window on an address change and refreshes the station OTA service after lease replacement. An optional [host check](software-validation.md#ota-hostname-and-station-address) compares both local name lookups to the station address before publishing a receipt. [Static address validation](software-validation.md#station-ipv4-input-validation) covers private subnets and the recovery AP boundary. [Founder .449](software-validation.md#guarded-station-trials-on-founder-449) supports an opt-in static IPv4 trial and return to DHCP through the setup API. The [.450 wizard and name recovery](software-validation.md#founder-450-address-wizard-and-name-conflicts) cover an address switch and recovery by operator-selected prefix. Real LAN and power-loss checks remain open. | NET-001, CFG-001 | bounded optional network settings and unique mDNS service names | Two units never impersonate each other; collisions recover | duplicate names, DHCP change, bad static network | DHCP address change and name collisions on LAN |
 | NET-003 | P0 | Software tested · H | RV-3032, NTP and Berlin TZ are available. Each equipment pass, timed baseline save and status response derives its calendar fields from one epoch. The reservation timestamp bounds the run journal after a backward correction. Eligible continuous outputs can explicitly opt in to [clock-independent sensor control](architecture.md#continuous-sensor-demand-during-clock-loss) after observing valid time in the same release. SNTP notifications, wall-clock range and the RTC's supported calendar range gate RTC writes. The runtime probe and write cadence is tested across millisecond wrap. The paused local API can set temporary manual UTC time when NTP time is unavailable. System can confirm and copy browser time during Pause. An explicit action can verify and save this time in the enabled RTC for offline startup. A local paused command and browser confirmation select a persisted timezone. Hardware timing qualification remains open. | CORE-003 | clock/equipment; split elapsed-time safety and wall-clock scheduling; only qualify sensor-only flow | Bad clock blocks timed actions; device safety never depends on wall-clock jumps | DST, invalid RTC, NTP correction, sensor-only behavior | Long RTC retention and battery switchover |
 | MQTT-001 | P1 | Software tested · H | MAC-scoped status, availability and acknowledgment topics retain their contracts. The bounded virtual-signal snapshot carries stable identity and freshness. Both snapshots expose separate timing, size and failure counters, and an oversized status can fall back to a marked operational summary. [Host and recorder acceptance](software-validation.md#founder-virtual-mqtt-telemetry-acceptance) covers caps, unavailable signals and topic isolation. | SENS-001, MQTT-003 | controller/network; version topics and publish useful state with bounded payload | Existing clients remain compatible; new state carries stable ID and freshness | payload caps, unavailable signals and topic isolation | Broker/network and multiple boards |
 | MQTT-002 | P0 | Software tested · H | Commands require a complete bounded payload and share app validation and deduplication. Expiry and the timed-start limit use one clock sample. Founder drops PUBLISH frames marked retained before command parsing. Output-enabling commands and RTC configuration require the current boot session. Explicit stop commands can omit the boot ID. The boot-bound group retains IDs until expiry in a separate bounded window and caps deadlines at 60 seconds. The guarded command dispatcher and generated per-controller broker ACL passed host and loopback tests. Physical reconnect evidence remains open. | SEC-001, CORE-002, MQTT-003 | command policy, broker ACL and session-safe authorization; keep durable pulse ledger | Retained/replayed commands cannot energize hardware after restart | reconnect, replay, duplicate IDs, deadline and existing journals | Broker restart with paused loads isolated |

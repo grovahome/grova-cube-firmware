@@ -18,7 +18,7 @@ input,select,button{font:inherit;padding:9px 11px;border-radius:9px;border:1px s
 input,select{width:100%;min-width:0}button{margin-top:12px;cursor:pointer}button:disabled{opacity:.55;cursor:default}
 button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:650}
 a{color:var(--accent)}.card{padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
-#message{padding:0;white-space:pre-line;overflow-wrap:anywhere}#step{color:var(--accent);margin:14px 0 7px}#selectedNetwork{overflow-wrap:anywhere}
+#addressPanel{margin:16px 0;overflow-wrap:anywhere}#addressPanel summary{cursor:pointer;font-weight:600}#addressPanel button{max-width:100%}#message{padding:0;white-space:pre-line;overflow-wrap:anywhere}#step{color:var(--accent);margin:14px 0 7px}#selectedNetwork{overflow-wrap:anywhere}
 .actions{display:flex;flex-wrap:wrap;gap:9px}
 </style><main><small>GROVA CORE</small><h1>WLAN einrichten</h1>
 <p>Verbinde den Core mit deinem 2,4-GHz-WLAN. Die Bedienung bleibt lokal.</p>
@@ -29,6 +29,20 @@ a{color:var(--accent)}.card{padding:16px;border:1px solid var(--line);border-rad
 <button id="directStart" type="button">Direktmodus starten</button></section>
 <form id="wifiForm"><div id="keyGroup" hidden><label for="key">Passwort des GROVA-WLANs</label>
 <input id="key" type="password" maxlength="12" autocomplete="off"></div>
+<details id="addressPanel" hidden><summary>IPv4-Adresse im Heimnetz</summary>
+<p id="addressInfo"></p>
+<section id="addressFields" hidden>
+<small>Nur in Pause. Wähle eine freie private Adresse außerhalb des DHCP-Bereichs. Das Netz 192.168.4.0/24 bleibt für die Einrichtung reserviert.</small>
+<label for="stationIp">Feste IPv4-Adresse</label><input id="stationIp" inputmode="decimal" maxlength="15" placeholder="192.168.1.20">
+<label for="stationMask">Netzmaske</label><input id="stationMask" inputmode="decimal" maxlength="15" value="255.255.255.0">
+<label for="stationGateway">Gateway</label><input id="stationGateway" inputmode="decimal" maxlength="15" placeholder="192.168.1.1">
+<label for="stationDns">DNS-Server</label><input id="stationDns" inputmode="decimal" maxlength="15" placeholder="192.168.1.1">
+<div class="actions"><button id="tryAddress" type="button" disabled>Adresse testen</button>
+<button id="useDhcp" type="button" hidden disabled>DHCP wieder aktivieren</button></div>
+</section>
+<button id="confirmAddress" type="button" hidden disabled>Feste Adresse speichern</button>
+<p id="addressResult" role="status"></p><a id="addressLink" hidden rel="noreferrer"></a>
+</details>
 <section id="networkStep"><h2>WLAN auswählen</h2>
 <button id="scan" type="button">WLAN-Netzwerke suchen</button>
 <label for="networks">Gefundene Netzwerke</label><select id="networks"><option value="">Netzwerk auswählen</option></select>
@@ -45,7 +59,11 @@ a{color:var(--accent)}.card{padding:16px;border:1px solid var(--line);border-rad
 const el=id=>document.getElementById(id);
 let stage=1,busy=false,scanning=false,storageReady=false,refreshing=false,connectedIp='',pendingSsid='',attemptAt=0;
 let directIp='',directAvailable=false,directBusy=false,pendingOnboarding=false;
+const expectedDevice=new URLSearchParams(location.hash.slice(1)).get('station');
+let needsKey=false,station=null,addressBusy=false,addressLeft=false,wrongDevice=false;
 const errors={
+ address_driver:'Netzwerkeinstellung fehlgeschlagen. Prüfe die Adresse am Core.',
+ address_timeout:'Adressversuch abgebrochen. Prüfe die aktuelle IP am Core.',
  connection_failed:'Verbindung fehlgeschlagen. Prüfe WLAN-Name, Passwort und Reichweite.',
  storage_failed:'Speichern fehlgeschlagen. Bisherige Zugangsdaten bleiben erhalten.',
  storage_unavailable:'Gerätespeicher nicht verfügbar.',
@@ -55,12 +73,19 @@ const errors={
 };
 const radioErrors={201:'Das WLAN wurde nicht gefunden.',202:'Die Anmeldung wurde abgelehnt. Prüfe das Passwort.',203:'Der Router hat die Verbindung abgelehnt.',204:'Der WLAN-Schlüsselaustausch hat zu lange gedauert.',15:'Der WLAN-Schlüsselaustausch ist fehlgeschlagen.'};
 function controls(){
- const pending=busy||directBusy;
+ const pending=busy||directBusy||addressBusy||addressLeft||wrongDevice;
  el('scan').disabled=pending||scanning;el('next').disabled=pending||scanning;
  el('save').disabled=pending||scanning||!storageReady;el('back').disabled=pending;
  el('directChoice').hidden=stage!==1||!directAvailable;
  el('directStart').disabled=pending||scanning||!storageReady;
- el('wifiForm').hidden=stage===3;el('networkStep').hidden=stage!==1;
+ el('wifiForm').hidden=stage===3||wrongDevice;
+ el('networkStep').hidden=stage!==1||Boolean(station?.address_trial)||addressLeft;
+ el('addressPanel').hidden=!station||stage!==1;
+ el('keyGroup').hidden=addressLeft||!needsKey;
+ el('step').hidden=wrongDevice||addressLeft||Boolean(station?.address_trial);
+ el('tryAddress').disabled=pending||scanning||station?.address_available!==true;
+ el('useDhcp').disabled=el('tryAddress').disabled;
+ el('confirmAddress').disabled=addressBusy||wrongDevice||addressLeft||station?.address_ready!==true;
  el('passwordStep').hidden=stage!==2;el('resultStep').hidden=stage!==3;
  el('step').textContent='Schritt '+stage+' von 3';
  el('save').textContent=busy?'Verbindung wird geprüft …':'Prüfen und speichern';
@@ -68,21 +93,99 @@ function controls(){
 async function api(path,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
  try{
-  const response=await fetch(path,{...options,signal:controller.signal,cache:'no-store',headers:{'X-GROVA-Setup-Request':'1','X-GROVA-Setup-Key':el('key').value,...options.headers}});
+  const response=await fetch(path,{...options,signal:controller.signal,cache:'no-store',headers:{'X-GROVA-Setup-Request':'1',...(options.method==='POST'||path.endsWith('/scan')?{'X-GROVA-Setup-Key':el('key').value}:{}),...options.headers}});
   const data=await response.json();
   if(!response.ok){const error=Error(data.message||'Anfrage fehlgeschlagen');error.rejected=true;throw error;}
   return data;
  }catch(e){if(e.name==='AbortError')throw Error('Keine Antwort vom Core. Prüfe die Verbindung zum GROVA-WLAN.');throw e;}
  finally{clearTimeout(timer);}
 }
+function ipv4(value){
+ return typeof value==='string'&&/^(?:\d{1,3}\.){3}\d{1,3}$/.test(value)&&value.split('.').every(n=>String(Number(n))===n&&Number(n)<=255);
+}
+function stationLink(ip){
+ if(!ipv4(ip))return;
+ const link=el('addressLink');
+ link.href='http://'+ip+'/wifi#station='+station.setup_ssid;
+ link.textContent='Core unter '+ip+' öffnen';
+ link.hidden=false;
+}
+function renderAddress(s){
+ if(addressBusy||addressLeft)return;
+ const previous=station;
+ station=s.requires_key&&typeof s.static_saved==='boolean'&&/^GROVA-[0-9A-F]{12}$/.test(s.setup_ssid)&&ipv4(s.ip)?s:null;
+ if(!station)return;
+ const trial=Boolean(s.address_trial),literal=location.hostname===s.ip;
+ const panel=el('addressPanel');
+ if((trial&&!previous?.address_trial)||(!previous&&expectedDevice))panel.open=true;
+ el('addressFields').hidden=trial||!literal;
+ el('useDhcp').hidden=!s.static_saved&&s.address_settings_ok===true;
+ el('confirmAddress').hidden=!trial||!literal;
+ el('addressLink').hidden=true;
+ const hint=!literal?'Öffne zum Ändern die IP-Adresse direkt.':
+  trial?'Noch '+s.address_remaining_s+' s. Prüfe die Kennung am Gerät. Bestätige die neue Adresse mit dem GROVA-Passwort.':
+  (s.address_settings_ok===false?'Speicherstand unbestätigt. ':s.static_saved?'Feste Adresse gespeichert. ':'Automatische Vergabe über DHCP. ')+
+  (s.address_available?'':'Betrieb pausieren und laufende Tests beenden. Danach die Seite neu laden.');
+ el('addressInfo').textContent=s.setup_ssid+' · '+s.ip+' · '+hint;
+ if(!literal)stationLink(s.ip);
+}
+async function changeAddress(action){
+ if(!station||addressBusy||addressLeft||wrongDevice||location.hostname!==station.ip)return;
+ const result=el('addressResult'),key=el('key');
+ if(!key.value){result.textContent='GROVA-Passwort vom Display eingeben.';key.focus();return;}
+ const fields={action,device:station.setup_ssid};
+ if(action==='try'){
+  if(el('tryAddress').disabled)return;
+  Object.assign(fields,{ip:el('stationIp').value,mask:el('stationMask').value,gateway:el('stationGateway').value,dns:el('stationDns').value});
+  if(![fields.ip,fields.mask,fields.gateway,fields.dns].every(ipv4)){result.textContent='Vier vollständige IPv4-Adressen eintragen.';return;}
+  if(!confirm(fields.ip+' für zwei Minuten testen? Bestätige die Adresse anschließend über den neuen Link.'))return;
+ }else if(action==='confirm'){
+  if(!station.address_trial||el('confirmAddress').disabled)return;
+  fields.trial=station.address_trial;
+  if(!confirm(station.ip+' dauerhaft für '+station.setup_ssid+' speichern?'))return;
+ }else{
+  if(el('useDhcp').disabled||el('useDhcp').hidden||!confirm('Feste Adresse aufheben und DHCP verwenden? Die neue Adresse steht am Display.'))return;
+  fields.confirm='1';
+ }
+ addressBusy=true;controls();result.textContent='Anfrage läuft …';
+ try{
+  await api('/api/v1/wifi/address',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)});
+  if(action==='confirm'){
+   result.textContent='Feste Adresse gespeichert. Der Betrieb bleibt pausiert.';
+  }else{
+   addressLeft=true;
+   el('addressFields').hidden=true;
+   el('returnLink').hidden=true;
+   el('addressInfo').textContent=station.setup_ssid;
+   result.textContent=action==='try'?'Neue Adresse in wenigen Sekunden öffnen und innerhalb von zwei Minuten bestätigen. Sonst wechselt der Core zurück.':'DHCP aktiviert. Öffne die neue Adresse vom Display.';
+   if(action==='try')stationLink(fields.ip);
+  }
+ }catch(e){
+  result.textContent=e.rejected?e.message:'Antwort fehlt. Prüfe zuerst die IP am Gerät und den Speicherstand. Die Anfrage wird nicht wiederholt.';
+ }finally{
+  key.value='';addressBusy=false;controls();
+  if(!addressLeft)await refresh();
+ }
+}
+el('addressFields').oninput=()=>{if(!addressBusy)el('addressResult').textContent='';};
+el('tryAddress').onclick=()=>changeAddress('try');
+el('confirmAddress').onclick=()=>changeAddress('confirm');
+el('useDhcp').onclick=()=>changeAddress('dhcp');
 async function refresh(){
- if(refreshing||directBusy)return;
+ if(refreshing||directBusy||addressBusy||addressLeft||wrongDevice)return;
  refreshing=true;
  try{
   const s=await api('/api/v1/wifi');
+  if(addressBusy||addressLeft)return;
+  if((expectedDevice&&s.setup_ssid!==expectedDevice)||(station&&station.setup_ssid!==s.setup_ssid)){
+   wrongDevice=true;el('key').value='';el('returnLink').hidden=true;
+   el('message').textContent='Andere Gerätekennung. Prüfe die Adresse am Core, bevor du ein Passwort eingibst.';
+   return;
+  }
+  renderAddress(s);
   directIp=/^(?:\d{1,3}\.){3}\d{1,3}$/.test(s.setup_ip)?s.setup_ip:'';
   directAvailable=s.direct_available===true&&Boolean(directIp);
-  storageReady=s.storage_ready;el('keyGroup').hidden=!s.requires_key;el('key').required=s.requires_key;
+  storageReady=s.storage_ready;needsKey=s.requires_key;el('key').required=s.requires_key;
   el('returnLink').hidden=stage===3||!(s.direct===true||(s.connected&&s.requires_key));
   busy=s.testing;
   if(pendingSsid&&s.connected&&s.state==='saved'&&s.ssid===pendingSsid){
@@ -93,6 +196,8 @@ async function refresh(){
   }else if(s.error){
    pendingSsid='';
    el('message').textContent=((s.error==='connection_failed'&&radioErrors[s.disconnect_reason])||errors[s.error]||s.error);
+  }else if(s.address_trial){
+   el('message').textContent='Der Core testet eine feste Adresse.';
   }else if(s.testing){
    el('message').textContent='Der Core prüft die Verbindung. Bleib im GROVA-WLAN, bis der Test abgeschlossen ist.';
   }else if(pendingSsid&&Date.now()-attemptAt<12000){
@@ -104,6 +209,7 @@ async function refresh(){
      s.connected?'Aktuelles WLAN: '+s.ssid:'Wähle dein WLAN oder gib den Namen ein.';
   }
  }catch(e){
+  if(station)station.address_ready=station.address_available=false;
   if(connectedIp){el('message').textContent='Wechsle ins gewählte WLAN und öffne den Core unter '+connectedIp+'.';}
   else{
    if(pendingSsid&&Date.now()-attemptAt>=45000){pendingSsid='';busy=false;}
@@ -151,6 +257,7 @@ el('next').onclick=()=>{
 el('back').onclick=()=>{stage=1;el('password').value='';el('message').textContent='';controls();el('ssid').focus();};
 el('wifiForm').onsubmit=async e=>{
  e.preventDefault();
+ if(wrongDevice||addressBusy||addressLeft||el('addressPanel').open&&document.activeElement?.closest('#addressPanel'))return;
  if(stage===1){el('next').click();return;}
  if(busy||directBusy||scanning||!storageReady)return;
  const ssid=el('ssid').value,password=el('password').value;
@@ -282,7 +389,9 @@ void wifiWeb_register(WebServer& server) {
     if (!onSetupAp(server) && !wifiOTA_directMode() && wifiOTA_isConnected()) {
       json += ",\"static_saved\":"; json += wifiOTA_savedStatic() ? "true" : "false";
       json += ",\"address_settings_ok\":"; json += wifiOTA_addressSettingsOk() ? "true" : "false";
+      json += ",\"address_available\":"; json += wifiOTA_canStartAddress() ? "true" : "false";
       if (*wifiOTA_addressTrial()) {
+        json += ",\"address_remaining_s\":"; json += wifiOTA_addressSeconds();
         json += ",\"address_trial\":"; json += quoted(wifiOTA_addressTrial());
         json += ",\"address_ready\":"; json += wifiOTA_canConfirmAddress() ? "true" : "false";
       }

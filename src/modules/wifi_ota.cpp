@@ -362,14 +362,16 @@ void wifiOTA_begin() {
 }
 
 #if defined(GROVA_FOUNDER_APP)
-static bool canStartAddressChange() {
+unsigned wifiOTA_addressSeconds() { return station.remainingSeconds(millis()); }
+
+bool wifiOTA_canStartAddress() {
   return storageReady && haveCurrent && !apOpen && !directMode && !wifiOTA_isTesting() &&
          wifiOTA_isConnected() && WiFi.getMode() == WIFI_STA && WiFi.SSID() == current.ssid &&
          WiFi.scanComplete() != WIFI_SCAN_RUNNING && founderApp::stationChangeAllowed();
 }
 
 bool wifiOTA_startAddress(const stationIpv4::Settings& network) {
-  if (!canStartAddressChange() || !station.start(network, millis())) return false;
+  if (!wifiOTA_canStartAddress() || !station.start(network, millis())) return false;
   stopFounderOta();
   state = "address_testing";
   error = "";
@@ -389,7 +391,7 @@ bool wifiOTA_confirmAddress(const char* token) {
 }
 
 bool wifiOTA_useDhcp() {
-  if (!canStartAddressChange() || (!station.fixed() && station.storageOk) ||
+  if (!wifiOTA_canStartAddress() || (!station.fixed() && station.storageOk) ||
       !station.retire(settings, current.checksum)) return false;
   stopFounderOta();
   dhcpQueued = true;
