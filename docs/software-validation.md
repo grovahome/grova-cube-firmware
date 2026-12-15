@@ -1,5 +1,31 @@
 # Software validation
 
+## Independent resets on Founder .447
+
+On 15 December the earlier climate target reset accepted a request
+with `confirm` set to false. On .447 the five existing reset and
+repair commands rejected four invalid confirmation forms, a confirmed
+request without a boot ID and five extra fields each. A nested
+cross-scope field also failed. None of the 51 commands caused a
+storage or output write. A failed layout reset preserved the earlier
+successful target reset. A deliberate retry after recovery succeeded.
+
+Each of the 24 permutations of equipment, named climate sensors,
+climate targets and shared layout started with four populated scopes
+in Pause. Every successful command changed only the requested record.
+Four further runs per permutation failed a write at the first, second,
+third or fourth step. Each failed command left storage unchanged and
+the sequence stopped. Fresh processes reloaded all 120 snapshots,
+checked prior successful resets, retained scopes and Pause, and showed
+no positive simulated output or fan write. This covers injected write
+failure, with a separate [readback and pump reservation test](#scoped-equipment-reset-on-founder-444).
+Physical interruption during a write still needs a bench test.
+
+The Founder S3 build passed with a 1,885,504-byte application
+(SHA-256 `0e17f27c152a3a14bdafd5b2e79f1be4123f6f13cbf8d39b793b6f247f56b169`).
+The controller suite and all 13 browser suites passed. The ordered
+restart cases also passed separately with the same host build flags.
+
 ## OTA hostname and station address
 
 On 15 December the optional `check_ota.py --verify-local-name`

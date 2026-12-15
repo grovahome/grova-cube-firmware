@@ -1461,6 +1461,30 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
+**Local reset scopes**
+
+From .447 the dashboard sends the current `boot_session_id` and
+Boolean `confirm: true` for each approved reset or repair. Canceling
+the prompt sends no command. Each request addresses one scope.
+Additional scope fields or a non-affirmative confirmation fail
+with `RESET_SCOPE`. A supplied confirmation requires a boot ID.
+The server validates every supplied boot ID.
+The five older commands below continue to accept their original
+request shapes, including their existing boot requirements.
+The common optional `cmd_id` and `expires_at_s` fields remain available.
+
+| Local command | Scope parameter | Effect |
+| --- | --- | --- |
+| `reset_dashboard_layout` | `expected_layout_revision` | Shared layout defaults |
+| `reset_virtual_sensors` | `expected_revision` of the sensor registry | Remove unbound named sensors |
+| `reset_climate_targets` | `expected_targets` containing only `temperature_c` and `humidity_pct` | Restore 23 °C and 65% |
+| `repair_fan_policy` | `fan` | Restore one failed fan policy |
+| `repair_pump_budget` | `expected_revision` of the equipment | Recover or conservatively reserve the daily budget |
+
+The individual Pause, binding and storage requirements still apply.
+Check status after each operation. Separate commands commit independently.
+A failed second reset leaves the first one in effect.
+
 From .444, local `reset_equipment` requires `confirm` set to Boolean true,
 the current `boot_session_id` and the current `equipment_revision` as
 `expected_revision`. Only the normal optional command ID and expiry

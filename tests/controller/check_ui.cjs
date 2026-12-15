@@ -73,6 +73,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_dashboard_layout'||p.cmd==='reset_dashboard_layout'){
      assert.equal(p.boot_session_id,d.boot_session_id);
+     assert.equal(p.confirm,p.cmd==='reset_dashboard_layout'?true:undefined);
      if(conflictLayout||p.expected_layout_revision!==sharedLayout.revision){
       return route.fulfill({status:400,json:{ok:false,message:'Layout wurde geändert.'}});
      }
@@ -138,7 +139,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   page.once('dialog',dialog=>{assert.match(dialog.message(),/UTC-Tag vollständig reserviert/);return dialog.accept();});
   await repair.click();
   await page.waitForFunction(()=>!busy&&!state.pump_budget_repair_needed);
-  assert.deepEqual(packets.splice(0),[{cmd:'repair_pump_budget',expected_revision:d.equipment_revision}]);
+  assert.deepEqual(packets.splice(0),[{cmd:'repair_pump_budget',confirm:true,boot_session_id:d.boot_session_id,expected_revision:d.equipment_revision}]);
   assert(await repairPanel.isHidden());
   d.time_synced=originalTime;
   await refreshFixture();

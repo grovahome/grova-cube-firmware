@@ -894,11 +894,11 @@ let dashboardLayoutBusy=false;
 function gateDashboardLayout(){
  const disabled=!connected||busy||dashboardLayoutBusy;
  el('checkDashboardBackup').disabled=disabled||!dashboardBackup;
- for(const id of ['loadSharedDashboard','saveSharedDashboard','resetSharedDashboard'])el(id).disabled=disabled;
+ for(const id of ['loadSharedDashboard','saveSharedDashboard','resetSharedDashboard'])el(id).disabled=disabled||(id==='resetSharedDashboard'&&!state?.boot_session_id);
 }
 async function syncDashboardLayout(action){
  if(!connected||!state||busy||dashboardLayoutBusy)return;
- if(action==='reset'&&!confirm('Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?'))return;
+ if(action==='reset'&&(!state.boot_session_id||!confirm('Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?')))return;
  const {cube_id,boot_session_id}=state,status=el('dashboardLayoutStatus');
  const layout=action==='save'?dashboardCardLayout():undefined;
  dashboardLayoutBusy=true;
@@ -912,7 +912,7 @@ async function syncDashboardLayout(action){
   if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error('Core-Layout nicht verfügbar.');
   if(action!=='load'){
    const cmd=action==='reset'?'reset_dashboard_layout':'set_dashboard_layout';
-   const ok=await send({cmd,layout,expected_layout_revision:data.revision,boot_session_id});
+   const ok=await send({cmd,layout,expected_layout_revision:data.revision,boot_session_id,confirm:action==='reset'?true:undefined});
    const done=action==='reset'?'Core-Layout zurückgesetzt.':'Layout auf dem Core gespeichert.';
    status.textContent=ok?done:el('message').textContent;
   }else if(data.layout===null){
@@ -1947,7 +1947,7 @@ async function repairFanPolicy(fan){
  if(button.hidden||button.disabled)return;
  const boot_session_id=state.boot_session_id;
  if(confirm('Lüfter '+fan+' auf Werkseinstellungen zurücksetzen? Der Betrieb bleibt pausiert.'))
-  await send({cmd:'repair_fan_policy',fan,boot_session_id});
+  await send({cmd:'repair_fan_policy',confirm:true,fan,boot_session_id});
 }
 function canResetEquipment(){
  return connected&&!busy&&!pendingEquipment&&!equipmentSaving&&!equipmentDirty&&!wizard&&confirmedPause(state)&&
@@ -1970,13 +1970,13 @@ async function resetTargets(){
  const expected_targets={temperature_c:state.targets.temperature_c,humidity_pct:state.targets.humidity_pct};
  const boot_session_id=state.boot_session_id;
  if(confirm('Nur die Klimazielwerte auf 23 °C und 65 % zurücksetzen?'))
-  await send({cmd:'reset_climate_targets',boot_session_id,expected_targets});
+  await send({cmd:'reset_climate_targets',confirm:true,boot_session_id,expected_targets});
 }
 async function repairPumpBudget(){
  if(el('pumpBudgetRepair').disabled)return;
  const revision=state.equipment_revision;
  if(!confirm('Pumpen-Laufzeitkonto prüfen und reparieren? Lesbare Reservierungen bleiben erhalten. Bei Datenverlust werden alle drei Schaltausgänge für Pumpen mit Tageslimit bis zum nächsten UTC-Tag vollständig reserviert.'))return;
- await send({cmd:'repair_pump_budget',expected_revision:revision});
+ await send({cmd:'repair_pump_budget',confirm:true,boot_session_id:state.boot_session_id,expected_revision:revision});
 }
 function gateControls(){
  gateMqttRestore();
@@ -1998,7 +1998,7 @@ function gateControls(){
  el('saveOtaPrefix').disabled=!hostnameAvailable||!connected||busy||!confirmedPause(state);
  const repair=state?.pump_budget_repair_needed===true;
  el('pumpBudgetRepairPanel').hidden=!repair;
- el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||
+ el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
  el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
@@ -3586,7 +3586,7 @@ function gateVirtualBackup(){
  el('downloadVirtualBackup').disabled=!editable||!registryUsable(registry);
  el('virtualWriteHint').hidden=registry?.write_unverified!==true;
  el('virtualBackupFile').disabled=!editable;
- el('resetVirtualSensors').disabled=!editable||registry?.reset_available!==true||(!registry.items?.length&&!registry.write_unverified)||
+ el('resetVirtualSensors').disabled=!editable||!state?.boot_session_id||registry?.reset_available!==true||(!registry.items?.length&&!registry.write_unverified)||
   registry.items.some(item=>item.rule_input_locks)||!confirmedPause(state);
  el('restoreVirtualBackup').disabled=!editable||!virtualBackupDraft||
   virtualBackupDraft.revision!==registry.revision;
@@ -3665,7 +3665,7 @@ async function resetVirtualSensors(){
  if(el('resetVirtualSensors').disabled)return;
  const revision=state.virtual_sensors.revision;
  if(!confirm('Alle benannten Klimasensoren löschen? Gespeicherte Regeln müssen vorher von diesen Quellen gelöst werden.'))return;
- const saved=await send({cmd:'reset_virtual_sensors',expected_revision:revision});
+ const saved=await send({cmd:'reset_virtual_sensors',confirm:true,boot_session_id:state.boot_session_id,expected_revision:revision});
  if(saved||lastCommandUncertain){
   virtualBackupDraft=null;
   el('virtualBackupFile').value='';

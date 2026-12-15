@@ -702,7 +702,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(packets.length,beforeRepair);
   page.once('dialog',dialog=>dialog.accept());await repairFan.click();
   await page.waitForFunction(()=>el('repairFanPolicy2').hidden);
-  assert.deepEqual(packets.splice(beforeRepair),[{cmd:'repair_fan_policy',fan:2,boot_session_id:d.boot_session_id}]);
+  assert.deepEqual(packets.splice(beforeRepair),[{cmd:'repair_fan_policy',confirm:true,fan:2,boot_session_id:d.boot_session_id}]);
   delete d.fan_policy_checks;d.rest_mode.enabled=savedRest;
   d.settings_checks=previousChecks;
   d.warning='OTA_BOOT';

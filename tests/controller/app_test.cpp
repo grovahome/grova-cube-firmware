@@ -2286,7 +2286,7 @@ int main(int argc, char** argv) {
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
-       !strcmp(mode, "--auto-reset-load") || !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
+       !strcmp(mode, "--reset-series-load") || !strcmp(mode, "--auto-reset-load") || !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
     if (scopeProbe) testNvs::missKeyOnce = !strcmp(argv[3], "configuration")
         ? "founder-devices/configuration" : "founder-app/virtual-sensors";
@@ -5498,6 +5498,117 @@ int main(int argc, char** argv) {
               << " bytes, PSRAM objects " << allocated << " bytes\n";
 
     assert(stored == testNvs::data && outputDriverWrites == writes);
+    return 0;
+  }
+  if (!strcmp(mode, "--reset-series") || !strcmp(mode, "--reset-series-load")) {
+    assert(argc == 5);
+    const std::string order = argv[3];
+    const unsigned completed = unsigned(atoi(argv[4]));
+    assert(order.size() == 4 && completed <= order.size());
+    if (!strcmp(mode, "--reset-series-load")) {
+      nowMs = 600000;
+      founderApp::loop();
+      const auto status = statusJson();
+      const auto cleared = [&](char scope) { return order.find(scope) < completed; };
+      assert(restMode_isEnabled() && founderEquipment::settingsReady());
+      assert(status["equipment_revision"] == (cleared('E') ? 2 : 1));
+      assert(status["equipment"].size() == (cleared('E') ? 0 : 1));
+      assert(status["virtual_sensors"]["revision"] == (cleared('V') ? 2 : 1));
+      assert(status["virtual_sensors"]["items"].size() == (cleared('V') ? 0 : 1));
+      assert(status["targets"]["temperature_c"] == (cleared('T') ? 23 : 24));
+      assert(status["targets"]["humidity_pct"] == (cleared('T') ? 65 : 60));
+      String body;
+      JsonDocument layout;
+      assert(founderApp::dashboardLayout(body) == 200 && !deserializeJson(layout, body));
+      assert(layout["revision"] == (cleared('D') ? 2 : 1));
+      assert(layout["layout"]["hidden"].size() == (cleared('D') ? 0 : 1));
+    } else {
+      assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+      assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"switch","name":"Light","output":"OUT12_1","voltage":12}]})"));
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+      assert(run(ventSensor));
+      assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+      assert(run(R"({"cmd":"set_dashboard_layout","expected_layout_revision":0,"layout":{"hidden":["climate.co2_ppm"],"wide":[],"order":[],"sources":[],"sourceCards":[]}})"));
+      const std::string confirm = std::string(R"(,"confirm":true,"boot_session_id":")") + founderApp::bootSession() + R"("})";
+      const std::string scopes = "EVTD";
+      const char* keys[] = {"founder-devices/configuration", "founder-app/virtual-sensors",
+                            "founder-app/targets", "founder-app/dashboard"};
+      const char* commands[] = {
+        R"({"cmd":"reset_equipment","expected_revision":1)",
+        R"({"cmd":"reset_virtual_sensors","expected_revision":1)",
+        R"({"cmd":"reset_climate_targets","expected_targets":{"temperature_c":24,"humidity_pct":60})",
+        R"({"cmd":"reset_dashboard_layout","expected_layout_revision":1)"
+      };
+      for (unsigned step = 0; step < order.size(); ++step) {
+        const auto i = scopes.find(order[step]);
+        assert(i < scopes.size());
+        const auto before = testNvs::data;
+        if (step == completed) testNvs::failKey = keys[i];
+        assert(run((commands[i] + confirm).c_str()) == (step < completed));
+        assert(restMode_isEnabled());
+        if (step == completed) {
+          assert(testNvs::data == before);
+          break;
+        }
+        auto changed = testNvs::data;
+        assert(changed.at(keys[i]) != before.at(keys[i]));
+        changed[keys[i]] = before.at(keys[i]);
+        assert(changed == before);
+      }
+      saveNvs(argv[2]);
+    }
+    for (const auto& port : founder::OUTPUTS) assert(!highWrites[port.pin]);
+    assert(!positiveFanWrites);
+    return 0;
+  }
+  if (!strcmp(mode, "--scoped-reset")) {
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+    assert(run(R"({"cmd":"set_dashboard_layout","expected_layout_revision":0,"layout":{"hidden":[],"wide":[],"order":[],"sources":[],"sourceCards":[]}})"));
+    const auto before = testNvs::data;
+    const auto writes = testNvs::writeAttempts;
+    const auto pins = outputDriverWrites;
+    const std::string boot = std::string(R"(,"boot_session_id":")") + founderApp::bootSession() + '"';
+    const std::string targets = R"({"cmd":"reset_climate_targets","expected_targets":{"temperature_c":24,"humidity_pct":60})";
+    const std::string layout = R"({"cmd":"reset_dashboard_layout","expected_layout_revision":1)";
+    const std::string sensor = R"({"cmd":"reset_virtual_sensors","expected_revision":0)";
+    const std::string fan = R"({"cmd":"repair_fan_policy","fan":2)";
+    const std::string budget = R"({"cmd":"repair_pump_budget","expected_revision":0)";
+    auto rejected = [](const std::string& request) {
+      String response;
+      assert(!founderApp::command(request.c_str(), response));
+      JsonDocument reply;
+      assert(!deserializeJson(reply, response) && reply["error"] == "RESET_SCOPE");
+    };
+    for (const auto& base : {targets, layout, sensor, fan, budget}) {
+      for (const char* confirm : {"false", "null", "1", "\"true\""})
+        rejected(base + boot + R"(,"confirm":)" + confirm + "}");
+      rejected(base + R"(,"confirm":true})");
+      for (const char* field : {"scope", "layout", "enabled", "equipment", "reset_equipment"})
+        rejected(base + boot + ",\"" + field + "\":true}");
+    }
+    rejected(targets.substr(0, targets.size() - 1) + R"(,"timezone":"UTC"})" + boot + "}");
+    assert(before == testNvs::data && writes == testNvs::writeAttempts && pins == outputDriverWrites);
+    const auto resetTargets = targets + boot + R"(,"confirm":true,"cmd_id":"clear-targets"})";
+    const auto resetLayout = layout + boot + R"(,"confirm":true})";
+    assert(run(resetTargets.c_str()));
+    assert(!run(resetTargets.c_str()));
+    auto remaining = testNvs::data;
+    assert(remaining.at("founder-app/targets") != before.at("founder-app/targets"));
+    remaining["founder-app/targets"] = before.at("founder-app/targets");
+    assert(remaining == before);
+    testNvs::failKey = "founder-app/dashboard";
+    const auto afterTargets = testNvs::data;
+    assert(!run(resetLayout.c_str()) && testNvs::data == afterTargets);
+    testNvs::failKey.clear();
+    assert(run(resetLayout.c_str()));
+    assert(!run(resetLayout.c_str()));
+    remaining = testNvs::data;
+    assert(remaining.at("founder-app/dashboard") != before.at("founder-app/dashboard"));
+    remaining["founder-app/dashboard"] = before.at("founder-app/dashboard");
+    assert(remaining == afterTargets && pins == outputDriverWrites && restMode_isEnabled());
+    std::cout << "Reset scopes: 51 malformed requests and a failed second reset preserved separate settings\n";
     return 0;
   }
   if (!strcmp(mode, "--dashboard-layout")) {

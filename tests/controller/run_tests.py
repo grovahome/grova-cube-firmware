@@ -1,4 +1,5 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
+from itertools import permutations
 from pathlib import Path
 import argparse,gzip,shutil,subprocess,sys
 from profile_contract_cases import profile_cases
@@ -132,6 +133,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--profile-catalog'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--event-pages'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--dashboard-layout'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--scoped-reset'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--rapid-restarts'], cwd=root, check=True)
@@ -248,6 +250,12 @@ with build_directory('grova-founder-tests-') as temp:
         equipment_restart('--auto-reset-equipment', snapshot_path, fault)
         equipment_restart('--auto-reset-load', snapshot_path, fault)
     print('Scoped equipment reset: verified writes, four cold starts and retained pump budgets passed')
+    for order in permutations("EVTD"):
+        for completed in range(5):
+            case = (prefix + 'scopes', ''.join(order), str(completed))
+            equipment_restart('--reset-series', *case)
+            equipment_restart('--reset-series-load', *case)
+    print('Independent resets: all 24 orders and 96 write failures checked after cold start')
     for fault in ('normal', 'rest', 'intent', 'read-rest', 'read-intent', 'fan', 'ledger'):
         snapshot_path = prefix + 'ota-' + fault
         equipment_restart('--plan-ota-start', snapshot_path, fault)

@@ -1318,6 +1318,24 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
       return result(response, false, "Controller boot session changed; refresh status", "BOOT_SESSION_CHANGED");
     }
   }
+  // Earlier local clients omit confirm. When supplied, confirmation
+  // must be affirmative and refer to the current boot. Never interpret
+  // a request that mixes reset scopes as a successful partial reset.
+  const char* resetField = nullptr;
+  if (!strcmp(cmd, "reset_dashboard_layout")) resetField = "expected_layout_revision";
+  else if (!strcmp(cmd, "reset_virtual_sensors") || !strcmp(cmd, "repair_pump_budget"))
+    resetField = "expected_revision";
+  else if (!strcmp(cmd, "repair_fan_policy")) resetField = "fan";
+  else if (!strcmp(cmd, "reset_climate_targets")) resetField = "expected_targets";
+  if (resetField && !remote) {
+    const JsonVariantConst confirm = j["confirm"];
+    const size_t fields = 2 + !bootField.isUnbound() + !confirm.isUnbound() +
+                         !idField.isUnbound() + !j["expires_at_s"].isUnbound();
+    if (j.size() != fields || j[resetField].isUnbound() ||
+        (!confirm.isUnbound() && (bootField.isUnbound() || !confirm.is<bool>() || !confirm.as<bool>())) ||
+        (!strcmp(cmd, "reset_climate_targets") && j["expected_targets"].size() != 2))
+      return result(response, false, "Confirm only the selected reset on this boot", "RESET_SCOPE");
+  }
   const JsonVariantConst expectedRevision = j["expected_revision"];
   if (releaseRequested && !expectedRevision.isUnbound() &&
       (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {

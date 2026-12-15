@@ -495,7 +495,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   page.once('dialog',dialog=>dialog.accept());
   await resetTargetsButton.click();
   await idle();
-  assert.deepEqual(packets.slice(beforeTargets),[{cmd:'reset_climate_targets',boot_session_id:d.boot_session_id,
+  assert.deepEqual(packets.slice(beforeTargets),[{cmd:'reset_climate_targets',confirm:true,boot_session_id:d.boot_session_id,
    expected_targets:{temperature_c:25,humidity_pct:61}}]);
   const beforeReset=packets.length, resetRevision=d.virtual_sensors.revision;
   page.once('dialog',dialog=>dialog.dismiss());
@@ -505,7 +505,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await resetVirtual.click();
   await page.waitForFunction(()=>el('virtualBackupStatus').textContent.includes('zurückgesetzt'));
   await idle();
-  assert.deepEqual(packets.slice(beforeReset),[{cmd:'reset_virtual_sensors',expected_revision:resetRevision}]);
+  assert.deepEqual(packets.slice(beforeReset),[{cmd:'reset_virtual_sensors',confirm:true,boot_session_id:d.boot_session_id,expected_revision:resetRevision}]);
   assert(await resetVirtual.isDisabled());
   d.virtual_sensors.settings_ok=false;
   await page.evaluate(()=>refresh());
@@ -519,7 +519,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   page.once('dialog',dialog=>dialog.accept());
   await resetVirtual.click();
   await idle();
-  assert.deepEqual(packets.at(-1),{cmd:'reset_virtual_sensors',expected_revision:resetRevision+1});
+  assert.deepEqual(packets.at(-1),{cmd:'reset_virtual_sensors',confirm:true,boot_session_id:d.boot_session_id,expected_revision:resetRevision+1});
   assert(await resetVirtual.isDisabled()&&await page.locator('#virtualWriteHint').isHidden());
   const clear=page.locator('#resetEquipment'),beforeClear=packets.length;
   const assignments=structuredClone(d.fan_ports);
