@@ -1,5 +1,22 @@
 # Software validation
 
+## Rule evaluation time on Founder 427
+
+The controller host suite passed the multi-rule decisions, manual
+override, conflict, timer catch-up and consumed-slot regressions on
+15 December 2026. All 13 browser suites passed with the .427 HTML.
+At 390 px a two-rule fan showed 100% last demand and 60% drive under
+local override. The winner label disappeared during override and
+returned after release. Age 1,500 ms and tick 4,294,967,290 rendered
+independently across rollover. Zero, missing tick and unevaluated state
+were distinct. The next-action checks covered Pause, today and two
+calendar days ahead. Two browser contexts loaded the generated page.
+
+The S3 build passed. The verified .427 image was 1,866,128 bytes,
+SHA-256 `e99691414ec6f0eea2c103f3fea19358ed0e8ea34d05f80bbda20c1a8ae594a2`.
+Physical acceptance still requires correlating a transition, override
+and release with measured output and the corresponding status events.
+
 ## Repeated clock times in history patterns
 
 On 15 December 2026 the offline journal comparison incorrectly attributed

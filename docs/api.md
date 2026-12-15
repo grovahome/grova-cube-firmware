@@ -198,6 +198,10 @@ body from the HTTP server.
 For an automatic device or PWM fan, `automation_status.clock_loss_candidate`
 indicates configured sensor rules on a continuous output with no calendar
 condition. `execution_block` reports the current operating gate.
+`evaluated_at_ms` is the controller's wrapping 32-bit millisecond tick,
+and `evaluated_age_ms` is the elapsed time at status generation. Both are
+null before evaluation. An active block leaves the previous demand visible
+as history. Each rule's `age_ms` instead describes its input reading.
 The optional `continue_on_clock_loss` boolean belongs to an equipment or
 PWM fan row. Only enabled continuous automatic outputs with sensor
 rules and no calendar predicate can set it to true. An absent

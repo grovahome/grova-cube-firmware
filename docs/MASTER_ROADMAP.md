@@ -4,7 +4,7 @@
 
 ### Status summary on 15 December 2026
 
-**83 of 117 items (70.9%) have reached software testing or hardware validation in the feature matrix.**
+**84 of 117 items (71.8%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **114 of 117 items (97.4%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,13 +12,13 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 6 | 5.1% |
-| Software tested | 77 | 65.8% |
-| Partially implemented | 31 | 26.5% |
+| Software tested | 78 | 66.7% |
+| Partially implemented | 30 | 25.6% |
 | Not started | 3 | 2.6% |
 
 **25 of 117 items (21.4%) have reached their final listed validation milestone.**
 These are the six hardware-validated items and nineteen software-tested items with
-no separate bench check. The other 58 software-tested items carry the **H**
+no separate bench check. The other 59 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, one is hardware validated, 16 are software tested and
@@ -1472,7 +1472,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | AUTO-009 | P1 | Partially implemented · A | Per-device normal demand supports highest, lowest, first active or exclusive. Two active rules in exclusive mode give zero normal demand and report the conflict for each contributor. Native tests cover ties, unequal demands, recovery, limit actions and missing-input fallback. Host integration confirmed a running simulated pump is interrupted on conflict, cooldown blocks a restart, PWM recovers, and each port records exactly one warning and one ending. The browser saves and reloads the policy. Shared output groups and instrumented concurrency remain open. | CORE-002, AUTO-001 | automation/equipment; keep deterministic tie-breaking, expose selected policy and separate safety veto | Decisions explain winner and hardware caps; safety always wins | simultaneous demands, ties, veto, manual/auto contention | Verify concurrent requests at same output |
 | AUTO-010 | P2 | Not started · N · A, S | Fan roles are metadata; no group actuation. | AUTO-006, AUTO-009 | equipment grouping; expand requests to protected individual intents | Groups cannot double-command or bypass a member's constraints | overlap, membership removal, partial rejection | Representative mixed load group |
 | AUTO-011 | P2 | Software tested | Acceptance complete for the read-only previews of saved automatic rules and unsaved drafts. The wizard supports bounded synthetic readings and historical replay with coverage, per-capture results and optional nested conditions. Host checks verify zero output-driver calls or NVS writes and identical status and event data across successful and rejected previews. Live .87 test readings and replay preserved Pause, outputs, configuration and events. [Validation](software-validation.md#automation-preview-isolation-acceptance) | AUTO-002, AUTO-009, CORE-002 | use evaluator with isolated state, mock samples and no actuator sink | Preview shows result/conflicts without output, journal or persistence writes | assert no hardware calls, missing input, historical replay | — |
-| AUTO-012 | P1 | Partially implemented · H | Rule diagnostics include local override precedence, evaluation time and transition events. The live exclusive-demand path emits deduplicated conflict warnings and endings for PWM fans and auxiliary devices. The next regular timer action is available. A read-only preview projects calendar-driven condition changes with fixed input values and quality. Instrumented output correlation remains open. | AUTO-009, SENS-001 | automation diagnostics, history, UI; carry reason, winning rule, limits and commanded vs measured values | Modes, blockers, timestamps and next scheduled action consistent across consumers | diagnostic API/browser and multi-rule decisions | Correlate status and instrumented actuation |
+| AUTO-012 | P1 | Software tested · H | Rule diagnostics include local override precedence, evaluation time and transition events. The live exclusive-demand path emits deduplicated conflict warnings and endings for PWM fans and auxiliary devices. The next regular timer action is available. A read-only preview projects calendar-driven condition changes with fixed input values and quality. [Founder .427](software-validation.md#rule-evaluation-time-on-founder-427) shows age and controller tick separately from measured input age and suppresses winner labels under a block. Instrumented output correlation remains open. | AUTO-009, SENS-001 | automation diagnostics, history, UI; carry reason, winning rule, limits and commanded vs measured values | Modes, blockers, timestamps and next scheduled action consistent across consumers | diagnostic API/browser and multi-rule decisions | Correlate status and instrumented actuation |
 
 ### Profiles, history and insights
 

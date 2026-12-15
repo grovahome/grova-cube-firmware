@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AUTO-012. Founder .427 displays the last rule evaluation age and tick.
+  Blocked rules no longer display an active winner label.
+
 - INS-006. Offline opening and watering hypotheses no longer assign a
   journal timestamp that the capture clock passed more than once.
 
