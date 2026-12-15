@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CI. Browser tests wait for a fresh status response after changing mock data.
+  PlatformIO reports the failing suite and avoids duplicate builds when an
+  active pull request already tests the same tree.
+
 - OTA-001. The local release selector can check the installed application
   and a configuration ZIP against a single receipt before staging an update.
 

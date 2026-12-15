@@ -36,6 +36,26 @@ See [tests/README.md](tests/README.md) before working with embedded tests. Firmw
 uploads, load tests and restore operations on a real controller require a separate,
 deliberate hardware procedure; do not use them as routine software checks.
 
+## PlatformIO checks on GitHub
+
+Pull requests always run the full checks. A branch push can share a running
+pull request build when the repository, branch and commit match and the
+commit already contains the PR base. Follow the link in the push summary
+for the test result. The two workflow entries remain visible. If GitHub
+cannot confirm coverage, the push runs the full checks. Pushes to the
+default branch, tags and manual reruns also run independently.
+
+Before pushing, run `python tests/controller/http_routes_test.py` and, with
+GCC, `g++ -std=c++17 -Wall -Wextra -Isrc -fsyntax-only tests/controller/http_request_test.cpp`.
+These quick checks run before the dependency installs in CI. To test the
+push decision offline, run `python tests/controller/ci_pr_run_test.py`.
+
+After changing mocked status, use `refresh_fixture.cjs` to drain the previous
+request and read the new data. Keep explicit calls to `refresh()` for tests
+that exercise the lock or timeout itself. The browser runner reports the
+first failed suite and stops a stalled suite after three minutes. It never
+repeats a failed test automatically.
+
 ## Organization and style
 
 - Current application: `src/controller/`; shared and legacy services: `src/modules/`.

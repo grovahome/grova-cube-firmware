@@ -8,7 +8,31 @@ permissions:
   contents: read
 
 jobs:
+  push-coverage:
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'branch' &&
+      github.ref_name != github.event.repository.default_branch && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      pr_run: ${{ steps.coverage.outputs.pr_run }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for the same changes already under test in a pull request
+        id: coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_pr_run.py
+
   event-webhook:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -22,6 +46,8 @@ jobs:
           python tests/controller/event_webhook_interop.py
 
   build:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -33,6 +59,11 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+
+      - name: Check CI routing and standalone HTTP parser compilation
+        run: |
+          python tests/controller/ci_pr_run_test.py
+          g++ -std=c++17 -Wall -Wextra -Isrc -fsyntax-only tests/controller/http_request_test.cpp
 
       - name: Check Founder HTTP route documentation
         run: python tests/controller/http_routes_test.py

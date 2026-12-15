@@ -24,6 +24,14 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, one is hardware validated, 20 are software tested and
 7 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
 
+### PlatformIO CI on 16 December
+
+All 13 browser suites passed locally with synchronized status reads.
+The delayed history response test also passed four consecutive runs.
+[CI coverage](../CONTRIBUTING.md#platformio-checks-on-github) explains
+where to find the full test result when a push shares a PR build.
+The firmware and hardware milestones are unchanged.
+
 ### Founder .451 handoff on 15 December
 
 The [OTA observer](software-validation.md#ota-progress-on-founder-451)
