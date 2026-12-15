@@ -1,5 +1,16 @@
 # Software validation
 
+## Preflight checks before release selection
+
+On 15 December the selector accepted ten contradictory preflight receipts
+in each catalog format. The manifest and bundle paths now share the
+update verifier's preflight checks. Both reject failed health or storage
+checks, nonzero or incomplete analog setpoints, contradictory failure
+counts, invalid slots and mixed or incomplete acceptance evidence.
+A later-boot SDK-only receipt records its slot and checked fields without
+adding an application acceptance claim. Older receipts without these
+optional checks retain their original scope. No transfer is involved.
+
 ## Cycle summary integrity
 
 All ten local journal CLI tests passed on 15 December. Two separate

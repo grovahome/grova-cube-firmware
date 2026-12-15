@@ -120,6 +120,40 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
     return report
 
 
+def preflight_evidence(receipt, *, require_slot=False):
+    """Validate the optional safety observations shared by both offline consumers."""
+    if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
+            receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
+        raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
+    flags = pause_evidence(receipt, require_healthy="healthy" in receipt or "settings_ok" in receipt)
+    failure_evidence(receipt)
+    evidence = {}
+    # check_ota emits the health pair together and analog evidence separately.
+    # Neither optional check can be inferred from the seven duty readings.
+    if "healthy" in receipt or "settings_ok" in receipt:
+        if receipt.get("healthy") is not True or receipt.get("settings_ok") is not True:
+            raise ValueError("Capture receipt has incomplete or unsuccessful health checks")
+        evidence["preflight_health_checked"] = True
+    if "analog_setpoints_v" in receipt:
+        if not exact_zero_readings(receipt["analog_setpoints_v"], FOUNDER_ANALOG_OUTPUT_IDS):
+            raise ValueError("Capture receipt lacks two reported zero analog setpoints")
+        evidence["preflight_analog_zero_checked"] = True
+    if "firmware_ota" in receipt or require_slot:
+        ota = receipt.get("firmware_ota")
+        if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
+            raise ValueError("Capture receipt lacks a valid running slot")
+        if "sdk_only" in ota:
+            if ota["sdk_only"] is not True or ota.get("state") != "valid" or "acceptance" in ota:
+                raise ValueError("Inconsistent SDK-only preflight evidence")
+            evidence["preflight_sdk_state_checked"] = True
+        elif "state" in ota or "acceptance" in ota:
+            if ota.get("state") != "valid" or ota.get("acceptance") != "accepted":
+                raise ValueError("Capture receipt has inconsistent OTA acceptance evidence")
+            evidence["preflight_acceptance_checked"] = True
+        evidence["preflight_running_slot"] = ota["running_slot"]
+    return flags, evidence
+
+
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False, require_valid_slot=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,

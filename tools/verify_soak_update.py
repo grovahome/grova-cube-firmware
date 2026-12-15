@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
-from check_ota import RESET_REASONS, failure_evidence, runtime_diagnostics
+from check_ota import RESET_REASONS, failure_evidence, preflight_evidence, runtime_diagnostics
 from configuration_backup import (
     DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_receipt, read_verified_backup, validate_climate_inputs,
     validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
@@ -18,46 +18,21 @@ from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PR
 
 def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
     """Compare only evidence from a receipt already matched to the preflight ZIP."""
-    if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
-            receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
-        raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
-    pause_evidence(receipt, require_healthy="healthy" in receipt or "settings_ok" in receipt)
-    failure_evidence(receipt)
+    _, evidence = preflight_evidence(receipt, require_slot=require_slot_change)
     revision = receipt_chip_revision(receipt, required=require_chip_revision)
-    if revision is not None and result.get("checked_chip_revision") != revision:
-        raise ValueError("Postflight chip revision differs from the capture receipt")
-    evidence = {"capture_receipt_matched": True}
-    # check_ota emits the health pair together and analog evidence separately.
-    # Neither optional check can be inferred from the seven duty readings.
-    if "healthy" in receipt or "settings_ok" in receipt:
-        if receipt.get("healthy") is not True or receipt.get("settings_ok") is not True:
-            raise ValueError("Capture receipt has incomplete or unsuccessful health checks")
-        evidence["preflight_health_checked"] = True
-    if "analog_setpoints_v" in receipt:
-        if not exact_zero_readings(receipt["analog_setpoints_v"], FOUNDER_ANALOG_OUTPUT_IDS):
-            raise ValueError("Capture receipt lacks two reported zero analog setpoints")
-        evidence["preflight_analog_zero_checked"] = True
     if revision is not None:
+        if result.get("checked_chip_revision") != revision:
+            raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
-    if "firmware_ota" in receipt or require_slot_change:
-        ota = receipt.get("firmware_ota")
-        if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
-            raise ValueError("Capture receipt lacks a valid running slot")
-        if "sdk_only" in ota:
-            if ota["sdk_only"] is not True or ota.get("state") != "valid" or "acceptance" in ota:
-                raise ValueError("Inconsistent SDK-only preflight evidence")
-            evidence["preflight_sdk_state_checked"] = True
-        elif "state" in ota or "acceptance" in ota:
-            if ota.get("state") != "valid" or ota.get("acceptance") != "accepted":
-                raise ValueError("Capture receipt has inconsistent OTA acceptance evidence")
-            evidence["preflight_acceptance_checked"] = True
-        previous = ota["running_slot"]
+    evidence["capture_receipt_matched"] = True
+    if "preflight_running_slot" in evidence:
+        previous = evidence["preflight_running_slot"]
         changed = previous != result["running_slot"]
         if changed and not result["boot_changed"]:
             raise ValueError("Running slot changed within the same boot session")
         if require_slot_change and not changed:
             raise ValueError("Postflight requires a different running slot")
-        evidence.update(preflight_running_slot=previous, slot_changed=changed)
+        evidence["slot_changed"] = changed
     return evidence
 
 

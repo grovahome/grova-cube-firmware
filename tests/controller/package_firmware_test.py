@@ -840,6 +840,30 @@ class OtaReleaseManifestTest(unittest.TestCase):
                 self.assertNotEqual(bad.returncode, 0)
                 self.assertEqual(bad.stdout, "")
                 self.assertIn("chip revision", bad.stderr)
+            valid_slot = dict(running_slot="ota_0", state="valid", sdk_only=True)
+            zero = {"0_10V_OUT_1": 0, "0_10V_OUT_2": 0.0}
+            complete = dict(observation, firmware_ota=valid_slot, healthy=True, settings_ok=True,
+                            analog_setpoints_v=zero, ota_failure_count=0)
+            current = select(complete, "--board-id", board, zipped=zipped)
+            self.assertEqual(current.returncode, 0, current.stderr)
+            checked = json.loads(current.stdout)["installed_observation"]
+            self.assertTrue(checked["preflight_health_checked"])
+            self.assertTrue(checked["preflight_analog_zero_checked"])
+            self.assertTrue(checked["preflight_sdk_state_checked"])
+            self.assertNotIn("preflight_acceptance_checked", checked)
+            self.assertEqual(checked["preflight_running_slot"], "ota_0")
+            self.assertNotIn("private", current.stdout)
+            for change in (dict(healthy=False), dict(settings_ok=1), dict(settings_checks={"wifi": False}),
+                           dict(analog_setpoints_v={**zero, "0_10V_OUT_2": 0.1}),
+                           dict(analog_setpoints_v={"0_10V_OUT_1": 0}), dict(ota_last_error="BEGIN"),
+                           dict(firmware_ota=dict(valid_slot, acceptance="accepted")),
+                           dict(firmware_ota=dict(valid_slot, state="pending_verify")),
+                           dict(firmware_ota={"running_slot": "ota_0", "state": "valid"}),
+                           dict(firmware_ota={"running_slot": "factory"})):
+                with self.subTest(zipped=zipped, change=change):
+                    bad = select({**complete, **change}, "--board-id", board, zipped=zipped)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertEqual(bad.stdout, "")
             recorded = {**observation, "chip_revision": 103, "checked_chip_revision": 103}
             confirmed = select(recorded, "--board-id", board, zipped=zipped)
             self.assertEqual(json.loads(confirmed.stdout)["checked_chip_revision"], 103)

@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and OTA-002. Offline release selection checks saved health,
+  analog setpoints, failure counts and boot evidence in both formats.
+
 - OTA-001. Preflight can verify a valid SDK slot on later boots.
   Postflight still requires explicit application acceptance.
 
