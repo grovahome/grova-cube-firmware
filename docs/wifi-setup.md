@@ -62,9 +62,15 @@ password must be supplied separately. Leaflet production is not implemented.
   when no saved record exists. New-device builds should leave them empty.
 - Invalid saved records trigger setup, rather than silently selecting an old
   compiled network. Firmware upload alone does not clear existing NVS settings.
-- Candidate credentials stay in RAM until validated. Timeout, storage failure
-  or reboot during testing preserves the previous saved network. Failed tests
-  reconnect to it automatically.
+- A transient read error on an existing setup key blocks provisioning writes
+  for that boot. The stored key is preserved. An automatically generated
+  password during this fault is temporary.
+- Candidate credentials stay in RAM until the connection is validated.
+  A timeout or reboot before the write preserves the previous network.
+  Saving a network, direct mode or a new setup key requires exact readback.
+  When a save cannot be verified, the firmware reports failure and retries
+  the previous network if available. The bytes that actually reached NVS
+  determine the choice on the next boot.
 - After 60 seconds without Wi-Fi, the setup AP becomes available for recovery.
   An ordinary network outage does not put an existing run into Rest or reset it.
   Losing Internet while still connected to Wi-Fi does not start setup.

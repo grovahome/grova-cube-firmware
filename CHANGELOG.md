@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .395 preserves a setup key across transient read failures
+  and verifies setup key, direct mode and Wi-Fi credential writes.
+
 - CFG-001. Founder .394 verifies each saved fan policy before applying it.
   An unconfirmed write blocks that channel until successful repair or valid reload.
 

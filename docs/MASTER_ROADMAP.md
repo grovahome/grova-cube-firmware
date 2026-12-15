@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .395.** [Setup persistence](software-validation.md#wi-fi-setup-storage-on-founder-395) preserves a temporarily unreadable key and verifies the selected network or direct mode. Host tests and offline S3 packaging passed. Physical AP handover and power interruption remain open.
+
 - **CFG-001, Founder .394.** [Fan policy readback](software-validation.md#fan-policy-readback-on-founder-394) now blocks a false repair success. The targeted fixture, controller suite and offline S3 package passed. Hardware interruption tests remain open.
 
 - **OTA-001, offline release selection.** [Installed receipts](software-validation.md#pause-evidence-during-release-selection) with conflicting Pause fields now stop selection from a manifest or ZIP. The combined offline run passed 134 tests with one Windows symlink skip. No device was contacted.

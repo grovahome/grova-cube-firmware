@@ -90,6 +90,13 @@ int main() {
   server.request("/api/v1/wifi/direct", HTTP_POST); assert(server.code == 409);
   assert(wifiOTA_requiresSetup() && !wifiOTA_directMode());
   testNvs::failKey.clear();
+  testNvs::afterWrite = [](const std::string& key) {
+    if (key == "grova-wifi/credentials") testNvs::data.erase(key);
+  };
+  server.request("/api/v1/wifi/direct", HTTP_POST); assert(server.code == 409);
+  assert(wifiOTA_requiresSetup() && !wifiOTA_directMode() && restMode_isEnabled());
+  assert(!wifiOTA_otaReady());
+  testNvs::afterWrite = {};
   server.request("/api/v1/wifi/direct", HTTP_POST); assert(server.code == 200);
   assert(wifiOTA_directMode() && restMode_isEnabled() && !wifiOTA_requiresSetup());
   const auto directRecord = testNvs::data.at("grova-wifi/credentials");

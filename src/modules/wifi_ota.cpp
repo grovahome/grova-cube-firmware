@@ -9,6 +9,7 @@
 #include "config.h"
 #include "modules/wifi_ota.h"
 #include "modules/wifi_credentials.h"
+#include "controller/storage_readback.h"
 #if defined(GROVA_FOUNDER_APP)
 #include "controller/outputs.h"
 #include "controller/storage_checksum.h"
@@ -206,6 +207,11 @@ static void failTrial(const char* reason) {
   else WiFi.disconnect(false, false);
 }
 
+static bool saveCredentials(const WifiCredentials& record) {
+  return storageReady && founderStorage::writeVerified(settings, "credentials", &record, sizeof(record), true) ==
+      founderStorage::StorageWrite::Confirmed;
+}
+
 void wifiOTA_begin() {
 #if defined(ARDUINO_ARCH_ESP32)
   static bool eventsRegistered = false;
@@ -253,15 +259,21 @@ void wifiOTA_begin() {
   snprintf(setupName, sizeof(setupName), "GROVA-%06lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xffffff));
 #endif
   memset(setupKey, 0, sizeof(setupKey));
-  bool keyValid = storageReady && settings.getBytesLength("setup-key") == sizeof(setupKey) &&
-    settings.getBytes("setup-key", setupKey, sizeof(setupKey)) == sizeof(setupKey) && setupKey[SetupKeyLength] == 0;
+  const bool keyPresent = storageReady && settings.isKey("setup-key");
+  const size_t keyBytes = keyPresent ? settings.getBytesLength("setup-key") : 0;
+  const bool keyRead = keyBytes == sizeof(setupKey) &&
+      settings.getBytes("setup-key", setupKey, sizeof(setupKey)) == sizeof(setupKey);
+  // Preserve a provisioned key if a temporary read failure hides its contents.
+  if (keyPresent && (!keyBytes || (keyBytes == sizeof(setupKey) && !keyRead))) storageReady = false;
+  bool keyValid = keyRead && setupKey[SetupKeyLength] == 0;
   const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   for (unsigned i = 0; i < SetupKeyLength && keyValid; ++i) keyValid = setupKey[i] && strchr(alphabet, setupKey[i]);
   if (!keyValid) {
     uint8_t random[12]; esp_fill_random(random, sizeof(random));
     for (unsigned i = 0; i < SetupKeyLength; ++i) setupKey[i] = alphabet[random[i] % (sizeof(alphabet) - 1)];
     setupKey[SetupKeyLength] = 0;
-    if (!storageReady || settings.putBytes("setup-key", setupKey, sizeof(setupKey)) != sizeof(setupKey)) {
+    if (!storageReady || founderStorage::writeVerified(settings, "setup-key", setupKey, sizeof(setupKey), true) !=
+        founderStorage::StorageWrite::Confirmed) {
       storageReady = false; error = "storage_unavailable";
     }
   }
@@ -299,7 +311,7 @@ void wifiOTA_loop() {
       if (!stable) { stable = true; stableAt = now; }
       if (now - stableAt >= 2000UL) {
         if (needsSetup && !restMode_setEnabled(true, true)) failTrial("rest_storage_failed");
-        else if (!storageReady || settings.putBytes("credentials", &candidate, sizeof(candidate)) != sizeof(candidate)) failTrial("storage_failed");
+        else if (!saveCredentials(candidate)) failTrial("storage_failed");
         else {
           current = candidate; memset(&candidate, 0, sizeof(candidate));
           haveCurrent = true; needsSetup = false; trial = false; directMode = false;
@@ -398,7 +410,7 @@ bool wifiOTA_useDirect() {
   next.version = DirectRecordVersion;
   next.checksum = wifiCredentialsChecksum(next);
   // The next successful WLAN trial replaces this record atomically.
-  if (settings.putBytes("credentials", &next, sizeof(next)) != sizeof(next)) {
+  if (!saveCredentials(next)) {
     error = "storage_failed";
     return false;
   }

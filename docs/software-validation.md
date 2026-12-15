@@ -1,5 +1,22 @@
 # Software validation
 
+## Wi-Fi setup storage on Founder 395
+
+The old host paths attempted to rewrite an unreadable setup key and
+accepted an altered new key, a retained previous network and a missing
+direct-mode record. The new fixtures confirm preservation and reload
+of the original key, rejected setup writes on key failure, reconnection
+to the original simulated network and HTTP 409 with Pause on the
+unconfirmed direct-mode write. A confirmed retry succeeded. Readback
+does not guarantee rollback when the storage contents are uncertain.
+
+The host suite passed 25 lifecycle cases, 20 Wi-Fi setup cases and its HTTP
+fixture. The full controller suite including Founder direct mode passed.
+The local S3 build and offline package verification passed (1,863,424
+application bytes, SHA-256
+`0c756e37dc27aa4cac3143f96c75c67c186ae5782555efca5ef7cdc605873b75`).
+No physical radio or real NVS was exercised.
+
 ## Fan policy readback on Founder 394
 
 The .393 host fixture accepted a repair even when the storage adapter
