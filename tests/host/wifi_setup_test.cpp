@@ -102,10 +102,11 @@ int main(int argc, char** argv) {
     strcpy(testLegacySsid, "obsolete"); strcpy(testLegacyPassword, "old-password");
     boot(); assert(!wifiOTA_storageReady()); assert(!wifiOTA_requiresSetup());
     assert(WiFi.target == "original");
-  } else if (scenario == "key_read_failure") {
+  } else if (scenario == "key_read_failure" || scenario == "key_probe_failure") {
     saveOriginal();
     const auto key = testNvs::data.at("grova-wifi/setup-key");
-    testNvs::failReadKey = "grova-wifi/setup-key";
+    if (scenario == "key_probe_failure") testNvs::missKeyOnce = "grova-wifi/setup-key";
+    else testNvs::failReadKey = "grova-wifi/setup-key";
     const auto attempts = testNvs::writeAttempts;
     boot();
     assert(testNvs::writeAttempts == attempts && testNvs::data.at("grova-wifi/setup-key") == key);

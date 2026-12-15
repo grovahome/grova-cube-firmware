@@ -1411,6 +1411,10 @@ the original settings and plan to restore them in Pause.
 When the fan check fails, local status also lists `fan_policy_checks.FAN1` and
 `FAN2`. An unreadable record, wrong length or unrecognized schema stays in
 storage. A missing factory record must be saved successfully before release.
+From Founder .417, a first negative key lookup is checked again before
+initializing a fan policy or the Wi-Fi setup key. Conflicting results
+leave the stored bytes untouched and the affected settings unavailable
+for release. A clean restart can read the existing value.
 To reset a failed channel to its defaults, send the local `repair_fan_policy`
 command with numeric `fan` (1 or 2) and the current `boot_session_id` in
 Pause, after stopping any output test. It saves Pause before repairing the

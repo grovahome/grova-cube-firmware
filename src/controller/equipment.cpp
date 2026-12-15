@@ -330,12 +330,11 @@ static bool saveBudget(PumpBudget next) {
   budgetPresent = true;
   return true;
 }
-// A transient negative lookup must not turn a reservation into an empty journal. Check absence again only on a miss.
 static bool journalPresent(const char* key, bool& valid) {
   if (!storage) return false;
-  if (settings.isKey(key)) return true;
-  if (settings.isKey(key)) valid = false;
-  return false;
+  const auto state = founderStorage::probeKey(settings, key);
+  if (state == founderStorage::KeyState::Inconsistent) valid = false;
+  return state == founderStorage::KeyState::Present;
 }
 static bool loadBudget() {
   pumpBudget = {};

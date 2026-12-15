@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .417 protects saved fan policies and the Wi-Fi setup
+  key from factory initialization after an inconsistent key lookup.
+
 - CORE-003 / CFG-001. Founder .416 prevents a missed pump budget
   lookup from resetting spent time when a daily limit is re-enabled.
 

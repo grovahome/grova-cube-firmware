@@ -281,6 +281,13 @@ int main() {
   assert(pwmPins[0] == FAN_PWM && pwmPins[1] == FAN2_PWM);
   assert(fan_setManual(1, 23, true));
   const auto savedPolicy = testNvs::data.at("grova-fan/fan1");
+  const auto writes = testNvs::writeAttempts;
+  testNvs::missKeyOnce = "grova-fan/fan1";
+  fanPolicy_begin();
+  assert(testNvs::writeAttempts == writes && testNvs::data.at("grova-fan/fan1") == savedPolicy);
+  assert(!fanPolicy_channelReady(1) && fanPolicy_channelReady(2));
+  fanPolicy_begin();
+  assert(fanPolicy_settingsReady() && fanControl_getAutomationConfig(1).manualPercent == 23);
   testNvs::failKey = "grova-fan/fan1";
   assert(!fan_setManual(1, 72, true));
   assert(fan_isManual(1) && fan_getManualPercent(1) == 23);

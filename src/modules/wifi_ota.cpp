@@ -259,7 +259,10 @@ void wifiOTA_begin() {
   snprintf(setupName, sizeof(setupName), "GROVA-%06lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xffffff));
 #endif
   memset(setupKey, 0, sizeof(setupKey));
-  const bool keyPresent = storageReady && settings.isKey("setup-key");
+  const auto keyState = storageReady ? founderStorage::probeKey(settings, "setup-key")
+                                     : founderStorage::KeyState::Inconsistent;
+  if (keyState == founderStorage::KeyState::Inconsistent) storageReady = false;
+  const bool keyPresent = keyState == founderStorage::KeyState::Present;
   const size_t keyBytes = keyPresent ? settings.getBytesLength("setup-key") : 0;
   const bool keyRead = keyBytes == sizeof(setupKey) &&
       settings.getBytes("setup-key", setupKey, sizeof(setupKey)) == sizeof(setupKey);

@@ -1,5 +1,21 @@
 # Software validation
 
+## Factory initialization after inconsistent lookups on Founder 417
+
+On .416 the fan and Wi-Fi fixtures both attempted factory writes after
+a single missed key lookup. The shared check from the pump journals now
+distinguishes a confirmed absence from conflicting results. The affected
+settings stay unavailable without writes. The unaffected fan remains
+ready and the simulated station keeps its original saved network.
+
+A clean reload recovered the 23 percent fan setting and the exact setup
+key. Both focused tests, 25 lifecycle and 21 Wi-Fi scenarios, Wi-Fi HTTP
+checks and the full controller suite passed.
+
+Local S3 image and verified package (1,864,880 application bytes,
+SHA-256 `212f46c9baeb96a249e65f66c8dd063d385b82601f35c910b1eb534424b136ca`).
+Hardware interruption and output timing remain untested.
+
 ## Reactivating a pump budget on Founder 416
 
 The host consumed 600 ms and 400 ms on one port, removed the cap and

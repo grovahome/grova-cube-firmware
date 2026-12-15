@@ -6,6 +6,15 @@
 #include <string.h>
 
 namespace founderStorage {
+enum class KeyState { Present, Missing, Inconsistent };
+
+// A transient lookup failure must not replace saved settings with defaults.
+// Confirm absence only on a miss. A disagreement requires recovery.
+inline KeyState probeKey(Preferences& storage, const char* key) {
+  if (storage.isKey(key)) return KeyState::Present;
+  return storage.isKey(key) ? KeyState::Inconsistent : KeyState::Missing;
+}
+
 enum class StorageWrite { NotSaved, Unverified, Confirmed };
 
 // The caller bounds size before serialization. Allocate before changing NVS.

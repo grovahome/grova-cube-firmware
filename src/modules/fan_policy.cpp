@@ -421,8 +421,9 @@ void fanPolicy_begin() {
   for (int fan = 1; fan <= FAN_CHANNEL_COUNT; fan++) {
     char key[8];
     snprintf(key, sizeof(key), "fan%d", fan);
-    channelReady[fan - 1] = settings.isKey(key) ? loadFan(fan)
-        : storeOperatingPolicy(fan, fanControl_getAutomationConfig(fan));
+    const auto state = founderStorage::probeKey(settings, key);
+    channelReady[fan - 1] = state == founderStorage::KeyState::Present ? loadFan(fan)
+        : state == founderStorage::KeyState::Missing && storeOperatingPolicy(fan, fanControl_getAutomationConfig(fan));
   }
   Serial.println(fanPolicy_settingsReady() ? "Fan policies loaded" : "Fan policy storage check failed");
 }
