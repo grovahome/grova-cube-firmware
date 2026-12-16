@@ -1,5 +1,16 @@
 # Software validation
 
+## Installed receipt parsing before release selection
+
+On 16 December 2026 the selector rejected a valid UTF-8 receipt with a
+byte order mark and exported an application despite a `NaN` in an
+unrelated field. After switching to the configuration receipt reader,
+both catalog and bundle selection exported the expected application
+with a 16 KiB receipt including the mark. An extra byte, duplicate
+`paused`, `NaN` and `1e400` each prevented export. The local package
+suite passed 65 cases. Windows skipped the symlink case because the
+test process could not create one. No device or signing policy changed.
+
 ## Board 1 OTA receipt checks
 
 On 16 December 2026 a simulated accepted boot with a new ID, expected

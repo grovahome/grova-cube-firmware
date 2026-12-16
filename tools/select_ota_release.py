@@ -10,7 +10,7 @@ from zipfile import BadZipFile, ZipFile
 import zlib
 
 from check_ota import preflight_evidence
-from configuration_backup import match_capture, verify as verify_backup
+from configuration_backup import match_capture, read_receipt, verify as verify_backup
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, parse_application_digest,
                             read_ota_image, receipt_chip_revision, verify_ota_image, verify_ota_image_data)
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
@@ -35,7 +35,7 @@ def release_version(version):
 def installed_from_receipt(path, board_id, *, recovery_backup=None):
     if not board_id or not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", board_id):
         raise ValueError("A Founder --board-id is required with the installed receipt")
-    record = parse_manifest(read_manifest_bytes(path))
+    record = read_receipt(path)
     if not isinstance(record, dict) or record.get("cube_id") != board_id:
         raise ValueError("Expected an OTA preflight receipt for the selected Founder")
     boot, elf = record.get("boot_session_id"), record.get("firmware_elf_sha256")

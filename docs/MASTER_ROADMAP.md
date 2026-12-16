@@ -24,6 +24,13 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, one is hardware validated, 20 are software tested and
 7 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
 
+### SEC-004 and OTA-002 on 16 December
+
+[Release selection](software-validation.md#installed-receipt-parsing-before-release-selection)
+now applies the same JSON and size checks to installed receipts as the
+offline backup and postflight tools. Production signing and device-side
+enforcement remain open.
+
 ### OTA-001 on 16 December
 
 The [Board 1 handoff](board-bringup.md#board-1-ota-handoff-from-founder-451)

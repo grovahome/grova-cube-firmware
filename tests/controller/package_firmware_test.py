@@ -869,8 +869,8 @@ class OtaReleaseManifestTest(unittest.TestCase):
         config = ["--recovery-backup", str(archive)]
         cli = [sys.executable, str(ROOT / "tools/select_ota_release.py")]
 
-        def reject(options, record=receipt):
-            installed.write_text(json.dumps(record), encoding="utf-8")
+        def reject(options, record=receipt, *, raw=None):
+            installed.write_bytes(json.dumps(record).encode() if raw is None else raw)
             result = subprocess.run([*cli, str(self.manifest_path), "--board-id", board,
                                      "--installed-receipt", str(installed), *options, "--export-application", str(output)],
                                     capture_output=True, text=True)
@@ -880,10 +880,11 @@ class OtaReleaseManifestTest(unittest.TestCase):
             self.assertFalse(output.exists())
             return result.stderr
 
+        padded = json.dumps(receipt).encode("utf-8-sig").ljust(16 * 1024, b" ")
         for bundle in (False, True):
             source = self.manifest_path.with_suffix(".zip") if bundle else self.manifest_path
             create_catalog(source, {"stable": candidate}, bundle=bundle)
-            installed.write_text(json.dumps(receipt), encoding="utf-8")
+            installed.write_bytes(padded)
             for options in (recovery, config, recovery + config):
                 with self.subTest(bundle=bundle, options=options):
                     target = folder / f"stage-{bundle}-{len(options)}-{options[0]}.bin"
@@ -903,6 +904,12 @@ class OtaReleaseManifestTest(unittest.TestCase):
                                      1 if config[0] in options else None)
             self.assertEqual(old.read_bytes(), blob)
             self.assertEqual(archive.read_bytes(), original)
+        self.assertIn("16 KiB", reject(recovery + config, raw=padded + b" "))
+        for extra, error in (('"paused":false', "Duplicate"), ('"metric":NaN', "Non-finite"),
+                             ('"metric":1e400', "Non-finite")):
+            raw = ('{' + extra + ',' + json.dumps(receipt)[1:]).encode()
+            with self.subTest(extra=extra):
+                self.assertIn(error, reject(recovery + config, raw=raw))
         for options in (recovery, config):
             result = subprocess.run([*cli, str(self.manifest_path), "--installed-version", "v1.1.0", *options,
                                      "--export-application", str(output)], capture_output=True, text=True)

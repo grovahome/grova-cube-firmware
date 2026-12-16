@@ -222,6 +222,10 @@ workflow compares this export with the input application before upload.
 
 Two optional checks compare recovery files with the same installed
 receipt before the selector publishes an application. Use either or both.
+The selector reads `--installed-receipt` with the same parser as the
+[offline transition check](history-backup.md#check-an-ota-transition-offline).
+The 16 KiB limit includes any UTF-8 byte order mark. Duplicate keys and
+non-finite numbers anywhere in the receipt prevent export.
 
 ~~~sh
 python tools/select_ota_release.py channels.zip --bundle --channel beta --board-id BOARD_ID --installed-receipt before.json --recovery-application current.bin --recovery-backup before.zip --export-application selected.bin

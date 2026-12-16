@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-004, OTA-002. Release selection accepts UTF-8 installed receipts
+  with a byte order mark and rejects non-finite numbers before export.
+
 - OTA-001. Healthy OTA checks reject a failed equipment settings flag
   even if the controller's overall settings check passed.
 
