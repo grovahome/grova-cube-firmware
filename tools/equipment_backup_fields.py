@@ -82,10 +82,14 @@ def validate_equipment_rows(config):
     for scope, limit in (("equipment", 5), ("fan_ports", 2)):
         for device in rows(config, scope, limit):
             if scope == "equipment":
-                fields(device, text="id profile name output mode fan_role power_output", flags="continue_on_clock_loss",
+                fields(device, text="id profile name output mode fan_role power_output zone", flags="continue_on_clock_loss",
                        numbers="voltage power_voltage max_runtime_ms max_daily_runtime_ms", objects="automation plan")
             else:
-                fields(device, text="name mode fan_role", flags="enabled continue_on_clock_loss", objects="automation plan")
+                fields(device, text="name mode fan_role zone", flags="enabled continue_on_clock_loss", objects="automation plan")
+            if "zone" in device and (config.get("schema") != 9 or device.get("mode") != "automatic" or
+                                     (scope == "fan_ports" and device.get("enabled") is not True) or
+                                     not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", device["zone"])):
+                raise ValueError("Invalid equipment zone")
             if "automation" in device:
                 automation_fields(device["automation"])
             if "plan" in device:

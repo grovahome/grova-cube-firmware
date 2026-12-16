@@ -1,5 +1,22 @@
 # Founder device assignment
 
+## Zone ownership
+
+The profile preview resolves a zone into existing device slots and
+sensor bindings. Each occupied output belongs to one slot. Named zones
+can contain several slots, including both fan ports. A second claim
+on the same channel, including a switched companion, rejects the
+configuration before any zone is installed. The same policy applies
+after a paused restore. Normal demand arbitration stays within a slot.
+
+Overview distinguishes **Entwurf** from **Gespeichert**. Rule demand
+is a controller request. Use the applied output readings and independent
+measurement for actual load operation. Removing a device, changing
+its profile or leaving automatic mode drops its association in the
+editor. Back up the assignment before editing. Earlier firmware cannot
+read schema 9. Keep a compatible backup before changing versions.
+The existing 12 KiB configuration limit still applies.
+
 ## Current web interface
 
 - The overview includes the measurement history and the DC022B enclosure drawing.
@@ -90,6 +107,56 @@ blocks release and is preserved for diagnosis. Once 16 newer pairs have
 been accepted, the oldest pair no longer has replay protection. Remote commands
 still require unique command identity and synchronized, unexpired deadlines;
 remote timed starts additionally require deadlines within 60 seconds.
+
+From .472, a timed start with an expiry rechecks the clock after
+reserving the event and any daily charge. A missing clock, a step back
+before the dispatch sample or reaching the expiry prevents the start.
+Scheduled and sensor pulses also require a usable clock at that point.
+A daily charge can only fund a start on its original UTC day. Failed
+starts keep the reservation. A manual pulse without a deadline or
+daily limit retains its existing clock-independent behavior.
+
+From .473 a sensor-triggered pump resolves the cached inputs again
+after reservation. All rule inputs must still be valid, with the same
+values and selected sources. A newly selected fallback needs a new
+evaluation. This check issues no sensor request and does not advance
+hysteresis or delay state. A later demand must pass the existing
+cooldown, minute and daily guards.
+
+### Local action groups
+
+From Founder .456 a local `apply_actions` control request contains exactly
+six fields. Supply `cmd`, a new `cmd_id`, `boot_session_id`, the current
+equipment `expected_revision`, a synchronized `expires_at_s` up to 60
+seconds ahead and an `actions` array. The existing local control headers
+apply. MQTT is excluded. Use the ordinary global stop for emergencies.
+
+Supply one to seven rows. Each row has a `kind`, a nonempty `targets` list
+and only the arguments in the table. Targets are assigned manual slots
+`dev1` through `dev5` and enabled manual fans `FAN1` and `FAN2`. Group
+membership lasts one request. A slot may appear only once across all rows.
+
+| Kind | Arguments | Permitted members |
+| --- | --- | --- |
+| `stop` | None | Any manual member |
+| `switch` | Boolean `state` | Switched devices |
+| `level` | Integer `percent` from 0 through 100 | Variable analog devices or PWM fans |
+| `pulse` | Positive integer `runtime_ms` and unique `event_id` | One timed member, at most one pulse per request |
+
+The controller checks all members before issuing any demand. Execution
+follows slot order within each phase, first stops, then continuous demands,
+then the timed start. The ordinary journal and configured daily runtime
+limit apply to that start. A refused list cannot apply a valid subset.
+Requests reaching dispatch can consume a command ID even on failure.
+
+Driver and storage writes cannot be atomic. An execution failure requests
+global Pause, including unrelated equipment. `ACTION_FAILED` reports
+confirmed Pause and `SETTINGS_STORAGE` reports unconfirmed Pause. Inspect
+the actual outputs, saved Pause and reservations after either failure or a
+lost reply. Never replay the list automatically. No group persists or starts
+on boot. These semantics have only been exercised with simulated drivers.
+
+### Output protection
 
 All profiles inherit output ownership and Rest/setup/OTA interlocks. A shared
 1 ms hardware timer (group 1 / timer 0, reserved in the Founder target) clears

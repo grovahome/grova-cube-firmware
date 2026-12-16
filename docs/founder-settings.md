@@ -91,7 +91,9 @@ These checks confer no access control.
 | `founder-app` | `climate-inputs` | The fixed source pair reads v1 at 84 bytes. Saving writes checked v2 at 88 bytes. | Default selection and optional warning on damage. |
 | `founder-app` | `virtual-sensors` | [Registry](../src/controller/virtual_sensors.cpp) validates sizes for v1–7, names, graph and sources. Saving uses v7. | A failed load or unconfirmed write cannot supply a release fingerprint. Restore or reset in Pause. |
 | `founder-app` | `dashboard` | [Layout](../src/controller/dashboard_layout.cpp) reads plain legacy JSON or a GDL2 prefix and checksum with up to 8,192 JSON bytes. | Recover the layout independently of operation. |
-| `founder-devices` | `configuration` | [Equipment](../src/controller/equipment.cpp) accepts schemas 1–8 up to 12,288 bytes. New saves and baseline updates use a checked first member. | A blank assignment owns no outputs. An invalid assignment blocks release. Restore a reviewed backup in Pause. |
+| `founder-app` | `history-limit` | Four bytes hold version 1, its complement, the maximum tier index 0–3 and its complement. An explicit change in Pause verifies the write. | Missing preserves the original monthly cap. A failed read or uncertain write disables the aggregate tiers until recovery. The short ring and release policy are independent. |
+| `founder-app` | `sensor-offsets` | The checked 332-byte v1 table contains a revision and eight source, serial, quantity and offset entries. Empty slots contain zeros. | Missing starts empty. Unverified data disables corrections. A confirmed reset in Pause is available only for an unverified table. Raw readings and control remain independent. |
+| `founder-devices` | `configuration` | [Equipment](../src/controller/equipment.cpp) accepts schemas 1–9 up to 12,288 bytes. Zone IDs require schema 9. New saves and baseline updates use a checked first member. | A blank assignment owns no outputs. An invalid assignment blocks release. Restore a reviewed backup in Pause. |
 | `founder-devices` | `events`, `events-used` | Manual journal v1 holds 16 event IDs and slots with a checked cursor. An eight-byte marker records first use. | A damaged journal or marker, or a marked missing journal, blocks release. Preserve for inspection. |
 | `founder-devices` | `plan-ledger`, `plan-used` | Checked v1 tokens migrate to v2 run records. A reserved or started run becomes interrupted with unknown outcome on boot. Marker as above. | Preserve failed records. No automatic replay of a recorded reservation. |
 | `founder-devices` | `pump-budget`, `budget-used` | Checked v1 uses 32 bytes with three UTC day and duration pairs. A separate eight-byte marker survives removing a limit. | Affected daily limits stay blocked. Paused repair recovers readable reservations or reserves the day conservatively. |
@@ -109,7 +111,19 @@ These checks confer no access control.
 | `grova-wifi` | `ota-prefix` | Legacy text or checked v1. The changed name applies on the next boot. | Check the separate hostname diagnostic and retry the reviewed name. |
 | `founder-mqtt` | `config` | [Broker](../src/controller/network.cpp) reads plain v1 or TLS v2 and checked v3 or v4 respectively. Saves use v3 or v4. | Broker unavailable on a bad load. Local operation is independent. |
 | `founder-mqtt` | `inputs` | Binding JSON up to 512 bytes, v1 or checked v2. | Check input readiness before treating an empty list as confirmed. |
-| `founder-oled` | `panel-v2`, `idle-v2`, `brightness-v2`, `pages-v2` | [Display](../src/controller/display.cpp) uses complemented values. Confirmed absence allows the legacy keys `panel`, `idle`, `brightness`, `pages`. | Defaults remain available independently of release. |
+| `founder-oled` | `panel-v2`, `idle-v2`, `brightness-v2`, `pages-v2`, `language` | [Display](../src/controller/display.cpp) uses complemented values. Confirmed absence allows the legacy keys `panel`, `idle`, `brightness`, `pages`. | Defaults remain available independently of release. |
+
+### OLED language
+
+Choose **Menu → Settings → Language** on the encoder. Turn to select
+English or Deutsch, then press to save. In German the path is
+**Menue → Optionen → Sprache**. Hold to return home. A two-byte
+complemented value in `founder-oled/language` stores the selection.
+Missing or invalid data defaults to English without a repair write.
+The GFX font uses ASCII labels. German numeric values use a comma.
+Names, network details and technical identifiers retain their spelling.
+The browser guide under Display can show the path in either language.
+Changing the guide has no effect on the panel or on the event log.
 
 ## Comparing two builds offline
 

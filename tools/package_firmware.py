@@ -72,6 +72,7 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
     ota1 = []
     ota_data_ranges = []
     nvs_partitions = []
+    history_partitions = []
     other_ranges = []
     checksum_seen = False
     for index in range(0, len(table), PARTITION_ENTRY.size):
@@ -101,6 +102,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
             raise ValueError(f"Partition at {offset:#x} overlaps the bootloader or partition table area")
         if label.partition(b"\x00")[0] == b"nvs":
             nvs_partitions.append((kind, subtype, offset, size))
+        if label.partition(b"\x00")[0] == b"spiffs":
+            history_partitions.append((kind, subtype, offset, size))
         if kind == 0x00 and subtype not in (0x10, 0x11):
             raise ValueError("Founder requires exactly the ota_0 and ota_1 application slots")
         if (kind, subtype) == (0x00, 0x10):
@@ -135,6 +138,10 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
     # Preferences uses the default nvs partition in the pinned default_16MB.csv.
     if nvs_partitions != [(0x01, 0x02, 0x9000, 0x5000)]:
         raise ValueError("Expected the Founder nvs settings partition at 0x9000 with size 0x5000")
+    # Old packages may omit optional checkpoint storage. A named volume
+    # must match the exact default_16MB.csv range accepted at runtime.
+    if history_partitions and history_partitions != [(0x01, 0x82, 0xc90000, 0x360000)]:
+        raise ValueError("Expected one Founder spiffs data partition at 0xc90000 with size 0x360000")
     if len(ota1) != 1:
         raise ValueError("Expected one secondary ota_1 application partition")
     ota1_offset, ota1_size = ota1[0]

@@ -84,8 +84,9 @@ between captures; the durable watering journal remains the evidence for those ru
 
 Only the open chart in the overview refreshes every 30 s. History is not added to
 the frequent status response. Serialization is bounded and writes directly into
-a reserved response String, avoiding a full 64x120 ArduinoJson DOM. The history
-contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
+a reserved response String, avoiding a full 64x120 ArduinoJson DOM. Automatic
+capture makes no flash writes. The ring resets on reboot or OTA. A manual
+[USB checkpoint](#manual-sensor-checkpoint) can retain one selected series.
 
 The small chart in a measurement card uses eleven valid, consecutive
 captures spanning about five minutes. During the initial capture window
@@ -154,6 +155,79 @@ captures are needed to distinguish an isolated departure from a step or
 trend. Stale data and gaps limit the check. The result is a read-only
 observation from retained data. It triggers no equipment action or event.
 Switching series clears the threshold.
+
+### Manual sensor checkpoint
+
+Founder .461 can keep a copy of one exact sensor series in a numbered
+file. Use a prepared, backed-up SPIFFS filesystem on the existing
+`spiffs` partition. A blank or unavailable volume cannot accept a save.
+The firmware never formats it. Nothing mounts during boot or sampling.
+Checkpoints are local and contain controller, boot and sensor identities.
+Keep the files private.
+
+In saved Pause with no active output test, use the physical USB console.
+Replace the placeholders with a slot from 1 to 8 and the exact source and
+signal from live history.
+
+~~~text
+history save N SOURCE SIGNAL
+history read N
+~~~
+
+A save requires at least 64 KiB free and at most half the filesystem in
+use. Each slot accepts one file. There is no erase or automatic retry.
+An interrupted write can consume a slot. After an uncertain save, read the
+slot before deciding whether to use another one. A successful save means
+that the file closed and its contents matched on immediate readback.
+
+Each file has a 12-byte versioned header and at most 12 KiB of JSON.
+The eight payloads plus headers occupy at most 98,400 bytes before
+filesystem overhead. The length and checksum detect accidental damage.
+USB read returns the original live export from this Core, including the
+original boot, sample ages and gaps. Its `volatile` flag describes the
+source ring. Import the JSON with the [SQLite tool](#local-history-retention)
+for dated points. No stored sample can populate the live ring or feed
+automation. Continuous archival remains a host operation.
+
+## Forecast comparison
+
+In a fixed fan draft with one linear air-temperature rule, choose
+**Verlauf** and enable **Fünf-Minuten-Prognose vergleichen**. Leave
+conditions and source policies off. This opt-in comparison runs only
+inside that simulation. The review journal cannot activate it.
+
+Each point uses up to ten minutes of retained history, including points
+before the visible interval. It requires 20 consecutive captures with
+known physical ages below 10 s, 25–35 s measurement spacing and values
+from −40 to 85 °C. The earlier five-minute linear fit must predict the
+current reading within 0.25 °C over a 300 ± 5 s horizon and perform at
+least as well as retaining its last observation. Both fits retain the
+existing residual and 1.5 °C extrapolation limits.
+
+The ordinary controller evaluates the new estimate on a copy of its
+state. Only an existing positive demand can increase, by up to five
+percentage points. Current and projected limit actions take precedence.
+Any loss of forecast quality after the first qualified comparison
+disables comparison for the rest of that replay. Starting another
+simulation evaluates the evidence again. The recorded temperature
+cannot show how a different fan demand would affect the plant.
+
+## PID preview
+
+Select a sensor and a live interval, then open **PID-Vorschau** to replay
+the last 1–60 minutes ending at the newest retained point. The preview
+uses the actual sensor trace as a fixed input. It cannot predict the
+response of a plant, tune an actuator or enable a controller.
+
+The first valid point of each segment tracks the chosen initial output.
+Later steps use the elapsed measurement time. Proportional action uses
+signed error. The filtered derivative uses the measured change to avoid
+a kick on a target change. Integration stops at the reachable output
+bound, including the rate limit, and can unwind towards the allowed range.
+Missing measurements, values outside the supported range, samples older
+than 30 seconds, repeated or reversed measurement times and intervals
+over 45 seconds break a segment. A gap clears the integrator and filter.
+The next valid segment starts from the chosen initial output.
 
 ## Climate score
 
@@ -228,6 +302,15 @@ The three fixed PSRAM allocations total at most 1384 KiB. The web interface
 fetches one series at a time and only while the section is open. All tiers
 reset at reboot and require no flash writes. See the
 [history API](api.md#daily-and-weekly-history).
+
+From Founder .457, open **Speicherdauer auf dem Core** in the history
+view to limit aggregate storage in saved Pause. The original maximum
+is 30 days. A shorter limit drops the longer tiers immediately, including
+their CSV selection. Export any needed series first. Increasing the limit
+starts empty tiers where memory permits. The dashboard lists available
+tiers separately from the saved choice. The live hour and still-enabled
+tiers keep their data. A reboot retains the choice and clears the samples.
+The separate host archive has its own retention period.
 
 ## CSV export
 
@@ -361,6 +444,13 @@ The ZIP preview compares the archived selection with the current selection
 on the original Core. Add the same flag to the post-update receipt to check
 that the assignments survived an update. This comparison does not measure sensor health.
 
+Add `--history-limit` to both receipts on .457 or later to compare the
+saved limit. Version 9 archives include `history_limit` and its digest.
+They exclude measurements, memory availability and temporary allocation
+failures. Capture and preview require a confirmed, consistent setting on
+both reads. Review it last in the restore plan since reducing the limit
+can discard series. Earlier formats remain available without this option.
+
 Add `--display-geometry` to both receipts to compare the active panel
 configuration. This option creates a version 8 manifest. It saves only
 `controller`, `rotation` and `offset` under `display_geometry`, with a digest.
@@ -473,6 +563,11 @@ the connection, sees another Core or boot session, or observes a change to
 either the equipment or virtual-sensor revision. Run the check again to see
 whether the selected backup fits the current configuration.
 
+From Founder .454, reselect the file after a boot, Core or configuration
+revision change. The dashboard binds a file to both registry revisions
+before reading it and includes those revisions and the boot in the restore
+request. The Core rejects stale context before changing the operating mode.
+
 `POST /api/v1/configuration/restore/preview` accepts a JSON object containing
 `expected_revision` and the native `backup` object. HTTP 200 includes
 `valid: true`, `scope`, `expected_revision` and `boot_session_id`. Invalid
@@ -549,12 +644,14 @@ Read `restore_plan.status` before making any change.
   before restoring. The planner checks archived MQTT assignments when present
   and current assignments otherwise. This includes reserve inputs, fixed
   climate inputs and physical quantities used by named virtual sensors.
+  When the ZIP supplies MQTT assignments but omits the climate selection,
+  both status checks must confirm the retained selection. The proposed
+  assignments must still supply its fixed inputs.
 - `review` lists the differing scopes in order. Review only the file or
   setting named in `review_next`. A file can replace an entire registry,
   including entries used only on the target. Keep a current backup. Use the
   existing dashboard controls for the chosen change and rerun the plan.
-  Manifest values are for comparison. Only the MQTT assignments have a
-  separate file extractor as described above.
+  To prepare one file for that review, use the optional step below.
 - `matches` means the compared values already agree. A newer equipment
   revision, a larger next sensor ID or a newer layout revision alone needs
   no action. A layout marked unset in the archive leaves the current one
@@ -567,6 +664,58 @@ yield a valid review step while equipment preview is still blocked.
 Conversely, the firmware can accept the individual drafts while the plan
 warns that a replacement would remove a required input. Check both fields.
 All steps remain manual. Pause and output reports are snapshots.
+
+### First budget on the target
+
+From .479 the [space check](api.md#restore-preview-storage-evidence)
+includes six entries when an equipment restore must initialize the
+target's daily pump budget and its presence marker. The archive does
+not transfer any runtime allowance. An existing local budget remains
+in force. The preview is a lower bound. Recheck storage after each
+write and verify the stored settings before release.
+
+### Backup coverage
+
+The optional `check_ota.py --all-backup-scopes` switch reads equipment,
+virtual sensors, dashboard layout and all of `--schedule-timezone`,
+`--climate-targets`, `--climate-inputs`, `--mqtt-inputs`, `--rtc-setting`,
+`--hostname-setting`, `--display-geometry` and `--history-limit`. It
+checks status again after the exports. Add `--configuration-backup FILE.zip`
+to save the archive. Use individual switches for older sources.
+
+The [handoff and recovery checks](board-bringup.md#board-1-ota-handoff-from-founder-451)
+report matched and omitted backup scopes by name. A value that appears
+only after reboot has no comparison point. `--require-all-backup-scopes`
+requires all eleven comparisons. The separate `--require-local-settings`
+check covers the non-restorable records, progress and OLED language.
+
+### Stage a single restore step
+
+~~~sh
+python tools/preview_configuration.py before.zip http://CONTROLLER --restore-plan --stage-next step-01.json
+~~~
+
+The tool repeats the same-Core preview. It writes a new local file only
+for the first unblocked difference. The destination directory must support
+hard links. The tool reads the closed temporary file back and compares
+its bytes with the reviewed payload before creating the destination.
+Existing names, mismatched bytes, failed writes and invalid previews of
+that scope stop publication. A blocked or matching plan reports `staged: null`.
+Inspect the plan even when the current equipment preview is incompatible.
+An earlier sensor assignment may be the next step.
+
+For MQTT assignments, virtual sensors, equipment and layout, use their
+existing import controls. These files keep their usual format and import
+rules. Verify the Core and wiring again before using a portable file.
+For the seven system settings use **Einzelne Systemeinstellung
+wiederherstellen** on Founder .459 or later. Compare the values before
+confirming. Reducing history retention discards the excluded tiers.
+Leave Pause active and repeat the preview with a new filename after every
+change or lost reply. No step grants permission to resume operation.
+
+Archives through version 9 exclude credentials, diagnostic logs and
+serial-bound display offsets. Keep diagnostic exports separate. Check
+offsets against the physical sensors before applying them independently.
 
 ### Export selected live series for InfluxDB
 
@@ -723,6 +872,24 @@ On 8 December Board 1 supplied 120 identified SHT4x temperature points with
 measured sensor ages. A second pull recognized all 120 as existing.
 
 ### Estimated use of a fixed-rate digital load
+
+Founder .464 also offers **Verbrauch schätzen** in History. Select a
+configured switched load. Enter its fixed power in W or, for a pump,
+fixed flow in ml/s. Enter the desired warning threshold in Wh or ml.
+Use values measured for the actual load. Confirm the start in saved
+Pause. No counter is created by simply opening the view.
+
+The warning rule compares the estimate to the threshold. It never
+controls a load. Stop and save in Pause before a planned restart.
+After reboot the display shows the saved total until the operator
+resumes counting. Operation before that confirmation and unsaved time
+lost on reset are outside the estimate. A changed equipment revision
+invalidates the association. After a physical load replacement, remove
+the old counter and enter the new rate even if the wiring label is the
+same. The [local API](api.md#fixed-rate-usage-meters) describes the
+units, limits and persistence.
+
+For an independent calculation on the host, use the following workflow.
 
 Use two saved status captures from the same boot and an unchanged output assignment.
 

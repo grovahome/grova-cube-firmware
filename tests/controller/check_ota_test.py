@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -17,6 +18,8 @@ from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import check_ota
+from create_ota_catalog import create_catalog
+from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
 from verify_soak_update import verify_postflight_image
 import preview_configuration as preflight
 import configuration_backup as bundles
@@ -65,7 +68,7 @@ def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA2
 
 
 @contextmanager
-def endpoint(routes, boot):
+def endpoint(routes, boot, *, preview_stats=None):
     received = []
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -93,8 +96,10 @@ def endpoint(routes, boot):
             if self.path != check_ota.RESTORE_PREVIEW_PATH:
                 self.send_error(404)
                 return
-            self.reply({"valid": True, "scope": scope[request["backup"]["format"]],
-                        "expected_revision": request["expected_revision"], "boot_session_id": boot})
+            name = scope[request["backup"]["format"]]
+            extra = {"nvs": preview_stats[name]} if preview_stats and name in preview_stats else {}
+            self.reply({"valid": True, "scope": name, "expected_revision": request["expected_revision"],
+                        "boot_session_id": boot, **extra})
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
@@ -273,6 +278,25 @@ class CheckOtaTest(unittest.TestCase):
             self.assertIs(json.loads(out.getvalue())["ota_hostname_ipv4_verified"], True)
             self.assertEqual(received, [("GET", check_ota.STATUS_PATH)])
 
+    def test_nvs_is_sampled_once_per_boot_and_requires_exact_counters(self):
+        nvs = dict(used_entries=630, free_entries=0, total_entries=630, namespace_count=12)
+        status = dict(STATUS, boot_session_id="ab" * 8, boot_nvs=nvs)
+        layout = {"version": 1, "revision": 0, "layout": None}
+        def check(**changes):
+            return self.run_check(status, "--require-boot-nvs", "--dashboard-layout",
+                                  dashboard=layout, after_status={**status, **changes})
+        code, output, error = check()
+        self.assertEqual((code, error), (0, ""))
+        self.assertEqual(json.loads(output)["boot_nvs"], nvs)
+        for snapshot in (None, {}, dict(nvs, free_entries=1), dict(nvs, used_entries=False),
+                         dict(nvs, namespace_count=631), dict(nvs, namespace_count=-1),
+                         dict(nvs, total_entries=2**32), dict(nvs, total_entries=0),
+                         dict(nvs, private_field="private-value"), dict(nvs, used_entries=629, free_entries=1)):
+            with self.subTest(snapshot=snapshot):
+                self.assertEqual(check(boot_nvs=snapshot)[:2], (2, ""))
+        self.assertEqual(self.run_check(dict(STATUS, boot_nvs=nvs), "--require-boot-nvs")[:2], (2, ""))
+        self.assertNotIn("boot_nvs", json.loads(self.run_check(status)[1]))
+
     def test_runtime_diagnostics_receipt_checks_both_status_samples(self):
         runtime = dict(reset_reason="SOFTWARE", task_count=16, free_heap=100000,
                        minimum_free_heap=90000, minimum_free_loop_stack=2100)
@@ -303,6 +327,49 @@ class CheckOtaTest(unittest.TestCase):
             {**STATUS, "firmware_version": "founder-dev.other"}, "--application", str(self.image))
         self.assertEqual((result, output), (2, ""))
         self.assertIn("Running firmware version does not match the OTA image", error)
+
+    def test_saved_local_records_are_checked_and_retained(self):
+        for language in ("de", "en"):
+            result, output, error = self.run_check(dict(STATUS, oled_language=language))
+            self.assertEqual((result, error), (0, ""))
+            self.assertEqual(json.loads(output).get("oled_language"), language)
+        for invalid in (None, True, 1, "de-DE", "en ", {}, ["de"]):
+            self.assertEqual(self.run_check(dict(STATUS, oled_language=invalid))[0], 2)
+        records = {"profile_phase": [0, 0], "usage_meters": [2, 8], "sensor_offsets": [3, 9]}
+        result, output, error = self.run_check(dict(STATUS, local_records=records))
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["local_records"], records)
+        for invalid in (None, {}, dict(records, usage_meters=None), dict(records, sensor_offsets=[0, 9]),
+                        dict(records, profile_phase=[False, 0]), dict(records, extra=[4, 5])):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.run_check(dict(STATUS, local_records=invalid))[0], 2)
+        self.assertNotIn("local_records", json.loads(self.run_check(STATUS)[1]))
+
+    def test_running_partition_digest_is_independent_of_elf_and_version(self):
+        label = b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"
+        original = ota_image(identity=label + b"old")
+        selected = ota_image(identity=label + b"new")
+        self.image.write_bytes(selected)
+        args = ("--application", str(self.image))
+        for bad in (original[-32:].hex(), hashlib.sha256(selected).hexdigest(), None, False, "0" * 64, "bad"):
+            result, output, error = self.run_check({**STATUS, "firmware_image_sha256": bad}, *args)
+            self.assertEqual((result, output), (2, ""))
+            self.assertIn("running image", error)
+        digest = selected[-32:].hex()
+        result, output, error = self.run_check({**STATUS, "firmware_image_sha256": digest},
+                                               *args, "--require-running-image")
+        self.assertEqual((result, error), (0, ""))
+        report = json.loads(output)
+        self.assertEqual(report["application_sha256"], hashlib.sha256(selected).hexdigest())
+        self.assertEqual(report["firmware_image_sha256"], digest)
+        self.assertEqual(self.run_check(STATUS, *args, "--require-running-image")[0], 2)
+        self.assertEqual(self.run_check(STATUS, "--require-running-image", expect_request=False)[0], 2)
+        self.assertNotIn("firmware_image_sha256", json.loads(self.run_check(STATUS, *args)[1]))
+        self.assertEqual(verify_postflight_image(self.image, report, require_running_image=True)
+                         ["firmware_image_sha256"], digest)
+        for bad in ({}, {"firmware_image_sha256": original[-32:].hex()}, {"firmware_image_sha256": None}):
+            with self.assertRaisesRegex(ValueError, "running image"):
+                verify_postflight_image(self.image, bad, require_running_image=True)
 
     def test_archived_postflight_rechecks_silicon_against_local_image(self):
         data = bytearray(ota_image())
@@ -646,6 +713,16 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(result, 0, stderr)
         self.assertNotIn("do-not-print", stdout)
         digest = json.loads(stdout)["equipment_sha256"]
+        records = {"profile_phase": [1, 7], "usage_meters": [2, 8], "sensor_offsets": [3, 9]}
+        before = dict(STATUS, local_records=records)
+        after = dict(STATUS, local_records=dict(records, usage_meters=[2, 9]))
+        result, stdout, stderr = self.run_check(before, "--equipment", equipment=backup, after_status=after)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("changed while reading", stderr)
+        result, stdout, stderr = self.run_check(
+            dict(STATUS, oled_language="de"), "--equipment", equipment=backup, after_status=dict(STATUS, oled_language="en"))
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("changed while reading", stderr)
         after_status = {**STATUS, "firmware_version": "founder-dev.new"}
         after_backup = {**backup, "firmware_version": "founder-dev.new", "created_at_s": 300,
                         "configuration": dict(reversed(list(configuration.items())))}
@@ -1390,6 +1467,44 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "geometry digest"):
             bundles.verify(archive)
 
+    def test_history_limit_archive_only_tracks_the_saved_policy(self):
+        registry = dict(format="grova-virtual-climate", version=1, controller=BOARD.removeprefix("grova-core-"),
+                        next_id=1, items=[])
+        equipment = dict(format="grova-core-equipment", version=1, hardware_profile=STATUS["hardware_profile"],
+                         firmware_version=STATUS["firmware_version"], configuration=dict(revision=0, equipment=[], fan_ports=[]))
+        exports = dict(virtual=registry, equipment=equipment, dashboard=dict(version=1, revision=0, layout=None))
+        archive = self.image.with_suffix(".zip")
+        settings = dict(settings_ok=True, limit="weekly", weekly=False, extra="private")
+        status = dict(STATUS, boot_session_id="01"*8, virtual_sensors=dict(settings_ok=True, revision=1),
+                      history_retention=settings)
+        args = ("--configuration-backup", str(archive), "--history-limit")
+        code, out, error = self.run_check(status, *args, **exports,
+                                          after_status=dict(status, history_retention=dict(settings, weekly=True)))
+        self.assertEqual(code, 0, error)
+        receipt = json.loads(out)
+        self.assertEqual(receipt["history_limit"], "weekly")
+        self.assertNotIn("private", out)
+        manifest = bundles.verify(archive)
+        self.assertEqual((manifest["version"], manifest["history_limit"]), (9, "weekly"))
+        self.assertNotIn("private", json.dumps(manifest))
+        bundles.match_capture(manifest, receipt)
+        with self.assertRaises(ValueError):
+            bundles.match_capture(manifest, dict(receipt, history_limit="live"))
+        original = archive.read_bytes()
+        for change in ({"limit": "daily"}, {"settings_ok": 1}, {"limit": "unverified"}, {"limit": {}}, {"limit": None}):
+            code, out, _ = self.run_check(status, *args, **exports,
+                                           after_status=dict(status, history_retention=dict(settings, **change)))
+            self.assertNotEqual(code, 0)
+            self.assertEqual((out, archive.read_bytes()), ("", original))
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["history_limit"] = "live"
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "retention digest"):
+            bundles.verify(archive)
+
     def test_display_geometry_change_during_capture_preserves_previous_archive(self):
         geometry = dict(controller="SSD1317", rotation=0, offset=80)
         status = dict(STATUS, boot_session_id="01"*8, virtual_sensors=dict(settings_ok=True, revision=1), display=geometry)
@@ -1561,6 +1676,229 @@ class CheckOtaTest(unittest.TestCase):
             read_status.assert_not_called()
         self.assertEqual(path.read_bytes(), damaged)
 
+    def progress_status(self, *, armed):
+        return dict(oled_language="de", local_records={
+            "profile_phase": [1, 5], "usage_meters": [1, 7], "sensor_offsets": [2, 8]},
+            profile_phase=dict(settings_ok=True, revision=1, count=2, armed=armed, counting=False, unsaved=False,
+                               active_s=3, saved_active_s=3, profile_id="private-profile"),
+            usage_meters=dict(settings_ok=True, revision=1, items=[
+                dict(output="OUT5_1", state="counting" if armed else "saved", starts=1, saved_starts=1,
+                     on_ms=180, saved_on_ms=180)]))
+
+    def test_unsaved_progress_cannot_be_certified_by_record_checksums(self):
+        status = dict(STATUS, **self.progress_status(armed=True))
+        def check(**changes):
+            return self.run_check({**status, **changes}, "--require-saved-progress")
+        self.assertNotIn("private-profile", check()[1])
+        phase, meters = status["profile_phase"], status["usage_meters"]
+        for change in ({"count": False}, {"revision": 2}, {"unsaved": True}, {"counting": True},
+                       {"active_s": 4}, {"armed": 0}, {"saved_active_s": 3.0}, {"count": 0}):
+            with self.subTest(phase=change):
+                self.assertEqual(check(profile_phase={**phase, **change})[:2], (2, ""))
+        item = meters["items"][0]
+        for change in ({"starts": 2}, {"on_ms": 181}, {"saved_starts": True}, {"state": "counter_invalid"},
+                       {"state": "assignment_changed"}, {"output": "unknown"}):
+            with self.subTest(meter=change):
+                self.assertEqual(check(usage_meters=dict(meters, items=[{**item, **change}]))[:2], (2, ""))
+        self.assertEqual(check(usage_meters=dict(meters, items=[item, item]))[:2], (2, ""))
+        empty = dict(settings_ok=True, revision=0)
+        self.assertEqual(check(profile_phase=dict(empty, count=0), usage_meters=dict(empty, items=[]),
+                               local_records=dict.fromkeys(status["local_records"], [0, 0]))[0], 0)
+
+    def test_strict_handoff_and_previous_image_are_distinct_cli_results(self):
+        archive = self.image.with_suffix(".zip")
+        before = self.image.with_name("before.json")
+        after = self.image.with_name("after.json")
+        previous = self.image.with_name("old.bin")
+        previous.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\x00"))
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00"))
+        status = dict(STATUS, boot_session_id="01"*8, chip_revision=0, firmware_version="v1.0.0",
+                      firmware_image_sha256=previous.read_bytes()[-32:].hex(),
+                      firmware_ota={"running_slot": "ota_0", "state": "valid"},
+                      virtual_sensors={"settings_ok": True, "revision": 4},
+                      healthy=True, settings_ok=True, schedule_run_enabled=False, pause_save_failed=False,
+                      schedule_resume_pending=False,
+                      outputs=[{**row, "voltage_setpoint": 0} for row in STATUS["outputs"]])
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 1, "items": []}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": status["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        options = ("--require-running-image", "--require-healthy", "--require-zero-analog-setpoints",
+                   "--require-saved-progress")
+        status.update(self.progress_status(armed=True))
+        exports = dict(equipment=equipment, virtual=registry, dashboard={"version": 1, "revision": 0, "layout": None})
+        code, output, error = self.run_check(status, *options, "--configuration-backup", str(archive),
+                                             "--require-valid-slot", "--application", str(previous), **exports)
+        self.assertEqual(code, 0, error)
+        before.write_text(output, encoding="utf-8")
+        original = json.loads(output)
+        cli = [sys.executable, str(Path(check_ota.__file__).with_name("verify_soak_update.py")), str(archive),
+               str(after)]
+        for recover in (False, True):
+            application = previous if recover else self.image
+            slot = "ota_0" if recover else "ota_1"
+            mode = "--verify-recovery" if recover else "--require-handoff"
+            other = "--require-handoff" if recover else "--verify-recovery"
+            next_boot = dict(status, boot_session_id="02"*8, firmware_version="v1.0.0" if recover else "v1.1.0",
+                             firmware_image_sha256=application.read_bytes()[-32:].hex())
+            if not recover:
+                next_boot["firmware_ota"] = {"running_slot": slot, "state": "valid", "acceptance": "accepted"}
+            next_boot.update(self.progress_status(armed=False))
+            equipment["firmware_version"] = next_boot["firmware_version"]
+            code, output, error = self.run_check(
+                next_boot, *options, "--application", str(application), "--equipment", "--dashboard-layout",
+                "--virtual-sensors", "--require-valid-slot" if recover else "--require-accepted", **exports)
+            self.assertEqual(code, 0, error)
+            post = json.loads(output)
+            after.write_text(output, encoding="utf-8")
+            command = [*cli, str(application), "--board-id", BOARD, "--expect-slot", slot,
+                       "--capture-receipt", str(before)]
+            result = subprocess.run([*command, mode], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["outcome"], "previous_image_running" if recover else "new_boot_accepted")
+            self.assertEqual("recording_args" in report, not recover)
+            self.assertEqual(report["slot_changed"], not recover)
+            self.assertTrue(report["boot_changed"])
+            self.assertEqual(report["firmware_image_sha256"], next_boot["firmware_image_sha256"])
+            self.assertNotIn("signed_release", report)
+            self.assertEqual(report["backup_scopes"]["matched"], ["equipment", "virtual_sensors", "dashboard_layout"])
+            self.assertEqual(len(report["backup_scopes"]["omitted"]), 8)
+            incomplete = subprocess.run([*command, mode, "--require-all-backup-scopes"], text=True, capture_output=True)
+            self.assertEqual((incomplete.returncode, incomplete.stdout), (1, ""))
+            self.assertIn("history_limit", incomplete.stderr)
+            strict_local = [*command, mode, "--require-local-settings"]
+            for omitted in ("oled_language", "local_records", "local_progress", None):
+                before.write_text(json.dumps({k: v for k, v in original.items() if k != omitted}))
+                after.write_text(json.dumps({k: v for k, v in post.items() if k != omitted}))
+                checked = subprocess.run(strict_local, text=True, capture_output=True)
+                if omitted:
+                    self.assertEqual((checked.returncode, checked.stdout), (1, ""))
+                    self.assertIn("local record", checked.stderr)
+                else:
+                    self.assertEqual(checked.returncode, 0, checked.stderr)
+                    self.assertTrue(json.loads(checked.stdout)["local_records_matched"])
+                    self.assertTrue(json.loads(checked.stdout)["oled_language_matched"])
+                    self.assertTrue(json.loads(checked.stdout)["local_progress_matched_disarmed"])
+            before.write_text(json.dumps(original))
+            after.write_text(output, encoding="utf-8")
+            self.check_all_scopes(status, next_boot, previous, application, exports, slot, mode)
+            if not recover:
+                for candidate in (previous, application):
+                    result = subprocess.run([*command, mode, "--recovery-application", str(candidate)],
+                                            text=True, capture_output=True)
+                    if candidate == previous:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        verified = json.loads(result.stdout)
+                        self.assertFalse(verified["same_release"])
+                        self.assertEqual(verified["recovery_application"]["application_sha256"],
+                                         original["application_sha256"])
+                    else:
+                        self.assertEqual((result.returncode, result.stdout), (1, ""))
+                        self.assertIn("running image", result.stderr)
+            if not recover and shutil.which("ssh-keygen"):
+                self.check_signed_handoff(command)
+            for field in ("profile_phase", "usage_meters"):
+                restarted = {**post["local_progress"], field: original["local_progress"][field]}
+                after.write_text(json.dumps(dict(post, local_progress=restarted)))
+                failed = subprocess.run(strict_local, text=True, capture_output=True)
+                self.assertEqual((failed.returncode, failed.stdout), (1, ""))
+                self.assertIn("restarted", failed.stderr)
+            for check, receipt in [(other, post), (mode, {**post, "boot_session_id": original["boot_session_id"]}),
+                                   (mode, {**post, "equipment_revision": 1}),
+                                   (mode, {**post, "firmware_image_sha256": original["application_sha256"]}),
+                                   (mode, {k: v for k, v in post.items() if k != "pause_save_failed"})]:
+                after.write_text(json.dumps(receipt), encoding="utf-8")
+                failed = subprocess.run([*command, check], text=True, capture_output=True)
+                self.assertEqual((failed.returncode, failed.stdout), (1, ""))
+                self.assertNotIn("Traceback", failed.stderr)
+
+    def check_all_scopes(self, status, next_boot, previous, application, exports, slot, mode):
+        archive = previous.with_name("all.zip")
+        before, after = previous.with_name("all-before.json"), previous.with_name("all-after.json")
+        settings = dict(schedule_timezone="UTC", schedule_timezones=["UTC"], settings_checks={"clock": True},
+                        rtc={"enabled": True}, optional_settings_checks={"climate_inputs": True, "targets": True},
+                        targets={"temperature_c": 24, "humidity_pct": 65}, virtual_climate={"input_mode": "auto"},
+                        mqtt={"inputs_ok": True, "inputs": [], "user": "private"},
+                        display={"controller": "SH1107", "rotation": 0, "offset": 1},
+                        ota_hostname_settings_ok=True, ota_hostname_prefix="",
+                        history_retention={"settings_ok": True, "limit": "monthly"})
+        for data, binary, path in ((status, previous, before), (next_boot, application, after)):
+            saved = ["--configuration-backup", str(archive)] if path == before else []
+            options = ["--require-accepted" if data["firmware_ota"].get("acceptance") else "--require-valid-slot",
+                       "--require-running-image", "--require-healthy", "--require-zero-analog-setpoints",
+                       "--all-backup-scopes", "--application", str(binary), *saved]
+            equipment = dict(exports["equipment"], firmware_version=data["firmware_version"])
+            code, output, error = self.run_check(dict(data, **settings), *options, **{**exports, "equipment": equipment})
+            self.assertEqual(code, 0, error)
+            self.assertNotIn("private", output)
+            path.write_text(output, encoding="utf-8")
+        args = [sys.executable, str(Path(check_ota.__file__).with_name("verify_soak_update.py")),
+                str(archive), str(after), str(application), "--board-id", BOARD, "--expect-slot", slot,
+                "--capture-receipt", str(before), mode, "--require-all-backup-scopes"]
+        result = subprocess.run(args, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scopes = json.loads(result.stdout)["backup_scopes"]
+        self.assertEqual(scopes["omitted"], [])
+        self.assertEqual(len(set(scopes["matched"])), 11)
+        report = json.loads(after.read_text(encoding="utf-8"))
+        report["rtc_enabled"] = False
+        after.write_text(json.dumps(report), encoding="utf-8")
+        rejected = subprocess.run(args, text=True, capture_output=True)
+        self.assertEqual((rejected.returncode, rejected.stdout), (1, ""))
+        self.assertIn("rtc_enabled", rejected.stderr)
+
+    def check_signed_handoff(self, command):
+        folder = self.image.parent
+        private = folder / "publisher"
+        key = private.with_suffix(".pub")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(private)],
+                       check=True, capture_output=True, timeout=10)
+        def package(name, data, namespace=OTA_SIGNATURE_NAMESPACE):
+            target = folder / name
+            target.mkdir()
+            app = target / "stable.bin"
+            app.write_bytes(data)
+            catalog = target / "releases.json"
+            create_catalog(catalog, {"stable": app})
+            bundle = target / "bundle.zip"
+            with ZipFile(bundle, "w") as out:
+                out.write(catalog, "releases.json")
+                out.write(app, "stable.bin")
+                if namespace:
+                    signed = subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(private), "-n", namespace],
+                                            input=catalog.read_bytes(), capture_output=True, timeout=10, check=True)
+                    out.writestr("releases.json.sig", signed.stdout)
+            return str(bundle)
+
+        data = self.image.read_bytes()
+        good = package("selected", data)
+        opts = ["--require-handoff", "--publisher-key", str(key), "--channel", "stable", "--release-bundle", good]
+        result = subprocess.run([*command, *opts], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["signed_release"],
+                         {"channel": "stable", "transition": "upgrade", "catalog_signature_verified": True})
+        self.assertNotIn(str(folder), result.stdout)
+        other = ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00different")
+        old = ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v0.9.0\x00")
+        for args, error in [
+                (opts[:-1] + [package("substitution", other)], "application_sha256"),
+                (opts[:-1] + [package("downgrade", old)], "older than"),
+                (opts[:-1] + [package("wrong", data, FIRST_FLASH_SIGNATURE_NAMESPACE)], "signature does not match"),
+                (opts[:-1] + [package("unsigned", data, None)], "required together"),
+                (opts[:-1] + [str(self.image)], "zip file"),
+                (opts[:4] + ["beta"] + opts[5:], "No beta"),
+                (opts[:-2], "require --require-handoff"),
+                (["--verify-recovery", *opts[1:]], "require --require-handoff"),
+                (["--allow-channel-switch"], "require --require-handoff")]:
+            with self.subTest(error=error):
+                failed = subprocess.run([*command, *args], capture_output=True, text=True)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertEqual(failed.stdout, "")
+                self.assertIn(error, failed.stderr)
+                self.assertNotIn("Traceback", failed.stderr)
+
     def test_update_verifier_pins_capture_before_reporting_slot_change(self):
         archive = self.image.with_suffix(".zip")
         before = self.image.with_name("before.json")
@@ -1730,14 +2068,14 @@ class CheckOtaTest(unittest.TestCase):
                     with patch.object(preflight, "get_status") as get_status, self.assertRaisesRegex(ValueError, "timestamp"):
                         preflight.preview_configuration(path, "http://unused.test")
                     get_status.assert_not_called()
-            for schema in (1, 7, 8, True, None, 0, 9, {"password": "private"}):
+            for schema in (1, 7, 8, 9, True, None, 0, 10, {"password": "private"}):
                 config = {**equipment["configuration"], "schema": schema}
                 meta = {**manifest, "equipment_sha256": bundles.json_digest(config)}
                 with ZipFile(path, "w") as archive:
                     for name, data in {**members, bundles.MANIFEST: json.dumps(meta),
                                        bundles.EQUIPMENT: json.dumps({**equipment, "configuration": config})}.items():
                         archive.writestr(name, data)
-                if type(schema) is int and 1 <= schema <= 8:
+                if type(schema) is int and 1 <= schema <= 9:
                     self.assertEqual(bundles.verify(path), meta)
                 else:
                     with self.assertRaisesRegex(ValueError, "schema"):
@@ -1818,6 +2156,26 @@ class CheckOtaTest(unittest.TestCase):
                 rules[0] = invalid
                 with self.subTest(group=group, item=invalid), self.assertRaisesRegex(ValueError, "rule"):
                     bundles.validate_equipment_export({"configuration": config})
+
+    def test_equipment_zone_scope(self):
+        for collection in ("equipment", "fan_ports"):
+            row = {"zone": "north-1", "mode": "automatic"}
+            if collection == "fan_ports":
+                row["enabled"] = True
+            def check(entry, schema=9):
+                bundles.validate_equipment_export({"configuration": {"schema": schema, collection: [entry]}})
+            check(row)
+            check(dict(row, zone="a" * 48))
+            with self.assertRaises(ValueError):
+                check(row, 8)
+            for value in ("A", "", "x\x00y", "x\n", "a" * 49, 1, False, None, []):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    check(dict(row, zone=value))
+            with self.assertRaises(ValueError):
+                check(dict(row, mode="manual"))
+            if collection == "fan_ports":
+                with self.assertRaises(ValueError):
+                    check(dict(row, enabled=False))
 
     def test_source_policy_archives_and_legacy_policy_exports(self):
         sources = ["SHT4x@ch0/0x44", "SHT4x@ch1/0x44"]

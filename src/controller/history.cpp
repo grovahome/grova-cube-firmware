@@ -17,8 +17,10 @@
 #include "controller/history_buckets.h"
 #include "controller/json_response.h"
 #include "controller/output_test.h"
+#include "controller/pid_preview.h"
 #include "controller/outputs.h"
 #include "controller/strict_json.h"
+#include "controller/storage_readback.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
 #include "modules/fan.h"
@@ -146,18 +148,93 @@ static T* allocateHistoryStorage() {
   return storage ? new (storage) T : nullptr;
 
 }
+// Only the upper bound is persistent. Never write samples or buckets to NVS.
+static constexpr char RetentionKey[] = "history-limit";
+static constexpr const char* Limits[] = {"live", "daily", "weekly", "monthly"};
+static constexpr uint8_t MaxLimit = 3;
+static uint8_t retention = MaxLimit;
+static bool retentionOk = true;
+
+void loadRetention(Preferences& storage, bool ready) {
+  using founderStorage::KeyState;
+  const auto state = ready ? founderStorage::probeKey(storage, RetentionKey) : KeyState::Inconsistent;
+  retentionOk = state == KeyState::Missing;
+  retention = retentionOk ? MaxLimit : 0;
+  if (state != KeyState::Present) return;
+  uint8_t record[4]{};
+  if (storage.getBytesLength(RetentionKey) == sizeof(record) &&
+      storage.getBytes(RetentionKey, record, sizeof(record)) == sizeof(record) &&
+      record[0] == 1 && record[1] == 0xfe && record[2] <= MaxLimit && record[3] == uint8_t(~record[2])) {
+    retention = record[2];
+    retentionOk = true;
+  }
+}
+
+static bool exactLimit(JsonVariantConst value, const char* name) {
+  const auto text = value.as<JsonString>();
+  return text && text.size() == strlen(name) && !memcmp(text.c_str(), name, text.size());
+}
+bool retentionMatches(JsonVariantConst value) {
+  return exactLimit(value, retentionOk ? Limits[retention] : "unverified");
+}
+static unsigned limitIndex(JsonVariantConst value) {
+  for (unsigned i = 0; i <= MaxLimit; ++i) {
+    if (exactLimit(value, Limits[i])) return i;
+  }
+  return MaxLimit + 1;
+}
+bool validRetention(JsonVariantConst value) {
+  return limitIndex(value) <= MaxLimit;
+}
+void appendRetention(JsonObject report) {
+  report["settings_ok"] = retentionOk;
+  report["limit"] = retentionOk ? Limits[retention] : "unverified";
+  report["daily"] = daily != nullptr;
+  report["weekly"] = weekly != nullptr;
+  report["monthly"] = monthly != nullptr;
+}
+
 template<class Tier>
-static void initTier(Tier*& tier) {
-  if (!tier) tier = allocateHistoryStorage<Tier>();
-  if (tier) tier->reset();
+static void configureTier(Tier*& tier, uint8_t minimum, bool reset) {
+  if (retention < minimum) {
+    if (tier) {
+      tier->~Tier();
+      heap_caps_free(tier);
+      tier = nullptr;
+    }
+    return;
+  }
+  if (!tier) {
+    tier = allocateHistoryStorage<Tier>();
+    reset = true;
+  }
+  if (reset && tier) tier->reset();
+}
+
+static void configureTiers(bool reset) {
+  configureTier(daily, 1, reset);
+  configureTier(weekly, 2, reset);
+  configureTier(monthly, 3, reset);
+}
+
+bool saveRetention(Preferences& storage, JsonVariantConst value) {
+  const auto next = limitIndex(value);
+  if (next > MaxLimit) return false;
+  if (retentionOk && retention == next) return true;
+  const uint8_t record[] = {1, 0xfe, uint8_t(next), uint8_t(~next)};
+  const bool saved = founderStorage::saveFixed(storage, RetentionKey, record, retentionOk);
+  if (!saved && retentionOk) return false;
+  // An unconfirmed commit can have landed. Until recovery use only the
+  // short ring needed for rule inputs, independent of aggregate storage.
+  retention = saved ? next : 0;
+  configureTiers(false);
+  return saved;
 }
 
 void begin() {
   omittedSamplesTotal = 0;
   captureCount = lastCaptureUs = maxCaptureUs = 0;
-  initTier(daily);
-  initTier(weekly);
-  initTier(monthly);
+  configureTiers(true);
   if (!captureAges) captureAges = allocateHistoryStorage<CaptureAges>();
   history.begin(captureAges);
   cachedWindows = nextWindow = 0;
@@ -389,8 +466,39 @@ MeasuredWindow measuredWindow(const char* source, const char* signal, uint32_t a
   return entry.result;
 }
 
+// Score the previous five-minute fit at the current capture before
+// considering a new one. Neither fit can read beyond its own origin.
+static double qualifiedTemperature(const Series& series, unsigned end) {
+  constexpr unsigned steps = ShortEstimateMs / IntervalMs;
+  if (end < 2 * steps) return NAN;
+  uint32_t previous = 0, origin = 0;
+  for (unsigned n = end - 2 * steps; n < end; ++n) {
+    const auto index = history.position(n);
+    const auto age = history.age(series, index);
+    const auto measured = history.stamps[index].uptime - age;
+    if (age >= founderAutomation::InputMaxAgeMs ||
+        !(series.values[index] >= -40 && series.values[index] <= 85)) return NAN;
+    if (n > end - 2 * steps && (measured - previous < IntervalMs - 5000 ||
+                                measured - previous > IntervalMs + 5000)) return NAN;
+    if (n == end - 1 - steps) origin = measured;
+    previous = measured;
+  }
+  const uint32_t horizon = previous - origin;
+  if (horizon < ShortEstimateMs - 5000 || horizon > ShortEstimateMs + 5000) return NAN;
+  const auto fit = [&](unsigned until) {
+    return history.temperatureEstimate(series, history.summarize(series, ShortEstimateMs, until), until);
+  };
+  const double actual = series.values[history.position(end - 1)];
+  const double persisted = series.values[history.position(end - 1 - steps)];
+  const double error = fabs(fit(end - steps) - actual);
+  if (!(error <= 0.25 && error <= fabs(persisted - actual))) return NAN;
+  const double projected = fit(end);
+  return projected >= -40 && projected <= 85 ? projected : NAN;
+}
+
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
-                            bool analog, unsigned minutes, const founderAutomation::Condition& condition, unsigned rulePriority) {
+                            bool analog, unsigned minutes, const founderAutomation::Condition& condition,
+                            unsigned rulePriority, bool temperaturePreview) {
   const auto* policy = rulePriority && rulePriority <= config.count ? config.rules[rulePriority - 1].sourcePolicy.get() : nullptr;
   if (policy) {
     auto selection = output["source_policy"].to<JsonObject>();
@@ -404,6 +512,15 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
   output["minutes"] = minutes;
   output["interval_s"] = IntervalMs / 1000;
   auto frames = output["frames"].to<JsonArray>();
+  JsonObject comparison;
+  JsonArray compared;
+  bool qualified = false, rolledBack = false;
+  if (temperaturePreview) {
+    comparison = output["temperature_preview"].to<JsonObject>();
+    comparison["ahead_s"] = ShortEstimateMs / 1000;
+    comparison["rollback_index"] = nullptr;
+    compared = comparison["percent"].to<JsonArray>();
+  }
   if (!history.count) return;
 
   struct InputSeries {
@@ -460,6 +577,30 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     frame["demand_percent"] = result.percent;
     frame["winning_rule"] = result.winner;
     frame["missing_mask"] = result.missingMask;
+    if (temperaturePreview) {
+      const auto predicted = !rolledBack && count == 1
+          ? qualifiedTemperature(history.series[inputs[0].slot], n + 1) : NAN;
+      if (!isfinite(predicted)) {
+        if (qualified && !rolledBack) {
+          rolledBack = true;
+          comparison["rollback_index"] = compared.size();
+        }
+        compared.add(nullptr);
+      } else {
+        qualified = true;
+        unsigned demand = result.percent;
+        if (demand && demand < 100 && !result.warnings && !result.missingMask) {
+          // Evaluate on an independent state. Do not override limits,
+          // start demand from zero or feed projections into later steps.
+          auto projected = simulation;
+          const auto candidate = founderAutomation::evaluate(config, projected, stamp.uptime, true,
+              [predicted](unsigned, const char*) { return founderAutomation::Reading(predicted, true, 0); });
+          if (!candidate.warnings && !candidate.missingMask && candidate.percent > demand)
+            demand = std::min(demand + 5, unsigned(candidate.percent));
+        }
+        compared.add(demand);
+      }
+    }
     if (policy) {
       const auto& reading = result.rules[rulePriority - 1];
       auto selection = frame["source_selection"].to<JsonArray>();
@@ -960,6 +1101,81 @@ int summaryJson(const String& source, const String& signal, const String& minute
     return 503;
   }
   return 200;
+}
+
+int pidPreviewJson(const String& body, String& output, const char* cube, const char* boot) {
+  JsonDocument request;
+  const auto reject = [&]() {
+    output = R"({"error":"PID_PARAMETERS"})";
+    return 400;
+  };
+  if (body.length() > MaxPidRequestBytes || !founderJson::readStrictObject(body, request, 2) ||
+      request.size() != 13) return reject();
+  const auto q = request.as<JsonObjectConst>();
+  for (const char* key : {"source", "signal", "direction"}) {
+    const auto value = q[key].as<JsonString>();
+    if (!value || !value.size() || value.size() > 64 || strlen(value.c_str()) != value.size()) return reject();
+  }
+  for (const char* key : {"kp", "ki", "kd", "filter_s", "min_percent", "max_percent", "rate_pct_s",
+                          "initial_percent", "target"}) {
+    if (!q[key].is<double>()) return reject();
+  }
+  const founderAutomation::PidParameters p{q["kp"], q["ki"], q["kd"], q["filter_s"],
+      q["min_percent"], q["max_percent"], q["rate_pct_s"], q["direction"] == "lower"};
+  const double target = q["target"], initial = q["initial_percent"];
+  const unsigned minutes = q["minutes"];
+  if (!p.valid() || (!p.lower && q["direction"] != "raise") || !(fabs(target) <= 1e6) ||
+      !(initial >= p.minimum && initial <= p.maximum) || !q["minutes"].is<unsigned>() ||
+      !minutes || minutes > 60) return reject();
+  const auto* series = sensorSeries(q["source"], q["signal"]);
+  if (!series || !history.count) {
+    output = R"({"error":"HISTORY_SERIES_NOT_FOUND"})";
+    return 404;
+  }
+  const uint32_t end = history.stamps[history.current].uptime;
+  founderAutomation::PidPreview pid(p);
+  JsonDocument report;
+  report["simulation"] = true;
+  report["cube_id"] = cube;
+  report["boot_session_id"] = boot;
+  report["source"] = series->source;
+  report["signal"] = metricName(series->metric);
+  auto ticks = report["uptimes_ms"].to<JsonArray>();
+  auto values = report["percent"].to<JsonArray>();
+  uint32_t previous = 0, lastTick = 0;
+  bool connected = false;
+  unsigned gaps = 0, tracked = 0, limited = 0;
+  for (unsigned i = 0; i < history.count; ++i) {
+    const auto slot = history.position(i);
+    const uint32_t tick = history.stamps[slot].uptime;
+    if (end - tick > minutes * 60000U) continue;
+    const auto age = history.age(*series, slot);
+    const auto measured = tick - age;
+    const uint32_t span = measured - previous;
+    ticks.add(tick);
+    founderAutomation::PidResult point{};
+    if (age <= IntervalMs && (!connected || (tick - lastTick <= MaxCaptureGapMs && span && span <= MaxCaptureGapMs)))
+      point = pid.step(series->values[slot], target, connected ? span / 1000.0 : 1.0, initial);
+    if (!point.available) {
+      pid.reset();
+      connected = false;
+      ++gaps;
+      values.add(nullptr);
+      continue;
+    }
+    previous = measured;
+    lastTick = tick;
+    connected = true;
+    tracked += point.tracked;
+    limited += point.limited;
+    values.add(point.percent);
+  }
+  report["gaps"] = gaps;
+  report["tracked"] = tracked;
+  report["limited"] = limited;
+  if (founderJson::writeBoundedObject(output, report, 8192)) return 200;
+  output = HistoryMemoryError;
+  return 503;
 }
 
 int recipeJson(const String& body, String& output, const char* cube, const char* boot) {

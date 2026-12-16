@@ -112,6 +112,11 @@
       "minProperties": 1,
       "additionalProperties": false,
       "properties": {
+        "widget.metrics": {"type": "boolean"},
+        "widget.trends": {"type": "boolean"},
+        "widget.alerts": {"type": "boolean"},
+        "widget.profiles": {"type": "boolean"},
+        "widget.zones": {"type": "boolean"},
         "widget.climate": {"type": "boolean"},
         "widget.schedule": {"type": "boolean"},
         "widget.resources": {"type": "boolean"}

@@ -9,6 +9,7 @@
 
 #include "controller/i2c_bus.h"
 #include "controller/mqtt_inputs.h"
+#include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
 static unsigned long nowMs = 100, millisStep = 0;
@@ -302,11 +303,38 @@ int main(int argc, char** argv) {
     ++scdRows;
   }
   assert(scdRows == 1 && Wire.shtReads == reads && Wire.scdPolls == polls);
+  assert(founderDevices::matchesSerial(co2Ref.source, "00000000007B") &&
+         !founderDevices::matchesSerial(co2Ref.source, "00000000007C"));
+  auto& offset = founderOffsets::registry().table.entries[0];
+  strcpy(offset.source, co2Ref.source);
+  strcpy(offset.serial, "00000000007B");
+  offset.channel = founderOffsets::Channel::Temperature;
+  offset.milli = -1250;
+  identified = "";
+  assert(founderDevices::descriptorJson(identified, "cube", "boot"));
+  assert(!deserializeJson(descriptors, identified.c_str()));
+  unsigned corrected = 0;
+  for (auto device : descriptors["items"].as<JsonArrayConst>()) {
+    for (auto reading : device["reference_readings"].as<JsonArrayConst>()) {
+      if (device["source"] != co2Ref.source || reading["signal"] != "climate.temperature_c") {
+        assert(reading["corrected_value"].isUnbound());
+        continue;
+      }
+      const auto raw = founderDevices::readInstance({co2Ref.source, SIGNAL_CLIMATE_TEMPERATURE_C});
+      assert(reading["raw_value"] == raw.value && reading["offset_milli"] == -1250);
+      assert(reading["corrected_value"] == raw.value - 1.25f);
+      ++corrected;
+    }
+  }
+  assert(corrected == 1 && Wire.shtReads == reads && Wire.scdPolls == polls);
   Wire.scdFailPoll = true;
   for (unsigned i = 0; i < 6 && Wire.scdPollFailures < 2; ++i) advance(500);
   assert(Wire.scdPollFailures == 2);
   identified = "";
-  assert(founderDevices::descriptorJson(identified, "cube", "boot") && identified.indexOf("00000000007B") < 0);
+  assert(founderDevices::descriptorJson(identified, "cube", "boot"));
+  assert(identified.indexOf("corrected_value") < 0 && !founderDevices::matchesSerial(co2Ref.source, "00000000007B"));
+  assert(!deserializeJson(descriptors, identified.c_str()));
+  for (auto device : descriptors["items"].as<JsonArrayConst>()) assert(device["serial_hex"] != "00000000007B");
   Wire.scdFailPoll = false;
   Wire.scdDataReady = false;
   Wire.scdSerial = 0x0123456789AB;
@@ -315,11 +343,17 @@ int main(int argc, char** argv) {
   identified = "";
   assert(founderDevices::descriptorJson(identified, "cube", "boot"));
   assert(identified.indexOf("0123456789AB\",\"replacements_since_boot\":1") >= 0);
+  assert(!founderDevices::matchesSerial(co2Ref.source, "00000000007B") &&
+         founderDevices::matchesSerial(co2Ref.source, "0123456789AB"));
+  assert(identified.indexOf("corrected_value") < 0);
   assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"MISSING\",\"raw_value\":null") >= 0);
   assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
   Wire.scdDataReady = true;
   advance(2500);
   assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Valid);
+  identified = "";
+  assert(founderDevices::descriptorJson(identified, "cube", "boot") && identified.indexOf("corrected_value") < 0);
+  offset = {};
   Wire.scd = false;  // Isolate the existing SHT4x-only fault tests below.
   String inventory;
   assert(founderDevices::appendJson(inventory));

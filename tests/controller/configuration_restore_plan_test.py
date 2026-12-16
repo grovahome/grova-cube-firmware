@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -27,6 +28,7 @@ class RestorePlanTest(unittest.TestCase):
                            virtual_sensors={"settings_ok": True, "revision": 4}, schedule_run_enabled=False,
                            schedule_resume_pending=False, pause_save_failed=False, ota_ready=False,
                            schedule_timezone="UTC", schedule_timezones=["UTC", "Europe/Berlin"],
+                           optional_settings_checks={"climate_inputs": True}, virtual_climate={"input_mode": "auto"},
                            mqtt={"inputs_ok": True, "inputs": []})
         for output in self.status["outputs"]:
             if output["id"].startswith("0_10V"):
@@ -36,7 +38,7 @@ class RestorePlanTest(unittest.TestCase):
                          "next_id": 2, "items": [self.item]}
         rule = {"source": self.item["source"], "signal": "climate.air_vpd_kpa", "direction": "lower",
                 "target": 1.5, "band": 1, "delay_s": 0}
-        self.config = {"revision": 3, "equipment": [], "fan_ports": [{"enabled": False, "name": "Unused"},
+        self.config = {"schema": 8, "revision": 3, "equipment": [], "fan_ports": [{"enabled": False, "name": "Unused"},
                        {"enabled": True, "name": "Outlet", "mode": "automatic",
                         "automation": {"fallback_percent": 25, "rules": [rule]}}]}
         self.equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
@@ -59,6 +61,60 @@ class RestorePlanTest(unittest.TestCase):
                        dashboard_layout_sha256=bundles.dashboard_layout_digest(self.layout), **options)
         bundles.write_backup(self.archive, receipt, self.equipment, self.registry, self.layout)
 
+    def test_restore_plan_checks_live_nvs_only_for_a_pending_write(self):
+        self.save()
+        self.status["mqtt"]["inputs"] = [self.live_binding]
+        self.status["boot_nvs"] = dict(total_entries=630, used_entries=1, free_entries=629, namespace_count=1)
+        path = self.archive.with_name("step.json")
+        space = dict(record_bytes=8206, minimum_entries=259, free_entries=258)
+        stats = {"dashboard_layout": space}
+        self.routes[api.VIRTUAL_SENSORS_PATH] = self.registry
+        self.routes[api.EQUIPMENT_PATH]["configuration"] = {**self.config, "revision": 7}
+        with endpoint(self.routes, self.boot, preview_stats=stats) as (origin, _):
+            def plan():
+                return preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=path)
+            for free in (258, 0, None):
+                space["free_entries"] = free
+                report = plan()
+                self.assertEqual(report["restore_plan"]["status"], "blocked")
+                self.assertEqual(report["restore_plan"]["blockers"][0]["scope"], "dashboard_layout")
+                self.assertIsNone(report["staged"])
+                self.assertFalse(path.exists())
+            for field, value in (("free_entries", False), ("minimum_entries", 258), ("record_bytes", -1),
+                                 ("record_bytes", 0), ("record_bytes", 2**32), ("free_entries", -1),
+                                 ("extra", "private")):
+                stats["dashboard_layout"] = {**space, field: value}
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "NVS"):
+                    plan()
+                self.assertFalse(path.exists())
+            space["free_entries"] = 259
+            stats["dashboard_layout"] = space
+            stats["equipment"] = {**space, "free_entries": 0}
+            staged = plan()
+            self.assertEqual(staged["staged"]["scope"], "dashboard_layout")
+            self.assertEqual(staged["controller_previews"]["dashboard_layout"]["nvs"], space)
+            self.assertTrue(path.exists())
+
+    def test_first_budget_requires_both_additional_blobs(self):
+        self.status["mqtt"]["inputs"] = [self.live_binding]
+        self.routes[api.VIRTUAL_SENSORS_PATH] = self.registry
+        self.save()
+        space = dict(record_bytes=320, minimum_entries=18, initial_budget_entries=6, free_entries=17)
+        stats = {"equipment": space}
+        path = self.archive.with_name("step.json")
+        with endpoint(self.routes, self.boot, preview_stats=stats) as (origin, _):
+            def plan():
+                return preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=path)
+            self.assertEqual(plan()["restore_plan"]["blockers"], [{"scope": "equipment", "nvs": "insufficient"}])
+            self.assertFalse(path.exists())
+            for bad in (0, 3, 6.0, True, None):
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "NVS"):
+                    planner.preview_space(dict(space, initial_budget_entries=bad), "equipment")
+            with self.assertRaisesRegex(ValueError, "NVS"):
+                planner.preview_space(space, "virtual_sensors")
+            space["free_entries"] += 1
+            self.assertEqual(plan()["staged"]["scope"], "equipment")
+
     def test_cli_follows_one_scope_at_a_time_without_replaying_commands(self):
         self.save(mqtt_inputs=[self.binding], schedule_timezone="Europe/Berlin")
         original = self.archive.read_bytes()
@@ -67,7 +123,9 @@ class RestorePlanTest(unittest.TestCase):
                  ("dashboard_layout", bundles.DASHBOARD)]
         with endpoint(self.routes, self.boot) as (origin, requests):
             for index in range(len(steps) + 1):
-                result = subprocess.run([sys.executable, preview.__file__, str(self.archive), origin, "--restore-plan"],
+                path = self.archive.with_name(f"step-{index}.json")
+                result = subprocess.run([sys.executable, preview.__file__, str(self.archive), origin, "--restore-plan",
+                                         "--stage-next", str(path)],
                                         capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, int(index < 2), result.stderr)
                 report = json.loads(result.stdout)
@@ -85,10 +143,23 @@ class RestorePlanTest(unittest.TestCase):
                 if index == len(steps):
                     self.assertEqual(plan["status"], "matches")
                     self.assertIsNone(plan["review_next"])
+                    self.assertIsNone(report["staged"])
+                    self.assertFalse(path.exists())
                     break
                 scope, member = steps[index]
                 self.assertEqual(plan["status"], "review")
                 self.assertEqual(plan["review_next"], {"scope": scope, "source": member})
+                expected = {
+                    "mqtt_inputs": dict(format="grova-mqtt-inputs", version=1, cube_id=BOARD, inputs=[self.binding]),
+                    "virtual_sensors": self.registry,
+                    "schedule_timezone": dict(format="grova-restore-setting", version=1, scope=scope, cube_id=BOARD,
+                                              boot_session_id=self.boot, expected_revision=7, expected_dependency_revision=5,
+                                              expected="UTC", value="Europe/Berlin"),
+                    "equipment": self.equipment,
+                    "dashboard_layout": dict(format="grova-dashboard-layout", version=1, layout=self.layout["layout"]),
+                }[scope]
+                self.assertEqual(json.loads(path.read_bytes()), expected)
+                self.assertEqual(report["staged"], dict(scope=scope, format=expected["format"], bytes=path.stat().st_size))
                 # Only the fixture advances. The CLI may never submit a control request.
                 if scope == "mqtt_inputs":
                     self.status["mqtt"]["inputs"] = [self.live_binding]
@@ -103,6 +174,80 @@ class RestorePlanTest(unittest.TestCase):
                 else:
                     self.routes[api.DASHBOARD_LAYOUT_PATH] = {**self.layout, "revision": 9}
         self.assertEqual(self.archive.read_bytes(), original)
+
+    def test_each_system_scope_stages_only_its_own_precondition_and_value(self):
+        self.routes[api.EQUIPMENT_PATH]["configuration"] = {**self.config, "revision": 7}
+        self.routes[api.VIRTUAL_SENSORS_PATH]["items"] = [self.item]
+        self.routes[api.DASHBOARD_LAYOUT_PATH] = self.layout
+        self.status["mqtt"]["inputs"] = [self.live_binding]
+        self.status["optional_settings_checks"]["targets"] = True
+        self.status.update(targets={"temperature_c": 22, "humidity_pct": 60},
+                           settings_checks={"clock": True}, rtc={"enabled": False},
+                           ota_hostname_settings_ok=True, ota_hostname_prefix="",
+                           display={"controller": "SSD1306", "rotation": 2, "offset": 0},
+                           history_retention={"settings_ok": True, "limit": "live"})
+        cases = {
+            "climate_inputs": ({"mode": "auto"}, {"mode": "fixed", "temperature_source": "mqtt/room",
+                                                   "humidity_source": self.item["humidity_source"]}),
+            "climate_targets": (self.status["targets"], {"temperature_c": 21.5, "humidity_pct": 59}),
+            "schedule_timezone": ("UTC", "Europe/Berlin"),
+            "rtc_enabled": (False, True),
+            "saved_ota_hostname_prefix": ("", "lab"),
+            "display_geometry": (self.status["display"], {"controller": "SH1107", "rotation": 0, "offset": 1}),
+            "history_limit": ("live", "monthly"),
+        }
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            for scope, (before, after) in cases.items():
+                with self.subTest(scope=scope):
+                    self.save(**{scope: after})
+                    path = self.archive.with_name(scope + ".json")
+                    report = preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=path)
+                    self.assertEqual(report["restore_plan"]["differences"], [scope])
+                    self.assertEqual(json.loads(path.read_bytes()), {
+                        "format": "grova-restore-setting", "version": 1, "scope": scope, "cube_id": BOARD,
+                        "boot_session_id": self.boot, "expected_revision": 7, "expected_dependency_revision": 4,
+                        "expected": before, "value": after})
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
+
+    def test_same_length_corruption_is_not_published(self):
+        path = self.archive.with_suffix(".json")
+        self.save(mqtt_inputs=[self.binding])
+        sync = os.fsync
+
+        def damaged_write(fd):
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, b"[")
+            sync(fd)
+
+        with endpoint(self.routes, self.boot) as (origin, _):
+            with patch.object(planner.os, "fsync", side_effect=damaged_write), self.assertRaisesRegex(
+                    ValueError, "readback"):
+                preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=path)
+        self.assertFalse(path.exists())
+        self.assertFalse(list(path.parent.glob(".grova-step-*")))
+
+    def test_staging_never_replaces_files_or_publishes_blocked_or_interrupted_steps(self):
+        path = self.archive.with_suffix(".json")
+        self.save(mqtt_inputs=[])
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            def stage():
+                return preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=path)
+
+            with self.assertRaisesRegex(ValueError, "restore-plan"):
+                preview.preview_configuration(self.archive, origin, stage_path=path)
+            self.assertFalse(requests)
+            self.assertIsNone(stage()["staged"])
+            self.assertFalse(path.exists())
+            self.save(mqtt_inputs=[self.binding])
+            with patch.object(planner.os, "fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
+                stage()
+            self.assertFalse(path.exists())
+            path.write_bytes(b"existing")
+            with self.assertRaises(FileExistsError):
+                stage()
+            self.assertEqual(path.read_bytes(), b"existing")
+            self.assertFalse(list(path.parent.glob(".grova-step-*")))
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
 
     def test_pause_and_identity_required_on_both_reads(self):
         self.save(mqtt_inputs=[self.binding])
@@ -173,6 +318,50 @@ class RestorePlanTest(unittest.TestCase):
             self.assertTrue(report["compatible"])
             self.assertEqual(report["restore_plan"]["blockers"], [{"missing_definition": self.item["source"]}])
             self.assertIsNone(report["restore_plan"]["review_next"])
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
+
+    def test_mqtt_replacement_must_preserve_climate_sources_omitted_from_the_zip(self):
+        self.status["mqtt"]["inputs"] = [self.live_binding, {
+            "id": "rh", "source": "mqtt/rh", "signal": "climate.humidity_pct"}]
+        self.status["virtual_climate"] = {"input_mode": "fixed", "temperature_source": "mqtt/room",
+                                          "humidity_source": "mqtt/rh"}
+        self.save(mqtt_inputs=[self.binding])
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            report = preview.preview_configuration(self.archive, origin, restore_plan=True)
+            plan = report["restore_plan"]
+            self.assertEqual(plan["status"], "blocked")
+            self.assertIsNone(plan["review_next"])
+            self.assertEqual(plan["blockers"], [{"missing_binding": "mqtt/rh", "required_signal": "climate.humidity_pct"}])
+            self.assertNotIn("climate_inputs", report)
+            last = {**self.status, "virtual_climate": {"input_mode": "auto"}}
+            with (patch.object(preview, "get_status", side_effect=[self.status, last]),
+                  self.assertRaisesRegex(ValueError, "Climate inputs changed")):
+                preview.preview_configuration(self.archive, origin, restore_plan=True)
+            self.status["optional_settings_checks"]["climate_inputs"] = False
+            with self.assertRaisesRegex(ValueError, "Climate input settings"):
+                preview.preview_configuration(self.archive, origin, restore_plan=True)
+            # Ordinary preview remains compatible with older firmware.
+            preview.preview_configuration(self.archive, origin)
+            self.status["optional_settings_checks"]["climate_inputs"] = True
+            self.save(mqtt_inputs=[self.binding], climate_inputs={"mode": "auto"})
+            plan = preview.preview_configuration(self.archive, origin, restore_plan=True)["restore_plan"]
+            self.assertEqual(plan["status"], "review")
+            self.assertEqual(plan["blockers"], [])
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
+
+    def test_history_limit_restore_plan_requires_stable_policy(self):
+        self.save(history_limit="weekly", schedule_timezone="UTC")
+        self.status["history_retention"] = {"limit": "live", "settings_ok": True}
+        self.status["mqtt"]["inputs"] = [self.live_binding]
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            report = preview.preview_configuration(self.archive, origin, restore_plan=True)
+            self.assertEqual(report["history_limit"], {"current": "live", "archived": "weekly", "matches": False})
+            self.assertEqual(report["restore_plan"]["differences"],
+                             ["virtual_sensors", "equipment", "dashboard_layout", "history_limit"])
+            last = dict(self.status, history_retention={"limit": "weekly", "settings_ok": True})
+            with (patch.object(preview, "get_status", side_effect=[self.status, last]),
+                  self.assertRaisesRegex(ValueError, "retention changed")):
+                preview.preview_configuration(self.archive, origin)
             self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
 
     def test_indirect_dependencies_and_omitted_scopes(self):

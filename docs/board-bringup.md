@@ -209,6 +209,58 @@ For each physical result, record the board ID and fitted assembly, running
 version, ELF fingerprint and OTA slot, equipment revision, supply and load
 conditions, instrumentation, achieved duration and applied limits.
 
+### Off-state trace check
+
+For a refused pump request, record the loaded output before requesting
+the action and through the agreed observation period. For paused OTA,
+record all seven outputs together from before the transfer through
+reconnection and the first verified boot. Keep scope alignment, fixture
+polarity, levels, load, bandwidth, timestamp error and the independent
+start and end markers with the private test record. Choose the maximum
+sample gap and thresholds before measuring.
+
+Supply UTF-8 CSV with `time_ms` followed by one column per output,
+using the exact Founder port names. Use fixed-point decimals with a dot
+and up to twelve digits on either side. This offline example grades
+one channel.
+
+~~~sh
+python tools/analyze_off_trace.py off.csv --channel OUT5_1 OFF ON LEVEL_ERROR --cover-ms START END --time-uncertainty-ms TIME_ERROR --max-gap-ms GAP
+~~~
+
+Replace the uppercase measurement placeholders with fixture values.
+Repeat `--channel` for each column and add `--require-all-outputs`
+for the OTA check. The seven names are `OUT5_1`, `OUT12_1`, `OUT12_2`,
+`0_10V_OUT_1`, `0_10V_OUT_2`, `FAN1` and `FAN2`. Both polarities work.
+The required interval must be bracketed even after applying the time
+uncertainty, with at least one sample fully inside. The worst-case gap
+includes twice the per-sample timestamp error.
+
+All submitted samples count, including the margins. A confirmed ON
+sample fails (exit 1). An uncertain level, inadequate coverage or
+excessive gap is inconclusive (exit 2, also used for invalid input).
+Exit 0 means every sampled level was confirmed OFF within these limits.
+It cannot exclude a shorter excursion between samples, establish
+hydraulic behavior, identify the installed firmware or prove why a
+start was refused. Keep the boot result and measured trace separate.
+
+### Board 1 settings capacity on Founder .471
+
+On a supervised, backed-up fixture record `boot_nvs` for each fresh
+boot, then capture the live restore preview before each scope. Record
+the serialized size, minimum entries, measured free entries and actual
+outcome separately. Exercise a representative configuration, its
+replacement, a near-full store and a refused write. Check both Pause
+records, assignment and layout revisions, the pump journal and saved
+totals after restart. Check that removing an optional layout and
+subsequent recovery remain possible. Measure control-loop delay during
+preview and the longest write. Do not fill an operating controller.
+
+The two largest host records alone require more entries than the default
+partition offers. Use the native maximum-size fixture for response
+capacity only. Record the largest combination that is actually writable
+and replaceable on the S3 as a separate result.
+
 ### Board 1 populated memory and MQTT workloads on 5 December 2026
 
 Board 1 `grova-core-7C4FADB7F060` ran `founder-dev.20261204.190`
@@ -1008,8 +1060,12 @@ checks the recorded board, equipment revision, inventory, cadence, Pause and
 within-run boot continuity. Each run's `history_series` gives the recorded
 source ID and signal, or null when the recorder did not specify a series.
 This distinguishes different measurements requested through the same route.
-The ordinary completed-run comparator retains its
-stricter workload and success requirements.
+The ordinary completed-run comparator retains its stricter workload
+and success requirements. Both comparison modes require a nonzero
+ELF fingerprint and a valid equipment revision. If the captures share
+a Core and boot ID, their firmware, ELF and running slot must agree.
+Older observations can omit the slot on both sides. A comparison of
+initial windows never supplies a terminal result.
 
 ```sh
 python tools/compare_soak.py baseline.jsonl followup.jsonl --status-window-s 2100
@@ -1411,6 +1467,15 @@ profile, unsigned revision or running OTA slot. The same rule applies to
 0 to 65534). The comparison includes the uptime range in seconds. Older extracts missing a field on both sides
 remain comparable without claiming that field. A mismatch suppresses
 the counter delta and leaves the CSV electrical verdict independent.
+
+On .460 or later, retain the running image SHA-256 in both status
+files. For both the pulse and analog worksheet commands add
+`--application selected.bin` with `--local-status BEFORE AFTER`.
+This checks the embedded version, ELF, silicon revision and running
+image digest against the selected standalone binary. Record the
+returned application SHA-256. A missing or changed digest can leave
+the pump counter comparison unavailable even for an electrical PASS.
+An analog worksheet with mismatched status context is rejected.
 
 For a saved scope CSV (`time_ms,load_signal`), enter the agreed tolerances,
 signal thresholds, sampling limit and instrument uncertainty in the offline command:
@@ -1917,6 +1982,13 @@ requires a trusted image source and separate electrical output validation.
 
 Pending supervised test with loads isolated and a verified recovery path.
 The sending host and the observer must use the same Board 1 preflight.
+
+Keep the original compatible equipment backup. During an update and
+recovery trial, defer zone assignments until recovery is complete.
+[The .451 host check](software-validation.md#founder-479-local-regression)
+rejected schema 9 and prevented resume. A successful return to an older
+slot alone cannot establish configuration compatibility.
+
 The observer requires .451 or later **already running**. An update to
 install .451 on an older build cannot test the stream.
 
@@ -1946,6 +2018,80 @@ at zero and explicit `false` for `pause_save_failed`, `schedule_run_enabled`
 and `schedule_resume_pending`. Measure the outputs independently across
 transfer and reboot. Keep interruption, recovery and rollback as separate
 bench results.
+
+For a target on Founder .460 or newer, add `--require-running-image` to
+the first reconnect check. Add it at preflight too if the original image
+supports it. Keep both `--application` checks. Use the stricter offline
+command for these targets.
+
+~~~sh
+python tools/verify_soak_update.py before.zip after.json selected.bin --board-id BOARD_ID --expect-slot OTHER_SLOT --capture-receipt before.json --require-handoff
+~~~
+
+Add `--recovery-application current.bin` to the offline handoff command
+to recheck the local original against the preflight receipt. This checks
+the available recovery file, independently of which image actually booted.
+For a reinstall, `same_release` requires the same literal version, ELF,
+file and any previously observed running digest. A changed release must
+still match the selected binary. Keep the original in a separate file.
+
+`new_boot_accepted` requires the changed boot and slot, controller image
+digest, accepted application, valid SDK state, complete Pause evidence,
+healthy settings, zero outputs and observed and checked silicon revisions.
+Compare the actual output traces and measure the delay to the first status
+after cold and update boots separately.
+Use the [off-state trace check](#off-state-trace-check) with
+`--require-all-outputs` for electrical evidence. The two receipts
+alone cannot show what happened between status samples.
+
+For two builds supporting all eleven backup scopes (Founder .457 or
+later), pass `--all-backup-scopes` to both status checks. Keep the
+preflight ZIP and add `--require-all-backup-scopes` to the offline
+handoff or recovery command. Inspect `backup_scopes.matched` and
+`backup_scopes.omitted`. A version 9 archive can still omit seven
+settings. For a .451 source, add `--schedule-timezone --climate-targets
+--climate-inputs --mqtt-inputs --rtc-setting --hostname-setting
+--display-geometry` on **both** sides. Check the ten matches in
+[backup coverage](history-backup.md#backup-coverage) and the single
+omission `history_limit`. Inspect that new setting separately on the
+target. A .451 receipt cannot support full-scope or local-record claims.
+
+When both images support .466 local records, save pending phase and
+meter progress in Pause **before** preflight. Add `--require-saved-progress`
+to both status checks. Require `local_records_matched` and
+`local_progress_matched_disarmed` to be true. For two .467 or newer
+images also add `--require-local-settings` to the offline handoff or
+recovery command. This requires both results and an unchanged OLED
+language. Inspect phase, corrections, totals and language on the
+device after restart. Older captures cannot prove retention of missing
+fields. The configuration ZIP does not restore these records.
+
+For a signed release add `--release-bundle channels.zip --channel beta
+--publisher-key trusted-publisher.pub` to the offline handoff command,
+using the actual intended channel and a separately trusted public key.
+Use `--allow-channel-switch` only for an intentional switch. Check the
+returned `signed_release` for that channel, transition and a verified
+catalog signature. This check is specific to the new image. Keep
+recovery and unsigned development checks separate.
+
+For a supervised return to an **original .460 or newer image**, take a new
+receipt using `current.bin`, the original slot, a changed boot and
+`--require-valid-slot` in place of `--require-accepted`. Use the same
+configuration, health, output and running image checks as before.
+
+~~~sh
+python tools/verify_soak_update.py before.zip recovered.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --verify-recovery
+~~~
+
+`previous_image_running` requires the original file, both matching observed
+partition digests and a normal boot of the original valid slot. Retain
+independent evidence of the failed boot and bootloader choice to assess
+rollback. A manual restore or an ordinary restart can yield the same result.
+
+An original .451 image cannot supply the partition digest for this check.
+Keep the local recovery file, serial boot evidence and valid-slot receipt
+separately. Record the running digest as unavailable, even if the original
+version, slot and ELF match. Never copy a local hash into a device receipt.
 
 ### Interrupted OTA bench check
 

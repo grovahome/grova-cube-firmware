@@ -8,6 +8,7 @@
 #include <driver/timer.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
+#include <nvs.h>
 #include <esp_heap_caps.h>
 #include <esp32s3/rom/miniz.h>
 #include <freertos/task.h>
@@ -31,6 +32,11 @@
 #include "controller/event_log.h"
 #include "controller/event_log_policy.h"
 #include "controller/history.h"
+#include "controller/history_checkpoint.h"
+#include "controller/phase_cursor.h"
+#include "controller/usage_meter.h"
+#include "controller/timed_digital.h"
+#include "controller/sensor_offsets.h"
 #include "controller/history_policy.h"
 #include "controller/http_request.h"
 #include "controller/mqtt_inputs.h"
@@ -100,11 +106,13 @@ void delay(unsigned long ms) {
 }
 static int gpio[49] = {};
 static unsigned highWrites[49] = {};
+static void (*afterHigh)(int) = nullptr;
 static unsigned outputDriverWrites = 0;
 void digitalWrite(int pin, int value) {
   ++outputDriverWrites;
   gpio[pin] = value;
   if (value == HIGH) ++highWrites[pin];
+  if (value == HIGH && afterHigh) afterHigh(pin);
 }
 void pinMode(int, int) {}
 static bool failOutputInit = false;
@@ -184,6 +192,7 @@ bool wifiOTA_canStartAddress() { return false; }
 unsigned wifiOTA_addressSeconds() { return 0; }
 bool wifiOTA_canConfirmAddress() { return false; }
 const char* wifiOTA_addressTrial() { return ""; }
+const char* wifiOTA_credentialAttempt() { return trials ? "0123456789abcdef" : ""; }
 bool wifiOTA_submit(const char* ssid, const char* password) {
   ++trials;
   trialSsid = ssid;
@@ -287,6 +296,10 @@ namespace founderDevices {
 bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
 static uint32_t secondClimateSample = UINT32_MAX;
+static const char* currentSerial = "ABCD0123";
+bool matchesSerial(const char* source, const char* serial) {
+  return !strcmp(source, "SHT4x@ch1/0x44") && !strcmp(serial, currentSerial);
+}
 static int replaySensorSkew = -1;
 static float replayTemperature = 24;
 static unsigned historyCaptureCostUs = 0;
@@ -479,6 +492,45 @@ static JsonDocument statusJson() {
   assert(!deserializeJson(j, founderApp::status()));
   return j;
 }
+
+static void checkScheduledClockChange(unsigned index, bool limited, const std::string& change) {
+  const auto before = highWrites[founder::OUTPUTS[1].pin];
+  testEpoch += 15;  // A one-second correction stays in the same UTC minute.
+  const auto stamp = testEpoch;
+  const auto minute = minuteOfDay;
+  bool changed = false;
+  testNvs::afterWrite = [&](const std::string& key) {
+    if (changed || key != (limited ? "founder-devices/pump-budget" : "founder-devices/plan-ledger")) return;
+    changed = true;
+    if (change == "--clock-reverse-free") testEpoch -= 30;
+    else if (change == "--clock-reverse") --testEpoch;
+    else if (change == "--clock-same-minute") ++testEpoch;
+    else if (change == "--clock-window" || change == "--clock-replaced" || change == "--clock-catch-up") {
+      testEpoch += 60;
+      ++minuteOfDay;
+    } else if (limited && index) testEpoch += 86400;
+    else clockReady = false;
+  };
+  founderApp::loop();
+  testNvs::afterWrite = {};
+  clockReady = true;
+  testEpoch = stamp;
+  minuteOfDay = minute;
+  if (change == "--clock-catch-up" || change == "--clock-same-minute") {
+    assert(changed && founderOutputs::remainingMs(1) == 500 && highWrites[founder::OUTPUTS[1].pin] > before);
+    return;
+  }
+  assert(changed && !founderOutputs::applied(1) && highWrites[founder::OUTPUTS[1].pin] == before);
+  const auto status = statusJson();
+  assert(status["equipment"][index]["last_run"]["state"] == "START_FAILED");
+  if (change == "--clock-reverse-free") {
+    assert(status["equipment"][index]["last_run"]["recorded_at_s"] == stamp);
+    assert(!status["equipment"][index]["last_run"]["command_started_at_s"].as<uint32_t>());
+  }
+  if (limited) assert(status["equipment"][index]["runtime_budget_reserved_ms"] == 500);
+  founderApp::loop();
+  assert(!founderOutputs::applied(1) && highWrites[founder::OUTPUTS[1].pin] == before);
+}
 static void checkStatusBufferReservation() {
   const String first = founderApp::status();
   testString::largestReserve = 0;
@@ -535,10 +587,24 @@ static void checkSharedLayoutCapacity() {
   JsonDocument revision;
   revision.set(0);
   auto save = [&] { return founderDashboard::save(storage, true, record["layout"], revision.as<JsonVariantConst>()); };
+  size_t proposedBytes = 0;
+  assert(!founderDashboard::save(storage, true, record["layout"], revision.as<JsonVariantConst>(), true, &proposedBytes));
+  const auto prior = testNvs::data;
+  const auto attempts = testNvs::writeAttempts;
+  testBootStats = {372, 258, 630, 16};
+  const auto* full = save();
+  assert(full && !strcmp(full->code, "RESTORE_SPACE"));
+  testBootStatsError = -1;
+  full = save();
+  assert(full && !strcmp(full->code, "RESTORE_SPACE"));
+  assert(prior == testNvs::data && testNvs::writeAttempts == attempts);
+  testBootStatsError = 0;
+  testBootStats = {371, 259, 630, 16};
   assert(!save());
+  testBootStats = {300, 330, 630, 12};
   const auto persisted = testNvs::data;
   const auto storedBytes = persisted.at("founder-app/dashboard").size();
-  assert(storedBytes == limit + 14);
+  assert(storedBytes == limit + 14 && proposedBytes == storedBytes);
   revision.set(1);
   testString::reserveLimit = storedBytes - 1;
   const auto* failure = save();
@@ -1503,7 +1569,7 @@ static std::vector<std::string> operationalPosts(const WebServer& server) {
   for (const auto& entry : server.routes) {
     if (entry.first.second == HTTP_POST && !setupRoute(entry.first.first)) posts.push_back(entry.first.first);
   }
-  assert(posts.size() >= 8);
+  assert(posts.size() >= 9);
   return posts;
 }
 
@@ -1746,6 +1812,8 @@ static void checkPreviewBodyLimits(WebServer& server) {
     size_t limit;
     const char* error;
   } routes[] = {
+    {"/api/v1/history/pid", "pid", founderHistory::MaxPidRequestBytes,
+     R"({"error":"PID_SIZE"})"},
     {"/api/v1/history/climate-score", "climate_score", founderHistory::MaxClimateScoreRequestBytes,
      R"({"error":"CLIMATE_SCORE_SIZE"})"},
     {"/api/v1/history/recipe", "history_recipe", founderHistory::MaxRecipeRequestBytes,
@@ -1811,7 +1879,7 @@ static void checkSnapshotHttpTiming(WebServer& server) {
     assert(testNvs::writeAttempts == writes && testNvs::data == stored);
     assert(outputDriverWrites == driverWrites && restMode_isEnabled());
   }
-  assert(reads >= 16 && posts >= 8);
+  assert(reads >= 16 && posts >= 9);
   std::cout << "Setup isolation: " << reads << " GET and " << posts << " POST handlers denied before dispatch\n";
   server.requestHeaders.clear();
   server.setRequestBody("");
@@ -2304,6 +2372,11 @@ int main(int argc, char** argv) {
   const bool flippedIntent = !strcmp(mode, "--plan-flipped-intent-load");
   const bool legacyRevision = !strcmp(mode, "--plan-legacy-revision-load");
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
+  if (!strcmp(mode, "--history-retention-load") || !strcmp(mode, "--phase-load") ||
+      !strcmp(mode, "--usage-meter-load") || !strcmp(mode, "--zone-load")) {
+    assert(argc == 3);
+    loadNvs(argv[2]);
+  }
   if (argc > 2 &&
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
@@ -2580,7 +2653,7 @@ int main(int argc, char** argv) {
     testNvs::data["founder-app/targets"].assign(bytes, bytes + sizeof(invalidTargets));
   }
   if (otaBootTest) {
-    assert(argc == 3);
+    assert(argc == 3 || argc == 4);
     loadNvs(argv[2]);  // Existing equipment and a durable release.
     runningPartition = &fakeOta1;
     runningState = ESP_OTA_IMG_PENDING_VERIFY;
@@ -2588,8 +2661,13 @@ int main(int argc, char** argv) {
     clockReady = false;
     if (!strcmp(mode, "--ota-boot-settings")) testNvs::failBegin = "founder-devices";
     if (!strcmp(mode, "--ota-boot-driver")) failOutputInit = true;
+    if (!strcmp(mode, "--ota-boot-image-read")) imageResult = ESP_ERR_NOT_SUPPORTED;
+    if (!strcmp(mode, "--ota-boot-image-empty")) imageByte = 0;
     if (!strcmp(mode, "--ota-boot-rest")) testNvs::failKey = "vgrow-rest/enabled";
     if (!strcmp(mode, "--ota-boot-confirm")) confirmResult = ESP_ERR_NOT_SUPPORTED;
+    if (!strcmp(mode, "--ota-boot-still-pending")) confirmedState = ESP_OTA_IMG_PENDING_VERIFY;
+    if (!strcmp(mode, "--ota-boot-unrecorded")) confirmationReadResult = ESP_ERR_NOT_FOUND;
+    if (!strcmp(mode, "--ota-boot-readback")) confirmationReadResult = ESP_ERR_NOT_SUPPORTED;
     if (!strcmp(mode, "--ota-boot-state")) runningStateResult = ESP_ERR_NOT_SUPPORTED;
     if (!strcmp(mode, "--ota-boot-missing")) runningPartition = nullptr;
     if (!strcmp(mode, "--ota-boot-new")) runningState = ESP_OTA_IMG_NEW;
@@ -3367,6 +3445,164 @@ int main(int argc, char** argv) {
     assert(stored == testNvs::data && writes == outputDriverWrites);
     return 0;
   }
+  if (!strcmp(mode, "--temperature-preview")) {
+    founderHistory::begin();
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const unsigned writes = outputDriverWrites;
+    JsonDocument draft, result;
+    assert(!deserializeJson(draft, R"({"slot":5,"replay_minutes":60,"configuration":{"expected_revision":0,"equipment":[],"fan_ports":[{"enabled":true,"name":"Vent","mode":"automatic","automation":{"fallback_percent":17,"rules":[{"source":"SHT4x@ch0/0x44","signal":"climate.temperature_c","target":22,"direction":"lower","band":5,"delay_s":0,"hysteresis":0}]}},{"enabled":false,"name":"Free"}]}})"));
+    const auto compare = [&](int code = 200) {
+      String body;
+      serializeJson(draft, body);
+      server.setRequestBody(body);
+      server.request("/api/v1/automation/preview", HTTP_POST);
+      assert(server.code == code && server.responseHeaders.at("Cache-Control") == "no-store");
+      assert(!deserializeJson(result, server.body));
+      if (code == 200) assert(result["simulation"] == true && !result["history_replay"].isNull());
+      return result["history_replay"]["temperature_preview"].as<JsonObjectConst>();
+    };
+    const auto capture = [](float value, int skew = 0) {
+      founderDevices::replaySensorSkew = skew;
+      founderDevices::replayTemperature = value;
+      nowMs += 30000;
+      founderHistory::loop();
+    };
+    nowMs = UINT32_MAX - 300000;
+    for (unsigned i = 0; i < 20; ++i) capture(22 + i / 16.f);
+    assert(compare().isNull());
+    const JsonDocument ordinary = result;
+    draft["temperature_preview"] = true;
+    auto proposed = compare();
+    assert(proposed["ahead_s"] == 300 && proposed["rollback_index"].isNull());
+    assert(proposed["percent"].size() == 20 && proposed["percent"][18].isNull());
+    assert(result["history_replay"]["frames"] == ordinary["history_replay"]["frames"]);
+    assert(result["history_replay"]["frames"][19]["demand_percent"] == 24 && proposed["percent"][19] == 29);
+    auto rule = draft["configuration"]["fan_ports"][0]["automation"]["rules"][0].as<JsonObject>();
+    rule["maximum"] = 23.5;
+    rule["above_percent"] = 100;
+    assert(compare()["percent"][19] == 24);  // a projected limit cannot activate the override
+    rule["maximum"] = 23;
+    rule["above_percent"] = 0;
+    assert(compare()["percent"][19] == 0);
+    rule.remove("maximum");
+    rule.remove("above_percent");
+    rule["target"] = 23.5;
+    assert(compare()["percent"][19] == 0);  // no new start
+    rule["target"] = 22;
+    capture(24, -1);
+    for (unsigned i = 0; i < 25; ++i) capture(22 + i / 16.f);
+    proposed = compare();
+    assert(proposed["percent"][19] == 29 && proposed["rollback_index"] == 20);
+    assert(result["history_replay"]["frames"][20]["demand_percent"] == 17);
+    assert(proposed["percent"][20].isNull() && proposed["percent"][45].isNull());
+    draft["replay_minutes"] = 5;
+    proposed = compare();
+    assert(proposed["rollback_index"].isNull() && proposed["percent"][10] == 35);
+    // A change that exceeds the prior estimate's error tolerance rolls back
+    // even when all raw observations remain available.
+    capture(18);
+    proposed = compare();
+    assert(proposed["rollback_index"] == 10 && proposed["percent"][10].isNull());
+    for (unsigned i = 0; i < 22; ++i) capture(19 + i / 2.f);
+    proposed = compare();
+    for (auto value : proposed["percent"].as<JsonArrayConst>()) assert(value.isNull());
+    draft["replay_minutes"] = 60;
+    for (unsigned i = 0; i < 125; ++i) capture(23);
+    proposed = compare();
+    assert(proposed["percent"].size() == 120 && proposed["rollback_index"].isNull());
+    for (unsigned i = 0; i < 120; ++i) {
+      assert(result["history_replay"]["frames"][i]["demand_percent"] == 20);
+      if (i < 19) assert(proposed["percent"][i].isNull());
+      else assert(proposed["percent"][i] == 20);
+    }
+    rule["source"] = "SHT4x@ch1/0x44";
+    capture(23, 10000);
+    proposed = compare();
+    assert(proposed["rollback_index"] == 119 && proposed["percent"][119].isNull());
+    rule["source"] = "SHT4x@ch0/0x44";
+    draft["temperature_preview"] = false;
+    assert(compare().isNull());
+    draft["temperature_preview"] = 1;
+    compare(400);
+    draft["temperature_preview"] = true;
+    rule["signal"] = "climate.humidity_pct";
+    compare(400);
+    rule["signal"] = "climate.temperature_c";
+    draft.remove("replay_minutes");
+    compare(400);
+    assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled());
+    std::cout << "Temperature replay: explicit opt-in, forecast validation, limits and latched rollback passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--pid-preview")) {
+    constexpr char Request[] = R"({"source":"SHT4x@ch0/0x44","signal":"climate.temperature_c","minutes":60,"direction":"raise","target":25,"kp":2,"ki":0.1,"kd":0,"filter_s":10,"initial_percent":30,"min_percent":0,"max_percent":100,"rate_pct_s":1})";
+    founderHistory::begin();
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto stored = testNvs::data;
+    const unsigned writes = outputDriverWrites;
+    checkPreviewBodyLimits(server);
+    server.requestHeaders["Content-Type"] = "application/json";
+    JsonDocument report, request;
+    assert(!deserializeJson(request, Request));
+    const auto preview = [&](int expected = 200) {
+      String body;
+      serializeJson(request, body);
+      server.setRequestBody(body);
+      server.request("/api/v1/history/pid", HTTP_POST);
+      assert(server.code == expected && server.responseHeaders.at("Cache-Control") == "no-store");
+      assert(!deserializeJson(report, server.body));
+    };
+    preview(404);
+    const auto capture = [](float value, int age = 0, uint32_t interval = 30000) {
+      founderDevices::replaySensorSkew = age;
+      founderDevices::replayTemperature = value;
+      nowMs += interval;
+      founderHistory::loop();
+    };
+    nowMs = UINT32_MAX - 45000;
+    capture(25);
+    capture(24, 30000);  // second channel repeats the previous measurement
+    capture(23, -1);
+    capture(22, 30001);
+    capture(21);
+    preview();
+    assert(report["simulation"] == true && report["cube_id"] == founderApp::deviceId() &&
+           report["boot_session_id"] == founderApp::bootSession());
+    assert(report["uptimes_ms"].size() == 5 && report["gaps"] == 1 && report["tracked"] == 2);
+    const auto values = report["percent"].as<JsonArrayConst>();
+    assert(values.size() == 5 && values[0] == 30 && fabs(values[1].as<double>() - 35) < 1e-5 &&
+           values[2].isNull() && values[3] == 30 && fabs(values[4].as<double>() - 44) < 1e-5);
+    request["source"] = "SHT4x@ch1/0x44";
+    preview();
+    assert(report["gaps"] == 3 && report["tracked"] == 2 && report["percent"][4] == 30);
+    capture(20, 0, 45001);
+    capture(20);
+    preview();
+    assert(report["gaps"] == 4 && report["percent"][5].isNull() && report["percent"][6] == 30);
+    request["minutes"] = 1;
+    preview();
+    assert(report["percent"].size() == 2 && report["gaps"] == 0);
+    request["minutes"] = 61;
+    preview(400);
+    request["minutes"] = 1;
+    request["output"] = "FAN1";
+    preview(400);
+    request.remove("output");
+    request["source"] = "FAN1";
+    request["signal"] = "actuation.percent";
+    preview(404);
+    request["kp"] = "2";
+    preview(400);
+    request["kp"] = 2;
+    request["initial_percent"] = 101;
+    preview(400);
+    assert(testNvs::data == stored && outputDriverWrites == writes);
+    return 0;
+  }
   if (!strcmp(mode, "--climate-score")) {
     constexpr char Path[] = "/api/v1/history/climate-score";
     constexpr char Request[] = R"({"window_min":1,"components":[{"source":"climate-probe","signal":"climate.temperature_c","lower":24,"upper":24,"weight":3},{"source":"climate-probe","signal":"climate.humidity_pct","lower":50,"upper":60,"weight":1}]})";
@@ -3840,6 +4076,383 @@ int main(int argc, char** argv) {
     std::cout << "Founder history replay preserves cross-source age skew across uptime wrap\n";
     return 0;
   }
+  if (!strcmp(mode, "--sensor-offsets")) {
+    using namespace founderOffsets;
+    const auto source = "SHT4x@ch1/0x44";
+    const auto serial = founderDevices::currentSerial;
+    const auto key = "founder-app/sensor-offsets";
+    assert(registry().ready && !registry().table.revision && !testNvs::data.count(key));
+    JsonDocument command;
+    command["cmd"] = "set_sensor_offset";
+    command["boot_session_id"] = founderApp::bootSession();
+    command["expected_revision"] = 0;
+    command["confirm"] = true;
+    command["source"] = source;
+    command["serial_hex"] = serial;
+    command["signal"] = "climate.temperature_c";
+    command["offset_milli"] = -1250;
+    const auto submit = [&](bool remote = false) {
+      String body;
+      serializeJson(command, body);
+      return run(body.c_str(), remote);
+    };
+    founderDevices::secondClimateSample = nowMs;
+    assert(founderApp::setRest(false));
+    assert(!submit());
+    assert(founderApp::setRest(true));
+    const auto writes = testNvs::writeAttempts;
+    assert(!submit(true));
+    command["extra"] = 0;
+    assert(!submit());
+    command.remove("extra");
+    command["signal"] = "climate.co2_ppm";
+    assert(!submit());
+    command["signal"] = "climate.temperature_c";
+    command["serial_hex"] = "00000001";
+    assert(!submit());
+    command["serial_hex"] = serial;
+    command["source"] = "mqtt/temperature";
+    assert(!submit());
+    command["source"] = source;
+    command["offset_milli"] = true;
+    assert(!submit());
+    command["offset_milli"] = 55001;
+    assert(!submit());  // observed 30 degrees, corrected value above 85
+    command["offset_milli"] = -1250;
+    nowMs += founderAutomation::InputMaxAgeMs;
+    assert(!submit() && testNvs::writeAttempts == writes);
+    founderDevices::secondClimateSample = nowMs;
+    assert(submit());
+    assert(!submit());  // stale revision
+    command["expected_revision"] = 1;
+    assert(submit() && testNvs::writeAttempts == writes + 1);
+    assert(lookup(source, serial, SIGNAL_CLIMATE_TEMPERATURE_C)->milli == -1250);
+    assert(founderDevices::readInstance({source, SIGNAL_CLIMATE_TEMPERATURE_C}).value == 30);
+    assert(!lookup(source, serial, SIGNAL_CLIMATE_CO2_PPM));
+    command["signal"] = "climate.humidity_pct";
+    command["offset_milli"] = 25001;
+    assert(!submit());
+    command["offset_milli"] = 25000;
+    assert(submit());
+    Preferences storage;
+    assert(storage.begin("founder-app", false));
+    founderOffsets::begin(storage, true);
+    assert(registry().ready && registry().table.revision == 2);
+    assert(statusJson()["local_records"]["sensor_offsets"][0] == 2 &&
+           statusJson()["local_records"]["sensor_offsets"][1] == registry().table.checksum);
+    assert(lookup(source, serial, SIGNAL_CLIMATE_HUMIDITY_PCT)->milli == 25000);
+    assert(lookup(source, serial, SIGNAL_CLIMATE_TEMPERATURE_C)->milli == -1250);
+    assert(!lookup(source, "00000001", SIGNAL_CLIMATE_TEMPERATURE_C));
+    command["expected_revision"] = 2;
+    founderDevices::currentSerial = "00000001";
+    assert(!submit());
+    command["serial_hex"] = founderDevices::currentSerial;
+    assert(!submit());
+    command["serial_hex"] = serial;
+    command["offset_milli"] = 0;
+    assert(submit() && !lookup(source, serial, SIGNAL_CLIMATE_HUMIDITY_PCT));
+    founderDevices::currentSerial = serial;
+    command["expected_revision"] = 3;
+    command["offset_milli"] = 100;
+    testNvs::failKey = key;
+    assert(!submit() && registry().ready && registry().table.revision == 3);
+    testNvs::failKey.clear();
+    testNvs::failCommitKey = key;
+    assert(!submit() && !registry().ready && !lookup(source, serial, SIGNAL_CLIMATE_TEMPERATURE_C));
+    assert(statusJson()["local_records"]["sensor_offsets"].isNull());
+    testNvs::failCommitKey.clear();
+    founderOffsets::begin(storage, true);
+    assert(registry().ready && registry().table.revision == 4);
+    const auto valid = testNvs::data.at(key);
+    Table full{};
+    full.revision = 5;
+    for (unsigned i = 0; i < Capacity; ++i) {
+      auto& entry = full.entries[i];
+      snprintf(entry.source, sizeof(entry.source), "SHT4x@ch%u/0x44", i);
+      strcpy(entry.serial, serial);
+      entry.channel = Channel::Temperature;
+      entry.milli = 2;
+    }
+    const auto loadTable = [&](Table table) {
+      table.checksum = founderStorage::bytesChecksum(&table, offsetof(Table, checksum));
+      assert(storage.putBytes("sensor-offsets", &table, sizeof(table)) == sizeof(table));
+      founderOffsets::begin(storage, true);
+    };
+    loadTable(full);
+    command["expected_revision"] = full.revision;
+    assert(registry().ready && !submit());  // No slot for a ninth offset.
+    auto malformed = full;
+    malformed.version = 2;
+    loadTable(malformed);
+    assert(!registry().ready);
+    malformed = full;
+    malformed.entries[0] = malformed.entries[1];
+    loadTable(malformed);
+    assert(!registry().ready);
+    malformed = full;
+    malformed.entries[0].milli = INT32_MIN;
+    loadTable(malformed);
+    assert(!registry().ready);
+    for (unsigned i = 0; i < valid.size(); ++i) {
+      testNvs::data[key] = valid;
+      testNvs::data[key][i] ^= 1;
+      founderOffsets::begin(storage, true);
+      assert(!registry().ready && !lookup(source, serial, SIGNAL_CLIMATE_TEMPERATURE_C));
+    }
+    testNvs::data[key].pop_back();
+    founderOffsets::begin(storage, true);
+    assert(!registry().ready);
+    command.clear();
+    command["cmd"] = "reset_sensor_offsets";
+    command["boot_session_id"] = founderApp::bootSession();
+    command["expected_revision"] = 0;
+    command["confirm"] = true;
+    assert(submit() && registry().ready && registry().table.revision == 1);
+    command["expected_revision"] = 1;
+    assert(!submit());
+    std::cout << "Display offsets: Pause, serial binding, sample freshness, bounds and storage recovery passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-checkpoint") || !strcmp(mode, "--history-checkpoint-load")) {
+    assert(argc == 3);
+    using founderHistory::checkpoint::hasWriteReserve;
+    using founderHistory::checkpoint::PartitionCheck;
+    PartitionCheck layout;
+    layout.inspect("app1", 0, 0x11, 0x650000, 0x640000, false);
+    layout.inspect("coredump", 1, 3, 0xff0000, 0x10000, false);
+    assert(!layout.ready());
+    layout.inspect("spiffs", 1, 0x82, 0xc90000, 0x360000, false);
+    assert(layout.ready());
+    for (int fault = 0; fault < 5; ++fault) {
+      PartitionCheck invalid;
+      invalid.inspect("spiffs", fault == 0 ? 0 : 1, fault == 1 ? 0x81 : 0x82,
+                      fault == 2 ? 0xca0000 : 0xc90000, fault == 3 ? 0x350000 : 0x360000, fault == 4);
+      assert(!invalid.ready());
+    }
+    auto duplicate = layout;
+    duplicate.inspect("spiffs", 1, 0x82, 0xc90000, 0x360000, false);
+    assert(!duplicate.ready());
+    for (uint32_t start : {0xc8ffffU, 0xc90000U, 0xfeffffU}) {
+      auto overlap = layout;
+      overlap.inspect("other", 1, 0x82, start, UINT32_MAX, false);
+      assert(!overlap.ready());
+    }
+    assert(hasWriteReserve(131072, 65536));
+    assert(!hasWriteReserve(131072, 65537) && !hasWriteReserve(65535, 0) && !hasWriteReserve(1, SIZE_MAX));
+    struct Volume {
+      const char* path;
+      bool mounted = true;
+      unsigned calls = 0;
+      const char* open(char slot, bool) {
+        assert(slot == '1');
+        ++calls;
+        return mounted ? path : nullptr;
+      }
+    } volume{argv[2]};
+    String output;
+    const auto execute = [&](const char* input) {
+      return founderHistory::checkpoint::command(input, output, volume);
+    };
+    const char* save = "save 1 SHT4x@ch1/0x44 climate.temperature_c";
+    assert(founderApp::setRest(false));
+    assert(execute(save) && execute("read 1") && !volume.calls);
+    assert(founderApp::setRest(true));
+    const auto attempts = testNvs::writeAttempts;
+    founderHistory::begin();
+    if (!strcmp(mode, "--history-checkpoint-load")) {
+      assert(!execute("read 1"));
+      JsonDocument doc;
+      assert(!deserializeJson(doc, output));
+      assert(doc["capture"]["cube_id"] == founderApp::deviceId());
+      assert(doc["samples"].size() == 120 && doc["series"].size() == 1);
+      auto row = doc["series"][0];
+      assert(row["source"] == "SHT4x@ch1/0x44" && row["signal"] == "climate.temperature_c");
+      assert(row["values"].size() == 120 && row["values"][119] == 20);
+      assert(row["sample_age_ms"][119] == 1200);
+      assert(row["values"][64].isNull() && row["sample_age_ms"][64].isNull());
+      std::cout << output.c_str() << '\n';
+      assert(founderHistory::sensorSeriesJson("SHT4x@ch1/0x44", "climate.temperature_c", "x", "y", output) == 404);
+      std::ifstream file(argv[2], std::ios::binary);
+      const std::string bytes((std::istreambuf_iterator<char>(file)), {});
+      file.close();
+      assert(bytes.length() > 5000 && bytes.length() <= 12288 + 12);
+      auto reject = [&](const std::string& bad) {
+        const auto path = std::string(argv[2]) + ".broken-" + std::to_string(volume.calls);
+        volume.path = path.c_str();
+        FILE* file = fopen(volume.path, "wbx");
+        assert(file && fwrite(bad.data(), 1, bad.size(), file) == bad.size() && fclose(file) == 0);
+        assert(execute("read 1") && !output.length());
+        volume.path = argv[2];
+      };
+      for (size_t i : {size_t(0), size_t(4), size_t(8), size_t(100), bytes.size() - 1}) {
+        auto corrupt = bytes;
+        corrupt[i] ^= 1;
+        reject(corrupt);
+      }
+      reject(bytes.substr(0, 5));
+      reject(bytes.substr(0, bytes.length() - 1));
+      reject(bytes + "x");
+      auto foreign = bytes;
+      const size_t id = foreign.find(founderApp::deviceId());
+      assert(id != std::string::npos);
+      foreign[id] ^= 1;
+      const uint32_t updated = founderStorage::bytesChecksum(foreign.data() + 12, foreign.size() - 12);
+      memcpy(&foreign[8], &updated, sizeof(updated));
+      reject(foreign);
+      assert(!execute("read 1"));  // The original survives every damaged copy.
+      assert(testNvs::writeAttempts == attempts);
+      std::cerr << "Cold checkpoint read retained 120 captures, ages and gaps in " << bytes.size() << " bytes\n";
+      return 0;
+    }
+    assert(execute(save) && !volume.calls);
+    for (int i = 0; i < 125; ++i) {
+      founderDevices::replaySensorSkew = i == 69 ? -1 : 1200;
+      testEpoch += 30;
+      nowMs += 30000;
+      founderHistory::loop();
+    }
+    for (const char* bad : {"", "save", "save 1", "save 0 x y", "save 9 x y", "read 0", "read 1 more",
+                            "read 10", "save 1 FAN1 actuation.percent", "save 1 x y z", "save 1 x y"}) {
+      assert(execute(bad) && !output.length());
+    }
+    assert(!volume.calls);
+    volume.mounted = false;
+    assert(execute(save) && volume.calls == 1);
+    volume.mounted = true;
+    assert(!strcmp(execute(save), "History saved and verified"));
+    assert(!execute("read 1"));
+    const std::string original = output.c_str();
+    testString::reserveLimit = 64;
+    assert(execute("read 1") && !output.length());
+    assert(execute(save));
+    testString::reserveLimit = testString::NoLimit;
+    nowMs += 30000;
+    founderHistory::loop();
+    assert(!strcmp(execute(save), "History slot occupied or write unverified"));
+    assert(!execute("read 1") && output.c_str() == original);
+    assert(testNvs::writeAttempts == attempts);
+    std::cout << "USB history checkpoint: strict slots, Pause, storage and allocation refusal, no NVS writes\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-retention") || !strcmp(mode, "--history-retention-load")) {
+    const char* key = "founder-app/history-limit";
+    const auto check = [&](const char* limit, unsigned active) {
+      const auto report = statusJson();
+      const auto setting = report["history_retention"];
+      assert(setting["limit"] == limit && setting["settings_ok"] == (strcmp(limit, "unverified") != 0));
+      assert(setting["daily"] == (active >= 1) && setting["weekly"] == (active >= 2) &&
+             setting["monthly"] == (active >= 3));
+      assert(testExternalBlocks == 1 + active);
+      unsigned index = 0;
+      for (auto json : {founderHistory::dailyJson, founderHistory::weeklyJson, founderHistory::monthlyJson}) {
+        String body;
+        JsonDocument catalog;
+        assert(json("", "", body) == 200 && !deserializeJson(catalog, body));
+        assert(catalog["available"] == (++index <= active));
+        if (index > active) assert(json("FAN1", "actuation.percent", body) == 503);
+      }
+    };
+    if (!strcmp(mode, "--history-retention-load")) {
+      check("weekly", 2);
+      assert(testExternalAttempts == 3);
+      const auto writes = testNvs::writeAttempts;
+      for (unsigned i = 0; i < 125; ++i) {
+        nowMs += 30000;
+        founderHistory::loop();
+      }
+      assert(testNvs::writeAttempts == writes);
+      check("weekly", 2);
+      std::cout << "Weekly cap survived cold start. 125 captures made no settings writes\n";
+      return 0;
+    }
+    assert(argc == 3 && !testNvs::data.count(key));
+    check("monthly", 3);
+    JsonDocument command;
+    command["cmd"] = "set_history_retention";
+    command["boot_session_id"] = founderApp::bootSession();
+    command["confirm"] = true;
+    const auto save = [&](const char* expected, const char* limit, bool remote = false) {
+      command["expected_limit"] = expected;
+      command["limit"] = limit;
+      String body;
+      serializeJson(command, body);
+      return run(body.c_str(), remote);
+    };
+    assert(founderApp::setRest(false));
+    assert(!save("monthly", "daily"));
+    assert(founderApp::setRest(true));
+    const auto writes = testNvs::writeAttempts;
+    assert(!save("monthly", "daily", true));
+    assert(!save("weekly", "live"));
+    assert(!save("monthly", "yearly"));
+    command["confirm"] = 1;
+    assert(!save("monthly", "live"));
+    command["confirm"] = true;
+    command["extra"] = true;
+    assert(!save("monthly", "live"));
+    command.remove("extra");
+    command.remove("boot_session_id");
+    assert(!save("monthly", "live"));
+    command["boot_session_id"] = founderApp::bootSession();
+    assert(save("monthly", "monthly") && testNvs::writeAttempts == writes);
+    nowMs += 30000;
+    founderHistory::loop();
+    String live, after, day, retained;
+    assert(founderHistory::liveJson(live) == 200);
+    assert(founderHistory::dailyJson("FAN1", "actuation.percent", day) == 200);
+    assert(save("monthly", "daily"));
+    check("daily", 1);
+    assert(founderHistory::dailyJson("FAN1", "actuation.percent", retained) == 200);
+    assert(!strcmp(retained.c_str(), day.c_str()));
+    assert(save("daily", "live"));
+    check("live", 0);
+    assert(founderHistory::liveJson(after) == 200 && !strcmp(live.c_str(), after.c_str()));
+    testExternalBlockLimit = 2;
+    assert(save("live", "monthly"));
+    check("monthly", 1);
+    testExternalBlockLimit = 4;
+    assert(save("monthly", "weekly"));
+    check("weekly", 2);
+    saveNvs(argv[2]);
+    testNvs::failKey = key;
+    assert(!save("weekly", "live"));
+    check("weekly", 2);
+    testNvs::failKey.clear();
+    testNvs::failCommitKey = key;
+    assert(!save("weekly", "daily"));
+    check("unverified", 0);
+    testNvs::failCommitKey.clear();
+    assert(save("unverified", "weekly"));
+    Preferences store;
+    assert(store.begin("founder-app", false));
+    const auto valid = testNvs::data.at(key);
+    const auto reload = [&] {
+      const auto attempts = testNvs::writeAttempts;
+      founderHistory::loadRetention(store, true);
+      founderHistory::begin();
+      check("unverified", 0);
+      assert(testNvs::writeAttempts == attempts);
+    };
+    for (unsigned i = 0; i < valid.size(); ++i) {
+      testNvs::data[key] = valid;
+      testNvs::data[key][i] ^= 1;
+      reload();
+    }
+    testNvs::data[key] = {1, 0xfe, 4, 0xfb};
+    reload();
+    testNvs::data[key].pop_back();
+    reload();
+    testNvs::data[key] = valid;
+    testNvs::missKeyOnce = key;
+    reload();
+    testNvs::failReadKey = key;
+    reload();
+    testNvs::failReadKey.clear();
+    assert(!save("monthly", "live") && save("unverified", "daily"));
+    check("daily", 1);
+    std::cout << "History caps, live continuity, allocation loss, storage faults and repair passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--history-capture-timing")) {
     founderHistory::begin();
     assert(statusJson()["history_capture_timing"].isUnbound());
@@ -4047,6 +4660,38 @@ int main(int argc, char** argv) {
     std::cout << "Founder command JSON shape and duplicate keys checked before dispatch\n";
     return 0;
   }
+  if (!strcmp(mode, "--boot-nvs")) {
+    assert(testBootStatsCalls == 1);
+    const auto data = testNvs::data;
+    testBootStats = {630, 0, 630, 16};
+    for (unsigned n = 0; n < 5; ++n) {
+      const auto status = statusJson();
+      const auto counters = status["boot_nvs"];
+      assert(counters.size() == 4 && counters["used_entries"] == 300 && counters["total_entries"] == 630 &&
+             counters["free_entries"] == 330 && counters["namespace_count"] == 12);
+    }
+    JsonDocument telemetry;
+    assert(!deserializeJson(telemetry, founderApp::status(founderApp::StatusView::Mqtt)));
+    assert(telemetry["boot_nvs"].isUnbound() && testBootStatsCalls == 1 && data == testNvs::data);
+    founderApp::bootSafetyBegin("POWER_ON");
+    assert(testBootStatsCalls == 2 && statusJson()["boot_nvs"]["free_entries"] == 0);
+    for (auto stats : {nvs_stats_t{}, nvs_stats_t{631, 0, 630, 1}, nvs_stats_t{1, 630, 630, 1},
+                       nvs_stats_t{1, 0, 630, 2}, nvs_stats_t{1, SIZE_MAX, 630, 0}}) {
+      testBootStats = stats;
+      founderApp::bootSafetyBegin("POWER_ON");
+      const auto status = statusJson();
+      assert(!status["boot_nvs"].isUnbound() && status["boot_nvs"].isNull());
+    }
+    testBootStats = {100, 530, 630, 8};
+    testBootStatsError = -1;
+    founderApp::bootSafetyBegin("POWER_ON");
+    assert(statusJson()["boot_nvs"].isNull());
+    testBootStatsError = 0;
+    founderApp::bootSafetyBegin("POWER_ON");
+    assert(statusJson()["boot_nvs"]["free_entries"] == 530 && testBootStatsCalls == 9);
+    std::cout << "Founder NVS: boot-only snapshot, bounds, SDK error and MQTT omission passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--command-boot-session")) {
     const auto localStatus = statusJson();
     const std::string beforeBoot = localStatus["boot_session_id"] | "";
@@ -4125,6 +4770,205 @@ int main(int argc, char** argv) {
     assert(manualFans[0] == 0);
     checkBootRequired(R"({"cmd":"set_rtc_config","cmd_id":"rtc","enabled":true})");
     std::cout << "Founder MQTT boot binding and unbound stop compatibility passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--pulse-write-clock")) {
+    assert(argc == 3);
+    const std::string scenario = argv[2];
+    const bool budget = scenario == "midnight" || scenario == "lost" || scenario == "group" ||
+                        scenario == "budget-backward";
+    const bool group = scenario == "group";
+    const bool remote = scenario == "expired" || scenario == "backward";
+    JsonDocument config;
+    assert(!deserializeJson(config, rebootConfig));
+    if (budget) config["equipment"][0]["max_daily_runtime_ms"] = 1000;
+    String setup;
+    serializeJson(config, setup);
+    assert(run(setup.c_str()) && founderApp::setRest(false));
+    nowMs = 600000;
+    JsonDocument packet;
+    if (group) {
+      assert(!deserializeJson(packet, R"({"cmd":"apply_actions","expected_revision":1,"actions":[
+          {"kind":"level","targets":["FAN1"],"percent":40},
+          {"kind":"pulse","targets":["dev1"],"runtime_ms":500,"event_id":"late"}]})"));
+    } else {
+      assert(!deserializeJson(packet, R"({"cmd":"run_device","id":"dev1","runtime_ms":500,"event_id":"late"})"));
+    }
+    packet["boot_session_id"] = founderApp::bootSession();
+    if (scenario == "midnight") testEpoch = (testEpoch / 86400 + 1) * 86400 - 1;
+    if (remote || group || scenario == "local" || scenario == "within") {
+      packet["cmd_id"] = "deadline";
+      packet["expires_at_s"] = testEpoch + 2;
+    }
+    const auto stamp = testEpoch;
+    bool changed = false;
+    const auto before = highWrites[founder::OUTPUTS[1].pin];
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key != (budget ? "founder-devices/pump-budget" : "founder-devices/events")) return;
+      changed = true;
+      if (scenario == "lost") clockReady = false;
+      else if (scenario == "backward" || scenario == "budget-backward") --testEpoch;
+      else testEpoch += scenario == "midnight" || scenario == "within" ? 1 : 2;
+    };
+    String body;
+    serializeJson(packet, body);
+    const bool accepted = run(body.c_str(), remote);
+    testNvs::afterWrite = {};
+    assert(changed);
+    if (scenario == "within") {
+      assert(accepted && founderOutputs::applied(1) == 100);
+      return 0;
+    }
+    assert(!accepted && !founderOutputs::applied(1) && highWrites[founder::OUTPUTS[1].pin] == before);
+    if (group) assert(restMode_isEnabled() && !manualFans[0]);
+    testEpoch = stamp;
+    clockReady = true;
+    if (budget) assert(statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == 500);
+    founderEquipment::begin();
+    if (group) assert(founderApp::setRest(false));
+    assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":500,"event_id":"late"})"));
+    assert(highWrites[founder::OUTPUTS[1].pin] == before);
+    return 0;
+  }
+  if (!strcmp(mode, "--manual-actions")) {
+    JsonDocument config;
+    assert(!deserializeJson(config, rebootConfig));
+    config["equipment"][0]["max_daily_runtime_ms"] = 1000;
+    auto outlet = config["equipment"].add<JsonObject>();
+    outlet["id"] = "dev3";
+    outlet["profile"] = "switch";
+    outlet["name"] = "Outlet";
+    outlet["output"] = "OUT12_2";
+    outlet["voltage"] = 12;
+    String configBody;
+    serializeJson(config, configBody);
+    assert(run(configBody.c_str()));
+    assert(founderApp::setRest(false));
+    JsonDocument packet;
+    packet["cmd"] = "apply_actions";
+    packet["boot_session_id"] = founderApp::bootSession();
+    packet["expected_revision"] = 1;
+    packet["expires_at_s"] = testEpoch + 60;
+    unsigned serial = 0;
+    const auto body = [&](const char* actions) {
+      JsonDocument input;
+      assert(!deserializeJson(input, actions));
+      packet["actions"].set(input.as<JsonArrayConst>());
+      packet["cmd_id"] = std::string("group-") + std::to_string(++serial);
+      String value;
+      serializeJson(packet, value);
+      return value;
+    };
+    const auto reject = [&](const char* actions, bool remote = false) {
+      const auto writes = outputDriverWrites;
+      const auto attempts = testNvs::writeAttempts;
+      const auto paused = restMode_isEnabled();
+      assert(!run(body(actions).c_str(), remote));
+      assert(outputDriverWrites == writes && testNvs::writeAttempts == attempts && restMode_isEnabled() == paused);
+    };
+    const auto mixed = R"([{"kind":"pulse","targets":["dev1"],"runtime_ms":600,"event_id":"water"},
+                         {"kind":"level","targets":["FAN1","dev2"],"percent":40},
+                         {"kind":"switch","targets":["dev3"],"state":true}])";
+    const auto stop = R"([{"kind":"stop","targets":["dev2","dev1","FAN1","dev3"]}])";
+    reject(mixed);  // pump startup lock rejects even the other members
+    nowMs = 600000;
+    reject(mixed, true);
+    clockReady = false;
+    reject(mixed);
+    clockReady = true;
+    packet["boot_session_id"] = "0000000000000000";
+    reject(mixed);
+    packet["boot_session_id"] = founderApp::bootSession();
+    packet["expected_revision"] = 0;
+    reject(mixed);
+    packet["expected_revision"] = 1;
+    packet["expires_at_s"] = testEpoch;
+    reject(mixed);
+    packet["expires_at_s"] = testEpoch + 61;
+    reject(mixed);
+    packet["expires_at_s"] = testEpoch + 60;
+    packet["start_plans"] = true;
+    reject(mixed);
+    packet.remove("start_plans");
+    const auto inFlight = founderApp::operationGeneration();
+    assert(founderApp::setRest(true));
+    reject(mixed);
+    assert(founderApp::setRest(false));
+    String reply;
+    assert(!founderApp::httpCommand(body(mixed), reply, inFlight));
+    assert(strstr(reply.c_str(), "CONTROL_CHANGED"));
+    reject("[]");
+    reject(R"([{"kind":"level","targets":["FAN1","FAN1"],"percent":25}])");
+    reject(R"([{"kind":"level","targets":["dev2"],"percent":30},{"kind":"stop","targets":["dev2"]}])");
+    reject(R"([{"kind":"level","targets":["dev2","FAN2"],"percent":45}])");
+    reject(R"([{"kind":"level","targets":["dev2","dev3"],"percent":80}])");
+    reject(R"([{"kind":"level","targets":["dev1"],"percent":10}])");
+    reject(R"([{"kind":"level","targets":["FAN1"],"percent":101}])");
+    reject(R"([{"kind":"switch","targets":["dev3"],"state":1}])");
+    reject(R"([{"kind":"stop","targets":["OUT12_2"]}])");
+    reject(R"([{"kind":"stop","targets":["dev3\u0000x"]}])");
+    reject(R"([{"kind":"pulse","targets":["dev1"],"runtime_ms":1001,"event_id":"water"}])");
+    simulatedFanFault = true;
+    reject(mixed);
+    simulatedFanFault = false;
+    testEpoch += 61;
+    packet["expires_at_s"] = testEpoch + 60;
+    reject(R"([{"kind":"level","targets":["FAN1"],"percent":10,"extra":0}])");
+    reject(R"([{"kind":"stop","targets":[]}])");
+    reject(R"([{"kind":"pulse","targets":["dev1","dev3"],"runtime_ms":1,"event_id":"water"}])");
+    reject(R"([{"kind":"stop","targets":["dev1","dev2","dev3","dev4","dev5","FAN1","FAN2","extra"]}])");
+    reject(R"([{"kind":"stop","targets":["FAN1"]},1,2,3,4,5,6,7])");
+    reject(R"([{"kind":"run_device","targets":["dev1"],"runtime_ms":100,"event_id":"water"}])");
+    reject(R"([{"kind":"pulse","targets":["dev1"],"runtime_ms":100,"event_id":""}])");
+    const auto original = body(mixed);
+    assert(run(original.c_str()));
+    assert(founderOutputs::applied(2) == 100 && founderOutputs::applied(3) == 40 &&
+           founderOutputs::applied(1) == 100 && manualFans[0] == 40);
+    reject(R"([{"kind":"pulse","targets":["dev1"],"runtime_ms":50,"event_id":"busy"}])");
+    assert(run(body(stop).c_str()));
+    for (unsigned i = 0; i < 5; ++i) assert(!founderOutputs::applied(i));
+    assert(!manualFans[0]);
+    for (unsigned i = 0; i < 17; ++i) {
+      const std::string other = R"({"cmd":"stop_device","id":"dev3","cmd_id":"other-)" + std::to_string(i) + R"("})";
+      assert(run(other.c_str()));
+    }
+    const auto writes = outputDriverWrites;
+    assert(!run(original.c_str()) && writes == outputDriverWrites);
+    reject(R"([{"kind":"level","targets":["FAN1"],"percent":50},
+              {"kind":"pulse","targets":["dev1"],"runtime_ms":50,"event_id":"water"}])");
+    reject(R"([{"kind":"pulse","targets":["dev1"],"runtime_ms":401,"event_id":"budget"}])");
+    // A journal error after continuous demands must park every member.
+    testNvs::failKey = "founder-devices/events";
+    const auto failure = body(R"([{"kind":"pulse","targets":["dev1"],"runtime_ms":100,"event_id":"failure"},
+                                {"kind":"level","targets":["FAN1","dev2"],"percent":35}])");
+    const auto positives = positiveFanWrites;
+    assert(!founderApp::command(failure, reply));
+    assert(strstr(reply.c_str(), "ACTION_FAILED") && positiveFanWrites == positives + 1);
+    assert(restMode_isEnabled() && !manualFans[0]);
+    for (unsigned i = 0; i < 5; ++i) assert(!founderOutputs::applied(i));
+    testNvs::failKey.clear();
+    assert(founderApp::setRest(false));
+    assert(!run(failure.c_str()));
+    assert(founderApp::setRest(true));
+    const std::string clear = R"({"cmd":"reset_equipment","confirm":true,"expected_revision":1,"boot_session_id":")"
+                              + std::string(founderApp::bootSession()) + R"("})";
+    assert(run(clear.c_str()));
+    assert(founderApp::setRest(false));
+    reject(mixed);  // old membership
+    packet["expected_revision"] = 2;
+    reject(stop);   // missing targets at the new revision
+    assert(founderApp::setRest(true));
+    assert(run(R"({"cmd":"configure_equipment","expected_revision":2,"equipment":[{"id":"dev1",
+                   "profile":"light_switch","name":"Scheduled","output":"OUT12_1","voltage":12,
+                   "plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}],
+                   "fan_ports":[{"enabled":true,"name":"Manual"},{"enabled":false,"name":"Unused"}]})"));
+    assert(founderApp::setRest(false));
+    packet["expected_revision"] = 3;
+    testEpoch += 61;
+    packet["expires_at_s"] = testEpoch + 60;
+    reject(R"([{"kind":"level","targets":["FAN1"],"percent":40},{"kind":"stop","targets":["dev1"]}])");
+    assert(!manualFans[0]);
+    std::cout << "Local action groups: scope, typed members, overlap, replay, budget and partial failure passed\n";
     return 0;
   }
   if (!strcmp(mode, "--mqtt-output-replay")) {
@@ -5373,6 +6217,7 @@ int main(int argc, char** argv) {
           for (auto change : response["changes"].as<JsonArrayConst>()) {
             const bool north = change["role"] == "exhaust_fan";
             assert(change["zone"] == (north ? "north" : "south") && change["slot"] == (north ? 5 : 6));
+            assert(response["configuration"]["schema"] == 9 && fans[north ? 0 : 1]["zone"] == change["zone"]);
             const auto rule = fans[north ? 0 : 1]["automation"]["rules"][0];
             assert(rule["target"] == (north ? 25 : 19));
             assert(rule["source"] == (north ? "SHT4x@ch0/0x44" : "SHT4x@ch1/0x44"));
@@ -5396,7 +6241,8 @@ int main(int argc, char** argv) {
   }
   if (otaBootTest) {
     const bool accepted = !strcmp(mode, "--ota-boot-accept");
-    const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm");
+    const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm") || confirmedState != ESP_OTA_IMG_VALID ||
+                               confirmationReadResult != ESP_OK;
     const bool stateFailed = !runningPartition || runningStateResult != ESP_OK ||
                              runningState != ESP_OTA_IMG_PENDING_VERIFY;
     assert(!confirmCalls && restMode_isEnabled());
@@ -5404,7 +6250,17 @@ int main(int argc, char** argv) {
     founderApp::finishBootAcceptance();
     founderApp::finishBootAcceptance();
     assert(confirmCalls == unsigned(accepted || confirmFailed));
+    const bool verified = runningPartition && imageResult == ESP_OK && imageByte;
+    imageResult = ESP_OK;
+    imageByte = 0xcc;
     const auto boot = statusJson();
+    assert(imageChecks == unsigned(runningPartition != nullptr));
+    if (verified) {
+      assert(boot["firmware_image_sha256"] ==
+             "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a");
+    } else {
+      assert(!boot["firmware_image_sha256"].isUnbound() && boot["firmware_image_sha256"].isNull());
+    }
     assert(boot["firmware_ota"]["acceptance"] ==
            (accepted ? "accepted" : confirmFailed ? "confirmation_failed" :
             stateFailed ? "state_unavailable" : "safety_failed"));
@@ -5415,6 +6271,8 @@ int main(int argc, char** argv) {
       const char* expectedState = !strcmp(mode, "--ota-boot-new") ? "new" :
                                   !strcmp(mode, "--ota-boot-invalid") ? "invalid" :
                                   !strcmp(mode, "--ota-boot-aborted") ? "aborted" :
+                                  confirmationReadResult == ESP_ERR_NOT_FOUND ? "not_recorded" :
+                                  confirmationReadResult != ESP_OK ? "unavailable" :
                                   accepted ? "valid" : stateFailed ? "unavailable" : "pending_verify";
       assert(boot["firmware_ota"]["state"] == expectedState);
       assert(boot["firmware_ota"]["running_slot"] == "ota_1");
@@ -5431,7 +6289,19 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(restMode_isEnabled());
     for (unsigned i = 0; i < 5; ++i) assert(founderOutputs::applied(i) == 0);
+    // Save the boot decision before the explicit release attempt below.
+    // A new process must not resume the plan, even if the Rest write failed.
+    if (argc == 4) saveNvs(argv[3]);
     assert(founderApp::setRest(false) == accepted);
+    if (confirmationReadResult != ESP_OK) {
+      // A later status read succeeding must not retroactively release the boot latch.
+      runningStateResult = ESP_OK;
+      founderApp::finishBootAcceptance();
+      const auto recovered = statusJson();
+      assert(confirmCalls == 1 && recovered["firmware_ota"]["state"] == "valid");
+      assert(recovered["firmware_ota"]["acceptance"] == "confirmation_failed");
+      assert(restMode_isEnabled() && founderOutputs::inhibited() && !founderApp::setRest(false));
+    }
     return 0;
   }
   if (repairWriteFault || rtcRepairFault) testNvs::failWrites = true;
@@ -6159,6 +7029,593 @@ int main(int argc, char** argv) {
     std::cout << "Redundancy preview: quorum, exact fallback, disagreement, skew and recovery passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--usage-meter") || !strcmp(mode, "--usage-meter-load")) {
+    assert(argc == 3);
+    const char* key = "founder-app/usage-meters";
+    auto meters = [] {
+      JsonDocument doc;
+      founderUsage::append(doc.to<JsonObject>());
+      return doc;
+    };
+    auto request = [&](const char* action, const char* output = "OUT5_1") {
+      JsonDocument body;
+      body["cmd"] = "usage_meter";
+      body["boot_session_id"] = founderApp::bootSession();
+      body["action"] = action;
+      body["confirm"] = true;
+      body["output"] = output;
+      body["expected_revision"] = meters()["revision"].as<uint32_t>();
+      body["expected_equipment_revision"] = founderEquipment::localRevision();
+      if (!strcmp(action, "start")) {
+        body["unit"] = "mL";
+        body["rate_milli"] = 2500;
+        body["threshold_milli"] = 250;
+      }
+      return body;
+    };
+    const auto sendMeter = [&](const JsonDocument& req, bool remote = false) {
+      const auto writes = outputDriverWrites;
+      String body;
+      serializeJson(req, body);
+      const bool ok = run(body.c_str(), remote);
+      assert(writes == outputDriverWrites);
+      return ok;
+    };
+    const auto pulse = [&](unsigned ms) {
+      assert(founderApp::setRest(false) && founderDigital::pulse(1, ms));
+      nowMs += ms;
+      testTimer::fire();
+      assert(!founderDigital::on(1) && founderApp::setRest(true));
+    };
+    if (!strcmp(mode, "--usage-meter-load")) {
+      assert(meters()["items"][0]["state"] == "saved");
+      pulse(80);  // Before resume. Exclude from this and all future windows.
+      assert(meters()["items"][0]["on_ms"] == 100);
+      assert(!sendMeter(request("save")));
+      const auto resume = request("resume");
+      const auto attempts = testNvs::writeAttempts;
+      assert(sendMeter(resume) && !sendMeter(resume) && testNvs::writeAttempts == attempts);
+      pulse(120);
+      const auto totals = meters();
+      assert(totals["items"][0]["on_ms"] == 220 && totals["items"][0]["starts"] == 2);
+      assert(fabs(totals["items"][0]["estimated"].as<double>() - 0.55) < 1e-6);
+      testNvs::failKey = key;
+      assert(!sendMeter(request("save")) && meters()["items"][0]["saved_on_ms"] == 100);
+      testNvs::failKey.clear();
+      assert(sendMeter(request("save")) && meters()["items"][0]["saved_on_ms"] == 220);
+      assert(!sendMeter(request("save")) && meters()["items"][0]["on_ms"] == 220);
+      String message;
+      assert(founderEquipment::resetAssignments(1, message));
+      assert(meters()["items"][0]["state"] == "assignment_changed");
+      assert(meters()["items"][0]["estimated"].isUnbound() && !sendMeter(request("save")));
+      assert(sendMeter(request("clear")));
+      testNvs::failCommitKey = key;
+      assert(!sendMeter(request("clear", "OUT12_2")) && meters()["settings_ok"] == false);
+      testNvs::failCommitKey.clear();
+      Preferences store;
+      assert(store.begin("founder-app", false));
+      const auto bytes = testNvs::data.at(key);
+      assert(bytes.size() == 112);
+      for (size_t i = 0; i < bytes.size(); ++i) {
+        testNvs::data[key][i] ^= 1;
+        founderUsage::begin(store, true);
+        assert(meters()["settings_ok"] == false);
+        testNvs::data[key][i] ^= 1;
+      }
+      founderUsage::begin(store, true);
+      assert(meters()["settings_ok"] == true && meters()["items"].size() == 0);
+      std::cout << "Meter restart: gap exclusion, exact deltas, assignment invalidation and storage faults passed\n";
+      return 0;
+    }
+    CommandUsage total{};
+    using founderUsage::addWindow;
+    using founderUsage::reached;
+    assert(!addWindow({}, {2,1}, {1,1}, total) && !addWindow({}, {1,2}, {2,1}, total));
+    assert(!addWindow({}, {}, {10,UINT32_MAX}, total));
+    assert(!addWindow({0,UINT32_MAX-1}, {}, {1,1}, total));
+    assert(!addWindow({(uint64_t(1)<<53)-1,0}, {}, {1,0}, total));
+    assert(!reached(333, 3, 1, true) && reached(334, 3, 1, true));
+    assert(!reached(3599999, UINT32_MAX, UINT32_MAX, false) && reached(3600000, UINT32_MAX, UINT32_MAX, false));
+    JsonDocument config;
+    assert(!deserializeJson(config, rebootConfig));
+    auto outlet = config["equipment"].add<JsonObject>();
+    outlet["id"] = "dev3";
+    outlet["profile"] = "switch";
+    outlet["name"] = "Outlet";
+    outlet["output"] = "OUT12_2";
+    outlet["voltage"] = 12;
+    String equipment;
+    serializeJson(config, equipment);
+    assert(run(equipment.c_str()));
+    pulse(50);
+    const auto before = testNvs::writeAttempts;
+    auto start = request("start");
+    for (auto field : {"boot_session_id","confirm","expected_revision","expected_equipment_revision","threshold_milli"}) {
+      auto bad = start;
+      bad.remove(field);
+      assert(!sendMeter(bad));
+    }
+    auto bad = start;
+    bad["rate_milli"] = 0;
+    assert(!sendMeter(bad));
+    bad["rate_milli"] = 1.5;
+    assert(!sendMeter(bad));
+    bad = start;
+    bad["expected_equipment_revision"] = 0;
+    assert(!sendMeter(bad));
+    assert(!sendMeter(start, true) && !sendMeter(request("start", "OUT12_1")));
+    assert(!sendMeter(request("start", "0_10V_OUT_1")) && !sendMeter(request("start", "OUT12_2")));
+    assert(testNvs::writeAttempts == before && sendMeter(start) && !sendMeter(start));
+    auto power = request("start", "OUT12_2");
+    power["unit"] = "Wh";
+    power["rate_milli"] = 36000;
+    power["threshold_milli"] = 10;
+    assert(sendMeter(power));
+    const auto savedMeters = statusJson()["local_records"]["usage_meters"][1].as<uint32_t>();
+    assert(savedMeters && statusJson()["local_records"]["usage_meters"][0] == 2);
+    assert(founderApp::setRest(false));
+    const auto writes = testNvs::writeAttempts;
+    founderDigital::set(2, true);
+    assert(founderDigital::pulse(1, 100));
+    nowMs += 99;
+    assert(meters()["items"][0]["threshold_reached"] == false);
+    nowMs++;
+    testTimer::fire();
+    nowMs += 900;
+    auto report = statusJson();
+    const auto rows = report["usage_meters"]["items"];
+    assert(report["local_records"]["usage_meters"][1] == savedMeters);
+    assert(rows.size() == 2 && rows[0]["threshold_reached"] == true && rows[1]["threshold_reached"] == true);
+    assert(rows[0]["on_ms"] == 100 && rows[0]["starts"] == 1 && rows[0]["estimated"] == 0.25);
+    assert(rows[1]["on_ms"] == 1000 && fabs(rows[1]["estimated"].as<double>() - 0.01) < 1e-7);
+    assert(!sendMeter(request("save")) && testNvs::writeAttempts == writes);
+    assert(founderApp::setRest(true));
+    auto save = request("save");
+    assert(sendMeter(save) && !sendMeter(save) && sendMeter(request("save", "OUT12_2")));
+    assert(statusJson()["local_records"]["usage_meters"][1] != savedMeters);
+    saveNvs(argv[2]);
+    std::cout << "Commanded usage windows: timed and switched loads, flow, energy, thresholds and overflow passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--zone-config") || !strcmp(mode, "--zone-load")) {
+    assert(argc == 3 && restMode_isEnabled());
+    const bool reload = !strcmp(mode, "--zone-load");
+    JsonDocument config;
+    assert(!deserializeJson(config, R"({"cmd":"configure_equipment","expected_revision":0,"start_plans":false,"equipment":[],"fan_ports":[]})"));
+    for (unsigned i = 0; i < 2; ++i) {
+      auto fan = config["fan_ports"].add<JsonObject>();
+      fan["enabled"] = true;
+      fan["name"] = i ? "South" : "North";
+      fan["zone"] = i ? "south" : "north";
+      fan["mode"] = "automatic";
+      auto control = fan["automation"].to<JsonObject>();
+      control["fallback_percent"] = 0;
+      auto rule = control["rules"].to<JsonArray>().add<JsonObject>();
+      rule["signal"] = "climate.temperature_c";
+      rule["source"] = i ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44";
+      rule["target"] = 25;
+      rule["band"] = 5;
+      rule["delay_s"] = 0;
+      rule["direction"] = "lower";
+    }
+    auto analog = config["equipment"].add<JsonObject>();
+    analog["id"] = "dev1";
+    analog["name"] = "North secondary";
+    analog["profile"] = "fan_0_10v";
+    analog["output"] = "0_10V_OUT_1";
+    analog["mode"] = "automatic";
+    analog["zone"] = "north";
+    analog["automation"].set(config["fan_ports"][0]["automation"]);
+    const auto submit = [](const JsonDocument& doc) {
+      String message;
+      serializeJson(doc, message);
+      return run(message.c_str());
+    };
+    founderDevices::secondClimateSample = nowMs;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 24, "SHT4x@ch0/0x44");
+    if (!reload) {
+      const auto before = testNvs::data;
+      for (auto name : {"North", "bad/value", "", "white space", "012", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}) {
+        auto bad = config;
+        bad["fan_ports"][0]["zone"] = name;
+        assert(!submit(bad));
+      }
+      auto bad = config;
+      bad["fan_ports"][0]["zone"] = nullptr;
+      assert(!submit(bad));
+      bad = config;
+      bad["fan_ports"][0]["enabled"] = false;
+      assert(!submit(bad));
+      bad = config;
+      bad["schema"] = 8;
+      assert(!submit(bad));
+      bad = config;
+      auto other = bad["equipment"].add<JsonObject>();
+      other.set(config["equipment"][0]);
+      other["id"] = "dev2";
+      other["zone"] = "south";
+      assert(!submit(bad));  // two owners, one primary
+      other["output"] = "0_10V_OUT_2";
+      bad["equipment"][0]["profile"] = "light_0_10v";
+      other["profile"] = "light_0_10v";
+      for (auto row : bad["equipment"].as<JsonArray>()) {
+        row["power_output"] = "OUT5_1";
+        row["power_voltage"] = 5;
+      }
+      assert(!submit(bad));  // two primaries, one companion
+      other["power_output"] = "OUT12_1";
+      other["power_voltage"] = 12;
+      String validation;
+      assert(founderEquipment::configure(bad.as<JsonObjectConst>(), validation, true));
+      assert(testNvs::data == before && submit(config) && !submit(config));
+    }
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == 1);
+    const auto report = statusJson();
+    assert(report["fan_ports"][0]["zone"] == "north" && report["fan_ports"][1]["zone"] == "south");
+    assert(report["equipment"][0]["zone"] == "north");
+    String exported, error;
+    JsonDocument restore;
+    assert(founderEquipment::backup(exported));
+    JsonDocument backup;
+    assert(!deserializeJson(backup, exported) && backup["configuration"]["schema"] == 9);
+    assert(backup["configuration"]["fan_ports"][0]["zone"] == "north");
+    assert(backup["configuration"]["equipment"][0]["zone"] == "north");
+    restore["backup"] = backup;
+    restore["expected_revision"] = 1;
+    assert(founderEquipment::restoreBackup(restore.as<JsonObjectConst>(), error, true));
+    restore["backup"]["configuration"]["schema"] = 8;
+    assert(!founderEquipment::restoreBackup(restore.as<JsonObjectConst>(), error, true));
+    if (!reload) {
+      saveNvs(argv[2]);
+      return 0;
+    }
+    assert(founderApp::setRest(false));
+    founderApp::loop();
+    assert(!manualFans[0] && manualFans[1] == 100);
+    nowMs += 1000;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 30, "SHT4x@ch0/0x44");
+    founderApp::loop();
+    assert(manualFans[0] == 100 && manualFans[1] == 100);
+    founderDevices::secondClimateSample = UINT32_MAX;
+    nowMs += 1000;
+    founderApp::loop();
+    assert(manualFans[0] == 100 && !manualFans[1]);
+    assert(founderApp::setRest(true) && !manualFans[0] && !manualFans[1]);
+    std::cout << "Zone ownership, paused reload, separate and simultaneous demands and source loss passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--phase-clock") || !strcmp(mode, "--phase-load")) {
+    assert(argc == 3);
+    const char* key = "founder-app/phase-cursor";
+    auto phase = [] {
+      JsonDocument report;
+      founderPhases::append(report.to<JsonObject>());
+      return report;
+    };
+    auto request = [&](const char* action) {
+      JsonDocument req;
+      req["cmd"] = "profile_phase";
+      req["action"] = action;
+      req["boot_session_id"] = founderApp::bootSession();
+      req["confirm"] = true;
+      const auto p = phase();
+      req["expected_revision"] = p["revision"];
+      req["expected_generation"] = p["generation"];
+      return req;
+    };
+    auto submit = [&](const JsonDocument& req, bool remote = false) {
+      String body;
+      serializeJson(req, body);
+      const auto writes = outputDriverWrites;
+      const bool ok = run(body.c_str(), remote);
+      assert(outputDriverWrites == writes);
+      return ok;
+    };
+    assert(restMode_isEnabled());
+    if (!strcmp(mode, "--phase-load")) {
+      assert(phase()["position"] == 1 && phase()["id"] == "review" && phase()["active_s"] == 2);
+      assert(phase()["armed"] == false && phase()["counting"] == false);
+      assert(founderApp::setRest(false));
+      nowMs += 80000;
+      assert(founderApp::setRest(true) && phase()["active_s"] == 2);
+      assert(!submit(request("next")));
+      auto arm = request("arm");
+      const auto attempts = testNvs::writeAttempts;
+      assert(submit(arm) && !submit(arm) && testNvs::writeAttempts == attempts);
+      assert(founderApp::setRest(false));
+      nowMs += 750;
+      assert(founderApp::setRest(true) && phase()["active_s"] == 3);
+      auto advance = request("next");
+      testNvs::failKey = key;
+      assert(!submit(advance) && phase()["position"] == 1 && phase()["settings_ok"] == true);
+      testNvs::failKey.clear();
+      testNvs::failCommitKey = key;
+      assert(!submit(advance) && phase()["settings_ok"] == false && !submit(advance));
+      testNvs::failCommitKey.clear();
+      Preferences store;
+      assert(store.begin("founder-app", false));
+      founderPhases::begin(store, true);
+      assert(phase()["position"] == 2 && phase()["armed"] == false && phase()["active_s"] == 0);
+      assert(phase()["revision"] == 4);  // The unacknowledged transition was committed.
+      assert(!submit(advance) && submit(request("arm")) && !submit(request("next")));
+      const auto bytes = testNvs::data.at(key);
+      assert(bytes.size() == 280);
+      for (size_t i = 0; i < bytes.size(); ++i) {
+        testNvs::data[key][i] ^= 1;
+        founderPhases::begin(store, true);
+        assert(phase()["settings_ok"] == false);
+        testNvs::data[key][i] ^= 1;
+      }
+      testNvs::data[key].pop_back();
+      founderPhases::begin(store, true);
+      assert(phase()["settings_ok"] == false);
+      testNvs::data[key] = bytes;
+      founderPhases::begin(store, true);
+      assert(submit(request("clear")) && phase()["count"] == 0);
+      founderPhases::begin(store, true);
+      assert(phase()["count"] == 0 && phase()["revision"] == 5);
+      assert(testNvs::data.at(key).size() == 12);
+      auto full = request("install");
+      full["profile_id"] = "maximum";
+      full["profile_version"] = "1.0.0-test";
+      for (unsigned i = 0; i < 17; ++i) {
+        auto item = full["phases"].add<JsonObject>();
+        char text[49];
+        snprintf(text, sizeof(text), "p%047u", i);
+        item["id"] = text;
+        item["minimum_active_s"] = 31622400;
+      }
+      assert(!submit(full));
+      full["phases"].remove(16);
+      assert(submit(full) && testNvs::data.at(key).size() == 1008);
+      founderPhases::begin(store, true);
+      assert(phase()["count"] == 16 && phase()["minimum_active_s"] == 31622400);
+      std::cout << "Phase cursor: cold start, explicit arm, partial seconds, write faults, 280 corruptions and 16 phases passed\n";
+      return 0;
+    }
+    auto install = request("install");
+    install["profile_id"] = "trial";
+    install["profile_version"] = "1.0.0";
+    auto add = [&](const char* id, double seconds) {
+      auto entry = install["phases"].add<JsonObject>();
+      entry["id"] = id;
+      entry["minimum_active_s"] = seconds;
+    };
+    add("observe", 60);
+    add("review", 3);
+    add("finish", 0);
+    const auto attempts = testNvs::writeAttempts;
+    assert(!submit(install, true));
+    for (auto field : {"boot_session_id", "confirm", "action", "expected_revision", "expected_generation",
+                       "profile_id", "profile_version", "phases"}) {
+      JsonDocument bad = install;
+      bad.remove(field);
+      assert(!submit(bad));
+    }
+    JsonDocument bad = install;
+    bad["phases"][1]["id"] = "observe";
+    assert(!submit(bad));
+    bad = install;
+    bad["phases"][1]["minimum_active_s"] = 1.5;
+    assert(!submit(bad));
+    bad = install;
+    bad["phases"][0]["cmd"] = "stop_all";
+    assert(!submit(bad) && testNvs::writeAttempts == attempts);
+    assert(submit(install) && !submit(install));
+    assert(statusJson()["profile_phase"]["id"] == "observe" && phase()["armed"] == true);
+    const auto savedPhase = statusJson()["local_records"]["profile_phase"][1].as<uint32_t>();
+    assert(savedPhase && statusJson()["local_records"]["profile_phase"][0] == 1);
+    assert(phase()["revision"] == 1 && !submit(request("next")));
+    auto stale = request("save");
+    assert(founderApp::setRest(false));
+    const auto runningWrites = testNvs::writeAttempts;
+    nowMs += 59800;
+    testEpoch += 500000;
+    assert(phase()["active_s"] == 59 && phase()["counting"] == true);
+    assert(!submit(request("save")) && testNvs::writeAttempts == runningWrites);
+    assert(founderApp::setRest(true));
+    nowMs += 900000;
+    testEpoch -= 750000;
+    assert(phase()["active_s"] == 59 && !submit(stale) && !submit(request("next")));
+    assert(statusJson()["local_records"]["profile_phase"][1] == savedPhase);
+    assert(founderApp::setRest(false));
+    nowMs += 200;
+    assert(founderApp::setRest(true));
+    auto advance = request("next");
+    assert(submit(advance) && !submit(advance) && phase()["position"] == 1);
+    assert(phase()["active_s"] == 0 && phase()["saved_active_s"] == 0);
+    assert(founderApp::setRest(false));
+    nowMs += 2250;
+    assert(founderApp::setRest(true));
+    assert(submit(request("save")) && !submit(request("save")));
+    assert(phase()["active_s"] == 2 && phase()["revision"] == 3 && phase()["unsaved"] == false);
+    assert(statusJson()["local_records"]["profile_phase"][1] != savedPhase);
+    saveNvs(argv[2]);
+    std::cout << "Phase cursor: local metadata, manual transition, monotonic operating time and stale requests passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--restore-setting")) {
+    JsonDocument step;
+    const auto prepare = [&](const char* json) {
+      assert(!deserializeJson(step, json));
+      step["cmd"] = "restore_setting";
+      step["boot_session_id"] = founderApp::bootSession();
+      step["expected_revision"] = founderEquipment::localRevision();
+      step["expected_dependency_revision"] = founderVirtualSensors::localRevision();
+      step["confirm"] = true;
+    };
+    const auto submit = [&](bool ok, bool remote = false) {
+      const auto writes = testNvs::writeAttempts;
+      const auto drivers = outputDriverWrites;
+      String body;
+      serializeJson(step, body);
+      assert(run(body.c_str(), remote) == ok);
+      if (!ok) assert(testNvs::writeAttempts == writes && outputDriverWrites == drivers);
+      else assert(restMode_isEnabled());
+    };
+    const char* targets = R"({"scope":"climate_targets","expected":{"temperature_c":23,"humidity_pct":65},"value":{"temperature_c":22,"humidity_pct":60}})";
+    prepare(targets);
+    assert(founderApp::setRest(false));
+    submit(false);
+    assert(founderApp::setRest(true));
+    submit(false, true);
+    for (const char* field : {"expected_revision", "expected_dependency_revision", "confirm", "boot_session_id"}) {
+      prepare(targets);
+      step[field] = 1;
+      submit(false);
+    }
+    prepare(targets);
+    step["start_plans"] = true;
+    submit(false);
+    prepare(targets);
+    step["value"]["cmd"] = "set_rest_mode";
+    submit(false);
+    prepare(targets);
+    step["value"]["temperature_c"] = 61;
+    submit(false);
+    prepare(targets);
+    step["expires_at_s"] = testEpoch - 1;
+    submit(false);
+    prepare(targets);
+    submit(true);
+    assert(statusJson()["targets"]["temperature_c"] == 22);
+    submit(false);
+    prepare(R"({"scope":"climate_inputs","expected":{"mode":"auto"},"value":{"mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"}})");
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    submit(true);
+    submit(false);
+    prepare(R"({"scope":"schedule_timezone","expected":"Europe/Berlin","value":"UTC"})");
+    submit(true);
+    assert(!strcmp(founderClock::timezoneName(), "UTC"));
+    submit(false);
+    prepare(R"({"scope":"rtc_enabled","expected":true,"value":0})");
+    submit(false);
+    step["value"] = false;
+    submit(true);
+    prepare(R"({"scope":"display_geometry","expected":{"controller":"SSD1317","rotation":0,"offset":80},"value":{"controller":"SH1107","rotation":3,"offset":127}})");
+    submit(true);
+    step["expected"]["offset"] = 81;
+    submit(false);
+    prepare(R"({"scope":"saved_ota_hostname_prefix","expected":"","value":"pending"})");
+    submit(true);
+    assert(hostnamePrefix == "pending");
+    submit(false);
+    prepare(R"({"scope":"history_limit","expected":"monthly","value":"daily"})");
+    submit(true);
+    assert(statusJson()["history_retention"]["limit"] == "daily");
+    submit(false);
+    for (const char* invalid : {"equipment", "set_rest_mode", "mqtt", "credentials", "other"}) {
+      step["scope"] = invalid;
+      submit(false);
+    }
+    assert(restMode_isEnabled());
+    std::cout << "Seven local setting restore scopes: comparison, boot, Pause, revision and field guards passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--restore-context")) {
+    assert(run(rebootConfig));
+    for (bool named : {false, true}) {
+      assert(founderApp::setRest(false));
+      const auto stored = testNvs::data;
+      const auto writes = testNvs::writeAttempts;
+      const auto outputs = outputDriverWrites;
+      const auto equipment = founderEquipment::localRevision();
+      const auto registry = statusJson()["virtual_sensors"]["revision"].as<uint32_t>();
+      const auto peer = named ? equipment : registry;
+      String native;
+      assert(named ? founderVirtualSensors::backup(native) : founderEquipment::backup(native));
+      JsonDocument request, backup;
+      assert(!deserializeJson(backup, native));
+      request["backup"].set(backup.as<JsonObjectConst>());
+      request["cmd"] = named ? "restore_virtual_sensors" : "restore_equipment";
+      request["expected_revision"] = named ? registry : equipment;
+      const auto submit = [&](bool accept) {
+        String body;
+        serializeJson(request, body);
+        assert(run(body.c_str()) == accept);
+        assert(restMode_isEnabled() == accept);
+        if (!accept) {
+          assert(testNvs::data == stored && testNvs::writeAttempts == writes && outputDriverWrites == outputs);
+        }
+      };
+      request["expected_dependency_revision"] = peer;
+      submit(false);  // No boot for the paired revision.
+      request["boot_session_id"] = "ffffffffffffffff";
+      submit(false);
+      request["boot_session_id"] = founderApp::bootSession();
+      request["expected_dependency_revision"] = peer + 1;
+      submit(false);
+      request["expected_dependency_revision"] = false;
+      submit(false);
+      request["expected_dependency_revision"] = nullptr;
+      submit(false);
+      request["expected_dependency_revision"] = peer;
+      testBootStats = {630, 0, 630, 16};
+      submit(false);
+      testBootStatsError = -1;
+      submit(false);
+      testBootStatsError = 0;
+      testBootStats = {300, 330, 630, 12};
+      submit(true);
+      assert(founderEquipment::localRevision() == equipment + !named);
+      assert(statusJson()["virtual_sensors"]["revision"] == registry + named);
+    }
+    std::cout << "Both restore commands checked boot and dependency revision before pausing\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--initial-budget-space")) {
+    assert(run(rebootConfig) && founderApp::setRest(false));
+    assert(!testNvs::data.count("founder-devices/pump-budget"));
+    assert(!testNvs::data.count("founder-devices/budget-used"));
+    String native;
+    assert(founderEquipment::backup(native));
+    JsonDocument request, backup;
+    assert(!deserializeJson(backup, native));
+    request["backup"].set(backup.as<JsonObjectConst>());
+    request["backup"]["configuration"]["equipment"][0]["max_daily_runtime_ms"] = 1000;
+    request["expected_revision"] = founderEquipment::localRevision();
+    const auto preview = [&]() {
+      String body, response;
+      serializeJson(request, body);
+      assert(founderApp::previewRestore(body, response) == 200);
+      JsonDocument data;
+      assert(!deserializeJson(data, response));
+      return data;
+    };
+    const auto stored = testNvs::data;
+    const auto writes = testNvs::writeAttempts;
+    const auto outputs = outputDriverWrites;
+    const auto report = preview();
+    const auto estimate = report["nvs"];
+    const size_t bytes = estimate["record_bytes"];
+    const size_t minimum = 2 + (bytes + 31) / 32 + 6;
+    const auto submit = [&](size_t free, bool accept) {
+      testBootStats = {630 - free, free, 630, 12};
+      JsonDocument command;
+      command.set(request);
+      command["cmd"] = "restore_equipment";
+      command["boot_session_id"] = founderApp::bootSession();
+      String body;
+      serializeJson(command, body);
+      assert(run(body.c_str()) == accept);
+      if (!accept) {
+        assert(!restMode_isEnabled() && outputDriverWrites == outputs);
+        assert(testNvs::data == stored && testNvs::writeAttempts == writes);
+      }
+    };
+    submit(minimum - 1, false);
+    assert(estimate["initial_budget_entries"] == 6 && estimate["minimum_entries"] == minimum);
+    submit(minimum, true);
+    assert(restMode_isEnabled() && testNvs::data.count("founder-devices/pump-budget"));
+    assert(testNvs::data.count("founder-devices/budget-used"));
+    request["expected_revision"] = founderEquipment::localRevision();
+    const auto again = preview();
+    assert(again["nvs"]["initial_budget_entries"].isUnbound());
+    assert(again["nvs"]["minimum_entries"] == minimum - 6);
+    std::cout << "Initial pump budget and marker space checked once before restore\n";
+    return 0;
+  }
   if (!strcmp(mode, "--restore-preflight")) {
     assert(run(rebootConfig));
     assert(founderApp::setRest(false));
@@ -6169,6 +7626,12 @@ int main(int argc, char** argv) {
     const auto writes = outputDriverWrites;
     const auto registryRevision = statusJson()["virtual_sensors"]["revision"].as<uint32_t>();
     const auto nvsWrites = testNvs::writeAttempts;
+    const auto checkSpace = [](JsonObjectConst nvs) {
+      const size_t bytes = nvs["record_bytes"];
+      assert(bytes > 0 && nvs["minimum_entries"] == 2 + (bytes + 31) / 32);
+      if (testBootStatsError) assert(nvs["free_entries"].isNull() && !nvs["free_entries"].isUnbound());
+      else assert(nvs["free_entries"] == testBootStats.free_entries);
+    };
     for (bool named : {false, true}) {
       String native;
       assert(named ? founderVirtualSensors::backup(native) : founderEquipment::backup(native));
@@ -6189,10 +7652,18 @@ int main(int argc, char** argv) {
         if (code == 200) {
           assert(reply["scope"] == (named ? "virtual_sensors" : "equipment") && reply["expected_revision"] == revision);
           assert(reply["boot_session_id"] == founderApp::bootSession());
-        } else assert(reply["error"] == "RESTORE_PREVIEW_INVALID");
+          checkSpace(reply["nvs"]);
+        } else assert(reply["error"] == "RESTORE_PREVIEW_INVALID" && reply["nvs"].isUnbound());
       };
       request["expected_revision"] = revision;
       preview(200);
+      testBootStats = {630, 0, 630, 16};
+      preview(200);
+      testBootStatsError = -1;
+      preview(200);
+      testBootStatsError = 0;
+      testBootStats = {300, 330, 630, 12};
+      assert(statusJson()["boot_nvs"]["free_entries"] == 330);
       request["expected_revision"] = revision + 1;
       preview(400);
       request["expected_revision"] = revision;
@@ -6210,10 +7681,18 @@ int main(int argc, char** argv) {
       assert(founderApp::previewRestore(body, response) == (ok ? 200 : 400));
       JsonDocument reply;
       assert(!deserializeJson(reply, response) && reply["valid"] == ok && reply["scope"] == "dashboard_layout");
+      if (ok) checkSpace(reply["nvs"]);
+      else assert(reply["nvs"].isUnbound());
       assert(testNvs::writeAttempts == nvsWrites);
       assert(testNvs::data == stored && outputDriverWrites == writes && !restMode_isEnabled());
     };
     checkLayout(true);
+    testBootStats = {630, 0, 630, 16};
+    checkLayout(true);
+    testBootStatsError = -1;
+    checkLayout(true);
+    testBootStatsError = 0;
+    testBootStats = {300, 330, 630, 12};
     layout["expected_revision"] = 1;
     checkLayout(false);
     layout["expected_revision"] = 0;
@@ -8746,15 +10225,76 @@ int main(int argc, char** argv) {
       saveNvs(argv[2]);
       return 0;
     }
+    if (!strcmp(mode, "--auto-pulse-freshness")) {
+      assert(argc == 3);
+      const std::string scenario = argv[2];
+      const bool redundant = scenario == "quorum" || scenario == "fallback";
+      const bool fresh = scenario == "fresh";
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      auto pump = config["equipment"][0];
+      if (scenario != "ledger") pump["max_daily_runtime_ms"] = 500;
+      auto rule = pump["automation"]["rules"][0];
+      const char* primary = "SHT4x@ch0/0x44";
+      rule["source"] = primary;
+      rule["target"] = 90;
+      if (redundant) {
+        auto policy = rule["source_policy"].to<JsonObject>();
+        policy["signal"] = rule["signal"];
+        policy["sources"].add(primary);
+        policy["sources"].add("SHT4x@ch1/0x44");
+        policy["quorum"] = scenario == "quorum" ? 2 : 1;
+        policy["max_spread"] = 5;
+      }
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()));
+      const uint32_t at = scenario == "wrap" ? UINT32_MAX - 1 : 600000;
+      nowMs = at - (scenario == "quorum" ? 9000 : 9997);
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 75, primary);
+      if (redundant) founderDevices::secondClimateSample = at - (scenario == "quorum" ? 9997 : 9000);
+      nowMs = at;
+      const auto before = highWrites[founder::OUTPUTS[1].pin];
+      bool injected = false;
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (injected || key != (scenario == "ledger" ? "founder-devices/plan-ledger" : "founder-devices/pump-budget"))
+          return;
+        injected = true;
+        nowMs = uint32_t(nowMs + (fresh ? 2 : 3));
+        // Only the 32-bit millisecond clock wraps on the target.
+        if (scenario == "wrap") simulatedTimerOffsetUs += (int64_t{1} << 32) * 1000;
+        if (scenario == "changed") signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 99, primary);
+      };
+      founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(injected);
+      assert(highWrites[founder::OUTPUTS[1].pin] == before + unsigned(fresh));
+      const auto status = statusJson();
+      assert(status["equipment"][0]["last_run"]["state"] == (fresh ? "STARTED" : "START_FAILED"));
+      if (!fresh) {
+        assert(!founderOutputs::applied(1));
+        assert(status["equipment"][0]["automation_status"]["execution_block"] == "PUMP_INPUT_CHANGED");
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 75, primary);
+        if (redundant) founderDevices::secondClimateSample = nowMs;
+        founderApp::loop();
+        assert(highWrites[founder::OUTPUTS[1].pin] == before);
+      }
+      return 0;
+    }
     if (!strcmp(mode, "--auto-pump-budget")) {
       JsonDocument limited;
       assert(!deserializeJson(limited, cfg));
-      limited["equipment"][0]["max_daily_runtime_ms"] = 500;
+      const bool noBudget = argc == 3 && (!strcmp(argv[2], "--clock-loss") || !strcmp(argv[2], "--clock-reverse-free"));
+      if (!noBudget) limited["equipment"][0]["max_daily_runtime_ms"] = 500;
       String body;
       serializeJson(limited, body);
       assert(run(body.c_str()));
       nowMs = 600000;
       signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+      if (argc == 3 && !strncmp(argv[2], "--clock-", 8)) {
+        checkScheduledClockChange(0, !noBudget, argv[2]);
+        return 0;
+      }
       if (argc == 3) {
         capturePumpReservations(argv[2], "founder-devices/plan-ledger", [] { founderApp::loop(); });
       } else {
@@ -10762,13 +12302,27 @@ int main(int argc, char** argv) {
     if (!strcmp(mode, "--plan-pump-budget")) {
       JsonDocument limited;
       assert(!deserializeJson(limited, config));
-      limited["equipment"][1]["max_daily_runtime_ms"] = 1000;
+      const bool noBudget = argc == 3 && (!strcmp(argv[2], "--clock-loss") || !strcmp(argv[2], "--clock-reverse-free"));
+      if (!noBudget) limited["equipment"][1]["max_daily_runtime_ms"] = 1000;
+      if (argc == 3 && !strncmp(argv[2], "--clock-", 8)) {
+        auto plan = limited["equipment"][1]["plan"];
+        if (!strcmp(argv[2], "--clock-window") || !strcmp(argv[2], "--clock-catch-up")) {
+          plan["slots"].remove(2);
+          plan["slots"].remove(1);
+        }
+        if (!strcmp(argv[2], "--clock-catch-up") || !strcmp(argv[2], "--clock-replaced"))
+          plan["catch_up_minutes"] = 1;
+      }
       minuteOfDay = 479;
       String body;
       serializeJson(limited, body);
       assert(run(body.c_str()));
       nowMs = 600000;
       for (minuteOfDay = 480; minuteOfDay <= 482; ++minuteOfDay) {
+        if (argc == 3 && !strncmp(argv[2], "--clock-", 8)) {
+          checkScheduledClockChange(1, !noBudget, argv[2]);
+          return 0;
+        }
         if (argc == 3 && minuteOfDay == 480) {
           capturePumpReservations(argv[2], "founder-devices/plan-ledger", [] { founderApp::loop(); });
         } else {
@@ -11105,16 +12659,14 @@ int main(int argc, char** argv) {
       nowMs = 600000;
       minuteOfDay = 480;
       const uint32_t reservedAt = testEpoch;
-      bool steppedDuringReservation = false;
-      testNvs::afterWrite = [&](const std::string& key) {
-        if (key == "founder-devices/plan-ledger" && !steppedDuringReservation) {
-          testEpoch -= 30;
-          steppedDuringReservation = true;
-        }
+      // Before dispatch, --clock-reverse-free rejects the same step.
+      // Once HIGH, exercise the timestamp clamp before the STARTED write.
+      afterHigh = [](int pin) {
+        if (pin == founder::OUTPUTS[1].pin) testEpoch -= 30;
       };
       founderApp::loop();
-      testNvs::afterWrite = {};
-      assert(steppedDuringReservation);
+      afterHigh = nullptr;
+      assert(testEpoch == reservedAt - 30);
       assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 500);
       const auto started = statusJson();
       assert(started["equipment"][1]["last_run"]["command_started_at_s"] == reservedAt);
@@ -12005,7 +13557,7 @@ int main(int argc, char** argv) {
       R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"remote-pulse","cmd_id":"remote-pulse","expires_at_s":1800000060})";
   const auto epochsBeforePulse = commandEpochReads;
   assert(boundRun(remotePulse));
-  assert(commandEpochReads == epochsBeforePulse + 1);
+  assert(commandEpochReads == epochsBeforePulse + 2);  // Dispatch, then admission after the durable write.
   assert(!boundRun(remotePulse));
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(run(R"({"cmd":"set_device","id":"dev2","percent":42})"));
@@ -12638,6 +14190,7 @@ int main(int argc, char** argv) {
 }
 
 namespace founderDisplay {
+const char* language() { return "en"; }
 const char* controller() {
   return "SSD1317";
 }

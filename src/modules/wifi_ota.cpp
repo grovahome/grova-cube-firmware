@@ -13,6 +13,8 @@
 #if defined(GROVA_FOUNDER_APP)
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include "firmware_info.h"
+#include "controller/ota_channel.h"
 #include "controller/ota_identity.h"
 #include "modules/station_address.h"
 #include "controller/operation.h"
@@ -52,6 +54,21 @@ static OtaTransferProgress transferProgress, failedTransfer;
 static bool usbProgress = false;
 static unsigned nextProgressStep = 0;
 static OtaObserver observer = nullptr;
+static founderOta::ChannelSelection channelSelection;
+
+void wifiOTA_cancelChannelSelection() { channelSelection.clear(); }
+
+static bool canSelectRelease() {
+  return wifiOTA_otaReady() && founderApp::stationChangeAllowed();
+}
+
+static void checkPendingSelection() {
+  if (channelSelection.pending()) channelSelection.expire(millis(), canSelectRelease());
+}
+
+bool wifiOTA_selectChannelRelease(const char* version) {
+  return channelSelection.select(GROVA_FIRMWARE_VERSION, canSelectRelease() ? version : nullptr, millis());
+}
 
 void wifiOTA_setObserver(OtaObserver value) { observer = value; }
 
@@ -62,9 +79,9 @@ static bool stagedFounderImage(unsigned bytes) {
   if (!slot || bytes > slot->size ||
       (slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
        slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)) return false;
-  return founderOta::stagedIdentity(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
+  return founderOta::stagedRelease(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(slot, offset, out, count) == ESP_OK;
-  });
+  }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest());
 }
 
 static void updateTransferProgress(unsigned written, unsigned total) {
@@ -94,6 +111,7 @@ static void updateTransferProgress(unsigned written, unsigned total) {
 static constexpr unsigned SetupKeyLength = 12;
 #endif
 static char setupName[20] = "", setupKey[13] = "";
+static char credentialAttempt[17] = {};
 static String ipText = "-";
 static String setupIpText = "-";
 static const char* state = "starting";
@@ -169,6 +187,7 @@ bool wifiOTA_saveHostnamePrefix(const char* prefix) {
 }
 
 static void stopFounderOta() {
+  channelSelection.clear();
   if (!otaReady) return;
   ArduinoOTA.end();
   advertisedIp = 0;
@@ -266,6 +285,7 @@ static bool saveCredentials(const WifiCredentials& record) {
 }
 
 void wifiOTA_begin() {
+  credentialAttempt[0] = 0;
 #if defined(ARDUINO_ARCH_ESP32)
   static bool eventsRegistered = false;
   if (!eventsRegistered) {
@@ -308,6 +328,7 @@ void wifiOTA_begin() {
   hostnameSettingOk = loadHostnamePrefix();
   snprintf(activeHostname, sizeof(activeHostname), "%s-%s", *savedPrefix ? savedPrefix : "GROVA", suffix);
   lastOtaError = rejectedTransfer = nullptr;
+  channelSelection.clear();
   otaFailureCount = 0;
   transferProgress = failedTransfer = {};
 #else
@@ -410,6 +431,7 @@ const char* wifiOTA_addressTrial() { return station.trialId(); }
 
 void wifiOTA_loop() {
 #if defined(GROVA_FOUNDER_APP)
+  checkPendingSelection();
   if (station.testing()) {
     const char* failure = station.service(millis(), founderApp::stationChangeAllowed());
     if (!failure) {
@@ -478,10 +500,12 @@ void wifiOTA_loop() {
       ArduinoOTA.setHostname(activeHostname);
       ArduinoOTA.onProgress(updateTransferProgress);
       ArduinoOTA.onEnd([]() {
+        channelSelection.clear();
         if (observer) observer(OtaTransferEvent::Finished, transferProgress);
         transferProgress = {};
       });
       ArduinoOTA.onError([](ota_error_t reason) {
+        channelSelection.clear();
         switch (reason) {
           case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;
           case OTA_BEGIN_ERROR: lastOtaError = "BEGIN"; break;
@@ -505,6 +529,8 @@ void wifiOTA_loop() {
 #endif
       ArduinoOTA.onStart([]() {
 #if defined(GROVA_FOUNDER_APP)
+        checkPendingSelection();
+        channelSelection.start();
         transferProgress = {};
         nextProgressStep = 0;
         // The pinned ArduinoOTA version calls onStart after Update.begin
@@ -616,6 +642,8 @@ int wifiOTA_beginResult() { return beginResult; }
 unsigned wifiOTA_disconnectReason() { return disconnectReason.load(std::memory_order_relaxed); }
 const char* wifiOTA_savedSSID() { return haveCurrent ? current.ssid : ""; }
 
+const char* wifiOTA_credentialAttempt() { return credentialAttempt; }
+
 bool wifiOTA_submit(const char* ssid, const char* password) {
   if (wifiOTA_isTesting() || WiFi.scanComplete() == WIFI_SCAN_RUNNING || !storageReady || !wifiCredentialsValid(ssid, password)) return false;
   disconnectReason.store(0, std::memory_order_relaxed);
@@ -623,6 +651,14 @@ bool wifiOTA_submit(const char* ssid, const char* password) {
   strcpy(candidate.ssid, ssid); strcpy(candidate.password, password);
   candidate.checksum = wifiCredentialsChecksum(candidate);
   if (!openSetup()) { memset(&candidate, 0, sizeof(candidate)); return false; }
+  // Reusing the SSID does not identify which password trial was saved.
+  uint8_t bytes[8];
+  esp_fill_random(bytes, sizeof(bytes));
+  constexpr char hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < sizeof(bytes); ++i) {
+    credentialAttempt[2 * i] = hex[bytes[i] >> 4];
+    credentialAttempt[2 * i + 1] = hex[bytes[i] & 15];
+  }
   trial = trialQueued = true;
   if (closePolicy == ApClosePolicy::Online) closePolicy = ApClosePolicy::None;
   state = "testing"; error = "";

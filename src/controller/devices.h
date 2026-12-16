@@ -43,6 +43,7 @@ RootScanStatus rootScanStatus();
 // Validate against supported connector and sensor combinations before discovery.
 bool supportsReference(SignalRef ref);
 bool knowsInstance(SignalRef ref);
+bool matchesSerial(const char* source, const char* serial);
 SignalSample readInstance(SignalRef ref, uint32_t now = millis());
 founderAutomation::Reading readSignal(SignalId signal, const char* source);
 using MeasurementVisitor = void (*)(const char*, SignalId, const SignalSample&);

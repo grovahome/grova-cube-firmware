@@ -33,6 +33,20 @@ def valid_elf_fingerprint(value):
     return isinstance(value, str) and value != "0" * 64 and bool(re.fullmatch(r"[0-9a-fA-F]{64}", value))
 
 
+def running_image_evidence(record, *, expected=None, required=False):
+    """Only report observed app content, distinct from the host file and the ELF."""
+    if "firmware_image_sha256" not in record:
+        if required:
+            raise ValueError("Missing running image SHA-256")
+        return {}
+    digest = record["firmware_image_sha256"]
+    if not valid_elf_fingerprint(digest):
+        raise ValueError("Invalid running image SHA-256")
+    if expected is not None and digest.lower() != expected:
+        raise ValueError("The running image SHA-256 differs from the verified application")
+    return {"firmware_image_sha256": digest.lower()}
+
+
 def validate_chip_revision(value):
     if type(value) is not int or not 0 <= value < 65535:
         raise ValueError("Expected an ESP32-S3 chip revision encoded as major * 100 + minor")

@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "controller/ota_channel.h"
 
 namespace founderOta {
 // Pinned S3 application layout, shared with tools/firmware_image.py.
@@ -17,7 +18,7 @@ inline bool plausibleSize(size_t bytes) {
 }
 
 template<class Read>
-bool stagedIdentity(size_t bytes, Read read) {
+bool stagedIdentity(size_t bytes, Read read, char (&label)[32]) {
   if (!plausibleSize(bytes)) return false;
   uint8_t block[512];
   if (!read(16, block, DescriptorEnd - 16)) return false;
@@ -50,7 +51,8 @@ bool stagedIdentity(size_t bytes, Read read) {
         }
         const bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
         if (!alnum && (!length || (c != '_' && c != '.' && c != '-'))) return false;
-        if (++length > 31) return false;
+        if (length >= sizeof(label) - 1) return false;
+        label[length++] = static_cast<char>(c);
       } else if (c == 0x1e) {
         matched = 1;
       } else if (matched && c == tag[matched - 1]) {
@@ -65,6 +67,27 @@ bool stagedIdentity(size_t bytes, Read read) {
     }
     offset += count;
   }
+  label[length] = 0;
   return found;
+}
+
+// For a reinstall, require the same appended image fingerprint as the
+// verified running partition. The SDK still validates the actual image.
+template<class Read>
+bool stagedRelease(size_t bytes, Read read, const ChannelSelection& choice,
+                   const char* current, const char* runningDigest) {
+  char label[32];
+  if (!stagedIdentity(bytes, read, label) || !choice.accepts(current, label)) return false;
+  if (strcmp(label, current)) return true;
+  uint8_t trailer[DigestBytes];
+  if (!runningDigest || strlen(runningDigest) != 2 * DigestBytes ||
+      !read(bytes - DigestBytes, trailer, DigestBytes)) return false;
+  constexpr char hex[] = "0123456789abcdef";
+  uint8_t present = 0;
+  for (size_t i = 0; i < DigestBytes; ++i) {
+    present |= trailer[i];
+    if (runningDigest[2 * i] != hex[trailer[i] >> 4] || runningDigest[2 * i + 1] != hex[trailer[i] & 15]) return false;
+  }
+  return present != 0;
 }
 }  // namespace founderOta

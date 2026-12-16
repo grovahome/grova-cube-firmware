@@ -1,13 +1,22 @@
 """Compare saved local Founder status snapshots without contacting a controller."""
 
-from firmware_image import valid_elf_fingerprint, validate_chip_revision
-from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
+from firmware_image import (SHA256_SIZE, read_ota_image, running_image_evidence,
+                            valid_elf_fingerprint, validate_chip_revision, verify_ota_image_data)
+from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, STATUS_MAX_BODY, UINT32_MAX, parse_controller_json
+
+
+def read_status(path):
+    with path.open("rb") as source:
+        raw = source.read(STATUS_MAX_BODY + 1)
+    if len(raw) > STATUS_MAX_BODY:
+        raise ValueError("Oversized local status file")
+    return parse_controller_json(raw.decode("utf-8-sig"))
 
 
 def fixture_identity(status):
     # Legacy extracts may omit these fields. When present on either side
     # require valid, identical values before comparing the two snapshots.
-    fields = {}
+    fields = running_image_evidence(status)
     for key in ("hardware_profile", "firmware_build_env"):
         if key in status:
             if status[key] != FOUNDER_PROFILE:
@@ -28,7 +37,7 @@ def fixture_identity(status):
     return fields
 
 
-def paired_identity(before, after):
+def paired_identity(before, after, *, application=None):
     if not all(isinstance(status, dict) for status in (before, after)):
         raise ValueError("Expected two local status objects")
     identity = {k: before.get(k) for k in ("cube_id", "firmware_version", "firmware_elf_sha256", "boot_session_id")}
@@ -41,6 +50,17 @@ def paired_identity(before, after):
         raise ValueError("Missing or reversed uptime")
     fixture = fixture_identity(before)
     if fixture != fixture_identity(after):
-        raise ValueError("Founder hardware, build, equipment revision or OTA slot missing or changed")
+        raise ValueError("Founder hardware, build, running image, equipment revision or OTA slot missing or changed")
     identity.update(fixture, uptime_s=times)
+    if application is not None:
+        if not {"hardware_profile", "firmware_build_env", "running_slot", "chip_revision",
+                "equipment_revision"} <= fixture.keys():
+            raise ValueError("Application check requires the complete Founder hardware and configuration context")
+        data = read_ota_image(application)
+        image = verify_ota_image_data(data, "selected.bin", chip_revision=identity["chip_revision"])
+        running_image_evidence(identity, expected=data[-SHA256_SIZE:].hex(), required=True)
+        if (image.get("firmware_version") != identity["firmware_version"] or
+                image["firmware_elf_sha256"] != identity["firmware_elf_sha256"].lower()):
+            raise ValueError("Selected application differs from the running firmware or ELF")
+        identity["application_sha256"] = image["application_sha256"]
     return identity

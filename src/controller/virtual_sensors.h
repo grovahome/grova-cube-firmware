@@ -46,6 +46,7 @@ bool appendStatus(String& output, uint32_t now = millis());
 bool appendTelemetry(String& output, uint32_t now = millis());
 bool telemetry(String& output);
 bool backup(String& output);
+uint32_t localRevision();
 bool reset(JsonVariantConst expectedRevision, String& message);
-bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly);
+bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, size_t* recordBytes = nullptr);
 }  // namespace founderVirtualSensors

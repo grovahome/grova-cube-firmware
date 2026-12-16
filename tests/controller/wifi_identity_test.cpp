@@ -13,11 +13,13 @@
 #include "modules/rest_mode.h"
 #include "modules/wifi_ota.h"
 #include "modules/station_address.h"
+#include "controller/ota_channel.h"
+#include "controller/ota_identity.h"
 extern bool otaOutputsInhibited, otaFansStopped;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
 unsigned long millis() { return now; }
-static void prepareStage(size_t bytes, size_t marker = 340, std::string version = "founder-dev.test") {
+static void prepareStage(size_t bytes, size_t marker = 340, std::string version = "founder-dev.20261216.452") {
   auto& image = testOta::image;
   image.assign(bytes, 0xff);  // Updater still withholds the first 16 bytes.
   image.at(23) = 1;
@@ -61,7 +63,7 @@ static void checkStagedImages(int argc, char** argv) {
   }
   // The boundary between the two chunks falls at byte 800.
   for (unsigned delta = 0; delta <= 50; ++delta) {
-    prepareStage(1024, 800 - delta, "A" + std::string(30, 'z'));
+    prepareStage(1024, 800 - delta, "founder-dev.20261216.9999999999");
     checkStage(true);
   }
   for (const auto& version : std::vector<std::string>{"", ".start", "_", "-bad", "a/b", "two words", std::string(32, 'a')}) {
@@ -72,7 +74,7 @@ static void checkStagedImages(int argc, char** argv) {
   checkStage(false);
   prepareStage(1024, 952);
   checkStage(false);
-  prepareStage(1024, 288, "1-a_b.c");
+  prepareStage(1024, 288);
   checkStage(true);
   auto& image = testOta::image;
   image[287] = 0x1e;
@@ -285,7 +287,143 @@ static void checkNameRecovery() {
   std::cout << "Founder LAN identity: two equal prefixes, independent recovery, stable Core IDs and addresses passed\n";
 }
 
+// Read only the candidate partition. This test does not invoke ArduinoOTA.
+static void checkReinstall(int argc, char** argv) {
+  founderOta::ChannelSelection choice;
+  const auto& image = testOta::image;
+  bool readable = true;
+  auto read = [&](size_t offset, uint8_t* out, size_t count) {
+    if (!readable && offset == image.size() - 32) return false;
+    return esp_partition_read(&testOta::slot, offset, out, count) == ESP_OK;
+  };
+  auto accepts = [&](const char* current, const char* digest) {
+    return founderOta::stagedRelease(image.size(), read, choice, current, digest);
+  };
+  for (const char* current : {"v1.10.0", "founder-dev.20261216.452"}) {
+    prepareStage(1024, 795, current);
+    std::string digest(64, 'f');
+    assert(accepts(current, digest.c_str()));
+    assert(!accepts(current, "") && !accepts(current, nullptr));
+    for (size_t i = 0; i < 32; ++i) {
+      testOta::image[image.size() - 32 + i] ^= 1;
+      assert(!accepts(current, digest.c_str()));
+      testOta::image[image.size() - 32 + i] ^= 1;
+    }
+    readable = false;
+    assert(!accepts(current, digest.c_str()));
+    assert(accepts(current[0] == 'v' ? "v1.9.9" : "founder-dev.20261216.451", ""));
+    readable = true;
+    memset(testOta::image.data() + image.size() - 32, 0, 32);
+    assert(!accepts(current, std::string(64, '0').c_str()));
+  }
+  assert(!choice.accepts("v1.010.0", "v1.10.0"));
+  assert(!choice.accepts("founder-dev.20261216.0452", "founder-dev.20261216.452"));
+  for (int i = 2; i < argc; ++i) {
+    std::ifstream file(argv[i], std::ios::binary);
+    assert(file);
+    testOta::image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    char label[32];
+    assert(founderOta::stagedIdentity(image.size(), read, label));
+    std::string digest;
+    for (size_t j = image.size() - 32; j < image.size(); ++j) {
+      char pair[3];
+      snprintf(pair, sizeof(pair), "%02x", unsigned(image[j]));
+      digest += pair;
+    }
+    assert(accepts(label, digest.c_str()));
+    testOta::image.back() ^= 1;
+    assert(!accepts(label, digest.c_str()));
+  }
+  std::cout << "Stable and Beta reinstall identity passed, binaries checked: " << argc - 2 << "\n";
+}
+
+static void checkChannelSelection() {
+  constexpr char stable[] = "v1.10.0", beta[] = "founder-dev.20261216.452";
+  founderOta::ChannelSelection choice;
+  assert(choice.accepts(stable, stable) && choice.accepts(stable, "v2.0.0"));
+  assert(!choice.accepts(stable, "v1.9.99999"));
+  assert(!choice.accepts(stable, beta) && !choice.accepts(beta, stable));
+  assert(choice.accepts(beta, beta) && choice.accepts(beta, "founder-dev.20261217.0"));
+  assert(!choice.accepts(beta, "founder-dev.20261215.9999999999"));
+  assert(!choice.accepts(beta, "founder-dev.20261216.451"));
+  assert(choice.accepts("founder-dev.20000229.1", "founder-dev.20240229.9999999999"));
+  for (const char* invalid : {"", "v1.0", "v1.0.0b", "v000001.0.0", "v1..0", "v1.0.-1",
+                              "founder-dev.19000229.1", "founder-dev.20261232.1", "founder-dev.00000101.1",
+                              "founder-dev.20260101.10000000000", "founder-dev.20260001.2", "test"}) {
+    assert(!choice.accepts(stable, invalid) && !choice.accepts(invalid, beta));
+    assert(!choice.select(stable, invalid, 0) && !choice.select(beta, invalid, 0));
+  }
+  assert(choice.select(stable, beta, 0));
+  assert(!choice.select(stable, "invalid", 0) && !choice.pending());
+  assert(choice.select(stable, beta, 0));
+  assert(!choice.accepts(stable, beta));  // No transfer start yet.
+  choice.start();
+  assert(choice.accepts(stable, beta) && !choice.accepts(stable, "founder-dev.20261216.453"));
+  assert(!choice.accepts(stable, stable));
+  choice.start();
+  assert(!choice.accepts(stable, beta));
+
+  // The network and inactive slot below are the host adapters.
+  strcpy(testLegacySsid, "fixture");
+  strcpy(testLegacyPassword, "test-only");
+  restMode_begin();
+  wifiOTA_begin();
+  assert(!wifiOTA_selectChannelRelease(stable));
+  WiFi.link = WL_CONNECTED;
+  wifiOTA_loop();
+  assert(wifiOTA_otaReady() && !wifiOTA_selectChannelRelease(stable));
+  assert(restMode_setEnabled(true, true));
+  const auto saved = testNvs::data;
+  auto transfer = [](const char* version, bool accepted) {
+    prepareStage(1024, 795, version);
+    checkStage(accepted);
+    assert(restMode_isEnabled() && otaOutputsInhibited && otaFansStopped);
+    otaOutputsInhibited = otaFansStopped = false;  // Start the next independent host scenario.
+  };
+  transfer(stable, false);
+  assert(!wifiOTA_selectChannelRelease(beta));
+  now = UINT32_MAX - 1000;
+  assert(wifiOTA_selectChannelRelease(stable));
+  now += 119999;
+  transfer(stable, true);
+  transfer(stable, false);
+  assert(wifiOTA_selectChannelRelease(stable));
+  now += 120000;
+  transfer(stable, false);
+  assert(wifiOTA_selectChannelRelease(stable));
+  transfer("v1.10.1", false);
+  transfer(stable, false);
+  assert(wifiOTA_selectChannelRelease(stable));
+  wifiOTA_cancelChannelSelection();
+  transfer(stable, false);
+  assert(wifiOTA_selectChannelRelease(stable));
+  ArduinoOTA.error(OTA_BEGIN_ERROR);
+  transfer(stable, false);
+  assert(wifiOTA_selectChannelRelease(stable));
+  assert(restMode_setEnabled(false, false));
+  wifiOTA_loop();
+  assert(restMode_setEnabled(true, false));
+  transfer(stable, false);
+  assert(wifiOTA_selectChannelRelease(stable));
+  WiFi.link = 0;
+  wifiOTA_loop();
+  WiFi.link = WL_CONNECTED;
+  wifiOTA_loop();
+  transfer(stable, false);
+  transfer(beta, true);
+  assert(testNvs::data == saved);
+  std::cout << "Founder OTA channels: version order, one-time USB selection and cancellation passed\n";
+}
+
 int main(int argc, char** argv) {
+  if (argc >= 2 && !strcmp(argv[1], "--reinstall")) {
+    checkReinstall(argc, argv);
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "--channels")) {
+    checkChannelSelection();
+    return 0;
+  }
   checkStationTrial();
   checkStaticAddresses();
   ESP.mac = 0x112233AABBCCULL;

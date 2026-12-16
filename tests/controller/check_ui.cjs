@@ -8,6 +8,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyPoints=11;
  let statusRequests=0,historyRequests=0,releaseStatus,notifyHeldStatus;
  let sharedLayout={version:1,revision:0,layout:null},conflictLayout=false;
+ const offsets={revision:0,settings_ok:true,items:[]};
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
@@ -47,7 +48,10 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='later-reference')reading.raw_value=23;
     if(mode==='limit-reference')reading.raw_value=85;
     const serial_hex=mode==='swapped-reference'?'abcdef01':'00000001';
+    const offset=offsets.items.find(row=>row.serial_hex===serial_hex);
+    if(offset)Object.assign(reading,{offset_milli:offset.offset_milli,corrected_value:reading.raw_value+offset.offset_milli/1000});
     return route.fulfill({json:{version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
+     display_offsets:offsets,
      items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]},
       {source:'SCD41@ch3/0x62',serial_hex:'00000000007B',reference_readings:[{...reading,
        signal:'climate.co2_ppm',raw_value:mode==='co2-next'?580:525},
@@ -71,6 +75,11 @@ const {chromium}=require(args['--playwright']||'playwright');
      return route.fulfill({status:409,json:{ok:false,error:'CORE_CHANGED',message:'Controller identity changed'}});
     }
     const p=req.postDataJSON();packets.push(p);
+    if(p.cmd==='set_sensor_offset'){
+     const {source,serial_hex,signal,offset_milli}=p;
+     offsets.items=offset_milli?[{source,serial_hex,signal,offset_milli}]:[];
+     offsets.revision++;
+    }
     if(p.cmd==='set_dashboard_layout'||p.cmd==='reset_dashboard_layout'){
      assert.equal(p.boot_session_id,d.boot_session_id);
      assert.equal(p.confirm,p.cmd==='reset_dashboard_layout'?true:undefined);
@@ -347,9 +356,31 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();await idle();
   assert.equal(await page.evaluate(()=>document.activeElement.id),'system');
 
+  const guide=page.locator('#panelGuide'),languageBefore=d.oled_language,oledBefore=d.oled_present;
+  const guideWrites=packets.length;
+  d.oled_present=true;d.oled_language='de';
+  await refreshFixture();await idle();
+  await guide.locator('summary').first().click();
+  await page.waitForFunction(()=>el('panelSteps').textContent.length>0);
+  assert.match(await guide.innerText(),/Menue → Optionen → Sprache/);
+  await guide.locator('select').selectOption('en');
+  assert.match(await guide.innerText(),/Display language · Deutsch/);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('grova.panelGuideLocale')),'en');
+  assert.equal(await page.evaluate(()=>panelWord('missing','en')),'Unknown');
+  assert.equal(await page.evaluate(()=>panelWord('constructor','de')),'Unbekannt');
+  d.oled_language='en';
+  await refreshFixture();await idle();
+  assert.match(await guide.innerText(),/Menu → Settings → Language/);
+  d.oled_language='unknown';
+  await refreshFixture();await idle();
+  assert.match(await guide.innerText(),/Display language unavailable/);
+  d.oled_language=languageBefore;d.oled_present=oledBefore;
+  assert.equal(packets.length,guideWrites);
   offline=true;
   await refreshFixture();
   await page.waitForFunction(()=>!connected);
+  assert.match(await guide.innerText(),/Display language unavailable/);
+  await guide.locator('summary').first().click();
   await page.locator('#nav-overview').press('Enter');
   assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
   assert.match(await operation.innerText(),/Ausgangszustand unbekannt/);
@@ -377,6 +408,42 @@ const {chromium}=require(args['--playwright']||'playwright');
   mode='';
   await page.reload();await page.waitForFunction(()=>connected&&state?.cube_id);await idle();
   assert(await changedCore.isHidden());
+
+  await page.locator('#nav-sensors').click();
+  await page.locator('#sensorReference summary').click();
+  await page.waitForFunction(()=>!el('compareSensorReference').disabled);
+  await page.locator('#sensorReferenceValue').fill('22.25');
+  await page.locator('#compareSensorReference').click();
+  await page.locator('#rememberSensorReference').click();
+  const saveOffset=page.locator('#saveSensorOffset');
+  assert(await saveOffset.isEnabled());
+  d.rest_mode.enabled=false;
+  await refreshFixture();
+  assert(await saveOffset.isDisabled());
+  d.rest_mode.enabled=true;
+  await refreshFixture();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await saveOffset.click();
+  assert.equal(packets.length,0);
+  page.once('dialog',dialog=>dialog.accept());
+  await saveOffset.click();
+  await page.waitForFunction(()=>el('offsetList').textContent.includes('korrigiert'));
+  assert.match(await page.locator('#offsetList').innerText(),/Rohwert 21,5 °C.*korrigiert 22,25 °C/);
+  const expectedOffset={cmd:'set_sensor_offset',expected_revision:0,boot_session_id:d.boot_session_id,
+   confirm:true,source:'SHT4x@ch2/0x44',serial_hex:'00000001',signal:'climate.temperature_c',offset_milli:750};
+  assert.deepEqual(packets,[expectedOffset]);
+  mode='swapped-reference';
+  await page.locator('#reloadOffsets').click();
+  await page.waitForFunction(()=>el('offsetList').textContent.includes('Kein passender Messwert'));
+  assert(await saveOffset.isDisabled());
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#offsetList button').click();
+  await page.waitForFunction(()=>referenceSnapshot?.display_offsets?.revision===2);
+  assert.deepEqual(packets.at(-1),{...expectedOffset,offset_milli:0,expected_revision:1});
+  assert.equal(await page.locator('#offsetList li').count(),0);
+  mode='';
+  await page.locator('#sensorReference summary').click();
+  await page.locator('#nav-overview').click();
 
   const clock=d.time_synced;
   d.time_synced=true;d.rest_mode.enabled=false;d.schedule_run_enabled=true;

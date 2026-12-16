@@ -44,6 +44,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
 | `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly` | Aggregate catalogs and per-series history. |
 | `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
+| `POST /api/v1/history/pid` | Simulate a bounded PID policy over one measured series. No actuator binding or saved setting. |
 | `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
 | `POST /api/v1/history/recipe` | Evaluate a schema-1 typed expression over the retained RAM history. |
 | `GET /api/v1/configuration` | Credential-free equipment backup. |
@@ -68,6 +69,35 @@ registrations in the Founder web application and shared Wi-Fi module. Update the
 table when a registration changes. The setup fallback for unmatched GET requests
 is handled separately by the server.
 
+### Restore preview storage evidence
+
+From Founder .471, a valid restore preview includes `nvs.record_bytes`
+for the proposed record with its storage header, `minimum_entries` and
+the current `free_entries` (null on SDK error). The lower bound is two
+entries for one blob index and one chunk header plus one per 32 payload
+bytes, rounded up. Additional chunks, fragmentation and other settings
+can still prevent a write. See the
+[ESP-IDF page layout](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32s3/api-reference/storage/nvs_flash.html#structure-of-a-page).
+The response's `valid` flag grades configuration compatibility.
+`preview_configuration.py --restore-plan` blocks staging the next
+changed scope on insufficient or unknown reported space. Older previews
+without the object provide no space check. Repeat after each change.
+
+From .479, an equipment preview that would initialize the first
+pump budget also reports `initial_budget_entries: 6`. These entries
+are included in `minimum_entries`. The budget (32 bytes) and presence
+marker (8 bytes) are two separate blobs with their own overhead.
+Existing budgets need neither extra write during configuration.
+
+The controller repeats the space check before requesting Pause for
+equipment and virtual sensor restore, and before saving a dashboard
+layout. A shortfall or unavailable count returns `RESTORE_SPACE`.
+The dashboard reset still uses the ordinary verified write. Immediately
+before creating a first budget, the equipment writer checks the combined
+minimum again, including on ordinary configuration saves.
+
+### Request handling
+
 Founder .428 reads GET and POST requests incrementally, with one request
 per connection. The server accepts HTTP/1.0 or HTTP/1.1 with a local
 path. HTTP/1.1 requires Host. Each of two sockets has five seconds
@@ -83,9 +113,12 @@ including the JSON body as one argument. Use a single decimal
 can be lower. GET bodies, transfer coding, repeated headers and empty
 browser-origin headers are rejected. Expect handshakes are unsupported.
 Wi-Fi credential submission uses a URL-encoded form of at most 512 bytes
-with unique `ssid` and `password` fields in the body only.
+with unique `ssid` and `password` fields in the body only. From .478
+the 202 response includes a volatile `attempt` for comparison with
+[setup status](wifi-setup.md#confirming-a-network-change). A matching
+network name alone cannot confirm a password change.
 
-The eight operational JSON POST routes (control, two history operations
+The nine operational JSON POST routes (control, three history operations
 and five previews) check browser headers before the application copies
 the body. A nonempty `Origin` must match the HTTP authority, allowing
 hostname case differences and the default port 80. From .381 a nonempty
@@ -222,7 +255,7 @@ If supplied, it must equal the current boot ID. From `.200`, MQTT requires
 it for `set_rest_mode` with `enabled:false`, `run_device`, every
 `set_device`, positive `set_fan_manual` demand, and `set_rtc_config`
 because clock availability can affect automation. Omission is still
-accepted over HTTP and for MQTT `stop_all`, `stop_device`,
+accepted for single-device HTTP requests and for MQTT `stop_all`, `stop_device`,
 `set_rest_mode` with `enabled:true`, and zero fan demand. Use
 `stop_device` for a device stop without a boot ID.
 Missing required IDs and mismatches are rejected before settings,
@@ -233,6 +266,9 @@ dispatches whose operation later fails an interlock or storage check.
 If all slots hold live IDs, the next command in the group is rejected.
 A backward clock step cannot reopen a deadline after its slot has expired.
 Explicit MQTT stops still use the ordinary identity and deadline checks.
+Founder .456 [local action groups](equipment.md#local-action-groups) require
+the current boot and equipment revision even over HTTP. These requests use
+the same 16-entry output deadline window. MQTT cannot submit a group.
 From `.205`, a global stop (`stop_all` or `set_rest_mode` with
 `enabled:true`) that reaches the command dispatcher can persist Pause
 while a Wi-Fi trial or OTA interlock is parking the outputs. The existing
@@ -556,6 +592,16 @@ In the wizard review, select a **Verlauf** period under **Messwerte für
 die Simulation**. The result shows capture coverage and demand and allows
 inspection of each capture, including missing inputs and the winning rule.
 
+The optional boolean `temperature_preview` belongs only on a draft
+history replay. When true, it requires one linear temperature rule
+on an enabled fixed fan slot, without a source policy or condition.
+The normal frames remain unchanged. The separate
+`history_replay.temperature_preview` contains `ahead_s` (300),
+`percent` aligned with the ordinary frames and a zero-based
+`rollback_index` or null. A null comparison means that only the ordinary
+frame is available. The [forecast comparison](history-backup.md#forecast-comparison)
+has no actuator path or saved enable switch.
+
 From .356 a replay may include `replay_rule_priority` (1 through 6) for one
 rule with an explicitly assigned source policy. The response's
 `history_replay.source_policy` identifies the priority, signal, ordered source
@@ -598,6 +644,13 @@ consumed) in `automation_status.execution_block` and the equipment
 and a winning rule can coexist with zero drive. On clock reversal the
 cooldown counter cannot predict the next eligible start. A later local
 minute and all other gates still have to permit operation.
+  From .473, a failed start after the reservation can show
+  `PUMP_INPUT_CHANGED` (stale, changed or no longer supported by the
+  selected source policy) or `PUMP_TIME_CHANGED` (clock, budget day,
+  changed sensor minute or a superseded or expired scheduled occurrence).
+  The failed occurrence stays consumed and the journal records
+  `START_FAILED`. Current interlocks such as an unavailable clock can
+  take precedence in the displayed reason.
 The live evaluator logs `NORMAL_CONFLICT` once when the normal
 conflict becomes active, and `NORMAL_CONFLICT_ENDED` on the first later
 evaluation with another decision. Simulations leave the event log untouched.
@@ -639,6 +692,35 @@ In the wizard review, **Zusätzliche Bedingungen** can test a temporary
 expression or include it in **Pausiert speichern**. Existing expressions
 are prefilled and can be removed explicitly. While a saved expression
 exists, the editor guards ordering and identity of referenced rules. The review also displays a plain-language expression as the condition is edited.
+
+### Profile phase clock
+
+Founder .463 local status includes `profile_phase`. A readable record
+reports `settings_ok`, `revision`, `generation` and `count`. With a plan
+it also reports profile ID and version, zero-based `position`, current
+`id`, optional `next_id`, `minimum_active_s`, `active_s`, `saved_active_s`,
+`unsaved`, `armed` and `counting`. Counts are whole seconds. Saves retain
+partial seconds. This optional record never grants or blocks operation.
+
+Local `profile_phase` commands require saved Pause, an idle output test,
+the current `boot_session_id`, `expected_revision`, `expected_generation`
+and `confirm: true`. The generation changes on timing edges as well as
+commands. `action` selects one of the following operations.
+
+| Action | Effect |
+| --- | --- |
+| `install` | Require an empty cursor and `profile_id`, `profile_version` and `phases` following the [portable format](PROFILE_FORMAT.md). Arm the clock. |
+| `arm` | After a restart, enable counting on the next release. No storage write. |
+| `save` | Checkpoint the unsaved active duration. |
+| `next` | Require an armed clock, the current minimum and a successor. Persist one transition. |
+| `clear` | Remove the local plan and retain its next revision. |
+
+The checksummed version 1 `founder-app/phase-cursor` record occupies
+112 bytes plus 56 per phase, up to 1,008 bytes. A cleared record uses
+12 bytes. Missing storage starts empty. An invalid or uncertain record
+withholds the clock. After a lost reply, read the current revision and
+position before deciding on another command. No polling or operating
+interval writes progress. The clock has no MQTT command or output action.
 
 ### Profile role candidates
 
@@ -682,6 +764,20 @@ after binding. Both endpoints are read-only. The setup network
 cannot invoke it. Validate the full package with the host profile validator.
 
 ### Profile import preview
+
+From Founder .468 a bound automatic role with a zone carries its
+`zone` ID on both the change and the proposed equipment or fan row.
+The configuration uses schema 9 when any row has this field. It accepts
+one lower-case profile identifier per automatic device, up to 48 ASCII
+bytes. A fixed fan port must be enabled. The field cannot represent a
+second owner. Duplicate slots, channel conflicts and occupied power
+companions reject the entire proposal.
+
+The usual full replacement command, readback and release checks apply.
+Include each retained zone when replacing an assignment. Omitting the
+field in a replacement removes the association. The status row and the
+equipment backup return the saved ID. A zone has no separate release
+command. Core-wide Pause and device limits apply to all zones.
 
 `POST /api/v1/profiles/import/preview` accepts a `profile` plus
 `expected_revision`, `sensor_bindings` (role to source ID), and
@@ -900,6 +996,34 @@ The same Core may have restarted since the original capture. A changed serial,
 another channel, an unsupported field, an out-of-range value or a file over
 2 KiB fails validation.
 
+### Sensor display offsets
+
+From Founder .458, the local sensor descriptor response also reports
+`display_offsets` with `settings_ok`, `revision` and up to eight `items`.
+Each saved entry contains `source`, `serial_hex`, `signal` and an integer
+`offset_milli` in thousandths of a degree Celsius or humidity percentage
+point. Only a matching SHT4x or SCD4x temperature or humidity reading
+receives `offset_milli` and `corrected_value`. A missing, stale or invalid
+reading or a correction outside −40 to 85 °C or 0 to 100 % RH has a null
+corrected value. CO₂ remains available for comparison only.
+
+In the comparison panel, remember the reviewed reference in this browser.
+In saved Pause choose **Gemerkten Offset auf dem Core speichern** and
+confirm the identity and offset. Refresh the panel for a new sample.
+This saves a display correction on the controller. The sensor itself,
+rule inputs, history, virtual calculations and MQTT readings stay unchanged.
+The offset table is outside portable profiles and ZIP versions 1–9.
+
+Local `set_sensor_offset` requires the four entry fields, current
+`boot_session_id`, `expected_revision` from the descriptor table and
+`confirm: true`. A nonzero change requires a fresh reading on the same
+serial. Remove the previous binding by its exact key with `offset_milli: 0`
+before saving a replacement on the same source and channel. Removal is
+possible after disconnection. A failed verification disables the table.
+Only then can `reset_sensor_offsets` clear it using the same boot, revision
+and confirmation fields without an entry. Both commands require saved
+Pause and no active port test.
+
 ### Virtual climate preview
 
 `GET /api/v1/status` includes `virtual_climate` with the exact `source`,
@@ -998,6 +1122,28 @@ reference them.
 `expected_revision`, and the exported file as `backup`. Validation precedes
 durable Pause. From Founder .334, preview and restore also reject unknown fields in the backup, its sensor rows and their nested settings. A definition referenced by a rule must retain its source and
 physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sensor-backup).
+
+From Founder .454 the dashboard sends `boot_session_id`, `expected_revision`
+and `expected_dependency_revision` on both registry restores. For
+`restore_virtual_sensors` the dependency is the equipment revision. For
+`restore_equipment` it is the virtual sensor revision. Supplying this
+optional unsigned 32-bit field requires a matching boot. A stale or invalid
+dependency returns `RESTORE_CONTEXT` before Pause or either registry write.
+The original single-revision requests remain supported.
+
+From Founder .459 the local `restore_setting` command in saved Pause accepts
+one [reviewed setting](history-backup.md#stage-a-single-restore-step).
+The dashboard checks the 2 KiB `grova-restore-setting` version 1 file and
+Core identity, then sends `scope`, `expected`, `value`, `boot_session_id`,
+`expected_revision` (equipment), `expected_dependency_revision` (virtual
+sensors) and `confirm: true`. The firmware compares the current value,
+boot and both revisions before using the corresponding ordinary setter.
+The only scopes are `climate_inputs`, `climate_targets`, `rtc_enabled`,
+`schedule_timezone`, `saved_ota_hostname_prefix`, `display_geometry` and
+`history_limit`. The file cannot name a command. An invalid precondition
+returns `RESTORE_SETTING`. A remote attempt, active output test or missing
+saved Pause returns `PAUSE_REQUIRED`. A failed setter retains its normal
+error. Preview again after a lost reply.
 
 From Founder .401, saving or deleting a named sensor returns `PAUSE_REQUIRED`
 if the schedule intent or Rest setting is unreadable, or saving Pause failed.
@@ -1126,6 +1272,21 @@ engine uses its configured fallback. Physical air VPD bindings can still
 use supported raw sensor sources.
 
 ### Daily and weekly history
+
+From Founder .457 local status includes `history_retention`. Its `limit`
+is `live`, `daily`, `weekly` or `monthly` in order of increasing capacity.
+An unreadable setting reports `settings_ok: false` and `limit: "unverified"`.
+Each of `daily`, `weekly` and `monthly` is a boolean indicating actual
+availability. A configured tier can be unavailable under PSRAM pressure.
+MQTT status omits this object.
+
+Local `set_history_retention` requires saved Pause, no port test, the current
+`boot_session_id`, `confirm: true`, the last reported `expected_limit` and
+a supported new `limit`. Only `expected_limit` can be `unverified`. A
+rejected write preserves the active policy. An uncertain write disables
+all aggregate tiers and reports `SETTINGS_STORAGE`. Refresh status before
+deciding whether to repair. A matching verified limit needs no write.
+The command never changes sampling, the live ring or automation inputs.
 
 The live history and aggregate endpoints return HTTP 503 with
 `{"error":"HISTORY_MEMORY"}` when available memory or the response size
@@ -1321,6 +1482,22 @@ Other results keep the source unit. For example, a schema-3 definition
 returns the warmest of the last five consecutive measured values. The output
 still uses schema 1.
 
+`POST /api/v1/history/pid` accepts one strict JSON object up to 1,024 bytes.
+Supply the exact live sensor `source` and `signal`, integer `minutes` (1–60),
+`direction` (`raise` or `lower` describes the effect of increasing output),
+`target` (absolute value at most 1,000,000 in sensor units), `kp`, `ki`,
+`kd` (0–10,000 with Kp or Ki positive), `filter_s` (0–600),
+`min_percent` < `max_percent` within 0–100, `initial_percent` within
+those limits and `rate_pct_s` above zero up to 100. Gains use percentage
+points per sensor unit and seconds. No output or command fields are allowed.
+
+The reply identifies the Core, boot and requested series with
+`simulation: true`, aligned `uptimes_ms` and `percent` arrays, counts of
+missing outputs (`gaps`), segment starts (`tracked`) and steps clamped by
+limits or anti-windup (`limited`). Missing points are JSON null. Unknown or
+empty series return 404, invalid parameters 400 and oversized requests 413.
+See [PID preview](history-backup.md#pid-preview) for timing and assumptions.
+
 `POST /api/v1/history/climate-score` evaluates one to three distinct
 retained climate series over the same recent window. Send a JSON object
 with `window_min` (1, 5, 15, 30 or 60) and a `components` array. Each
@@ -1405,6 +1582,58 @@ is unavailable.
 The System view and diagnostics download include the full fingerprint when
 the status supplies a valid value.
 
+From Founder .467, local status reports `oled_language` as `en` or `de`
+independently of the `display` geometry. Check `oled_present` separately.
+The browser guide has its own local language preference.
+
+From Founder .474, the local System diagnostics show boot occupancy,
+the running image digest separately from the ELF digest, and the slot
+and application states. Only a valid SDK state and an explicit
+`accepted` on a known slot show application acceptance. A subsequent
+normal boot may lack this marker. The view reports the number of saved
+records and warns about unsaved phase time and meter totals. It removes
+these rows on connection loss. The support download retains the ELF
+field and excludes the image digest, NVS counts and local records.
+Use the [paired receipts](board-bringup.md#board-1-ota-handoff-from-founder-451)
+to check the new boot, selected binary, configuration and Pause.
+
+From Founder .470, local `boot_nvs` holds aggregate SDK counters for
+the default settings partition sampled before Rest initialization.
+`total_entries`, `used_entries`, `free_entries` and `namespace_count`
+remain fixed within the boot. The object is null after a failed or
+inconsistent read and absent from MQTT status. Capture it with
+`check_ota.py --require-boot-nvs` alongside the boot ID and ELF.
+Occupancy can change between boots. The counters are diagnostic only.
+
+From Founder .466, the local status includes `local_records`. The three
+keys `profile_phase`, `sensor_offsets` and `usage_meters` each provide a
+pair of unsigned 32-bit values, the saved revision and its storage
+checksum. Missing records yield `[0,0]`. An unreadable or unverified
+record yields null and prevents a positive OTA check. Only the saved
+phase position, plan and elapsed time enter the phase checksum. Time
+since the last save, live meter deltas and armed states are excluded.
+These checksums detect storage changes. They provide no authentication
+and cannot reconstruct a record.
+
+`check_ota.py --require-saved-progress` compares live and saved
+phase time and meter totals under Pause, including the phase's
+subsecond `unsaved` flag. It requires readable matching revisions and
+usable assignments for each meter. The receipt contains a limited
+`local_progress` object with counts, arming state and totals. It omits
+profile names and rates. If either handoff receipt includes it, both
+must include it and the reboot must leave the phase and meters disarmed.
+The effective `oled_language` is compared whenever present at preflight.
+An English fallback alone cannot establish language record integrity.
+
+From Founder .460, `firmware_image_sha256` is the SDK-verified SHA-256
+of the running app content up to the appended digest. The controller
+reads it once at startup. The field is null on failure. For the same
+standalone file, `check_ota.py --application` compares this observation
+with the verified final 32 bytes. Its separate `application_sha256` covers
+the entire local file including that footer. Add `--require-running-image`
+to reject older status without the observation. A digest check does not
+authenticate the publisher.
+
 `boot_session_id` contains 16 lowercase hexadecimal digits generated
 at boot. It stays constant across status reads during that boot and is
 omitted from the System diagnostics download.
@@ -1424,6 +1653,9 @@ describes boot metadata. When Founder handles a pending image, the separate
 `state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
 omit that field. Acceptance failures retain Pause and the driver inhibit
 and report the `OTA_BOOT` software warning.
+From Founder .455 a pending image needs both an SDK acknowledgement and
+an immediate `valid` state read from the running slot. Inconclusive readback
+reports `confirmation_failed` even if a later query can read `valid`.
 
 `ota_last_error` reports the most recent ArduinoOTA error for this boot.
 Transport values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
@@ -1438,7 +1670,9 @@ former omits byte counts. The latter reports the full transfer length
 even though activation was stopped. No intermediate count is valid for
 this phase. Verify the standalone image and the intended target before
 retrying. The error alone cannot distinguish bad metadata from a failed
-partition read.
+partition read. From .452 it also covers a refused version or
+[channel switch](architecture.md#founder-ota-channel-selection). Check
+the target label and USB selection before considering another attempt.
 The field is absent before the first error. If OTA had already started,
 Pause and the output inhibit remain in effect after an error. The error
 record leaves transport readiness and boot acceptance fields independent.
@@ -2642,6 +2876,41 @@ Example ACK:
   }
 }
 ```
+
+### Fixed-rate usage meters
+
+Founder .464 adds `usage_meters` to local status. A verified record
+reports `settings_ok`, `revision` and up to three `items`. Each entry
+pins a primary digital load to its equipment revision and configuration
+fingerprint. An auxiliary supply for a variable load is ineligible.
+
+The local `usage_meter` command requires `action`, `output`, the current
+`boot_session_id`, `expected_revision` for the meter table,
+`expected_equipment_revision` and `confirm: true`. Save Pause and stop
+any output test before making a change.
+
+| Action | Effect |
+| --- | --- |
+| `start` | Create an empty meter and start counting future commands. Require `unit`, `rate_milli` and `threshold_milli`. |
+| `save` | Add the current unsaved delta once and advance the baseline. |
+| `resume` | Start a fresh window after boot without importing earlier commands. |
+| `clear` | Remove only the specified meter, including a stale association. |
+
+Rates and thresholds are positive unsigned 32-bit integers. With `Wh`,
+enter mW and mWh. With `mL` for a pump, enter µL/s and µL. Status exposes
+`saved_on_ms` and `saved_starts`. For `counting` and `saved`, the totals
+`on_ms` and `starts` drive the estimate in the selected unit. The
+`threshold_reached` warning compares unrounded duration with the first
+millisecond that reaches the configured amount. `assignment_changed`
+or `counter_invalid` suppresses both fields. The threshold has no
+actuation or pump protection authority.
+
+The version 1 `founder-app/usage-meters` record occupies 112 bytes.
+Status polling performs no saves. Counters reject regression, saturated
+starts and durations beyond the exact JSON integer range. After a lost
+reply check the saved totals and table revision before proceeding.
+The version 1–9 configuration archives omit these counters and the
+separate phase cursor.
 
 ### Commanded fan usage
 

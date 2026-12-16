@@ -99,6 +99,8 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([sys.executable, str(root / 'tools' / generator), temp], cwd=root, check=True)
     api_command += ['-I', temp]
     api_command += ['-DGROVA_FOUNDER_APP=1', 'src/controller/dashboard_layout.cpp', 'src/controller/output_test.cpp']
+    api_command += ['src/controller/sensor_offsets.cpp', 'src/controller/phase_cursor.cpp']
+    api_command += ['src/controller/usage_meter.cpp']
     api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/sensor_redundancy.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/modules/wifi_web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
     identity, compressed = (Path(temp) / name for name in ("dashboard.html", "dashboard.html.gz"))
@@ -173,17 +175,47 @@ with build_directory('grova-founder-tests-') as temp:
     print('Pump restart: manual, scheduled and sensor reservations survived both write boundaries', flush=True)
     subprocess.run([str(api_binary), '--concurrent-faults'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--manual-actions'], cwd=root, check=True)
+    for change in ('expired', 'local', 'backward', 'budget-backward', 'lost', 'midnight', 'within', 'group'):
+        subprocess.run([str(api_binary), '--pulse-write-clock', change], cwd=root, check=True)
+    for mode in ('--plan-pump-budget', '--auto-pump-budget'):
+        subprocess.run([str(api_binary), mode, '--clock-change'], cwd=root, check=True)
+        subprocess.run([str(api_binary), mode, '--clock-loss'], cwd=root, check=True)
+        for timing in ('--clock-reverse', '--clock-reverse-free', '--clock-window', '--clock-same-minute'):
+            subprocess.run([str(api_binary), mode, timing], cwd=root, check=True)
+    for timing in ('--clock-replaced', '--clock-catch-up'):
+        subprocess.run([str(api_binary), '--plan-pump-budget', timing], cwd=root, check=True)
+    for change in ('fresh', 'ledger', 'budget', 'changed', 'wrap', 'quorum', 'fallback'):
+        subprocess.run([str(api_binary), '--auto-pulse-freshness', change], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
     for mode in ('--pump-startup-wrap', '--http-memory-recovery', '--http-ota-watch', '--http-wifi', '--http-service-test', '--http-stop-order', '--dashboard-cutoff', '--control-send-budget', '--http-rejection-budget', '--status-send-budget'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--temperature-preview'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--pid-preview'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)
     subprocess.run([sys.executable, 'tests/controller/compare_recipe_api.py', str(api_binary)], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-median-condition'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--weekly-temperature-reference'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-allocation-failures'], cwd=root, check=True)
+    sys.path.insert(0, str(root / 'tools'))
+    from archive_history import configure, ingest
+    checkpoint = Path(temp) / 'history.dat'
+    snapshot = Path(temp) / 'history.json'
+    ledger = Path(temp) / 'history.sqlite'
+    subprocess.run([str(api_binary), '--history-checkpoint', checkpoint], cwd=root, check=True)
+    with snapshot.open('wb') as stream:
+        subprocess.run([str(api_binary), '--history-checkpoint-load', checkpoint], cwd=root, stdout=stream, check=True)
+    now = 1800004000
+    configure(ledger, 'bench', 1, now)
+    selection = [('SHT4x@ch1/0x44', 'climate.temperature_c')]
+    assert ingest(ledger, snapshot, 'bench', selection, now)['inserted'] == 120
+    assert ingest(ledger, snapshot, 'bench', selection, now)['existing'] == 120
+    print('History checkpoint: 120 observed points survived a fresh process, SQLite import and retry')
+    for mode in ('--history-retention', '--history-retention-load'):
+        subprocess.run([str(api_binary), mode, Path(temp) / 'retention-nvs.bin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-fragmentation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-render'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-recipe-capacity'], cwd=root, check=True)
@@ -194,6 +226,17 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--api-v1-contract'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--preview-sensor-redundancy'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--restore-preflight'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--initial-budget-space'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--restore-context'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--restore-setting'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--boot-nvs'], cwd=root, check=True)
+    for mode in ('--zone-config', '--zone-load'):
+        subprocess.run([str(api_binary), mode, Path(temp) / 'zone-nvs.bin'], cwd=root, check=True)
+    for mode in ('--phase-clock', '--phase-load'):
+        subprocess.run([str(api_binary), mode, Path(temp) / 'phase-nvs.bin'], cwd=root, check=True)
+    for mode in ('--usage-meter', '--usage-meter-load'):
+        subprocess.run([str(api_binary), mode, Path(temp) / 'meter-nvs.bin'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--sensor-offsets'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--api-error-contract'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--timezone-command'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)
@@ -359,10 +402,13 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--plan-flipped-intent-load', str(ota_snapshot), str(offset)],
                        cwd=root, check=True)
     print('Founder release storage: 41 invalid lengths and 40 single-byte mutations held Pause')
-    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state',
-                     'missing', 'new', 'invalid', 'aborted', 'unknown']:
-        subprocess.run([str(api_binary), '--ota-boot-' + scenario, str(ota_snapshot)], cwd=root, check=True)
-    print('Founder OTA boot (11 scenarios): local acceptance, durable Pause and failure interlocks passed')
+    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state', 'image-read', 'image-empty',
+                     'missing', 'new', 'invalid', 'aborted', 'unknown', 'still-pending', 'unrecorded', 'readback']:
+        post_boot = Path(temp) / f'after-ota-{scenario}.bin'
+        subprocess.run([str(api_binary), '--ota-boot-' + scenario, str(ota_snapshot), str(post_boot)],
+                       cwd=root, check=True)
+        subprocess.run([str(api_binary), '--plan-paused-load', str(post_boot)], cwd=root, check=True)
+    print('Founder OTA boot (16 scenarios): acceptance, interlocks and Pause across a second boot passed')
 
     for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--auto-clock-loss','--auto-clock-loss-config','--auto-clock-loss-enabled','--backup-integration','--backup-save','--backup-load']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
@@ -391,7 +437,10 @@ with build_directory('grova-founder-tests-') as temp:
     wifi_binary=Path(temp)/'founder_wifi_tests.exe'
     wifi_command=[a.compiler]+(['c++'] if a.zig else [])
     wifi_command+=['-std=c++17','-DGROVA_FOUNDER_APP=1','-Itests/host/wifi_include','-Itests/host/include','-Isrc','-Iinclude','tests/controller/wifi_identity_test.cpp','tests/controller/wifi_glue.cpp','src/modules/wifi_ota.cpp','src/modules/rest_mode.cpp','-o',str(wifi_binary)]
+    wifi_command.append('-DGROVA_FIRMWARE_VERSION="founder-dev.20260101.0"')
     subprocess.run(wifi_command,cwd=root,check=True)
+    subprocess.run([str(wifi_binary), '--channels'], cwd=root, check=True)
+    subprocess.run([str(wifi_binary), '--reinstall', *a.ota_application], cwd=root, check=True)
     subprocess.run([str(wifi_binary), *a.ota_application], cwd=root, check=True)
 
     web_binary=Path(temp)/'founder_wifi_web_tests.exe'

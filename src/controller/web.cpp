@@ -768,6 +768,11 @@ void begin() {
                     founderHistory::MaxClimateScoreRequestBytes, R"({"error":"CLIMATE_SCORE_SIZE"})",
                     founderHistory::HistoryMemoryError);
   });
+  server.on("/api/v1/history/pid", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::Pid, [](const String& body, String& output) {
+      return founderHistory::pidPreviewJson(body, output, founderApp::deviceId(), founderApp::bootSession());
+    }, founderHistory::MaxPidRequestBytes, R"({"error":"PID_SIZE"})", founderHistory::HistoryMemoryError);
+  });
   server.on("/api/v1/history/recipe", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::HistoryRecipe, [](const String& body, String& output) {
       return founderHistory::recipeJson(body, output, founderApp::deviceId(), founderApp::bootSession());

@@ -5,10 +5,39 @@ import json
 import math
 from pathlib import Path
 
-from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks
+from firmware_image import valid_elf_fingerprint
+from record_soak import (BOOT_SESSION_HEX, INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
+                         UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks)
+
+
+def require_identity(report):
+    for key in ("cube_id", "firmware"):
+        value = report.get(key)
+        if not isinstance(value, str) or not value.strip() or value.strip() != value:
+            raise ValueError(f"Missing or invalid {key} in capture")
+    boot, revision, slot = (report.get(key) for key in ("boot_session_id", "equipment_revision", "running_slot"))
+    if not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot):
+        raise ValueError("Both captures need a boot session")
+    if type(revision) is not int or not 0 <= revision <= UINT32_MAX:
+        raise ValueError("Both captures need an equipment revision")
+    if not valid_elf_fingerprint(report.get("firmware_elf_sha256")):
+        raise ValueError("Both captures need a nonzero ELF fingerprint")
+    if slot is not None and slot not in OTA_SLOTS:
+        raise ValueError("Invalid running slot in capture")
+
+
+def check_shared_boot(before, after):
+    if before["boot_session_id"] != after["boot_session_id"]:
+        return
+    # Legacy observations can omit the slot on both sides.
+    if (before["firmware"] != after["firmware"] or
+            before["firmware_elf_sha256"].lower() != after["firmware_elf_sha256"].lower() or
+            before.get("running_slot") != after.get("running_slot")):
+        raise ValueError("Contradictory firmware or slot observations in one boot")
 
 
 def require_recorded_fixture(report):
+    require_identity(report)
     for field, check in report["controller_identity_checks"].items():
         if not check["passed"]:
             raise ValueError(f"Capture does not match the recorded identity for {field}")
@@ -36,11 +65,6 @@ def require_comparable_run(report):
     advance = uptime["advance_s"]
     if uptime["samples_with_evidence"] != samples or advance is None or advance <= 0:
         raise ValueError("Both captures need continuous uptime evidence from one boot")
-    cube_id, revision, fingerprint = (report[key] for key in ("cube_id", "equipment_revision", "firmware_elf_sha256"))
-    if (not isinstance(cube_id, str) or not cube_id.strip() or
-            type(revision) is not int or not 0 <= revision <= UINT32_MAX or
-            not isinstance(fingerprint, str) or not SHA256_HEX.fullmatch(fingerprint)):
-        raise ValueError("Both captures need a controller ID, equipment revision and ELF fingerprint")
     if any(report["inventory_sample_counts"].get(field) != samples for field in INVENTORY_MINIMUMS):
         raise ValueError("Both captures need inventory evidence in every sample")
     if not report["valid_sensor_inventory"]["stable"]:
@@ -90,6 +114,7 @@ def compare_reports(before, after, mqtt_state=None):
         differences.append("valid_sensor_sources")
     if differences:
         raise ValueError(f"Capture fixture differs in {', '.join(differences)}")
+    check_shared_boot(before, after)
 
     workloads = {}
     for kind in ("history", "snapshot"):
@@ -139,9 +164,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         sensors = report["valid_sensor_inventory"]
         if (samples < 2 or report["changed_fixture_fields"] or report["unhealthy_samples"] or
                 report["paused_output_samples"] != samples or uptime["samples_with_evidence"] != samples or
-                not uptime["advance_s"] or not sensors["stable"] or
-                not report["cube_id"] or not SHA256_HEX.fullmatch(report["firmware_elf_sha256"] or "") or
-                type(report["equipment_revision"]) is not int or report["uptime_discontinuities"]):
+                not uptime["advance_s"] or not sensors["stable"] or report["uptime_discontinuities"]):
             raise ValueError(f"Insufficient stable, healthy paused fixture evidence in {label} window")
         if mqtt_state and report[f"mqtt_{mqtt_state}_samples"] != samples:
             raise ValueError(f"Missing MQTT {mqtt_state} evidence in {label} window")
@@ -157,9 +180,10 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
                     or report["expected_elf_sha256"].lower() != report["firmware_elf_sha256"].lower()):
                 raise ValueError("Recorder comparison requires verified equipment and pinned ELF digests")
             current.update({key: report[key] for key in (
-                "firmware", "firmware_elf_sha256", "planned_route_gap_s", "requested_status_encoding",
+                "firmware", "planned_route_gap_s", "requested_status_encoding",
                 "require_zero_analog_setpoints", "min_valid_sensors", "min_configured_equipment", "min_automatic_rules")})
-            current.update(history_routes=report["history_workload"]["routes"],
+            current.update(firmware_elf_sha256=report["firmware_elf_sha256"].lower(),
+                           history_routes=report["history_workload"]["routes"],
                            history_series=report["history_workload"]["series"],
                            snapshot_routes=report["snapshot_workload"]["routes"],
                            required_sensor_sources=sorted(report["expected_valid_sensor_sources"]))
@@ -169,7 +193,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
                              + ", ".join(differences))
         fixture = current
         runs[label] = {key: report[key] for key in (
-            "firmware", "firmware_elf_sha256", "boot_session_id", "samples", "errors",
+            "firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples", "errors",
             "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
             "requested_status_encoding", "alternating_status", "status_poll_slots", "status_short_read_windows",
             "status_short_body_byte_comparison")}
@@ -184,6 +208,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         runs[label]["history_routes"] = report["history_workload"]["routes"]
         runs[label]["history_series"] = report["history_workload"]["series"]
         runs[label]["snapshot_routes"] = report["snapshot_workload"]["routes"]
+    check_shared_boot(runs["before"], runs["after"])
     return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "fixture": fixture, "runs": runs}
 
 

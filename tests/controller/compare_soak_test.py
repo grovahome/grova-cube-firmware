@@ -33,6 +33,41 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
 
 
 class CompareSoakTest(unittest.TestCase):
+    def test_identity_must_be_possible_across_completed_runs(self):
+        before = capture()
+        for changes in ({"firmware_elf_sha256": "0" * 64}, {"firmware_elf_sha256": "b" * 64},
+                        {"firmware": "new"}, {"running_slot": "ota_1"}, {"running_slot": "other"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                compare_reports(before, {**before, **changes})
+        compare_reports(before, {**before, "firmware_elf_sha256": "A" * 64})
+        compare_reports(before, capture("new", "ota_1", boot="c" * 16))
+
+    def test_window_comparison_checks_each_identity_and_shared_boot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "first.jsonl"
+            second = Path(directory) / "second.jsonl"
+            def write(path, firmware="test", **changes):
+                start = dict(type="start", firmware=firmware, interval_s=1, duration_s=10)
+                sample = dict(type="sample", healthy=True, paused=True, cube_id="test-founder",
+                              firmware_elf_sha256="a" * 64, equipment_revision=1, boot_session_id="d" * 16,
+                              output_duties=dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), valid_sensor_count=1,
+                              valid_sensor_sources=["sensor"], configured_equipment_count=0, automatic_rule_count=0)
+                rows = [start, *[{**sample, "elapsed_s": t, "uptime_s": 10 + t, **changes} for t in range(3)]]
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+            write(first)
+            for changes in ({"equipment_revision": -1}, {"equipment_revision": 2**32}, {"cube_id": " "},
+                            {"firmware_elf_sha256": "0" * 64}, {"running_slot": "other"}):
+                write(second, **changes)
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    compare_status_windows(second, second, 2)
+            for changes in ({"firmware": "new"}, {"firmware_elf_sha256": "f" * 64}, {"running_slot": "ota_1"}):
+                write(second, **changes)
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    compare_status_windows(first, second, 2)
+            write(second, firmware="new", boot_session_id="f" * 16, firmware_elf_sha256="f" * 64)
+            compare_status_windows(first, second, 2)
+
     def test_status_prefix_keeps_errors_and_requires_observed_boundary(self):
         start = {"type": "start", "firmware": "test", "interval_s": 1, "duration_s": 10}
         sample = {"type": "sample", "healthy": True, "cube_id": "board", "firmware_elf_sha256": "a" * 64,

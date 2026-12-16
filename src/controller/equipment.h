@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 namespace founderClock { struct CalendarTime; }
+namespace founderStorage { struct RestoreSize; }
 namespace founderEquipment {
 enum class LocalMode { Manual, Scheduled, Sensor };
 constexpr unsigned LocalDeviceCount = 7;
@@ -22,6 +23,7 @@ uint32_t localRevision();
 bool pumpBudgetRepairNeeded();
 bool repairPumpBudget(JsonVariantConst expectedRevision, uint32_t epoch, String& message);
 bool localDevice(unsigned index, LocalDevice& device);
+bool fixedRateLoad(unsigned channel, bool flow);
 bool setLocalLevel(unsigned index, unsigned percent);
 bool cancelLocalOverride(unsigned index);
 bool stopLocalTimed(unsigned index);
@@ -41,10 +43,14 @@ bool releaseFingerprint(uint32_t& value);
 bool backup(String& output);
 int previewAutomation(unsigned slot, String& output);
 int previewAutomationDraft(const String& body, String& output);
-bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly = false);
-bool configure(JsonObjectConst request, String& message, bool validateOnly = false, bool restoringBackup = false);
+bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly = false,
+                   founderStorage::RestoreSize* estimate = nullptr);
+bool configure(JsonObjectConst request, String& message, bool validateOnly = false, bool restoringBackup = false,
+               founderStorage::RestoreSize* estimate = nullptr);
 bool resetAssignments(uint32_t expectedRevision, String& message);
-bool operate(JsonObjectConst request, String& message);
+bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch);
+enum class ActionResult { Rejected, Applied, Failed };
+ActionResult applyActions(JsonArrayConst actions, String& message, uint32_t commandEpoch, uint32_t expiry);
 void stopAll();
 void loop(const founderClock::CalendarTime& calendar);
 void recordEvents(const founderClock::CalendarTime& calendar);

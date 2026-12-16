@@ -24,6 +24,9 @@
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/sensor_offsets.h"
+#include "controller/local_records.h"
+#include "controller/nvs_capacity.h"
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
 #include "controller/storage_checksum.h"
@@ -32,9 +35,11 @@
 #include "controller/network.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/output_test.h"
+#include "controller/phase_cursor.h"
 #include "controller/outputs.h"
 #include "controller/rtc.h"
 #include "controller/timed_digital.h"
+#include "controller/usage_meter.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
 #include "modules/command_deadline.h"
@@ -112,7 +117,7 @@ static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
 static constexpr const char* PreviewRouteNames[] = {
-  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy", "history_recipe"
+  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy", "history_recipe", "pid"
 };
 static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
               "Each preview route needs a name");
@@ -274,6 +279,30 @@ bool stationChangeAllowed() {
 
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
+static char runningImageSha256[65] = {};
+const char* runningImageDigest() { return runningImageSha256; }
+static nvs_stats_t bootNvs{};
+
+static bool formatDigest(const uint8_t (&digest)[32], char (&out)[65]) {
+  constexpr char hex[] = "0123456789abcdef";
+  uint8_t present = 0;
+  for (size_t i = 0; i < sizeof(digest); ++i) {
+    present |= digest[i];
+    out[2 * i] = hex[digest[i] >> 4];
+    out[2 * i + 1] = hex[digest[i] & 15];
+  }
+  out[64] = 0;
+  return present != 0;
+}
+
+static void inspectRunningImage() {
+  // Verify the running app once before the first control pass. Reading
+  // status must never trigger a partition scan or retry a failed check.
+  uint8_t digest[32]{};
+  const auto* partition = esp_ota_get_running_partition();
+  if (!partition || esp_partition_get_sha256(partition, digest) != ESP_OK ||
+      !formatDigest(digest, runningImageSha256)) runningImageSha256[0] = 0;
+}
 
 static bool isFounderOtaSlot(const esp_partition_t* partition) {
   return partition && (partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ||
@@ -396,11 +425,13 @@ void bootSafetyBegin(const char* resetReason) {
   recent = {};
   for (auto& command : outputCommands) command = {};
   latestOutputCommandEpoch = 0;
+  bootNvs = founderStorage::inspectNvs();
   restMode_begin();
   resumeFailed = false;
   pauseSaveFailed = false;
   const bool previouslyReleased = restMode_hasSavedRelease();
   bootAcceptance = inspectBootAcceptance();
+  inspectRunningImage();
   bootRequiresPause = rapidRestartPause || bootAcceptanceBlocksOperation() ||
                       !founderEvents::resetAllowsScheduleResume(resetReason);
   bootReleased = previouslyReleased && !bootRequiresPause;
@@ -434,13 +465,23 @@ static void checkPendingRelease() {
   }
 }
 
+static bool confirmRunningSlot() {
+  const auto* partition = esp_ota_get_running_partition();
+  if (!isFounderOtaSlot(partition) || esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return false;
+  // For a previously pending boot, only an explicit valid record confirms
+  // the write. The normal first-boot exceptions do not apply here.
+  esp_ota_img_states_t state;
+  return esp_ota_get_state_partition(partition, &state) == ESP_OK && state == ESP_OTA_IMG_VALID;
+}
+
 void finishBootAcceptance() {
   // Web and serial commands can restore a missing record before the first control pass.
   checkPendingRelease();
   if (bootAcceptance == BootAcceptance::Pending) {
-    if (resumeFailed || !restMode_isEnabled() || !allSettingsReady() || !founderOutputs::ready()) {
+    if (!*runningImageSha256 || resumeFailed || !restMode_isEnabled() ||
+        !allSettingsReady() || !founderOutputs::ready()) {
       bootAcceptance = BootAcceptance::SafetyFailed;
-    } else if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+    } else if (confirmRunningSlot()) {
       bootAcceptance = BootAcceptance::Accepted;
     } else {
       bootAcceptance = BootAcceptance::ConfirmationFailed;
@@ -470,6 +511,10 @@ void settingsBegin() {
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(identity, sizeof(identity), "grova-core-%s", suffix);
   settingsReady = prefs.begin("founder-app", false);
+  founderHistory::loadRetention(prefs, settingsReady);
+  founderPhases::begin(prefs, settingsReady);
+  founderUsage::begin(prefs, settingsReady);
+  founderOffsets::begin(prefs, settingsReady);
   recoveryBlocked = loadRecoveryBlock();
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
@@ -586,6 +631,7 @@ bool prepareOtaTransfer() {
 }
 
 bool setRest(bool enabled) {
+  if (enabled) founderPhases::operating(false);
   resumePlans = false;
   if (!enabled && (founderOutputTest::running() || bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||
                    wifiOTA_isTesting() || founderOutputs::inhibited() ||
@@ -635,6 +681,7 @@ bool setRest(bool enabled) {
     fan_forceOff();
   }
   intentActive = success && !enabled;
+  founderPhases::operating(intentActive);
   if (enabled) pauseSaveFailed = !success;
   if (success) {
     resumeFailed = false;
@@ -671,6 +718,7 @@ void loop() {
     resumeFailed = true;
   }
   founderEquipment::recordEvents(calendar);
+  founderPhases::operating(intentActive && !restMode_isEnabled() && !founderOutputs::inhibited());
   founderHistory::loop();
   noteControlPass();
 }
@@ -784,15 +832,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["firmware_build_time"] = GROVA_BUILD_TIME;
   if (const auto* description = esp_ota_get_app_description()) {
     // The SDK's formatted helper may return only a prefix of this digest.
-    const auto& digest = description->app_elf_sha256;
-    constexpr char hex[] = "0123456789abcdef";
-    char elfSha256[sizeof(digest) * 2 + 1]{};
-    for (size_t index = 0; index < sizeof(digest); ++index) {
-      elfSha256[2 * index] = hex[digest[index] >> 4];
-      elfSha256[2 * index + 1] = hex[digest[index] & 0x0f];
-    }
+    char elfSha256[65];
+    formatDigest(description->app_elf_sha256, elfSha256);
     j["firmware_elf_sha256"] = elfSha256;
   }
+  if (*runningImageSha256) j["firmware_image_sha256"] = runningImageSha256;
+  else j["firmware_image_sha256"] = nullptr;
   const auto* partition = esp_ota_get_running_partition();
   const char* acceptance = bootAcceptanceStatus();
   if (isFounderOtaSlot(partition) || acceptance) {
@@ -943,8 +988,28 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     optionalChecks["targets"] = targetsOk;
   }
   j["outputs_ready"] = outputsReady;
+  if (view == StatusView::Local) {
+    if (bootNvs.total_entries) {
+      auto counters = j["boot_nvs"].to<JsonObject>();
+      counters["total_entries"] = bootNvs.total_entries;
+      counters["used_entries"] = bootNvs.used_entries;
+      counters["free_entries"] = bootNvs.free_entries;
+      counters["namespace_count"] = bootNvs.namespace_count;
+    } else {
+      j["boot_nvs"] = nullptr;
+    }
+    founderHistory::appendRetention(j["history_retention"].to<JsonObject>());
+    founderPhases::append(j["profile_phase"].to<JsonObject>());
+    founderUsage::append(j["usage_meters"].to<JsonObject>());
+    auto records = j["local_records"].to<JsonObject>();
+    founderPhases::appendRecord(records);
+    founderUsage::appendRecord(records);
+    const auto& offsets = founderOffsets::registry();
+    founderStorage::appendRecord(records, "sensor_offsets", offsets.ready, offsets.table);
+  }
   j["oled_present"] = founderDisplay::present();
   j["display"]["controller"] = founderDisplay::controller();
+  if (view == StatusView::Local) j["oled_language"] = founderDisplay::language();
   j["display"]["rotation"] = founderDisplay::rotation();
   j["display"]["offset"] = founderDisplay::offset();
   const bool wifiConnected = wifiOTA_isConnected();
@@ -1204,6 +1269,7 @@ static bool result(String& r, bool ok, const char* message, const char* error = 
 
 int previewRestore(const String& body, String& output) {
   JsonDocument request, reply;
+  founderStorage::RestoreSize estimate;
   String message;
   const char* scope = nullptr;
   bool valid = false;
@@ -1212,15 +1278,16 @@ int previewRestore(const String& body, String& output) {
     const auto format = request["backup"]["format"].as<JsonString>();
     if (format == "grova-core-equipment") {
       scope = "equipment";
-      valid = founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true);
+      valid = founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true, &estimate);
     } else if (format == "grova-virtual-climate") {
       scope = "virtual_sensors";
-      valid = founderVirtualSensors::restoreBackup(request.as<JsonObjectConst>(), message, true);
+      valid = founderVirtualSensors::restoreBackup(request.as<JsonObjectConst>(), message, true, &estimate.recordBytes);
     } else if (format == "grova-dashboard-layout") {
       scope = "dashboard_layout";
       const auto backup = request["backup"].as<JsonObjectConst>();
       if (backup.size() == 3 && backup["version"].is<unsigned>() && backup["version"].as<unsigned>() == 1) {
-        const auto* error = founderDashboard::save(prefs, settingsReady, backup["layout"], request["expected_revision"], true);
+        const auto* error = founderDashboard::save(prefs, settingsReady, backup["layout"], request["expected_revision"],
+                                                   true, &estimate.recordBytes);
         valid = !error;
         if (error) message = error->message;
       }
@@ -1231,6 +1298,13 @@ int previewRestore(const String& body, String& output) {
   if (valid) {
     reply["expected_revision"] = request["expected_revision"];
     reply["boot_session_id"] = bootSession();
+    const auto stats = founderStorage::inspectNvs();
+    auto space = reply["nvs"].to<JsonObject>();
+    space["record_bytes"] = estimate.recordBytes;
+    if (estimate.initialBudgetEntries) space["initial_budget_entries"] = estimate.initialBudgetEntries;
+    space["minimum_entries"] = estimate.minimumEntries();
+    if (stats.total_entries) space["free_entries"] = stats.free_entries;
+    else space["free_entries"] = nullptr;
   } else {
     reply["error"] = "RESTORE_PREVIEW_INVALID";
     reply["message"] = message.length() ? message.c_str() : "Expected a supported configuration backup and revision";
@@ -1240,11 +1314,11 @@ int previewRestore(const String& body, String& output) {
 }
 
 static const char* reserveOutputCommand(const char* id, uint32_t expiry, uint32_t epoch) {
-  if (expiry - epoch > 60) return "MQTT output command deadline must be within 60 seconds";
+  if (expiry - epoch > 60) return "Output command deadline must be within 60 seconds";
 
   // An expired reservation may be reused. A backward clock step must not make its packet valid again.
   latestOutputCommandEpoch = std::max(latestOutputCommandEpoch, epoch);
-  if (expiry <= latestOutputCommandEpoch) return "MQTT output command deadline has already passed";
+  if (expiry <= latestOutputCommandEpoch) return "Output command deadline has already passed";
 
   OutputCommandReservation* available = nullptr;
   for (auto& command : outputCommands) {
@@ -1254,7 +1328,7 @@ static const char* reserveOutputCommand(const char* id, uint32_t expiry, uint32_
       return "Duplicate command";
     }
   }
-  if (!available) return "MQTT output command window is full";
+  if (!available) return "Output command window is full";
   strcpy(available->id, id);
   available->expiry = expiry;
   return nullptr;
@@ -1264,6 +1338,89 @@ int dashboardLayout(String& output) {
   return founderDashboard::snapshot(prefs, settingsReady, output);
 }
 
+static bool exactString(JsonVariantConst value, const char* expected = nullptr) {
+  const auto text = value.as<JsonString>();
+  return text && strlen(text.c_str()) == text.size() && (!expected || !strcmp(expected, text.c_str()));
+}
+
+// Translate one reviewed setting into an existing local command. Never
+// dispatch a command or extra field supplied by the archive itself.
+static bool settingCommand(JsonObjectConst step, JsonDocument& command) {
+  const auto scope = step["scope"], before = step["expected"], value = step["value"];
+  uint32_t fingerprint;
+  if (!founderEquipment::settingsReady() || !founderVirtualSensors::releaseFingerprint(fingerprint) ||
+      step.size() != 8u + !step["cmd_id"].isUnbound() + !step["expires_at_s"].isUnbound() ||
+      !step["confirm"].is<bool>() || !step["confirm"].as<bool>() ||
+      !exactString(step["boot_session_id"], bootSessionId) || !*bootSessionId ||
+      !step["expected_revision"].is<uint32_t>() ||
+      step["expected_revision"].as<uint32_t>() != founderEquipment::localRevision() ||
+      !step["expected_dependency_revision"].is<uint32_t>() ||
+      step["expected_dependency_revision"].as<uint32_t>() != founderVirtualSensors::localRevision()) return false;
+  command["boot_session_id"] = step["boot_session_id"];
+  for (const char* key : {"cmd_id", "expires_at_s"}) {
+    if (!step[key].isUnbound()) command[key] = step[key];
+  }
+  if (exactString(scope, "climate_targets")) {
+    if (!targetsOk || before.size() != 2 || value.size() != 2 ||
+        !before["temperature_c"].is<float>() || before["temperature_c"].as<float>() != targets.temperature ||
+        !before["humidity_pct"].is<float>() || before["humidity_pct"].as<float>() != targets.humidity ||
+        !value["temperature_c"].is<float>() || !value["humidity_pct"].is<float>()) return false;
+    command["cmd"] = "set_targets";
+    command["temperature_c"] = value["temperature_c"];
+    command["humidity_pct"] = value["humidity_pct"];
+  } else if (exactString(scope, "climate_inputs")) {
+    const bool fixed = *climateInputs.temperature;
+    if (!climateInputsOk || before.size() != (fixed ? 3u : 1u) ||
+        !exactString(before["mode"], fixed ? "fixed" : "auto") ||
+        (fixed && (!exactString(before["temperature_source"], climateInputs.temperature) ||
+                   !exactString(before["humidity_source"], climateInputs.humidity)))) return false;
+    command["cmd"] = "set_climate_inputs";
+    command["mode"] = value["mode"];
+    if (exactString(value["mode"], "fixed") && value.size() == 3) {
+      if (!exactString(value["temperature_source"]) || !exactString(value["humidity_source"])) return false;
+      command["temperature_source"] = value["temperature_source"];
+      command["humidity_source"] = value["humidity_source"];
+    } else if (!exactString(value["mode"], "auto") || value.size() != 1) return false;
+  } else if (exactString(scope, "rtc_enabled")) {
+    if (!time_settingsReady() || !before.is<bool>() || before.as<bool>() != rtc_isEnabled() ||
+        !value.is<bool>()) return false;
+    command["cmd"] = "set_rtc_config";
+    command["enabled"] = value;
+  } else if (exactString(scope, "schedule_timezone")) {
+    if (!time_settingsReady() || !exactString(before, founderClock::timezoneName()) || !exactString(value))
+      return false;
+    command["cmd"] = "set_schedule_timezone";
+    command["timezone"] = value;
+  } else if (exactString(scope, "saved_ota_hostname_prefix")) {
+    if (!wifiOTA_hostnameSettingsOk() || !exactString(before, wifiOTA_savedHostnamePrefix()) || !exactString(value))
+      return false;
+    command["cmd"] = "set_ota_hostname";
+    command["prefix"] = value;
+  } else if (exactString(scope, "history_limit")) {
+    if (!founderHistory::validRetention(before) || !founderHistory::retentionMatches(before) ||
+        !founderHistory::validRetention(value)) return false;
+    command["cmd"] = "set_history_retention";
+    command["confirm"] = true;
+    command["expected_limit"] = before;
+    command["limit"] = value;
+  } else if (exactString(scope, "display_geometry")) {
+    if (before.size() != 3 || value.size() != 3 || !exactString(before["controller"], founderDisplay::controller()) ||
+        !before["rotation"].is<unsigned>() || before["rotation"].as<unsigned>() != founderDisplay::rotation() ||
+        !before["offset"].is<unsigned>() || before["offset"].as<unsigned>() != founderDisplay::offset() ||
+        !value["rotation"].is<unsigned>() || !value["offset"].is<unsigned>()) return false;
+    const char* model = exactString(value["controller"], "SH1107") ? "sh1107" :
+                        exactString(value["controller"], "SSD1306") ? "ssd1306" :
+                        exactString(value["controller"], "SSD1312") ? "ssd1312" :
+                        exactString(value["controller"], "SSD1317") ? "ssd1317" : nullptr;
+    if (!model) return false;
+    command["cmd"] = "set_display_config";
+    command["controller"] = model;
+    command["rotation"] = value["rotation"];
+    command["offset"] = value["offset"];
+  } else return false;
+  return !command.overflowed();
+}
+
 static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
                            bool operationChanged) {
   response = "";
@@ -1271,6 +1428,14 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   JsonDocument j;
   if (body.length() > founderEquipment::BackupMaxBytes || !founderJson::readStrictObject(body, j)) {
     return result(response, false, "Invalid command JSON", "COMMAND_JSON");
+  }
+  if (exactString(j["cmd"], "restore_setting")) {
+    if (remote || operationChanged || !pausedForMaintenance() || founderOutputTest::running())
+      return result(response, false, "Use local saved Pause for a setting restore", "PAUSE_REQUIRED");
+    JsonDocument command;
+    if (!settingCommand(j.as<JsonObjectConst>(), command))
+      return result(response, false, "Refresh the restore plan for this setting", "RESTORE_SETTING");
+    j = std::move(command);
   }
   const JsonVariantConst idField = j["cmd_id"];
   const auto commandId = idField.as<JsonString>();
@@ -1289,13 +1454,19 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   const bool restCommand = !strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>();
   const bool releaseRequested = restCommand && !j["enabled"].as<bool>();
   const bool stopAllRequested = !strcmp(cmd, "stop_all");
+  const bool actionsRequested = !strcmp(cmd, "apply_actions");
+  if (actionsRequested && (remote || j.size() != 6 || !j["actions"].is<JsonArrayConst>() ||
+      !j["expected_revision"].is<uint32_t>() ||
+      j["expected_revision"].as<uint32_t>() != founderEquipment::localRevision())) {
+    return result(response, false, "Use a local action list at the current equipment revision", "ACTION_SCOPE");
+  }
   const bool pauseRequested = (restCommand && !releaseRequested) || stopAllRequested;
   // A Stop is still useful after a release. Reject earlier requests that
   // could energize an output, before reserving any ID or writing settings.
   if (operationChanged) {
     const bool positive = (j["state"].is<bool>() && j["state"].as<bool>()) ||
                           (j["percent"].is<float>() && j["percent"].as<float>() > 0);
-    if (releaseRequested || !strcmp(cmd, "run_device") ||
+    if (actionsRequested || releaseRequested || !strcmp(cmd, "run_device") ||
         (!strcmp(cmd, "configure_equipment") && (j["start_plans"] | false)) ||
         (positive && (!strcmp(cmd, "set_device") || !strcmp(cmd, "test_output") ||
                       !strcmp(cmd, "set_fan_manual")))) {
@@ -1305,11 +1476,11 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   const JsonVariantConst bootField = j["boot_session_id"];
   // Device setpoints depend on the configured output type. For an unbound stop, use stop_device.
   // RTC configuration can change the clock available to automation.
-  const bool requiresBoot = remote &&
+  const bool requiresBoot = actionsRequested || (remote &&
       (releaseRequested ||
        !strcmp(cmd, "run_device") || !strcmp(cmd, "set_device") ||
        (!strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0) ||
-       !strcmp(cmd, "set_rtc_config"));
+       !strcmp(cmd, "set_rtc_config")));
   if (bootField.isUnbound() && requiresBoot) {
     return result(response, false, "Command requires current boot_session_id; refresh status", "BOOT_SESSION_REQUIRED");
   }
@@ -1341,6 +1512,15 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
       return result(response, false, "Confirm only the selected reset on this boot", "RESET_SCOPE");
   }
   const JsonVariantConst expectedRevision = j["expected_revision"];
+  // Equipment rules and named inputs can depend on each other. Check the
+  // other registry before even requesting Pause for a paired restore.
+  const JsonVariantConst dependency = j["expected_dependency_revision"];
+  if (!dependency.isUnbound() && (!strcmp(cmd, "restore_equipment") || !strcmp(cmd, "restore_virtual_sensors"))) {
+    const auto current = !strcmp(cmd, "restore_equipment") ? founderVirtualSensors::localRevision()
+                                                          : founderEquipment::localRevision();
+    if (bootField.isUnbound() || !dependency.is<uint32_t>() || dependency.as<uint32_t>() != current)
+      return result(response, false, "Review both registries on this boot before restoring", "RESTORE_CONTEXT");
+  }
   if (releaseRequested && !expectedRevision.isUnbound() &&
       (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {
     return result(response, false, "Equipment configuration changed; review operation release again", "EQUIPMENT_REVISION");
@@ -1353,7 +1533,7 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     return result(response, false, "Invalid command identity", "COMMAND_ID");
   }
   const uint32_t commandEpoch = expiry ? founderClock::epoch() : 0;
-  if ((remote && (!*request || !expiry)) ||
+  if (((remote || actionsRequested) && (!*request || !expiry)) ||
       !commandDeadlineAllows(expiry, commandEpoch != 0, commandEpoch)) {
     return result(response, false, "Missing or expired command deadline / identity", "COMMAND_EXPIRED");
   }
@@ -1391,6 +1571,45 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
       return result(response, false, error->message, error->code);
     }
     return result(response, true, "Dashboard layout saved");
+  } else if ((!strcmp(cmd, "set_sensor_offset") || !strcmp(cmd, "reset_sensor_offsets")) && !remote) {
+    if (operationChanged || !pausedForMaintenance() || founderOutputTest::running())
+      return result(response, false, "Confirm Pause before changing sensor display offsets", "PAUSE_REQUIRED");
+    const auto change = founderOffsets::change(prefs, j.as<JsonObjectConst>(), !strcmp(cmd, "reset_sensor_offsets"));
+    if (change == founderOffsets::Result::Storage)
+      return result(response, false, "Sensor display offsets unconfirmed. Check status", "SETTINGS_STORAGE");
+    if (change != founderOffsets::Result::Saved)
+      return result(response, false, "Review sensor identity, reading, offset and revision", "SENSOR_OFFSET");
+    return result(response, true, "Sensor display offsets saved");
+  } else if (!strcmp(cmd, "usage_meter") && !remote) {
+    if (operationChanged || !pausedForMaintenance() || founderOutputTest::running())
+      return result(response, false, "Use saved Pause for usage meters", "PAUSE_REQUIRED");
+    if (bootField.isUnbound()) return result(response, false, "Refresh usage meters", "BOOT_SESSION_REQUIRED");
+    const auto changed = founderUsage::change(prefs, j.as<JsonObjectConst>());
+    if (changed == founderUsage::Result::Storage)
+      return result(response, false, "Usage meter write unconfirmed. Check status", "SETTINGS_STORAGE");
+    if (changed != founderUsage::Result::Saved)
+      return result(response, false, "Check port, fixed load, rates and revisions", "USAGE_METER");
+    return result(response, true, "Usage meter updated");
+  } else if (!strcmp(cmd, "profile_phase") && !remote) {
+    if (operationChanged || !pausedForMaintenance() || founderOutputTest::running())
+      return result(response, false, "Confirm Pause before changing the phase cursor", "PAUSE_REQUIRED");
+    if (bootField.isUnbound()) return result(response, false, "Refresh the phase cursor", "BOOT_SESSION_REQUIRED");
+    const auto changed = founderPhases::change(prefs, j.as<JsonObjectConst>());
+    if (changed == founderPhases::Result::Storage)
+      return result(response, false, "Phase checkpoint unconfirmed. Check status", "SETTINGS_STORAGE");
+    if (changed != founderPhases::Result::Saved)
+      return result(response, false, "Check the phase, minimum time and revision", "PROFILE_PHASE");
+    return result(response, true, "Phase cursor updated");
+  } else if (!strcmp(cmd, "set_history_retention") && !remote) {
+    if (operationChanged || !pausedForMaintenance() || founderOutputTest::running())
+      return result(response, false, "Confirm Pause before changing history retention", "PAUSE_REQUIRED");
+    const size_t fields = 5 + !idField.isUnbound() + !j["expires_at_s"].isUnbound();
+    if (j.size() != fields || bootField.isUnbound() || !j["confirm"].is<bool>() || !j["confirm"].as<bool>() ||
+        !founderHistory::validRetention(j["limit"]) || !founderHistory::retentionMatches(j["expected_limit"]))
+      return result(response, false, "Review the current history setting on this boot", "HISTORY_RETENTION");
+    if (!founderHistory::saveRetention(prefs, j["limit"]))
+      return result(response, false, "History setting unconfirmed. Check status", "SETTINGS_STORAGE");
+    return result(response, true, "History limit saved. Check available tiers in status");
   } else if (!strcmp(cmd, "reset_dashboard_layout") && !remote) {
     if (const auto* error = founderDashboard::reset(prefs, settingsReady, j["expected_layout_revision"])) {
       return result(response, false, error->message, error->code);
@@ -1426,9 +1645,12 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     return result(response, cleared, message.c_str());
   } else if (!strcmp(cmd, "restore_virtual_sensors") && !remote) {
     String message;
-    if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true)) {
+    size_t recordBytes = 0;
+    if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true, &recordBytes)) {
       return result(response, false, message.c_str());
     }
+    if (!founderStorage::hasMinimumSpace(recordBytes))
+      return result(response, false, "Insufficient or unknown NVS space for restore", "RESTORE_SPACE");
     if (!setRest(true)) {
       return result(response, false, "Could not persist Pause; virtual sensors unchanged", "SETTINGS_STORAGE");
     }
@@ -1437,9 +1659,12 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
                   restored ? "Virtual sensors restored; operation remains paused" : message.c_str());
   } else if (!strcmp(cmd, "restore_equipment") && !remote) {
     String message;
-    if (!founderEquipment::restoreBackup(j.as<JsonObjectConst>(), message, true)) {
+    founderStorage::RestoreSize estimate;
+    if (!founderEquipment::restoreBackup(j.as<JsonObjectConst>(), message, true, &estimate)) {
       return result(response, false, message.c_str());
     }
+    if (!estimate.fits())
+      return result(response, false, "Insufficient or unknown NVS space for restore", "RESTORE_SPACE");
     if (!setRest(true)) {
       return result(response, false, "Could not persist Pause; configuration unchanged", "SETTINGS_STORAGE");
     }
@@ -1483,6 +1708,22 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
                    : "Saved, but operation remains paused; check storage and interlocks";
     }
     return result(response, ok, message.c_str());
+  } else if (actionsRequested) {
+    if (!allSettingsReady() || bootAcceptanceBlocksOperation() || pauseSaveFailed ||
+        founderOutputTest::running() || restMode_isEnabled()) {
+      return result(response, false, "Manual actions are blocked", "CONTROL_INTERLOCK");
+    }
+    String message;
+    const auto applied = founderEquipment::applyActions(j["actions"].as<JsonArrayConst>(), message, commandEpoch, expiry);
+    if (applied == founderEquipment::ActionResult::Rejected)
+      return result(response, false, message.c_str(), "ACTION_INVALID");
+    if (applied == founderEquipment::ActionResult::Failed) {
+      const bool saved = setRest(true);
+      return result(response, false, saved ? "Action failed during execution. Paused. Check state before retrying"
+                                          : "Action failed during execution. Pause storage unconfirmed. Check state",
+                    saved ? "ACTION_FAILED" : "SETTINGS_STORAGE");
+    }
+    return result(response, true, "Manual actions applied");
   } else if (!strcmp(cmd, "set_device") || !strcmp(cmd, "run_device") ||
              !strcmp(cmd, "stop_device")) {
     if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {
@@ -1491,7 +1732,7 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     }
     founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
     String message;
-    ok = founderEquipment::operate(j.as<JsonObjectConst>(), message);
+    ok = founderEquipment::operate(j.as<JsonObjectConst>(), message, commandEpoch);
     return result(response, ok, message.c_str());
   } else if (!strcmp(cmd, "test_output") && !remote && j["output"].is<const char*>()) {
     founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());

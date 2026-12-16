@@ -20,6 +20,11 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.equal(req.method(),'POST');
     const draft=req.postDataJSON();
     previews.push(draft);
+    if(draft.temperature_preview)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
+     history_replay:{minutes:draft.replay_minutes,interval_s:30,temperature_preview:{ahead_s:300,percent:[null,29,null],rollback_index:2},
+      frames:[{uptime_ms:10000,demand_percent:0,missing_mask:0,winning_rule:-1},
+       {uptime_ms:40000,demand_percent:24,missing_mask:0,winning_rule:0},
+       {uptime_ms:70000,demand_percent:17,missing_mask:1,winning_rule:-1}]}}});
     if(draft.condition&&!draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
      condition:{result:'FALSE',gated_demand_percent:0,window_means:draft.condition?.op==='mean_above'?[{
@@ -121,7 +126,35 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(replayText,/ch1|Kanal 1/i);
   assert.match(replayText,/veraltet/i);
   assert.equal(previews.pop().replay_rule_priority,1);
+  assert.equal(await replayPanel.getByLabel(/Fünf-Minuten-Prognose/).count(),0);
   await replayPanel.evaluate(node=>node.remove());
+  const beforeComparison=packets.length;
+  await page.evaluate(()=>{
+   const rules=[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',target:22,band:5,direction:'lower'}];
+   const device={enabled:true,mode:'automatic',automation:{rules}},panel=document.createElement('div');
+   panel.id='comparisonCheck';document.body.append(panel);
+   automationPreviewPanel(panel,5,device,{timed:false,connection:'pwm'},{expected_revision:state.equipment_revision,equipment:[],fan_ports:[device]});
+  });
+  const comparisonPanel=page.locator('#comparisonCheck'),optIn=comparisonPanel.getByLabel(/Fünf-Minuten-Prognose/);
+  assert(await optIn.isHidden());
+  await comparisonPanel.locator('#draftReplayMinutes').selectOption('15');
+  assert(await optIn.isVisible()&&!(await optIn.isChecked()));
+  await optIn.check();
+  await comparisonPanel.getByRole('button',{name:'Entwurf simulieren'}).click();
+  await comparisonPanel.getByText('Ergebnisse pro Messpunkt',{exact:true}).click();
+  assert.match(await comparisonPanel.getByRole('status').innerText(),/Prognose für 1 Messpunkt.*Ab Messpunkt 3/);
+  assert.match(await comparisonPanel.locator('ol').innerText(),/24 %.*Mit Prognose 29 %.*Ohne Prognose/s);
+  const trial=previews.pop();
+  assert.equal(trial.temperature_preview,true);
+  assert(!('temperature_preview' in trial.configuration));
+  await comparisonPanel.locator('#draftConditions summary').first().click();
+  await comparisonPanel.locator('#draftConditionEnabled').selectOption('preview');
+  assert(await optIn.isHidden()&&!(await optIn.isChecked()));
+  assert.equal(await comparisonPanel.locator('ol').count(),0);
+  assert.equal(packets.length,beforeComparison);
+  assert(await page.evaluate(()=>[[0,1],[42,48],[90,89]].every(([base,predicted])=>
+   !validTemperaturePreview({frames:[{demand_percent:base}],temperature_preview:{ahead_s:300,rollback_index:null,percent:[predicted]}}))));
+  await comparisonPanel.evaluate(node=>node.remove());
   assert((await page.locator('#virtualClimate').innerText()).includes('Kein gültiger Messwert'));
  d.virtual_climate={source:'SHT4x@ch0/0x44',quality:'OK',air_vpd_kpa:1.16672,dew_point_c:9.26,absolute_humidity_g_m3:8.62,wet_bulb_estimated_c:13.699};
  await refreshFixture();

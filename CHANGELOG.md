@@ -6,6 +6,129 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001, CORE-003 and CFG-002. Founder .479 includes first-use pump
+  budget storage in the equipment restore estimate and write checks.
+
+- NET-001, UI-011 and SEC-003. The Wi-Fi wizard supports German and
+  English from .477. Founder .478 links the saved result to a specific
+  credential trial, including when the network name is reused.
+
+- PERF-003 and TEST-004. Offline comparisons reject contradictory
+  firmware or slot evidence within a boot.
+
+- CORE-003 and NET-003. Founder .476 checks the reserved occurrence
+  and clock again before a pump start. A schedule can still use its
+  configured catch-up window.
+
+- OTA-001, OTA-002 and SEC-004. Founder .475 checks the image trailer
+  before a same-version reinstall. The offline handoff checks release
+  identity and can verify the original recovery file.
+
+- OTA-001 and CFG-002. Handoff and recovery reports list omitted
+  configuration scopes. Compatible builds can require all eleven.
+
+- CFG-002. The restore planner checks every byte of a staged step
+  before it exposes the new file.
+
+- DIAG-004, SEC-003 and OTA-001. Founder .474 shows the running
+  image, start checks, NVS occupancy at boot and unsaved progress in
+  local diagnostics. The support download keeps its previous fields.
+
+- TEST-004 and SEC-004. Pump and analog worksheets check running image
+  identity across both snapshots and can verify the standalone binary.
+
+- TEST-004, CORE-003 and OTA-001. The offline off-state checker grades
+  saved measurements for an inhibited start or a paused update. It can
+  require all seven channels and checks timing and level uncertainty.
+
+- CORE-003 and SENS-001. Founder .473 refuses a pump start based on a
+  stale or changed measurement after reservation. The UI identifies
+  input and time changes separately.
+
+- CORE-003, NET-003 and MQTT-002. Founder .472 checks the command
+  deadline, clock availability and daily charge again after pump
+  journal writes. A missed start stays consumed.
+
+- PERF-001, CFG-001 and CFG-002. Founder .470 reports settings capacity
+  at boot. Founder .471 checks the live NVS entry count against the
+  minimum for a proposed restore. The browser and offline planner flag
+  shortfalls before a write.
+
+- OTA-001, SEC-004. Offline handoff can recheck a signed release against
+  the installed channel and accepted application. Status checks can
+  require saved phase and meter progress. Handoff and recovery compare
+  that evidence, disarmed restart and the effective OLED language.
+
+- AI-003. Founder .469 can compare fan demand with a bounded five-minute
+  temperature projection in a draft replay. Degraded evidence returns
+  the comparison to ordinary control for the rest of the simulation.
+
+- PROF-006. Founder .468 saves resolved zone IDs in equipment schema 9.
+  Overview separates saved rule demand from profile drafts. An output
+  or switched companion claimed twice prevents the entire assignment.
+
+- UI-011. Founder .467 adds German and English OLED navigation, an
+  encoder-only language setting and a bilingual browser guide.
+
+- OTA-001, CFG-002. Founder .466 reports revision and storage checksum
+  pairs for saved phases, usage estimates and sensor offsets. A missing
+  or changed pair after an update invalidates the comparison.
+
+- AUTO-007. Founder .465 adds a read-only PID replay on live history.
+  The preview marks missing measurements and reports ramp and output
+  limits. It cannot drive a device.
+
+- VS-006. Founder .464 saves commanded durations and starts for selected
+  fixed loads. Flow and energy estimates can trigger a local warning.
+  Counting requires a fresh confirmation after restart.
+
+- PROF-005. Founder .463 measures operating time for reviewed phase
+  plans. Checkpoints and phase changes require saved Pause. Timing
+  remains disarmed after restart until the operator confirms it.
+
+- SEC-004 and HIST-004. The first-flash verifier checks the optional
+  history partition. Founder .462 rechecks its layout before mounting.
+
+- HIST-004. Founder .461 can save a selected series once per numbered
+  SPIFFS slot over USB in saved Pause. The live recorder continues to
+  sample in RAM and never loads historical data into control inputs.
+
+- OTA-001 and SEC-004. Founder .460 verifies the running partition before
+  accepting a pending slot. The offline checker distinguishes a confirmed
+  update from a normal boot of the original application.
+
+- CFG-002. The restore planner can stage the next reviewed file without
+  overwriting an existing one. Founder .459 checks saved Pause, boot,
+  both revisions and the prior value for seven individual settings.
+
+- SENS-004. Founder .458 saves serial-bound display offsets for local
+  temperature and humidity comparisons. Removing or replacing a sensor
+  leaves the new sensor's raw readings unchanged.
+
+- HIST-004, HIST-005, CFG-002. Founder .457 lets the operator limit RAM
+  history in Pause. The selected cap survives reboot and can be checked
+  with version 9 configuration backups. Samples remain volatile.
+
+- AUTO-006, AUTO-010. Founder .456 checks local groups of manual commands
+  before applying them in slot order. An execution failure requests global
+  Pause. Saved rules and scheduled assignments retain exclusive control.
+
+- OTA-001. Founder .455 requires a valid readback of a previously pending
+  slot after the SDK acknowledges confirmation. Uncertain readback keeps
+  Pause and the driver inhibit latched.
+
+- CFG-002. Founder .454 binds dashboard restores to the boot and both
+  registry revisions. The ZIP planner checks retained climate inputs before
+  recommending replacement of MQTT assignments.
+
+- UI-003. Founder .453 adds live readings, mini trends, the latest logged
+  warning, profile previews and zone summaries to the layout editor and
+  schema 2 presets. The operation state and active warning remain visible.
+
+- OTA-002. Founder .452 checks the staged release channel and refuses
+  same-channel downgrades. A channel switch requires a one-time USB
+  selection of the exact target version while paused.
+
 - HIST-004. SQLite imports reject integer measurements that would
   silently round and conflict on replay.
 

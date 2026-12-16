@@ -8,8 +8,8 @@ import json
 import re
 from pathlib import Path
 
-from bench_identity import paired_identity
-from record_soak import UINT32_MAX, cutoff_timing, parse_controller_json
+from bench_identity import paired_identity, read_status
+from record_soak import UINT32_MAX, cutoff_timing
 
 
 def number(value):
@@ -159,10 +159,10 @@ def port_counters(status):
     return rows
 
 
-def cutoff_observation(before, after, port):
+def cutoff_observation(before, after, port, *, application=None):
     result = {"port": port}
     try:
-        identity = paired_identity(before, after)
+        identity = paired_identity(before, after, application=application)
         build = re.fullmatch(r"founder-dev\.[0-9]{8}\.([0-9]{1,9})", identity["firmware_version"])
         if not build or int(build[1]) < 352:
             raise ValueError("Firmware with known per-port counter support required")
@@ -223,7 +223,10 @@ def main():
     parser.add_argument("--port", choices=PORTS, help="Commissioned port for the local status comparison")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Compare one new port timer lag with this limit. Exit code still grades electrical width only.")
+    parser.add_argument("--application", type=Path, help="Check both status samples against a local Founder binary")
     args = parser.parse_args()
+    if args.application and not args.local_status:
+        parser.error("--application requires --local-status")
     if bool(args.port) != bool(args.local_status):
         parser.error("--local-status and --port must be supplied together")
     if args.max_cutoff_lag_us is not None and (not args.local_status or args.max_cutoff_lag_us < 0):
@@ -237,8 +240,8 @@ def main():
             report = analyze(stream, args.command_ms, args.early_ms, args.late_ms, args.on_level,
                              args.off_level, args.max_gap_ms, args.edge_uncertainty_ms, args.water_stop_ms, events)
             if args.local_status:
-                before, after = (parse_controller_json(path.read_text(encoding="utf-8-sig")) for path in args.local_status)
-                report["cutoff_observation"] = cutoff_observation(before, after, args.port)
+                before, after = map(read_status, args.local_status)
+                report["cutoff_observation"] = cutoff_observation(before, after, args.port, application=args.application)
                 if args.max_cutoff_lag_us is not None:
                     report["cutoff_lag_check"] = cutoff_lag_check(report["cutoff_observation"], args.max_cutoff_lag_us)
     except (ValueError, OSError, csv.Error) as error:

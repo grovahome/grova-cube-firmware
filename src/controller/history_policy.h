@@ -178,20 +178,22 @@ class Recorder {
     return values[width / 2];
   }
 
-  Summary summarize(const Series& selected, uint32_t window) const {
+  // A historical replay may only see the prefix through its own capture.
+  Summary summarize(const Series& selected, uint32_t window, unsigned end = Capacity) const {
+    if (end > count) end = count;
     Summary result;
     result.expected = window / IntervalMs;
-    if (!count || !selected.used || window < IntervalMs) {
+    if (!end || !selected.used || window < IntervalMs) {
       return result;
     }
-    const auto latest = stamps[position(count - 1)].uptime;
+    const auto latest = stamps[position(end - 1)].uptime;
     result.completeWindow = uint32_t(latest - stamps[position(0)].uptime) >= window - IntervalMs;
     float ordered[Capacity];
     double mean = 0, squaredDeviation = 0;
     double meanTime = 0, timeSquaredDeviation = 0, timeValueCovariance = 0;
     float oldestValid = NAN;
     uint32_t oldestValidAge = 0;
-    for (unsigned n = 0; n < count; ++n) {
+    for (unsigned n = 0; n < end; ++n) {
       const auto index = position(n);
       const uint32_t age = latest - stamps[index].uptime;
       const float value = selected.values[index];
@@ -223,7 +225,7 @@ class Recorder {
       result.median = result.valid % 2 ? ordered[middle]
                                        : (double(ordered[middle - 1]) + ordered[middle]) / 2;
       result.standardDeviation = sqrt(fmax(0.0, squaredDeviation / result.valid));
-      const float newest = selected.values[position(count - 1)];
+      const float newest = selected.values[position(end - 1)];
       if (isfinite(newest) && oldestValidAge && oldestValidAge >= window - IntervalMs) {
         result.change = double(newest) - oldestValid;
         result.changeSpanMs = oldestValidAge;
@@ -237,16 +239,18 @@ class Recorder {
     return result;
   }
 
-  double temperatureEstimate(const Series& selected, const Summary& stats) const {
+  double temperatureEstimate(const Series& selected, const Summary& stats, unsigned end = Capacity) const {
+    if (end > count) end = count;
+    if (!end) return NAN;
     // Require a continuous five-minute fit with a bounded residual and extrapolation.
     constexpr double MaxResidualC = 0.25, MaxChangeC = 1.5;
     constexpr double HorizonMinutes = ShortEstimateMs / 60000.0;
     const double projectedChange = stats.trendPerMinute * HorizonMinutes;
     if (stats.valid < ShortEstimateMs / IntervalMs || !isfinite(stats.fittedLatest) ||
         !isfinite(projectedChange) || fabs(projectedChange) > MaxChangeC) return NAN;
-    const auto latest = stamps[position(count - 1)].uptime;
+    const auto latest = stamps[position(end - 1)].uptime;
     uint32_t previousAge = 0;
-    for (unsigned n = count; n > 0; --n) {
+    for (unsigned n = end; n > 0; --n) {
       const auto index = position(n - 1);
       const uint32_t age = latest - stamps[index].uptime;
       if (age >= ShortEstimateMs) break;

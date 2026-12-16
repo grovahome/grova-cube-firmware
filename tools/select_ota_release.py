@@ -11,8 +11,8 @@ import zlib
 
 from check_ota import preflight_evidence
 from configuration_backup import match_capture, read_receipt, verify as verify_backup
-from firmware_image import (FOUNDER_OTA_SLOT_BYTES, parse_application_digest,
-                            read_ota_image, receipt_chip_revision, verify_ota_image, verify_ota_image_data)
+from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, parse_application_digest,
+                            read_ota_image, receipt_chip_revision, running_image_evidence, verify_ota_image_data)
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
 from ota_artifact import new_artifact
 from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
@@ -48,6 +48,7 @@ def installed_from_receipt(path, board_id, *, recovery_backup=None):
     flags, checks = preflight_evidence(record)
     observation.update(flags)
     observation.update(checks)
+    observation.update(running_image_evidence(record))
     revision = receipt_chip_revision(record)
     if revision is not None:
         observation["chip_revision"] = revision
@@ -63,7 +64,9 @@ def installed_from_receipt(path, board_id, *, recovery_backup=None):
 def check_recovery_application(path, observation, chip_revision):
     if "application_sha256" not in observation:
         raise ValueError("Recovery check needs the installed application SHA-256 from check_ota.py --application")
-    image = verify_ota_image(path, chip_revision=chip_revision)
+    data = read_ota_image(path)
+    image = verify_ota_image_data(data, path.name, chip_revision=chip_revision)
+    image.update(running_image_evidence(observation, expected=data[-SHA256_SIZE:].hex()))
     for field in ("firmware_version", "firmware_elf_sha256", "application_sha256"):
         if image.get(field) != observation[field]:
             raise ValueError(f"Recovery application differs from the installed receipt at {field}")
@@ -112,6 +115,8 @@ def select_entry(raw, channel, installed, allow_switch):
             transition = "channel_switch"
         elif versions[channel] < installed_key:
             raise ValueError("Selected release is older than the installed firmware")
+        elif versions[channel] == installed_key and entry["version"] != installed:
+            raise ValueError("Same release number with a different version label")
         else:
             transition = "current" if versions[channel] == installed_key else "upgrade"
 
@@ -185,6 +190,21 @@ def verify_release_bundle(*args, **kwargs):
     return _read_bundle(*args, **kwargs)[0]
 
 
+def check_reinstall(report, observed, image_digest):
+    if report["transition"] == "current":
+        check_same_release(report, observed, image_digest)
+
+
+def check_same_release(report, observed, image_digest):
+    if report["firmware_version"] != observed["firmware_version"]:
+        raise ValueError("Same release number with a different version label")
+    running_image_evidence(observed, expected=image_digest)
+    if report["firmware_elf_sha256"] != observed["firmware_elf_sha256"]:
+        raise ValueError("Same release version has a different ELF fingerprint from the installed receipt")
+    if "application_sha256" in observed and report["application_sha256"] != observed["application_sha256"]:
+        raise ValueError("Same release version differs from the application SHA-256 in the installed receipt")
+
+
 def export_application(output, data, digest):
     if output.suffix.lower() != ".bin":
         raise ValueError("Use a new .bin destination for the OTA application")
@@ -246,11 +266,7 @@ def main():
         if expected is not None and report["application_sha256"] != expected:
             raise ValueError("Selected release differs from the expected application SHA-256")
         if observed:
-            if report["transition"] == "current" and report["firmware_elf_sha256"] != observed["firmware_elf_sha256"]:
-                raise ValueError("Same release version has a different ELF fingerprint from the installed receipt")
-            if (report["transition"] == "current" and "application_sha256" in observed and
-                    report["application_sha256"] != observed["application_sha256"]):
-                raise ValueError("Same release version differs from the application SHA-256 in the installed receipt")
+            check_reinstall(report, observed, data[-SHA256_SIZE:].hex())
             if args.recovery_application:
                 report["recovery_application"] = check_recovery_application(args.recovery_application, observed, chip_revision)
             report["installed_observation"] = observed

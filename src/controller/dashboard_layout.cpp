@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "controller/json_response.h"
+#include "controller/nvs_capacity.h"
 #include "controller/strict_json.h"
 #include "controller/storage_checksum.h"
 #include "controller/storage_readback.h"
@@ -32,6 +33,7 @@ constexpr Error Stale{"DASHBOARD_LAYOUT_REVISION", "Dashboard layout changed; lo
 constexpr Error RevisionLimit{"DASHBOARD_LAYOUT_REVISION_LIMIT", "Dashboard layout revision limit reached"};
 constexpr Error Serialization{"DASHBOARD_LAYOUT_SERIALIZE", "Dashboard layout exceeds storage limits"};
 constexpr Error StorageWrite{"DASHBOARD_LAYOUT_WRITE", "Dashboard layout could not be saved"};
+constexpr Error StorageSpace{"RESTORE_SPACE", "Insufficient or unknown NVS space for dashboard layout"};
 
 bool validIdentifier(JsonVariantConst value, size_t maximum) {
   const auto text = value.as<JsonString>();
@@ -112,7 +114,7 @@ int snapshot(Preferences& preferences, bool storageReady, String& output) {
 }
 
 static const Error* persist(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                            JsonVariantConst expectedRevision, bool reset, bool validateOnly) {
+                            JsonVariantConst expectedRevision, bool reset, bool validateOnly, size_t* recordBytes = nullptr) {
   if (!expectedRevision.is<uint32_t>() || (!reset && !validLayout(layout))) return &Invalid;
   uint32_t revision;
   String record;
@@ -140,7 +142,11 @@ static const Error* persist(Preferences& preferences, bool storageReady, JsonVar
       !founderJson::appendObject(record, next) || record.length() != HeaderBytes + length) {
     return &Serialization;
   }
-  if (validateOnly) return nullptr;
+  if (validateOnly) {
+    if (recordBytes) *recordBytes = record.length();
+    return nullptr;
+  }
+  if (!reset && !founderStorage::hasMinimumSpace(record.length())) return &StorageSpace;
   if (founderStorage::writeVerified(preferences, StorageKey, record.c_str(), record.length()) !=
       founderStorage::StorageWrite::Confirmed) {
     return &StorageWrite;
@@ -149,8 +155,8 @@ static const Error* persist(Preferences& preferences, bool storageReady, JsonVar
 }
 
 const Error* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                  JsonVariantConst expectedRevision, bool validateOnly) {
-  return persist(preferences, storageReady, layout, expectedRevision, false, validateOnly);
+                  JsonVariantConst expectedRevision, bool validateOnly, size_t* recordBytes) {
+  return persist(preferences, storageReady, layout, expectedRevision, false, validateOnly, recordBytes);
 }
 
 const Error* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision) {

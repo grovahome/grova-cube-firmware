@@ -13,10 +13,11 @@ from zipfile import BadZipFile
 
 from configuration_backup import (
     DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_climate_inputs, read_climate_targets,
-    read_display_geometry, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
+    read_display_geometry, read_history_limit, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
     validate_equipment_export, validate_hostname_prefix, virtual_sensor_digest, write_backup,
 )
-from firmware_image import (check_image_revision, chip_revision_range, pause_evidence, read_ota_image,
+from firmware_image import (SHA256_SIZE, check_image_revision, chip_revision_range, pause_evidence, read_ota_image,
+                            running_image_evidence,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -153,14 +154,79 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
     return report
 
 
+def local_record_evidence(record):
+    """Keep optional storage checks separate from restorable backup scopes."""
+    evidence = {}
+    if "oled_language" in record:
+        if record["oled_language"] not in ("de", "en"):
+            raise ValueError("Invalid OLED language")
+        evidence["oled_language"] = record["oled_language"]
+    if "local_records" not in record:
+        return evidence
+    saved = record["local_records"]
+    if not isinstance(saved, dict) or set(saved) != {"profile_phase", "usage_meters", "sensor_offsets"}:
+        raise ValueError("Incomplete local record evidence")
+    for name, pair in saved.items():
+        if (not isinstance(pair, list) or len(pair) != 2 or
+                any(type(n) is not int or not 0 <= n < 2**32 for n in pair) or
+                (pair[0] == 0 and pair[1] != 0)):
+            raise ValueError(f"Unverified local record at {name}")
+    return {**evidence, "local_records": saved}
+
+
+def saved_progress(status):
+    """Summarize the paused RAM state separately from durable record checksums."""
+    records = local_record_evidence(status).get("local_records")
+    if not records:
+        raise ValueError("Missing local records for saved progress")
+    phase, meters = status.get("profile_phase"), status.get("usage_meters")
+    for name, section in (("profile_phase", phase), ("usage_meters", meters)):
+        if (not isinstance(section, dict) or section.get("settings_ok") is not True or
+                type(section.get("revision")) is not int or section["revision"] != records[name][0]):
+            raise ValueError(f"Missing or inconsistent local progress at {name}")
+    count = phase.get("count")
+    if type(count) is not int or not 0 <= count <= 16 or (count and not phase["revision"]):
+        raise ValueError("Invalid phase count")
+    phase_fields = ("revision", "settings_ok", "count")
+    if count:
+        seconds = phase.get("saved_active_s")
+        if (type(seconds) is not int or not 0 <= seconds < 2**32 or
+                type(phase.get("active_s")) is not int or phase["active_s"] != seconds or
+                phase.get("unsaved") is not False or phase.get("counting") is not False or
+                type(phase.get("armed")) is not bool):
+            raise ValueError("Phase time is running, unsaved or unavailable")
+        phase_fields += ("armed", "counting", "unsaved", "active_s", "saved_active_s")
+    elif any(key in phase for key in ("armed", "counting", "unsaved", "active_s", "saved_active_s")):
+        raise ValueError("Unexpected progress without a phase plan")
+    items = meters.get("items")
+    if not isinstance(items, list) or len(items) > 3 or (items and not meters["revision"]):
+        raise ValueError("Invalid meter list")
+    ports = {}
+    for item in items:
+        port = item.get("output") if isinstance(item, dict) else None
+        if (port not in ("OUT12_1", "OUT5_1", "OUT12_2") or port in ports or
+                item.get("state") not in ("counting", "saved")):
+            raise ValueError("Unverified usage meter")
+        for field, limit in (("on_ms", 2**53), ("starts", 2**32 - 1)):
+            current = item.get(field)
+            saved = item.get("saved_" + field)
+            if type(current) is not int or type(saved) is not int or not 0 <= current < limit or current != saved:
+                raise ValueError("Meter totals are unsaved or unavailable")
+        ports[port] = {key: item[key] for key in ("output", "state", "on_ms", "saved_on_ms", "starts", "saved_starts")}
+    return {"profile_phase": {key: phase[key] for key in phase_fields},
+            "usage_meters": {"revision": meters["revision"], "settings_ok": True,
+                             "items": [ports[port] for port in sorted(ports)]}}
+
+
 def preflight_evidence(receipt, *, require_slot=False):
     """Validate the optional safety observations shared by both offline consumers."""
     if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
             receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
         raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
     flags = pause_evidence(receipt, require_healthy="healthy" in receipt or "settings_ok" in receipt)
+    running_image_evidence(receipt)
     failure_evidence(receipt)
-    evidence = {}
+    evidence = local_record_evidence(receipt)
     # check_ota emits the health pair together and analog evidence separately.
     # Neither optional check can be inferred from the seven duty readings.
     if "healthy" in receipt or "settings_ok" in receipt:
@@ -191,7 +257,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False, require_valid_slot=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
                  after_ota_failure_count=None, require_zero_analog_setpoints=False, require_partial_ota_transfer=False,
-                 expected_ota_hostname=None):
+                 expected_ota_hostname=None, expected_image=None, require_running_image=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -240,6 +306,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "paused": True,
         "all_outputs_off": True,
         **pause_evidence(status, require_healthy=require_healthy),
+        **local_record_evidence(status),
+        **running_image_evidence(status, expected=expected_image, required=require_running_image),
     }
     if "chip_revision" in status:
         report["chip_revision"] = validate_chip_revision(status["chip_revision"])
@@ -296,6 +364,17 @@ RESET_REASONS = ("POWER_ON", "EXTERNAL", "SOFTWARE", "PANIC", "INTERRUPT_WATCHDO
                  "TASK_WATCHDOG", "WATCHDOG", "DEEP_SLEEP", "BROWNOUT", "SDIO", "UNKNOWN")
 
 
+def boot_nvs(snapshot):
+    counters = snapshot.get("boot_nvs")
+    if (not isinstance(counters, dict) or
+            set(counters) != {"used_entries", "free_entries", "total_entries", "namespace_count"} or
+            any(type(n) is not int or not 0 <= n < 2**32 for n in counters.values()) or
+            not counters["total_entries"] or counters["namespace_count"] > counters["used_entries"] or
+            counters["used_entries"] + counters["free_entries"] > counters["total_entries"]):
+        raise ValueError("Missing or inconsistent NVS boot counters")
+    return counters
+
+
 def runtime_diagnostics(snapshot, expected_reset):
     if snapshot.get("reset_reason") != expected_reset:
         raise ValueError("Reset reason does not match the expected cause")
@@ -317,7 +396,9 @@ def main():
     parser.add_argument("--revision", type=int, required=True, help="Expected equipment revision")
     expected_build = parser.add_mutually_exclusive_group()
     expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
-    expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
+    expected_build.add_argument("--application", type=Path, help="Compare ELF, embedded version and available image digest")
+    parser.add_argument("--require-running-image", action="store_true",
+                        help="Require the running app content digest and match it to --application")
     parser.add_argument("--expect-ota-hostname", metavar="LABEL",
                         help="Require the checksummed saved prefix and the active local status label to match (.358+)")
     parser.add_argument("--verify-local-name", action="store_true",
@@ -330,6 +411,10 @@ def main():
                         help="Verify both analog ports report zero volts in every status check")
     parser.add_argument("--require-healthy", action="store_true",
                         help="Require healthy operation and valid settings in status")
+    parser.add_argument("--require-saved-progress", action="store_true",
+                        help="Require saved phase time and meter totals and capture their current arming states")
+    parser.add_argument("--require-boot-nvs", action="store_true",
+                        help="Require the aggregate NVS snapshot taken at startup")
     parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
                         help="Verify the reset cause and record task count, heap and loop stack for this boot")
     parser.add_argument("--require-valid-slot", action="store_true",
@@ -341,6 +426,8 @@ def main():
                         help="Require more OTA failures than in the preflight of the same boot")
     parser.add_argument("--configuration-backup", type=Path, metavar="FILE.zip",
                         help="Atomically save the checked configuration scopes as a local ZIP")
+    parser.add_argument("--all-backup-scopes", action="store_true",
+                        help="Check the three exports and all eight optional settings, even without a ZIP")
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
@@ -357,6 +444,7 @@ def main():
     parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
     parser.add_argument("--display-geometry", action="store_true",
                         help="Include the active OLED controller, rotation and row offset")
+    parser.add_argument("--history-limit", action="store_true", help="Include the saved aggregate history limit")
     parser.add_argument("--hostname-setting", action="store_true", help="Include the saved OTA hostname prefix for the next boot")
     parser.add_argument("--rtc-setting", action="store_true", help="Check and include the saved RTC calendar enable setting")
     parser.add_argument("--mqtt-inputs", action="store_true", help="Check and include saved MQTT sensor bindings")
@@ -366,6 +454,12 @@ def main():
                         help="Require positive write progress below the declared size of the last failed transfer")
     parser.add_argument("--climate-inputs", action="store_true", help="Check and include automatic or fixed climate input selection")
     args = parser.parse_args()
+    if args.all_backup_scopes:
+        args.equipment = args.virtual_sensors = args.dashboard_layout = True
+        args.schedule_timezone = args.climate_targets = args.climate_inputs = args.mqtt_inputs = True
+        args.rtc_setting = args.hostname_setting = args.display_geometry = args.history_limit = True
+    if args.require_running_image and not args.application:
+        parser.error("--require-running-image requires --application")
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
     if not 0 <= args.revision < 2**32:
@@ -407,10 +501,11 @@ def main():
     read_virtual = args.virtual_sensors or expected_virtual is not None or args.configuration_backup is not None
     try:
         failed_candidate = verify_ota_image(args.failed_transfer_image) if args.failed_transfer_image else None
-        application = revision_bounds = None
+        application = revision_bounds = expected_image = None
         if args.application:
             data = read_ota_image(args.application)
             application = verify_ota_image_data(data, args.application.name)
+            expected_image = data[-SHA256_SIZE:].hex()
             revision_bounds = chip_revision_range(data)
             del data
             expected_elf = application["firmware_elf_sha256"]
@@ -425,6 +520,7 @@ def main():
             status = check_status(snapshot, args.board_id, args.revision, expected_elf,
                                   expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
                                   expected_ota_hostname=args.expect_ota_hostname,
+                                  expected_image=expected_image, require_running_image=args.require_running_image,
                                   previous_boot_session=args.previous_boot_session,
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
                                   require_valid_slot=args.require_valid_slot,
@@ -446,10 +542,18 @@ def main():
             if revision_bounds is not None and "chip_revision" in status:
                 check_image_revision(revision_bounds, status["chip_revision"])
                 status["checked_chip_revision"] = status["chip_revision"]
+            if args.require_saved_progress:
+                status["local_progress"] = saved_progress(snapshot)
+            if args.require_boot_nvs:
+                if not status.get("boot_session_id") or not status.get("firmware_elf_sha256"):
+                    raise ValueError("NVS boot counters require a boot session and ELF fingerprint")
+                status["boot_nvs"] = boot_nvs(snapshot)
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)
             if args.display_geometry:
                 status["display_geometry"] = read_display_geometry(snapshot)
+            if args.history_limit:
+                status["history_limit"] = read_history_limit(snapshot)
             if args.hostname_setting:
                 status["saved_ota_hostname_prefix"] = read_hostname_prefix(snapshot)
             if args.rtc_setting:

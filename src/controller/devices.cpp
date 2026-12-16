@@ -11,6 +11,7 @@
 #include "controller/bme280_sensor.h"
 #include "controller/i2c_bus.h"
 #include "controller/mqtt_inputs.h"
+#include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
 #include "modules/sensors.h"
@@ -749,7 +750,24 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   return true;
 }
 
-static void appendReferenceReading(JsonAppender& json, const Device& device, SignalId id, uint32_t now) {
+static void serialText(const Device& device, char (&serial)[17]) {
+  snprintf(serial, sizeof(serial), device.type == SHT ? "%08llX" : "%012llX",
+           static_cast<unsigned long long>(descriptor(device).serial));
+}
+
+bool matchesSerial(const char* source, const char* serial) {
+  for (const auto& d : devices) {
+    if (!d.present || !d.ready || (d.type != SHT && d.type != SCD) || !descriptor(d).known ||
+        strcmp(d.source, source)) continue;
+    char current[17];
+    serialText(d, current);
+    return !strcmp(current, serial);
+  }
+  return false;
+}
+
+static void appendReferenceReading(JsonAppender& json, const Device& device, const char* serial,
+                                   SignalId id, uint32_t now) {
   const auto sample = readMeasurement(device, id, now);
   json += "{\"signal\":\"";
   json += signalRegistry_name(id);
@@ -758,6 +776,15 @@ static void appendReferenceReading(JsonAppender& json, const Device& device, Sig
   json += "\",\"raw_value\":";
   if (sample.quality == grovaSignal::Quality::Valid) json.fixed<3>(sample.value);
   else json += "null";
+  if (const auto* offset = founderOffsets::lookup(device.source, serial, id)) {
+    json += ",\"offset_milli\":";
+    json += offset->milli;
+    json += ",\"corrected_value\":";
+    const float corrected = sample.value + offset->milli / 1000.0f;
+    if (sample.quality == grovaSignal::Quality::Valid && founderOffsets::inRange(offset->channel, sample.value) &&
+        founderOffsets::inRange(offset->channel, corrected)) json.fixed<3>(corrected);
+    else json += "null";
+  }
   json += ",\"sampled_at_ms\":";
   if (sample.ageMs == UINT32_MAX) json += "null"; else json += sample.sampledAtMs;
   json += ",\"age_ms\":";
@@ -774,6 +801,31 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
   json += boot;
   json += "\",\"max_sample_age_ms\":";
   json += founderAutomation::InputMaxAgeMs;
+  const auto& offsets = founderOffsets::registry();
+  json += ",\"display_offsets\":{\"revision\":";
+  json += offsets.table.revision;
+  json += ",\"settings_ok\":";
+  json += offsets.ready ? "true" : "false";
+  json += ",\"items\":[";
+  bool firstOffset = true;
+  if (offsets.ready) {
+    for (const auto& row : offsets.table.entries) {
+      if (row.channel == founderOffsets::Channel::Empty) continue;
+      if (!firstOffset) json += ',';
+      firstOffset = false;
+      json += "{\"source\":\"";
+      json += row.source;
+      json += "\",\"serial_hex\":\"";
+      json += row.serial;
+      json += "\",\"signal\":\"";
+      json += signalRegistry_name(row.channel == founderOffsets::Channel::Temperature ?
+                                  SIGNAL_CLIMATE_TEMPERATURE_C : SIGNAL_CLIMATE_HUMIDITY_PCT);
+      json += "\",\"offset_milli\":";
+      json += row.milli;
+      json += '}';
+    }
+  }
+  json += "]}";
   json += ",\"items\":[";
   bool comma = false;
   for (const auto& d : devices) {
@@ -781,7 +833,7 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     const auto& info = descriptor(d);
     if (!info.known) continue;
     char serial[17];
-    snprintf(serial, sizeof(serial), d.type == SHT ? "%08llX" : "%012llX", static_cast<unsigned long long>(info.serial));
+    serialText(d, serial);
     if (comma) json += ',';
     comma = true;
     json += "{\"source\":\"";
@@ -792,12 +844,12 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     json += info.replacements;
     json += ",\"reference_readings\":[";
     if (d.type == SCD) {
-      appendReferenceReading(json, d, SIGNAL_CLIMATE_CO2_PPM, now);
+      appendReferenceReading(json, d, serial, SIGNAL_CLIMATE_CO2_PPM, now);
       json += ',';
     }
-    appendReferenceReading(json, d, SIGNAL_CLIMATE_TEMPERATURE_C, now);
+    appendReferenceReading(json, d, serial, SIGNAL_CLIMATE_TEMPERATURE_C, now);
     json += ',';
-    appendReferenceReading(json, d, SIGNAL_CLIMATE_HUMIDITY_PCT, now);
+    appendReferenceReading(json, d, serial, SIGNAL_CLIMATE_HUMIDITY_PCT, now);
     json += ']';
     json += '}';
   }

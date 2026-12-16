@@ -90,6 +90,7 @@ class WorksheetTest(unittest.TestCase):
                             status_context(paths)
                 path.write_text(json.dumps(snapshot), encoding="utf-8")
             for change in (dict(cube_id="another"), dict(boot_session_id="cd" * 8),
+                           dict(firmware_image_sha256="ef" * 32), dict(firmware_image_sha256=None),
                            dict(firmware_elf_sha256="34" * 32), dict(equipment_revision=1),
                            dict(firmware_ota={"running_slot": "ota_1"}), dict(uptime_s=10),
                            dict(chip_revision=1), dict(chip_revision=False), dict(firmware_build_env="other"),

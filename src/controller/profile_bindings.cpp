@@ -254,7 +254,8 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   }
   if (!overview.isUnbound()) {
     const auto widgets = overview.as<JsonObjectConst>();
-    if (!widgets.size() || !allowedKeys(widgets, {"widget.climate", "widget.schedule", "widget.resources"})) {
+    if (!widgets.size() || !allowedKeys(widgets, {"widget.climate", "widget.schedule", "widget.resources",
+          "widget.metrics", "widget.trends", "widget.alerts", "widget.profiles", "widget.zones"})) {
       return failure(output, 400, "Unknown or missing overview widgets");
     }
     for (const auto widget : widgets) {
@@ -264,19 +265,7 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   if (!phases.isUnbound()) {
     const auto plan = phases.as<JsonArrayConst>();
     if (!plan.size() || plan.size() > 16) return failure(output, 400, "Expected 1 to 16 phases");
-    const char* ids[16];
-    unsigned used = 0;
-    for (const auto phase : plan) {
-      if (!phase.is<JsonObjectConst>() || phase.size() != 2 || !validProfileId(phase["id"].as<JsonString>()) ||
-          !integerInRange(phase["minimum_active_s"], 0, 366U * 86400U)) {
-        return failure(output, 400, "Invalid phase ID or minimum active duration");
-      }
-      const char* id = phase["id"];
-      for (unsigned i = 0; i < used; ++i) {
-        if (!strcmp(ids[i], id)) return failure(output, 400, "Duplicate phase ID");
-      }
-      ids[used++] = id;
-    }
+    if (!validPhasePlan(plan)) return failure(output, 400, "Invalid or duplicate phase ID or minimum active duration");
   }
   if (!validProfileId(profile["id"].as<JsonString>()) ||
       !validProfileVersion(profile["version"].as<JsonString>())) {
@@ -380,6 +369,28 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   return 200;
 }
 }  // namespace
+
+bool validZoneId(JsonString id) {
+  return validProfileId(id);
+}
+
+bool validPlanIdentity(JsonString id, JsonString version) {
+  return validProfileId(id) && validProfileVersion(version);
+}
+
+bool validPhasePlan(JsonArrayConst phases) {
+  if (!phases.size() || phases.size() > 16) return false;
+  const char* ids[16];
+  unsigned used = 0;
+  for (const auto phase : phases) {
+    if (!phase.is<JsonObjectConst>() || phase.size() != 2 || !validProfileId(phase["id"].as<JsonString>()) ||
+        !integerInRange(phase["minimum_active_s"], 0, 366U * 86400U)) return false;
+    const char* id = phase["id"];
+    for (unsigned i = 0; i < used; ++i) if (!strcmp(ids[i], id)) return false;
+    ids[used++] = id;
+  }
+  return true;
+}
 
 int previewBindings(const String& body, String& output) {
   if (body.length() > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
@@ -507,7 +518,11 @@ int previewImport(const String& body, String& output) {
     auto change = changes.add<JsonObject>();
     change["role"] = item.key();
     for (const auto zone : profile["zones"].as<JsonObjectConst>()) {
-      if (containsRole(zone.value()["devices"].as<JsonArrayConst>(), item.key())) change["zone"] = zone.key();
+      if (containsRole(zone.value()["devices"].as<JsonArrayConst>(), item.key())) {
+        change["zone"] = zone.key();
+        row["zone"] = zone.key();
+        configuration["schema"] = 9;
+      }
     }
     change["slot"] = slot;
     change["name"] = row["name"];

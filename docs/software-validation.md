@@ -1,5 +1,708 @@
 # Software validation
 
+## Founder .479 local regression
+
+On 16 December 2026 all three PlatformIO builds passed (`grova_core_v1`,
+`grova_founder_s3_bringup` and `grova_founder_s3`). The Founder S3 image
+contained `founder-dev.20261216.479`. Its 2,039,968 bytes had SHA-256
+`80e18e2f9b4d39a13f11878c40e490f1988b65b660ea4ed4520e57ed748ba12f`.
+The first-flash package verified against that digest. Selection from a
+signed Beta archive reproduced the application byte for byte for upgrade
+from `founder-dev.20261215.451` and reinstall of .479. Both checks used
+temporary signing keys.
+
+A separate rebuild from the staged sources produced the same version
+and byte count with a different SHA-256
+(`3cc6fa13988b22fffc4922b756005d5a5bf0f2e392edca3df8901fec116ad39d`).
+The host and the native firmware policy each accepted both exact
+reinstalls and rejected both cross-build substitutions. Keep the
+selected file and its digest together. Do not substitute a CI rebuild
+on the strength of its version string.
+
+- The selected native checks included 16 boot scenarios and 60
+  two-boot recovery cases. The separate reinstall check used both
+  .478 and .479. Earlier transfer progress, disconnect and last-byte
+  failure checks were excluded from this run.
+- All 376 cases across 20 offline Python suites and 73 selected OTA
+  checks passed. Packaging passed 67 cases with one Windows symlink
+  skip. The profile hub and static web checks passed.
+- The native C++ and Python OTA parsers agreed on 18,214 generated
+  labels, including month and leap-day boundaries, leading zeros and
+  numeric width limits. They rejected the same 11,113 labels and gave
+  the same channel and ordering key to each accepted label.
+- From the staged sources, the dashboard and profile catalog generated
+  byte-identical build inputs. The Core V1 pump safety test compiled
+  with upload and execution disabled.
+- Thirteen browser suites and the selected diagnostics checks passed
+  with simulated responses, including the two-client dashboard check.
+  All also passed with a fresh .479 empty controller response, which
+  added `boot_nvs` to the earlier .468 fixture.
+
+The .451 native controller was rebuilt from `4542a72`. Each controller
+wrote synthetic snapshots for the other to load in fresh processes.
+Equipment reload, nine event-ring cases, sixteen budget-history cases,
+three bound-sensor cases and two pump restart cases passed in each
+direction. Loading the other version's saved plan also passed sixteen
+boot checks on .479 and eleven on .451 (47 forward, 42 reverse).
+These checks cover shared formats. In a separate compatibility probe,
+.451 loaded an ordinary assignment but rejected the .479 schema 9 zone
+record, kept Pause, refused resume and left the record unchanged. The
+.479 controller loaded the zones again. These were mock storage tests.
+
+A three-process check started with a released .451 or .479 plan and saved
+the mock .479 storage immediately after the OTA boot decision, before
+any release request. Both controller versions reloaded it in Pause
+without pending automatic resume in all 64 combinations. The regular
+host suite retains the 16 cases with .479 on all three boots. The middle
+boot covered all 16 OTA boot scenarios, including a failed Pause write,
+driver and settings failures, missing or invalid slots, unreadable
+image or state, a still-pending slot and confirmed acceptance.
+
+The offline handoff check used local application files with simulated HTTP
+receipts. From .451 to .479 ten scopes matched and only `history_limit`
+was omitted. Requiring all scopes or local records failed as expected.
+Strict recovery to .451 failed for the missing running digest. From .478
+to .479 all eleven scopes, local records, disarmed saved progress and OLED
+language matched. Only a separate SDK-only receipt for the original .478
+slot qualified as `previous_image_running`. Both updates rejected a reused
+boot, wrong slot or image digest, a changed equipment revision or RTC
+setting, loss of Pause and a pending schedule resume.
+Both upgrade paths also passed with the signed .479 Beta archive and
+the matching recovery file. Each rejected a separately signed .478
+archive, an unrelated publisher key, the Stable channel and substitution
+of the new application for the original recovery file.
+
+No device was contacted. For Board 1, preserve a baseline and independently
+verify a new boot, expected running image and slot, matching saved settings
+and continued Pause. Capture physical output inhibition and recovery evidence
+separately. CI for this revision was pending at handoff.
+
+### Founder .479 loop stack
+
+In the local S3 ELF, Xtensa `entry` frame sizes on the direct call path
+from `httpCommand` through equipment restore and `parseFans` to
+`parseCondition` summed to 5,856 bytes. From `setup` through equipment
+initialization to the same parser they summed to 5,824 bytes. These
+partial static sums exclude other callers and deeper calls. They cannot
+establish the remaining margin on the 10 KiB loop stack.
+
+On Board 1 with loads isolated, use a configuration that fits the actual
+NVS partition and includes both automatic fans with compound conditions.
+Record `minimum_free_loop_stack` on the first healthy status after cold
+boot and again after preview and a supervised paused restore. Compare
+samples within one boot and keep the boot after restore separate.
+
+## Founder .479 first pump budget
+
+On 16 December 2026 the old restore path accepted a mocked free-entry
+count one below the combined minimum. The revised check refused the
+request before any Pause, settings or driver write. At the combined
+minimum the mock stored the 32-byte budget, 8-byte presence marker and
+configuration. A second preview omitted the six initial entries. All
+12 planner tests, equipment and layout browser checks and the selected
+native regression passed. Founder S3 built with the expected embedded
+version and 2,039,968 application bytes. Verify available capacity on the
+physical partition before and after a first budget and a later edit.
+The minimum alone does not demonstrate a successful Flash write.
+
+## Founder .477 and .478 setup
+
+On 16 December 2026 the local Wi-Fi wizard switched between German and
+English across network selection, password retry, direct access and address review
+using mock HTTP responses. At 320 px, controls and text fit, input
+survived a language change and no submission was repeated. Only the
+locale was stored. With browser storage disabled the German default
+and manual selection worked. Static checks covered 76 message entries,
+matching placeholders and 12 HTTP error codes.
+
+A pending POST for the same SSID reproduced a false success link from
+the earlier saved network. Founder .478 passed six browser cases with
+delayed or lost replies, replaced or missing attempts, an invalid address
+and a matching saved trial. Native HTTP checks covered token lifetime,
+rejected and subsequent trials and restart. All 25 lifecycle and 23
+Wi-Fi setup scenarios passed, as did the selected controller regression.
+The Founder S3 builds and embedded versions passed (.477 at 2,038,672
+and .478 at 2,039,632 application bytes). Physical phone, router and
+address changes remain open.
+
+## Offline comparison identity
+
+On 16 December 2026 the comparator first accepted 13 inconsistent
+synthetic completed-run or initial-window pairs. These included a
+zero ELF, impossible revisions, invalid slot labels and changes of
+build or slot under one boot ID. All 12 comparison tests now pass.
+They also cover separate boots and older windows without a slot.
+No live recording or board evidence was used.
+
+## Founder .476 pump occurrence checks
+
+On 16 December 2026 the host reproduced six pump starts after a clock
+or eligibility change during a durable reservation. Three followed a
+one-second backward correction. One crossed the sensor decision minute,
+one missed its schedule window and one had been superseded by a newer
+slot. After correction all six produced zero positive driver writes,
+kept the event consumed and retained the 500 ms charge. Both same-minute
+controls and a permitted one-minute catch-up pulse still started.
+Two additional 30 s corrections before dispatch blocked unbudgeted
+sensor and scheduled starts. The prior clock-step test now injects the
+first correction immediately after the simulated HIGH edge. It kept
+the start timestamp, the 499/500 ms cutoff and no replay on returning
+to the scheduled minute. The selected native regression passed.
+The Founder S3 build and version verification passed with 2,029,648
+application bytes. Measure actual switching and cutoff timing on an
+isolated load before qualification.
+
+## Founder .475 reinstall identity
+
+On 16 December 2026 offline checks reproduced five contradictory
+observations. One compared different application files on the same
+boot. Four reused a release number with a different label, ELF, file or
+running image. All five were rejected after the fix. A preflight file
+passed the recovery-file check, while substituting the target failed.
+The 24 update tests and 73 selected status tests passed. The 24-case
+channel matrix covered JSON and ZIP selection. Of 68 package tests,
+67 passed and one symlink case was skipped on Windows.
+
+The native staged reader tested both channels, each of 32 changed
+trailer bytes, unreadable and absent digests, an upgrade and two local
+binaries (.474 and .475). Sixteen controller boot cases passed. The
+Founder S3 application had 2,029,536 bytes and the embedded version
+`founder-dev.20261216.475`. A temporary Ed25519 test key signed the
+first-flash manifest and Beta catalog in their separate namespaces.
+The pinned package verified. Selection from .451 and .475 exported
+identical application bytes. No firmware was published or installed.
+Physical reinstall, SDK validation, rollback and production key
+qualification remain open.
+
+## Handoff backup coverage
+
+On 16 December 2026 both strict outcomes passed with all eleven
+configuration scopes from mock local responses. Both rejected a
+changed RTC setting and a three-scope archive under the full-coverage
+option. A version 9 fixture with only history added reported seven
+omissions, including an RTC setting observed only after boot.
+All 22 offline update tests and 73 selected status and packaging
+checks passed. Transfer scenarios were excluded.
+
+## Restore file verification
+
+On 16 December 2026 a same-length byte substitution during the file
+sync reached the destination with the old size check. The planner now
+rejects that write and leaves neither a destination nor a temporary
+file. All 11 local planner tests passed, including an existing target,
+failed sync, blocked scope and successful single-step output.
+
+## Founder .474 startup information
+
+On 16 December 2026 a mocked browser exposed the missing running image
+in local diagnostics and a rendering failure when a meter estimate was
+absent. The new check passed at 320, 390 and 1,080 px. It distinguished
+accepted, SDK-only, pending and failed confirmation states, discarded
+zero digests and inconsistent counts, showed unsaved and unreadable
+progress, removed stale observations offline and sent no control request.
+The export retained its field boundary. Seven other browser suites,
+the static web check and the native controller cases passed. The compiled
+dashboard delivered 122,778 compressed bytes per simulated client.
+The Founder S3 build passed with embedded version `founder-dev.20261216.474`
+and 2,029,408 application bytes. No physical acceptance or CI result is
+implied.
+
+## Measurement context and running image
+
+On 16 December 2026 four counter comparisons and two analog worksheet
+cases reproduced acceptance of one-sided or invalid running digests.
+Both analyzers now compare the available image observations. With
+`--application`, synthetic before and after files matched the verified
+local image. Another valid binary with the same version and ELF but
+different content failed that check. The independent CSV width verdict
+survived while the counter delta was withheld. Both commands rejected
+oversized status input. All 16 trace and five analog tests passed.
+This supplies no physical load or voltage result.
+
+## Off-state trace checks
+
+On 16 December 2026 all 15 pulse and off-state trace tests passed.
+Synthetic traces included inverted levels, uncertainty boundaries,
+an uncovered interval, a missing sample, duplicate columns, a partial
+Founder set and a single ON sample on each of the seven outputs.
+An ON sample in a trace margin still failed. All checks used saved
+fixtures without controller access. No physical trace was graded.
+An additional 4,200 generated traces agreed with integer threshold
+calculations across both polarities, seven outputs, five sample
+positions, three uncertainty levels and both timestamp extremes.
+The expected classifications were 1,260 PASS, 1,820 INCONCLUSIVE
+and 1,120 FAIL.
+
+## Founder .473 pump inputs after storage
+
+On 16 December 2026 the native fixture reproduced six starts based on
+an outdated decision. A three-millisecond storage delay took a sample
+from 9,997 to 10,000 ms during a plan or budget reservation. The other
+cases changed a value, crossed millisecond wrap, lost quorum with a
+fresh primary, or switched to a fallback. All six now keep the simulated
+pin low, retain a failed occurrence and prevent immediate replay.
+A two-millisecond delay kept the sample valid and the control started.
+
+The Founder S3 build, embedded version check, native application cases
+and five browser suites passed. Schedule UI showed both new reasons
+with zero drive and sent no commands. On a supervised fixture measure
+the input age at reservation, storage latency and actual pump edges,
+including expiry and loss of one source. Hardware and CI remain open.
+
+## Founder .472 clock checks after reservation
+
+On 16 December 2026 ten native fault cases reproduced a start after
+the command deadline, a backward clock correction, clock loss or a
+change of budget day during journal writes. They covered local,
+grouped, MQTT, scheduled and sensor requests with and without daily
+limits. All ten then passed without a positive pump write. The
+in-window control started. Group failure parked the other member.
+Manual event IDs stayed consumed after reload and scheduled cases
+recorded `START_FAILED`. A charged 500 ms remained reserved.
+
+Initial expiry and replay checks still use a common dispatch sample.
+The timed-start test now additionally requires a final time sample
+after persistence. The Founder S3 build, embedded version check and
+native regression with the earlier OTA transfer cases excluded passed.
+Physical timing and load behavior remain open.
+
+## Founder .471 settings capacity
+
+On 16 December 2026, .470 and .471 built for Founder S3 with matching
+embedded versions. The .471 native capacity fixture serialized 12,225
+bytes of equipment and 8,206 bytes of dashboard data. This requires at
+least 385 and 259 NVS entries respectively. The default five-page NVS
+partition holds only 630 entries including other settings. See the
+[entry calculation](api.md#restore-preview-storage-evidence). The mock storage accepts both records
+to exercise response construction. This is **not** an installable
+maximum configuration. The combined status was 58,583 bytes.
+
+The first test reproduced staging a layout with only 258 free entries
+and accepting a restore command with zero. The corrected path refused
+an insufficient or unknown count before a Pause write. A simulated 259
+entries passed the lower-bound check for the layout. A real write may
+still fail. All three previews reported live space without changing
+settings or outputs. The startup counters survived repeated status
+reads, stayed out of MQTT, and cleared on SDK error or inconsistent data.
+
+Ten planner tests, 73 selected OTA checker tests, 22 update tests,
+twelve restore failure and restart pairs, seven browser suites and
+the native status and restore checks passed. The backup browser test
+blocked the restore on a shortfall, missing count or boolean count
+and permitted a recheck without a command. Physical replacement
+capacity, write latency, recovery and CI remain unverified here.
+
+## Signed release and local progress handoff
+
+On 16 December 2026 the handoff CLI checked a signed Stable upgrade
+against the exact standalone application using a temporary Ed25519 key.
+It refused a signed replacement with the same version and ELF but
+different content, a downgrade, a first-flash signature, an unsigned
+bundle, invalid ZIP, missing channel and incomplete options. The
+signature is checked on the host using an independent public key.
+
+Before the change, a missing or changed OLED language could pass
+handoff. The checker now retains the effective language. The optional
+saved-progress check also rejected unsaved partial seconds, changed
+totals, invalid assignments and unreadable state. Both accepted boot
+and return to the original image required disarmed phase and meter
+state when this evidence was supplied. Checks used mock responses.
+72 selected OTA checker tests and 21 update tests passed. The release
+package suite passed 67 tests with one skipped. The separate native
+regression on .469 also passed with the previous transfer cases excluded.
+No production key, physical update, rollback or CI result is asserted.
+
+## Founder .469 forecast comparison
+
+On 16 December 2026 the native replay returned 24 percent from the
+ordinary controller and 29 percent from the optional comparison. The
+ordinary frames matched the run without the option. A later gap left
+earlier comparisons unchanged and latched a return to ordinary behavior.
+The test also covered a poor prior prediction, excessive extrapolation,
+zero demand, current and projected limit actions, a stale observation
+at 10,000 ms, uptime wrap and a full 120-frame ring with constant input.
+Neither the driver write count nor the settings changed.
+
+Seven host temperature estimate and nine baseline tests passed, along
+with the history policy suite, six-rule redundant-source replay and
+seven browser suites. The browser test checked opt-in, clearing the
+choice on a condition change, individual comparisons and the absence
+of the option from the saved configuration. The Founder S3 application
+passed the embedded .469 version check at 2,021,008 bytes.
+
+This tests open-loop replay. A supervised installation would need
+independent forecast error measurements against persistence, response
+and settling under changing load, sensor dropout and recovery traces,
+and verified return to ordinary control before considering live use.
+
+## Founder .468 zone ownership
+
+The SEC-002 checks also covered the PID endpoint. The native HTTP
+fixture refused 54 interleaved POST requests with invalid browser
+origins. The setup interface denied 17 GET and nine POST handlers.
+Media type, framing, oversized requests and local recovery passed
+on the operational API. These tests used simulated clients only.
+
+On 16 December 2026 a native fixture saved a two-zone configuration
+with three assignments and loaded it in Pause in a new process.
+Separate fan requests reached 0 and 100 percent, then 100 percent on
+both channels. Loss of the southern input returned its request to zero
+while the other stayed at 100 percent. Pause cleared both. Conflicting
+primary and companion claims were rejected. The latter configuration
+passed validation with separate supplies. Invalid IDs, disabled fans,
+older schema labels, stale writes and schema 9 backup preview were tested.
+
+Both firmware previews matched 123 portable fixtures. Also passed were
+19 format cases, nine restore planner tests, 71 selected OTA checker
+tests and 12 native fan, automation and backup scenarios. Eight browser
+suites passed, including the offline profile hub, separate draft and
+saved zones, blocked demand and backup review. The Founder S3 build
+passed the embedded .468 check at 2,014,624 bytes.
+
+At the bench, trace each assigned channel and companion with individual
+and simultaneous requests. Compare source loss in each zone with the
+other zone's measured output and check global Pause and a cold restart.
+No physical observations or shared-load control are claimed.
+
+## Founder .467 OLED languages
+
+On 16 December 2026 the native OLED fixture switched to German, reloaded
+the saved choice, displayed a decimal comma and retained a custom device
+name in the resume review. Cancel kept Pause active. A failed save kept
+the old language. A short record, a broken complement and an unsupported
+code defaulted to English without writes. The test switched back in
+portrait. Static checks covered 109 ASCII captions at 21 and 10 cells
+and all 17 label pairs shared with the browser guide.
+
+Seven browser suites passed after the language indication was separated
+from display geometry. They included unknown language fallback, offline
+state, guide selection without commands and the geometry restore preview.
+The Founder S3 image passed its embedded .467 check at 2,010,992 bytes,
+8,464 more than .466. Inspect glyph spacing, badges, saved markers and
+confirmation labels on both physical panels in each rotation. Web
+editors and setup protocol messages still need broader localization.
+
+## Founder .466 local record comparison
+
+On 16 December 2026 an offline handoff accepted 19 variants with
+invalid, lost or changed local record evidence. The preflight checker
+dropped the new fields. Both failures are covered by regression tests.
+The checker now retains the pairs, rejects changes during the export
+and compares them across boots when the original capture provides them.
+Legacy captures cannot establish a match.
+
+The 21 update tests, 70 selected OTA checker tests, 16 simulated boot
+scenarios and five route checks passed. Native tests checked that
+volatile progress leaves the saved pairs intact, a save changes the
+pair and an unverified offset write reports null. The combined status
+fixture used 58,470 bytes. The Founder S3 application passed the
+embedded .466 version check at 2,002,528 bytes. Physical storage
+retention across a supervised update and recovery is still untested.
+
+## Founder .465 PID replay
+
+On 16 December 2026 the native policy tests passed step changes, both
+limits, saturation recovery, rate limiting, derivative filtering,
+manual tracking and invalid inputs. The 2,916 arbitration combinations
+also passed. A simulated HTTP replay across uptime wrap yielded 30, 35,
+missing, 30 and 44 percent. The second channel repeated an observation
+and then exceeded the 30-second age limit. A 45,001 ms capture interval
+also broke tracking. No driver or settings writes occurred. The endpoint
+rejected unknown parameters, invalid types, actuator series and oversized
+requests.
+
+Seven browser suites passed on local fixtures. The history check covered
+gaps, form limits, a foreign boot and a delayed reply after editing.
+The Founder S3 build passed the embedded .465 check at 2,001,888
+application bytes. These are local results. Before enabling any physical
+PID output, measure delay, gain, settling, overshoot and safe rate limits
+per actuator and load. Check sensor loss, interlocks, manual transfer
+and power recovery under supervision. No closed-loop stability claim is made.
+
+## Founder .464 fixed-rate estimates
+
+On 16 December 2026 native tests measured commanded durations using
+the simulated timer. A 100 ms pulse at 2.5 ml/s estimated 0.25 ml. A
+1,000 ms interval at 36 W estimated 0.01 Wh. The warning changed at the
+threshold. Tests covered non-integral threshold times, saturated starts,
+backwards counters and exact duration limits.
+
+A new process loaded the saved totals, excluded an 80 ms gap and added
+120 ms after explicit resume. The estimate reached 0.55 ml over two starts.
+Stale equipment, variable supplies, non-pump flow, stale or duplicate
+commands, storage failure, lost acknowledgement and one mutation per
+byte of the 112-byte record were checked. Meter commands made no driver
+writes. The 19 digital usage and 41 actuation history tests passed.
+Six browser suites passed including decimal entry, cancellation, warning
+display and blocked states. The Founder S3 build passed its embedded
+version check at 1,990,960 application bytes.
+
+For hardware acceptance compare recorded start counts and intervals
+against independent traces, measure flow or Wh across several loads and
+compare error at short and long durations. Verify cold-start gaps and
+power loss around a checkpoint. No meter accuracy is established here.
+
+## Founder .463 profile phase clock
+
+On 16 December 2026 the native app crossed a 60-second minimum in two
+operating intervals separated by 900 seconds in Pause. Changes to the
+wall clock did not move the phase. The test refused an early, stale,
+duplicate or remote change and nested output commands. The clock made
+no driver calls. A separate process recovered phase two and 2.25 seconds,
+ignored a release before arming and reached three seconds after another
+0.75 seconds. A rejected write kept the prior phase. A lost acknowledgement
+disabled the cursor until reload, which found the committed transition
+exactly once.
+
+The 280-byte three-phase record rejected a bit change at each byte
+position and a truncated read. Clearing used 12 bytes. Sixteen phases
+with 48-character IDs used 1,008 bytes and survived reload. A seventeenth
+was refused. Both previews passed 123 profile cases. The 19 format tests,
+10 journal tests and seven browser suites passed, including confirmation,
+cancellation, minimum time and stale boot controls. The Founder S3 build
+and version check passed at 1,979,168 application bytes.
+
+For physical acceptance compare a multi-day active interval and Pause
+against an independent clock. Check NVS headroom and cut power before
+and after a confirmed save with loads isolated. Verify the recovered
+position, disarmed clock and absence of any phase-driven output change.
+Automated changes to equipment at phase boundaries remain out of scope.
+
+## Founder .462 checkpoint partition
+
+On 16 December 2026 four reconstructed first-flash packages initially
+passed despite a wrong subtype, changed offset, changed size or duplicate
+history partition. All four were rejected after the fix. The expected
+table passed. First-flash tests passed 44 cases with one skip. The native
+check also rejected a missing partition, wrong type, encryption and
+overlap, while accepting both adjacent boundaries. The checkpoint and
+archive retry tests passed again.
+
+The Founder S3 build passed at 1,970,496 application bytes. The locally
+assembled first-flash package and unsigned Beta ZIP both matched the
+standalone application digest. No partition was mounted on a device.
+Hardware checks remain as listed for .461.
+
+## Founder .461 manual history checkpoint
+
+On 16 December 2026 the native app captured 125 intervals and saved one
+series. A fresh process read the 6,883-byte file and found 120 retained
+captures including a gap and ages. Live history stayed empty in that
+process. SQLite inserted all 120 rows and recognized 120 existing rows
+on retry. The command tests covered saved Pause, invalid slots, missing
+data, unavailable storage, the free-space threshold, allocation failure
+and occupied files. Eight damaged copies and one foreign Core with a
+recomputed checksum were rejected. Sampling and checkpoint commands
+made no settings writes.
+
+The retention, allocation failure, fragmentation, seven slow renders and
+median condition tests also passed. The Founder S3 image built and its
+embedded version checked at 1,970,288 application bytes. These tests used
+host files and a simulated mount. They establish no physical SPIFFS result.
+On a designated test unit, check a prepared volume and refusal of a blank
+one, measure peak internal heap, PSRAM fragmentation, mount and write
+latency, and verify retained files and zero outputs across interrupted
+saves and a cold restart. Leave the recorder workload separate.
+
+## Founder .460 running image verification
+
+On 16 December 2026 a regression first reproduced an incorrect match
+between two valid applications with the same ELF descriptor and version
+but different payloads. The running partition digest now distinguishes
+them. The host rejects a missing required observation, an invalid digest
+and substitution of the full local file hash. The release selector also
+checks available running digest evidence before exporting a current
+version or confirming the local recovery image.
+
+Sixteen native boot scenarios passed. A read error and an all-zero
+result both withheld SDK confirmation and kept the output inhibit.
+Repeated status and acceptance checks did not repeat the partition
+scan. Six native status and memory checks passed. The complex fixture
+produced 58,251 status bytes. The Founder S3 build and embedded version
+check passed for .460 at 1,943,088 application bytes.
+
+The local CLI fixture produced separate first-boot and original-image
+receipts, rejecting swapped checks, a repeated boot, changed equipment,
+the wrong image and incomplete Pause. The 21 saved-update tests passed,
+including removal of 12 fields on each side. The packaging suite passed
+66 tests with one skip. Physical startup latency, flash behavior, output
+traces, interruption and automatic rollback remain unverified.
+
+## Founder .459 single-step restore
+
+On 16 December 2026 nine loopback and host tests passed. The CLI walked
+five changes in order and published one file per differing step. Matching
+and blocked plans produced none. An existing file remained intact and a
+simulated sync failure left no partial file. Each of the seven system
+scopes exported exactly the expected and archived values with the boot
+and two revisions. Requests stayed on read and preview routes.
+
+The native app accepted the seven setters and rejected stale context,
+incorrect values and extra fields. Browser checks covered the seven
+previews, invalidation, cancellation and a confirmed retention change.
+Backup, dashboard transport, UI, accessibility, responsive layout, events
+and history checks passed. The Founder S3 build passed and the embedded
+version check identified .459 in 1,943,488 application bytes.
+
+These results are local. For physical acceptance, compare the captured
+and re-exported scopes after restart in saved Pause on each compatible
+Core. Verify that a foreign same-Core archive is rejected and check
+portable equipment against the actual connections before authorizing
+it separately. Cross-board transfer and physical persistence remain open.
+
+## Founder .458 serial-bound display offsets
+
+On 16 December 2026 the native storage and command checks covered both
+quantities on a simulated SHT4x, unchanged raw inputs, stale data, wrong
+serials, MQTT refusal, a full table, a duplicate entry, unsupported schema,
+offset bounds and a rejected CO₂ correction. A stored revision survived
+reload. Mutating one bit in each of the 332 byte positions disabled the
+table. Tests also covered truncation, a rejected write, an unacknowledged
+commit, readback and explicit recovery.
+
+The driver fixture reported a corrected SCD41 temperature separately and
+kept the raw value. Losing the device or replacing its serial on the same
+lane withheld the correction. Reading the descriptor did not poll the
+sensor. The driver suite and stale, channel and mux fault cases passed.
+Chromium covered cancellation, saved Pause, explicit storage, replacement
+and removal. Backup, layout, history, accessibility and two-client
+transport checks also passed. The local Founder S3 build and standalone
+image verification passed at 1,931,728 application bytes.
+
+Only the comparison display applies these offsets. On a supervised bench,
+record raw and corrected temperature and humidity beside a reference at
+several stable points, check the saved entry after power loss and swap
+the sensor on the same lane. Qualify CO₂ separately with appropriate
+instrumentation. These local tests establish no accuracy or CI result.
+
+## Founder .457 history retention
+
+On 16 December 2026 the local Founder S3 build and image verifier passed
+at 1,922,160 application bytes. A second native process loaded the weekly
+limit with three PSRAM allocation attempts, including sample ages. Its
+125 simulated captures made no settings writes. Lowering the limit kept
+the live JSON and retained daily series unchanged. Tests covered the
+legacy default, disabled exports, allocation failures, corrupt, short and
+unreadable records, a rejected write, a lost commit acknowledgement and
+explicit repair. The render tests serviced simulated deadlines on all
+seven ports. Status capacity, API contract, median and trend inputs,
+recipes and memory recovery passed.
+
+Chromium covered cancellation, a Core change, saved Pause, dropping an
+active chart back to the live range, removing the CSV source and recovery
+from an unverified limit. Layout and accessibility checks passed. The
+41 host history tests, seven restore planner tests, 19 selected backup
+and preview tests and 12 update receipt checks passed. The version 9
+comparison tolerated changed memory availability and rejected a different
+saved limit. Tests used synthetic data and local fixtures.
+
+On a paused unloaded fixture, compare free and largest PSRAM blocks and
+response and stop latency at each cap under a full-width workload.
+Interrupt an explicit change under supervision, read back the cap and
+check exports on the next boot. Confirm the write count under sustained
+sampling. No physical measurement or CI result is included here.
+
+## Founder .456 local action groups
+
+On 16 December 2026 the native application exercised a timed device,
+an analog light with an assigned power output, a switch and a manual fan.
+Wrong boot, revision, expiry, missing time, MQTT, an intervening Pause,
+invalid target types, duplicate membership, a disabled fan, a scheduled
+owner, a tacho fault, startup lock and an exhausted runtime allowance all
+prevented the group from writing settings or drivers. Removing assignments
+invalidated the old revision and left no usable members on the new one.
+Replay failed after eviction from the ordinary command cache. A fresh
+command ID could not repeat a reserved pulse event.
+
+A simulated journal write failure after continuous requests produced one
+positive fan write followed by global Pause and zero final demands. The
+test establishes that partial execution is possible. The native command,
+replay, event journal, budget restart, HTTP stop ordering, pump arbitration,
+Pause and backup regressions passed. The local Founder S3 build and image
+verifier passed at 1,915,968 application bytes.
+
+For physical qualification, start with isolated instrumentation and approved
+test loads. Capture all member channels, stop order, fan response, the
+timed edge and cutoff against the requested duration. Check for any pulse
+on refusal, failure or restart and verify saved Pause after an execution
+fault. No physical or CI result is included here.
+
+## Founder .455 slot confirmation readback
+
+On 16 December 2026 a simulated successful SDK call left the running slot
+pending. Before the change the application reported acceptance. Founder
+.455 requires a valid readback on that slot. The 14 native boot cases
+passed, including a still-pending record, a missing record and a read
+error after SDK success. Those three cases made one confirmation attempt,
+kept Pause and the output inhibit and refused Resume. A later successful
+status read did not clear the failure. The local Founder S3 build and
+image verifier passed at 1,913,664 application bytes.
+
+This is simulated application behavior. On Board 1 capture acceptance and
+the SDK slot state separately from the changed boot, expected ELF,
+configuration and saved Pause. An uncertain read can follow a committed
+write. Do not infer a rollback or retry from the application status.
+Bootloader selection and physical interruption still need supervised
+evidence. No CI result is included here.
+
+## Founder .454 restore dependencies
+
+On 16 December 2026 a simulated MQTT replacement omitted a fixed humidity
+input that the ZIP left configured on the target. The planner recommended
+review before the fix and blocked the incomplete replacement afterwards.
+All six restore planner tests and 18 selected archive, climate, MQTT and
+preview tests passed locally.
+
+Before the dashboard change a sensor revision change left equipment
+restore enabled. The native paired request also reached restore without
+its boot ID. The new native checks for both registries rejected missing
+and wrong boots and changed, null or boolean dependency revisions with no
+storage or driver writes. Matching requests saved in Pause. The three
+native restore checks, 12 simulated write-fault and restart pairs, syntax
+check and Chromium backup, layout and equipment suites passed. The local
+Founder S3 build and image verification passed at 1,913,600 bytes.
+
+For physical acceptance, use two compatible unloaded fixtures in separate
+sessions. Keep each Core's own registry backup. Compare the reviewed
+assignment, input bindings, revision increments and saved Pause after a
+restart. Confirm that foreign sensor definitions and stale selections are
+refused. No physical or CI result is inferred from these tests.
+
+## Founder .453 overview widgets
+
+On 16 December 2026 both native preview routes passed 123 portable
+profile cases. The format suite passed 19 tests. The compiled dashboard
+passed Chromium checks for layout at 320, 390, 820 and 1440 pixels, backup
+and preview, event rendering, history, accessibility, transport and the
+equipment editor. The layout check exercised all eight controls, including
+the newest warning and an empty log. Hiding the warning widget left the
+active warning banner visible. A changed boot cleared the profile and
+zone summaries and disabled the old preset.
+
+The local Founder S3 build and verification passed with a 1,912,080-byte
+application. These checks used simulated data. On Board 1 in Pause, enable
+all eight widgets with a populated history, warning and multi-zone preview.
+Compare dashboard load, status response times, missed polls, free internal
+heap and largest free block with the default layout under the same load.
+Record browser, viewport and firmware identity before judging capacity.
+No board measurement or CI result is included here.
+
+## Founder .452 channel selection
+
+On 16 December 2026 the standalone native channel test covered numeric
+ordering on both channels, invalid dates and versions, an exact
+cross-channel choice, a mismatched label, one-time use, timeout across
+clock wrap, cancellation, loss of Pause or station service and a failed
+begin. Simulated transfers preserved saved settings. The catalog and
+ZIP CLI matrix ran ten cases per format, including both switch directions
+and attempted downgrades with switch consent. Refusals left no export.
+
+The local Founder S3 build and standalone verifier passed. Its 1,909,392-byte
+application matched the pinned first-flash package and the Beta ZIP export
+selected against .451. Of 67 package tests, 66 passed and Windows skipped
+the symlink case. The USB console and physical activation still need a
+supervised board check. No image was installed.
+
 ## Integer measurements in the history archive
 
 On 16 December 2026 a synthetic import of `2**53 + 1` rounded down

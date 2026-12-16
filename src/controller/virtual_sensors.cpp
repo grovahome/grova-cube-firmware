@@ -1030,6 +1030,10 @@ bool telemetry(String& output) {
   return true;
 }
 
+uint32_t localRevision() {
+  return settings.revision;
+}
+
 bool reset(JsonVariantConst expectedRevision, String& message) {
   if (!settingsValid || !founderEquipment::settingsReady() || !expectedRevision.is<uint32_t>() ||
       expectedRevision.as<uint32_t>() != settings.revision || settings.revision == UINT32_MAX) {
@@ -1108,7 +1112,7 @@ bool backup(String& output) {
   return founderJson::writeBoundedObject(output, root, founderEquipment::BackupMaxBytes);
 }
 
-bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) {
+bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, size_t* recordBytes) {
   const auto revision = request["expected_revision"];
   const auto document = request["backup"].as<JsonObjectConst>();
   const auto items = document["items"].as<JsonArrayConst>();
@@ -1255,6 +1259,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       return false;
     }
   }
+  if (validateOnly && recordBytes) *recordBytes = sizeof(next);
   return commit(next, message, validateOnly);
 }
 }  // namespace founderVirtualSensors

@@ -1,5 +1,6 @@
 """Check pump trace edge bounds and keep physical flow evidence independent."""
 
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -11,6 +12,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from analyze_pump_trace import analyze, cutoff_observation
+from analyze_off_trace import analyze as analyze_off
+from record_soak import FOUNDER_OUTPUT_IDS, STATUS_MAX_BODY
+from check_ota_test import BOARD, STATUS, ota_image
 
 
 def capture(values, **overrides):
@@ -18,6 +22,76 @@ def capture(values, **overrides):
     options.update(overrides)
     csv = "time_ms,load_signal\n" + "".join(f"{tick},{value}\n" for tick, value in values)
     return analyze(io.StringIO(csv), **options)
+
+
+class OffTraceTest(unittest.TestCase):
+    def setUp(self):
+        self.channels = [("FAN1", "4", "1", "0.1"), ("OUT5_1", "1", "4", "0.1")]
+        self.trace = "time_ms,OUT5_1,FAN1\n-1,0,5\n0,0.9,4.1\n1,0,5\n2,0,5\n3,0,5\n"
+
+    def check(self, text=None, channels=None, cover=("0", "2"), gap="1.2", uncertainty="0.1", **opts):
+        return analyze_off(io.StringIO(text or self.trace), channels or self.channels, cover, gap, uncertainty, **opts)
+
+    def test_threshold_polarity_and_uncertainty(self):
+        report = self.check()
+        self.assertEqual(report["electrical_verdict"], "PASS")
+        self.assertEqual(report["samples_inside_interval"], 1)
+        self.assertFalse(report["all_outputs"])
+        for row, expected in (("0.900000000001,5", "INCONCLUSIVE"), ("0,4.099", "INCONCLUSIVE"),
+                              ("4,5", "INCONCLUSIVE"), ("0,1", "INCONCLUSIVE"),
+                              ("4.1,5", "FAIL"), ("0,0.9", "FAIL")):
+            with self.subTest(row=row):
+                changed = self.check(self.trace.replace("0.9,4.1", row))
+                self.assertEqual(changed["electrical_verdict"], expected)
+        outside = self.check(self.trace.replace("-1,0", "-1,5"), gap="0.5")
+        self.assertEqual(outside["electrical_verdict"], "FAIL")
+        self.assertEqual(outside["channels"]["OUT5_1"]["first_unconfirmed_off_ms"], "-1")
+
+    def test_time_bounds_and_measurement_gaps(self):
+        for cover in (("-1", "2"), ("0", "3"), ("0.2", "0.8")):
+            self.assertEqual(self.check(cover=cover)["reason"], "insufficient_coverage")
+        self.assertEqual(self.check(gap="1.199999999999")["reason"], "sampling_gap_exceeded")
+        self.assertEqual(self.check(uncertainty="0.100000000001")["reason"], "sampling_gap_exceeded")
+        self.assertEqual(self.check(self.trace.replace("2,0,5\n", ""))["reason"], "sampling_gap_exceeded")
+        result = self.check(cover=("-1", "3"), gap="1", uncertainty="0")
+        self.assertTrue(result["coverage_met"])
+        self.assertEqual(result["electrical_verdict"], "PASS")
+
+    def test_bad_columns_and_missing_or_invalid_measurements(self):
+        for text in ("time_ms,OUT5_1,FAN1\n0,0,5\n", self.trace.replace("time_ms", "time_s"),
+                     self.trace.replace("FAN1", "OUT5_1"), self.trace.replace("OUT5_1", "OUT12_1"),
+                     self.trace.replace("1,0,5\n2", "0,0,5\n2"), self.trace.replace("2,0,5", "2,0"),
+                     self.trace.replace("2,0,5", "2,NaN,5"), self.trace.replace("2,0,5", "2,0,1e-500"),
+                     self.trace.replace("2,0,5", "2,0,0.0000000000001")):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.check(text)
+        for opts in (dict(require_all_outputs=True), dict(channels=self.channels * 2), dict(cover=("2", "2")),
+                     dict(gap="0"), dict(uncertainty="-1"), dict(channels=[("FAN1", "4", "4", "0")]),
+                     dict(channels=[("OTHER", "0", "1", "0")]), dict(channels=[("FAN1", "0", "1", "-1")])):
+            with self.subTest(opts=opts), self.assertRaises(ValueError):
+                self.check(**opts)
+
+    def test_full_ota_trace_cli_and_each_individual_output(self):
+        ports = sorted(FOUNDER_OUTPUT_IDS)
+        with tempfile.TemporaryDirectory() as work:
+            trace = Path(work) / "local-only.csv"
+            args = [sys.executable, ROOT / "tools/analyze_off_trace.py", trace, "--require-all-outputs",
+                    "--cover-ms", "0", "1", "--time-uncertainty-ms", "0", "--max-gap-ms", "1"]
+            for port in ports:
+                args.extend(["--channel", port, "1", "4", "0"])
+            for active in [None, *ports, "ambiguous"]:
+                values = ["5" if active == port else "2" if active == "ambiguous" else "0" for port in ports]
+                trace.write_text("time_ms," + ",".join(ports) + "\n0," + ",".join(values) +
+                                 "\n1," + ",".join(["0"] * len(ports)) + "\n", encoding="utf-8-sig")
+                run = subprocess.run(args, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 2 if active == "ambiguous" else int(bool(active)), run.stderr)
+                report = json.loads(run.stdout)
+                self.assertTrue(report["all_outputs"])
+                self.assertNotIn("local-only", run.stdout)
+                if active in ports:
+                    self.assertEqual(report["channels"][active]["confirmed_on_samples"], 1)
+            partial = subprocess.run(args[:-5], capture_output=True, text=True)
+            self.assertEqual((partial.returncode, partial.stdout), (2, ""))
 
 
 class TraceTest(unittest.TestCase):
@@ -146,6 +220,12 @@ class TraceTest(unittest.TestCase):
             self.assertIn("unavailable", cutoff_observation(partial, after, "OUT5_1"))
         result = cutoff_observation(before, after, "OUT5_1")
         self.assertEqual((result["firmware_build_env"], result["chip_revision"]), ("grova_founder_s3", 1))
+        for invalid in (None, "0"*64, "cd"*32, 1):
+            altered = dict(after, firmware_image_sha256=invalid)
+            with self.subTest(digest=invalid):
+                self.assertIn("unavailable", cutoff_observation(before, altered, "OUT5_1"))
+                pinned = dict(before, firmware_image_sha256="aa"*32)
+                self.assertIn("unavailable", cutoff_observation(pinned, altered, "OUT5_1"))
 
     def test_cutoff_lags_must_be_possible_across_both_snapshots(self):
         def status(total, left, right):
@@ -212,6 +292,55 @@ class TraceTest(unittest.TestCase):
             for args in (["4"], ["-1", *local]):
                 invalid = subprocess.run([*cli, *args], capture_output=True, text=True)
                 self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
+
+    def test_shared_image_evidence_is_separate_from_measurements(self):
+        version = "founder-dev.20261216.473"
+        label = b"\x1eGROVA-FOUNDER-S3:" + version.encode() + b"\x00"
+        data = ota_image(identity=label)
+        base = dict(STATUS, cube_id=BOARD, boot_session_id="ab"*8, chip_revision=0, firmware_version=version,
+                    firmware_image_sha256=data[-32:].hex(), firmware_ota={"running_slot": "ota_0"},
+                    timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0),
+                    outputs=[dict(row, voltage_setpoint=0) for row in STATUS["outputs"]])
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            trace, application = folder / "trace.csv", folder / "local-only.bin"
+            trace.write_text("time_ms,load_signal\n"+"".join(f"{t},{v}\n" for t,v in self.values))
+            before, after = folder / "a.json", folder / "b.json"
+            for stamp, path in enumerate((before, after)):
+                path.write_text(json.dumps(dict(base, uptime_s=stamp)))
+            context = ["--local-status", before, after, "--application", application]
+            pulse = [sys.executable, ROOT/"tools/analyze_pump_trace.py", trace, "--command-ms","5",
+                     "--early-ms","1","--late-ms","1","--on-level","4","--off-level","1","--max-gap-ms","1",
+                     "--edge-uncertainty-ms","0", "--port", "OUT5_1", *context]
+            meter = [sys.executable, ROOT/"tools/analyze_analog_worksheet.py", ROOT/"docs/analog-worksheet.csv",
+                     "--tolerance-v", "0.05", *context]
+            application.write_bytes(data)
+            for command, key in ((pulse, "cutoff_observation"), (meter, "status_context")):
+                run = subprocess.run(command, text=True, capture_output=True)
+                self.assertEqual(run.returncode, 0 if command == pulse else 2, run.stderr)
+                report = json.loads(run.stdout)
+                self.assertEqual(report[key]["application_sha256"], hashlib.sha256(data).hexdigest())
+                self.assertNotIn("local-only", run.stdout)
+            application.write_bytes(ota_image(identity=label+b"changed"))
+            mismatch = subprocess.run(pulse, text=True, capture_output=True, check=True)
+            report = json.loads(mismatch.stdout)
+            self.assertEqual(report["electrical_verdict"], "PASS")
+            self.assertIn("unavailable", report["cutoff_observation"])
+            self.assertNotIn("count_delta", report["cutoff_observation"])
+            rejected = subprocess.run(meter, text=True, capture_output=True)
+            self.assertEqual((rejected.returncode, rejected.stdout), (2, ""))
+            self.assertIn("running image", rejected.stderr)
+            application.write_bytes(data)
+            for change in ({"chip_revision": None}, {"firmware_image_sha256": None},
+                           {"firmware_version": "founder-dev.20261216.474"}, {"firmware_elf_sha256": "01"*32}):
+                obs = cutoff_observation(dict(base, **change, uptime_s=1), dict(base, **change, uptime_s=2),
+                                         "OUT5_1", application=application)
+                self.assertIn("unavailable", obs)
+            before.write_bytes(b" " * (STATUS_MAX_BODY + 1))
+            for command in (pulse, meter):
+                oversized = subprocess.run(command, text=True, capture_output=True)
+                self.assertEqual((oversized.returncode, oversized.stdout), (2, ""))
+                self.assertIn("Oversized local status", oversized.stderr)
 
     def test_cli_verdict_codes(self):
         with tempfile.TemporaryDirectory() as directory:

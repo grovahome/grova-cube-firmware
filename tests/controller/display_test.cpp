@@ -724,5 +724,50 @@ int main() {
   assert(founderDisplay::configure(2, 80));
   founderDisplay::begin();
   assert(founderDisplay::rotation() == 2 && founderDisplay::offset() == 80);
+  // Switching language is an OLED preference. It cannot confirm a release.
+  assert(paused && !strcmp(founderDisplay::language(), "en"));
+  founderDisplay::loop(true);
+  check(0, true, "Press: Menu");
+  check(0, true, "Climate");
+  check(3, true, "Settings");
+  check(5, true, "Language");
+  const auto beforeLanguage = testNvs::writeAttempts;
+  check(1, false, "Deutsch");
+  assert(beforeLanguage == testNvs::writeAttempts);
+  testNvs::failKey = "founder-oled/language";
+  check(0, true, "Save error");
+  assert(!strcmp(founderDisplay::language(), "en"));
+  testNvs::failKey.clear();
+  check(0, true, "Sprache");
+  assert(!strcmp(founderDisplay::language(), "de"));
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  check(0, true, "PAUSE");
+  check(0, true, "Klima");
+  preview.vpdKpa = 1.25f;
+  check(0, true, "1,25 kPa");
+  check(0, true, "Betrieb");
+  check(1, true, "Fortsetzen");
+  check(1, true, "Freigabe");
+  assert(testGraphics::lines.find("Zeitplan Grow Light") != std::string::npos);
+  check(0, true, "Betrieb");
+  assert(paused);
+  founderDisplay::navigate(0, false, true);
+  assert(founderDisplay::configure(1, 80));
+  now += 500;
+  finishReconfiguration();
+  check(0, true, "Betrieb");
+  check(3, true, "Optionen");
+  check(5, true, "Sprache");
+  check(-1, true, "Language");
+  assert(!strcmp(founderDisplay::language(), "en") && paused);
+  auto& locale = testNvs::data.at("founder-oled/language");
+  const auto beforeFallback = testNvs::writeAttempts;
+  for (const auto& malformed : {std::vector<uint8_t>{1}, std::vector<uint8_t>{1, 255},
+                                 std::vector<uint8_t>{2, 253}}) {
+    locale = malformed;
+    founderDisplay::begin();
+    assert(!strcmp(founderDisplay::language(), "en") && testNvs::writeAttempts == beforeFallback);
+  }
   std::cout << "OLED daily operation, stored carousel pages, brightness and diagnostics passed\n";
 }

@@ -89,6 +89,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#'+pump.id+'_reason').innerText(),/Tageslimit.*Pumpenimpuls/);
   assert.match(await page.locator('#'+pump.id+'_live').locator('xpath=ancestor::article').innerText(),/Ausgangsbefehl/);
   for(const [block,label] of [['PUMP_COOLDOWN',/Mindestpause.*noch 1 s/],
+     ['PUMP_INPUT_CHANGED',/Messwert.*Impuls entfällt/],['PUMP_TIME_CHANGED',/Budgettag.*Impuls entfällt/],
      ['PUMP_CLOCK_REVERSED',/Uhrzeit liegt vor/],['PUMP_MINUTE_USED',/lokale Minute.*verbucht/]]){
    pump.reason=block;
    pump.automation_status={execution_block:block,cooldown_remaining_s:1,demand_percent:100,winning_rule:0};

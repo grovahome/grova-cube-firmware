@@ -28,6 +28,8 @@ enum class OtaTransferEvent { Progress, Finished, Failed };
 using OtaObserver = void (*)(OtaTransferEvent, OtaTransferProgress);
 void wifiOTA_setObserver(OtaObserver observer);
 void wifiOTA_setUsbProgress(bool enabled);
+bool wifiOTA_selectChannelRelease(const char* version);
+void wifiOTA_cancelChannelSelection();
 const char* wifiOTA_hostname();
 const char* wifiOTA_savedHostnamePrefix();
 bool wifiOTA_hostnameSettingsOk();
@@ -58,6 +60,8 @@ unsigned wifiOTA_disconnectReason();
 int wifiOTA_beginResult();
 const char* wifiOTA_savedSSID();
 bool wifiOTA_submit(const char* ssid, const char* password);
+// Volatile receipt for the last accepted credential trial. No authorization value.
+const char* wifiOTA_credentialAttempt();
 bool wifiOTA_startScan();
 
 // Open credential recovery without erasing the last validated network.

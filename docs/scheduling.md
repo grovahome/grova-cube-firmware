@@ -190,6 +190,14 @@ carry the waiting-for-time sentinel. Zero and invalid days block release
 until the assignment is repaired and explicitly released. This does not guarantee a crop receives a
 missed dose after a long outage or a short catch-up window.
 
+From Founder .476 a timed start rechecks the clock after storage.
+A scheduled occurrence must still be the latest one and inside its
+catch-up window. A newer slot needs its own reservation. A sensor
+request is tied to the minute in which its conditions were evaluated.
+A backward step during reservation blocks a clock-dependent start,
+including a manually requested pulse with a daily budget. An aborted
+start leaves the event and any charged runtime consumed.
+
 The version-2 checksummed journal separately stores reservation, command start,
 normal completion, explicit interruption, uncertain restart, rejected start and
 skipped event. Name/output, scheduled date/minute, requested duration and command

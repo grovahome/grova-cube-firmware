@@ -1,12 +1,20 @@
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
+class Preferences;
 namespace founderAutomation { struct Config; struct Condition; }
 namespace founderHistory {
 constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
 constexpr size_t MaxClimateScoreRequestBytes = 2048;
 constexpr size_t MaxRecipeRequestBytes = 8192;
+constexpr size_t MaxPidRequestBytes = 1024;
+int pidPreviewJson(const String& body, String& output, const char* cubeId, const char* boot);
 void begin();
+void loadRetention(Preferences& storage, bool ready);
+void appendRetention(JsonObject report);
+bool retentionMatches(JsonVariantConst value);
+bool validRetention(JsonVariantConst value);
+bool saveRetention(Preferences& storage, JsonVariantConst value);
 void loop();
 void appendCaptureTiming(JsonDocument& status);
 void appendStorageFootprint(JsonObject storage);
@@ -30,7 +38,7 @@ MeasuredWindow measuredWindow(const char* source, const char* signal, uint32_t a
 HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition,
-                            unsigned rulePriority = 0);
+                            unsigned rulePriority = 0, bool temperaturePreview = false);
 int dailyJson(const String& source, const String& signal, String& output);
 int monthlyJson(const String& source, const String& signal, String& output);
 int weeklyJson(const String& source, const String& signal, String& output);

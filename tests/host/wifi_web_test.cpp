@@ -12,6 +12,7 @@ unsigned long millis() { return clockMs; }
 void pump_inhibit() {}
 int main() {
   wifiOTA_begin(); restMode_begin(); WebServer server; wifiWeb_register(server);
+  assert(!*wifiOTA_credentialAttempt());
 #if defined(GROVA_FOUNDER_APP)
   assert(server.collectedHeaders.count("Origin") && server.collectedHeaders.count("Sec-Fetch-Site"));
 #endif
@@ -74,7 +75,14 @@ int main() {
   server.arguments["password"] = "private-password";
   server.request("/api/v1/wifi", HTTP_POST); assert(server.code == 202);
   assert(wifiOTA_isTesting());
+  const std::string firstAttempt = wifiOTA_credentialAttempt();
+  assert(firstAttempt.size() == 16 && firstAttempt.find_first_not_of("0123456789abcdef") == std::string::npos);
+  const auto receipt = "\"attempt\":\"" + firstAttempt + "\"";
+  assert(std::string(server.body.c_str()) == "{\"ok\":true," + receipt + "}");
+  server.request("/api/v1/wifi", HTTP_POST); assert(server.code == 400);
+  assert(firstAttempt == wifiOTA_credentialAttempt());
   server.request("/api/v1/wifi", HTTP_GET);
+  assert(std::string(server.body.c_str()).find(receipt) != std::string::npos);
   assert(std::string(server.body.c_str()).find("private-password") == std::string::npos);
   wifiOTA_loop(); WiFi.link = WL_CONNECTED; ++clockMs; wifiOTA_loop(); clockMs += 2000; wifiOTA_loop();
   assert(!wifiWeb_setupRequest(server));
@@ -243,12 +251,14 @@ int main() {
 
   // Timeout and failed persistence preserve the AP and its durable choice.
   server.request("/api/v1/wifi", HTTP_POST); assert(server.code == 202);
+  const std::string expiredAttempt = wifiOTA_credentialAttempt();
   wifiOTA_loop();
   clockMs += 30000;
   wifiOTA_loop();
   assert(!wifiOTA_isTesting() && wifiOTA_directMode() && wifiOTA_setupActive());
   assert(testNvs::data.at("grova-wifi/credentials") == directRecord);
   server.request("/api/v1/wifi", HTTP_POST); assert(server.code == 202);
+  assert(expiredAttempt != wifiOTA_credentialAttempt());
   wifiOTA_loop();
   WiFi.link = WL_CONNECTED;
   wifiOTA_loop();
@@ -274,6 +284,7 @@ int main() {
   assert(!wifiOTA_setupActive() && wifiOTA_otaReady());
   WiFi = {};
   wifiOTA_begin();
+  assert(!*wifiOTA_credentialAttempt());
   assert(!wifiOTA_directMode() && !wifiOTA_requiresSetup() && WiFi.beginCalls == 1);
   assert(WiFi.target == "home");
 

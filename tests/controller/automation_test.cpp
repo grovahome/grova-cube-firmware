@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "controller/automation_policy.h"
+#include "controller/pid_preview.h"
 using namespace founderAutomation;
 static void checkDemandArbitration() {
   Config config;
@@ -71,7 +72,46 @@ static void checkDemandArbitration() {
   std::cout << "Demand arbitration: " << checks << " combinations with limit actions, fallback and recovery passed\n";
 }
 
+static void checkPidPolicy() {
+  PidParameters p{2, 1, 0, 0, 10, 90, 5, false};
+  PidPreview pid(p);
+  assert(!pid.step(NAN, 25, 1, 30).available);
+  auto first = pid.step(25, 25, 1, 30);
+  assert(first.tracked && first.percent == 30);
+  assert(pid.step(24, 25, 1, 30).percent == 33);
+  const auto limited = pid.step(10, 25, 1, 30);
+  assert(limited.limited && limited.percent == 38);
+  for (int i = 0; i < 100; ++i) assert(pid.step(10, 25, 1, 30).percent <= 90);
+  assert(pid.step(10, 25, 1, 30).percent == 90);
+  assert(pid.step(26, 25, 1, 30).percent == 85);  // Unwind immediately.
+  for (int i = 0; i < 100; ++i) assert(pid.step(50, 25, 1, 30).percent >= 10);
+  assert(pid.step(50, 25, 1, 30).percent == 10);
+  assert(pid.step(24, 25, 1, 30).percent == 15);
+  assert(pid.step(24, 25, 1, 52, false).percent == 52);
+  assert(pid.step(17, 29, 1, 30).percent == 52);
+  for (double seconds : {0.0, -1.0, 45.001}) {
+    assert(!pid.step(24, 25, seconds, 40).available);
+    assert(pid.step(24, 25, 1, 40).percent == 40);
+  }
+  assert(!pid.step(INFINITY, 25, 1, 50).available);
+  assert(!pid.step(24, NAN, 1, 50).available);
+  assert(!pid.step(24, 25, 1, 95).available);
+  p = {1, 0, 4, 3, 0, 100, 100, true};
+  PidPreview cooling(p);
+  assert(cooling.step(25, 25, 1, 30).percent == 30);
+  assert(cooling.step(26, 25, 1, 30).percent == 32);
+  assert(cooling.step(26, 20, 1, 30).percent == 36.75);  // No derivative kick from the target.
+  for (unsigned i = 0; i < 1000; ++i) {
+    auto result = cooling.step(i % 2 ? 1e6 : -1e6, 0, 0.001, 30);
+    assert(result.available && result.percent >= 0 && result.percent <= 100);
+  }
+  p.rate = 0;
+  assert(!PidPreview(p).step(1, 1, 1, 30).available);
+  std::cout << "PID preview: bounds, tracking, steps, saturation recovery, filtered derivative and invalid data passed\n";
+}
+
 int main() {
+  checkPidPolicy();
   checkDemandArbitration();
   using grovaSignal::Quality;
   assert(quality(Reading{}) == Quality::Missing);

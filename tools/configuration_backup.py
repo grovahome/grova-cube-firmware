@@ -23,6 +23,10 @@ RECEIPT_MAX_BYTES = 16 * 1024  # Same bound as installed receipts in select_ota_
 SCOPE_FIELDS = ("equipment_revision", "virtual_sensors_revision", "dashboard_layout_revision")
 DIGEST_FIELDS = ("equipment_sha256", "virtual_sensors_sha256", "dashboard_layout_sha256")
 IDENTITY_FIELDS = ("cube_id", "boot_session_id", "firmware_version", "firmware_elf_sha256")
+# The manifest version identifies the most recent included scope.
+# Earlier additions can still be absent from a newer archive.
+OPTIONAL_SCOPES = ("schedule_timezone", "climate_targets", "climate_inputs", "mqtt_inputs",
+                   "rtc_enabled", "saved_ota_hostname_prefix", "display_geometry", "history_limit")
 
 
 def timezone_digest(zone):
@@ -99,6 +103,19 @@ def read_hostname_prefix(status):
     if status.get("ota_hostname_settings_ok") is not True:
         raise ValueError("Healthy OTA hostname settings required")
     return validate_hostname_prefix(status.get("ota_hostname_prefix"))
+
+
+def validate_history_limit(value):
+    if value not in ("live", "daily", "weekly", "monthly"):
+        raise ValueError("Invalid history retention limit")
+    return value
+
+
+def read_history_limit(status):
+    setting = status.get("history_retention")
+    if not isinstance(setting, dict) or setting.get("settings_ok") is not True:
+        raise ValueError("History retention setting is unavailable")
+    return validate_history_limit(setting.get("limit"))
 
 
 # Match the status names and oledMaxOffset in include/drivers/ssd1317.h.
@@ -297,7 +314,7 @@ def validate_equipment_export(equipment):
     if created is not None and not unsigned_32(created):
         raise ValueError("Invalid equipment export timestamp")
     config = equipment["configuration"]
-    if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 8):
+    if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 9):
         raise ValueError("Unsupported equipment configuration schema")
     validate_equipment_rows(config)
 
@@ -312,11 +329,9 @@ def read_verified_backup(path):
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
-        optional_scopes = ("schedule_timezone", "climate_targets", "climate_inputs", "mqtt_inputs",
-                           "rtc_enabled", "saved_ota_hostname_prefix", "display_geometry")
-        if type(version) is not int or not 1 <= version <= 1 + len(optional_scopes):
+        if type(version) is not int or not 1 <= version <= 1 + len(OPTIONAL_SCOPES):
             raise ValueError("Unexpected configuration backup manifest")
-        for introduced, name in enumerate(optional_scopes, start=2):
+        for introduced, name in enumerate(OPTIONAL_SCOPES, start=2):
             if version == introduced or (version > introduced and name in manifest):
                 fields.update((name, name + "_sha256"))
         if (manifest.keys() != fields or
@@ -330,6 +345,10 @@ def read_verified_backup(path):
                         for key in DIGEST_FIELDS) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
+        if "history_limit" in manifest:
+            limit = validate_history_limit(manifest["history_limit"])
+            if json_digest(limit) != manifest["history_limit_sha256"]:
+                raise ValueError("History retention digest mismatch")
         if "display_geometry" in manifest:
             geometry = validate_display_geometry(manifest["display_geometry"])
             if json_digest(geometry) != manifest["display_geometry_sha256"]:
@@ -408,6 +427,9 @@ def manifest_from_receipt(receipt):
     if "display_geometry" in receipt:
         geometry = validate_display_geometry(receipt["display_geometry"])
         manifest.update(version=8, display_geometry=geometry, display_geometry_sha256=json_digest(geometry))
+    if "history_limit" in receipt:
+        limit = validate_history_limit(receipt["history_limit"])
+        manifest.update(version=9, history_limit=limit, history_limit_sha256=json_digest(limit))
     return manifest
 
 

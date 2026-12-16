@@ -10,7 +10,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const profilePath='profiles/examples/temperature-ventilation.json';
  const rawProfile=fs.readFileSync(profilePath,'utf8'),profileFixture=JSON.parse(rawProfile);
  const metadata=Object.fromEntries(['id','version','name','category','author','license'].map(key=>[key,profileFixture[key]]));
- let catalogMode='unavailable',catalogPreview=false,catalogRequests=0;
+ let catalogMode='unavailable',catalogPreview=false,catalogRequests=0,previewSpace;
  let writeMode='';const backup={format:'grova-core-equipment',version:1,hardware_profile:d.hardware_profile,firmware_version:'test',configuration:{schema:1,revision:17,equipment:[{id:'dev1',profile:'light_switch',name:'Regallicht',output:'OUT12_1',voltage:12,mode:'scheduled',plan:{enabled:true,slots:[{start_minute:480,end_minute:1200,percent:100}]}}],fan_ports:d.fan_ports}};
  d.virtual_sensors={settings_ok:true,backup_restore_available:true,reset_available:true,revision:2,capacity:8,items:[]};
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
@@ -35,7 +35,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     const named=payload.backup.format==='grova-virtual-climate';
     assert.equal(payload.expected_revision,named?d.virtual_sensors.revision:d.equipment_revision);
     return route.fulfill({json:{valid:true,scope:named?'virtual_sensors':'equipment',
-     expected_revision:payload.expected_revision,boot_session_id:d.boot_session_id}});
+     expected_revision:payload.expected_revision,boot_session_id:d.boot_session_id,nvs:previewSpace}});
    }
    if(req.url().endsWith('/api/v1/profiles/catalog')){
     assert.equal(req.method(),'GET');
@@ -136,7 +136,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   const profileFile=page.locator('#applicationProfileFile');
   const profileInput=(name,buffer)=>({name,mimeType:'application/json',buffer});
   const unicodeName='Lüftung \uFFFD \u{1f331}';
-  const validUtf8=Buffer.from(JSON.stringify({...profileFixture,name:unicodeName,schema_version:2,overview:{"widget.schedule":false},phases:[{id:"observe",minimum_active_s:60}],zones:{north:{devices:["exhaust_fan"],sensors:["air_temperature"]}}}));
+  const validUtf8=Buffer.from(JSON.stringify({...profileFixture,name:unicodeName,schema_version:2,
+   overview:{"widget.schedule":false,"widget.trends":false,"widget.profiles":true,"widget.zones":false},
+   phases:[{id:"observe",minimum_active_s:60}],zones:{north:{devices:["exhaust_fan"],sensors:["air_temperature"]}}}));
   const invalidUtf8=Buffer.from(validUtf8);
   const multibyteOffset=invalidUtf8.indexOf(Buffer.from('ü'));
   assert(multibyteOffset>=0);
@@ -155,13 +157,84 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#profile-role-exhaust_fan').isDisabled());
   assert(await page.getByLabel(/Zone north/).isVisible());
   assert(await page.getByRole('listitem').filter({hasText:'observe · mindestens 60 s aktive Zeit'}).isVisible());
+  const phaseInstall=page.getByRole('button',{name:'Nur Phasenplan auf dem Core speichern'});
+  assert(await phaseInstall.isEnabled());
+  page.once('dialog',dialog=>dialog.dismiss());
+  await phaseInstall.click();
+  assert.equal(packets.length,0);
+  page.once('dialog',dialog=>dialog.accept());
+  await phaseInstall.click();await idle();
+  assert.deepEqual(packets.pop(),{cmd:'profile_phase',action:'install',confirm:true,boot_session_id:d.boot_session_id,
+   expected_revision:0,expected_generation:0,profile_id:profileFixture.id,profile_version:profileFixture.version,
+   phases:[{id:'observe',minimum_active_s:60}]});
+  const emptyPhase=d.profile_phase;
+  d.profile_phase={...emptyPhase,revision:1,generation:2,count:2,position:0,profile_id:'trial',profile_version:'1.0.0',
+   id:'observe',next_id:'review',minimum_active_s:60,active_s:59,saved_active_s:0,unsaved:true,armed:true,counting:false};
+  await refreshFixture();
+  assert(await phaseInstall.isDisabled());
+  await page.locator('#phaseClock summary').click();
+  assert(await page.locator('#phaseNext').isDisabled());
+  assert(await page.locator('#phaseSave').isEnabled());
+  d.profile_phase.active_s=60;
+  d.rest_mode.enabled=false;
+  await refreshFixture();
+  for(const id of ['phaseArm','phaseNext','phaseSave','phaseClear'])assert(await page.locator('#'+id).isDisabled());
+  d.rest_mode.enabled=true;
+  d.profile_phase.armed=false;
+  await refreshFixture();
+  assert(await page.locator('#phaseNext').isDisabled());
+  assert(await page.locator('#phaseArm').isEnabled());
+  d.profile_phase.armed=true;await refreshFixture();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#phaseNext').click();await idle();
+  assert.deepEqual(packets.pop(),{cmd:'profile_phase',action:'next',confirm:true,boot_session_id:d.boot_session_id,
+   expected_revision:1,expected_generation:2});
+  d.profile_phase=emptyPhase;await refreshFixture();
   const applyView=page.getByRole('button',{name:'Profilansicht in diesem Browser übernehmen'});
+  await page.locator('#nav-overview').click();
+  assert((await page.locator('#overviewProfile').innerText()).includes(unicodeName));
+  assert.match(await page.locator('#overviewZones').innerText(),/north · Exhaust fan/);
+  const savedFans=d.fan_ports;
+  d.fan_ports=savedFans.map((fan,i)=>({...fan,name:i?'Air B':'Air A',enabled:true,mode:'automatic',
+   zone:i?'south':'north',automation_status:{execution_block:'NONE',demand_percent:i?20:70,rules:[]}}));
+  await refreshFixture();await idle();
+  const installedZones=page.locator('#overviewZones [data-stored-zone]');
+  assert.equal(await installedZones.count(),2);
+  assert.match(await installedZones.first().innerText(),/Gespeichert · north · Air A \(pausiert\)/);
+  assert.match(await page.locator('#overviewZones').innerText(),/Entwurf · north/);
+  d.rest_mode.enabled=false;
+  await refreshFixture();await idle();
+  assert.match(await installedZones.first().innerText(),/Regelbedarf 70/);
+  assert.match(await installedZones.last().innerText(),/Regelbedarf 20/);
+  d.fan_ports[0].automation_status.execution_block='WAIT_EVALUATION';
+  await refreshFixture();await idle();
+  assert.match(await installedZones.first().innerText(),/gesperrt/);
+  assert.match(await installedZones.last().innerText(),/Regelbedarf 20/);
+  d.rest_mode.enabled=true;d.fan_ports=savedFans;
+  await refreshFixture();await idle();
+  assert.equal(await installedZones.count(),0);
+  assert.equal(packets.length,0);
+  await page.locator('#nav-settings').click();
   assert.equal(await page.evaluate(()=>hiddenOverviewSignals.has('widget.schedule')),false);
   await applyView.click();
   assert.equal(await page.evaluate(()=>hiddenOverviewSignals.has('widget.schedule')),true);
   assert.equal(await page.evaluate(()=>hiddenOverviewSignals.has('widget.climate')),false);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id)))
     .hidden.includes('widget.schedule')),true);
+  await page.locator('#nav-overview').click();
+  assert(await page.locator('#overviewZones').isHidden());
+  assert(await page.locator('#overviewProfile').isVisible());
+  assert(await page.evaluate(()=>hiddenOverviewSignals.has('widget.trends')));
+  const savedBoot=d.boot_session_id;
+  d.boot_session_id='ab'.repeat(8);
+  await refreshFixture();
+  assert(await page.locator('#overviewProfile').isHidden());
+  assert.equal(await page.locator('#overviewZones li').count(),0);
+  await page.locator('#nav-settings').click();
+  assert(await applyView.isDisabled());
+  assert(await phaseInstall.isDisabled());
+  d.boot_session_id=savedBoot;
+  await refreshFixture();
 
   assert.equal(packets.length,0);
   assert.equal(catalogRequests,0);
@@ -181,6 +254,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await loadCatalog.click();
   await useCatalog.click();
   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('Firmware inkompatibel'));
+  assert.equal(await page.locator('#overviewProfile').textContent(),'');
   assert.equal(await page.locator('#applicationProfileBindings').isVisible(),false);
   assert.equal(packets.length,0);
   catalogMode='ok';
@@ -211,7 +285,15 @@ const {chromium}=require(args['--playwright']||'playwright');
    fan_ports:[assignment,backup.configuration.fan_ports[1]]}};
   await choose(policyBackup);
   assert.deepEqual(await page.evaluate(()=>backupDraft.configuration.fan_ports[0].automation.rules[0].source_policy),policy);
-  await choose({...policyBackup,configuration:{...policyBackup.configuration,schema:9}});
+  const zonedFan={...assignment,enabled:true,mode:'automatic',zone:'north'};
+  const zoned={...policyBackup.configuration,schema:9,fan_ports:[zonedFan,backup.configuration.fan_ports[1]]};
+  await choose({...policyBackup,configuration:zoned});
+  assert.match(await page.locator('#backupItems').textContent(),/Zone north/,await page.locator('#backupPreview').textContent());
+  for(const bad of [{...zoned,schema:8},{...zoned,fan_ports:[{...zonedFan,zone:'invalid value'},zoned.fan_ports[1]]}]){
+   await choose({...policyBackup,configuration:bad});
+   assert.equal(await page.evaluate(()=>backupDraft),null);
+  }
+  await choose({...policyBackup,configuration:{...policyBackup.configuration,schema:10}});
   assert.equal(await page.evaluate(()=>backupDraft),null);
   const missing='virtual/000000000000/777';
   const fanWithRule={...backup.configuration.fan_ports[0],enabled:true,mode:'automatic',
@@ -226,11 +308,35 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#equipmentBackupCheck').innerText(),/virtuellen Sensoren wiederherstellen.*erneut prüfen/);
   assert.equal(packets.length,0);
   await choose(backup);
+  for(const free_entries of [258,null,false]){
+   previewSpace={record_bytes:8206,minimum_entries:259,free_entries};
+   await page.locator('#checkEquipmentBackup').click();
+   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('Speicherplatz')&&
+    !el('checkEquipmentBackup').disabled);
+   assert(await page.locator('#restoreConfiguration').isDisabled());
+   assert.equal(packets.length,0);
+  }
+  for(const initial_budget_entries of [6,3,null]){
+   previewSpace={record_bytes:320,initial_budget_entries,minimum_entries:18,free_entries:17};
+   await page.locator('#checkEquipmentBackup').click();
+   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('Speicherplatz')&&
+    !el('checkEquipmentBackup').disabled);
+   if(initial_budget_entries===6)assert.match(await page.locator('#equipmentBackupCheck').innerText(),/18 Einträge/);
+   assert(await page.locator('#restoreConfiguration').isDisabled());
+   assert.equal(packets.length,0);
+  }
+  previewSpace={record_bytes:320,initial_budget_entries:6,minimum_entries:18,free_entries:18};
   await page.locator('#checkEquipmentBackup').click();
   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('geprüft.'));
+  assert(await page.locator('#restoreConfiguration').isEnabled());
+  previewSpace=undefined;
   d.virtual_sensors.revision++;
   await refreshFixture();
   assert.equal(await page.locator('#equipmentBackupCheck').innerText(),'');
+  assert(await page.locator('#restoreConfiguration').isDisabled());
+  await page.evaluate(()=>restoreConfiguration());
+  assert.equal(packets.length,0);
+  await choose(backup);
   const delayed=Promise.withResolvers(),release=Promise.withResolvers();
   await page.route('**/configuration/restore/preview',async route=>{
    const request=route.request().postDataJSON();
@@ -245,16 +351,23 @@ const {chromium}=require(args['--playwright']||'playwright');
    d.virtual_sensors.revision++;
    await refreshFixture();
   }finally{release.resolve();}
-  await page.waitForFunction(()=>!el('checkEquipmentBackup').disabled);
+  await page.waitForFunction(()=>!restoreCheckPending.equipment);
+  assert(await page.locator('#restoreConfiguration').isDisabled());
   assert.equal(await page.locator('#equipmentBackupCheck').innerText(),'');
+  await choose(backup);
   await page.locator('#checkEquipmentBackup').click();
   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('geprüft.'));
   d.boot_session_id='fedcba9876543210';
   await refreshFixture();
   assert.equal(await page.locator('#equipmentBackupCheck').innerText(),'');
+  assert(await page.locator('#restoreConfiguration').isDisabled());
+  await page.evaluate(()=>restoreConfiguration());
+  await choose(backup);
   assert.equal(packets.length,0);
   assert((await page.locator('#backupPreview').innerText()).includes('1 Geräte'));await page.locator('#backupDetails summary').click();assert((await page.locator('#backupItems').innerText()).includes('Regallicht'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
   d.rest_mode.enabled=false;await refreshFixture();await page.locator('#restoreConfiguration').click();await idle();assert.equal(packets.length,1);assert.equal(packets[0].cmd,'restore_equipment');assert.equal(packets[0].expected_revision,0);assert.equal(d.rest_mode.enabled,true);assert.equal(d.equipment[0].applied_percent,0);assert((await page.locator('#backupPreview').innerText()).includes('Wiederhergestellt'));assert.match(await page.locator('#applicationProfileStatus').innerText(),/Gerätestand hat sich geändert/);assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);
+  assert.equal(packets[0].boot_session_id,d.boot_session_id);
+  assert.equal(packets[0].expected_dependency_revision,d.virtual_sensors.revision);
   await choose(backup);d.equipment_revision++;await refreshFixture();assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);await page.evaluate(()=>restoreConfiguration());assert.equal(packets.length,1);
   await choose(backup);writeMode='reject';const name=d.equipment[0].name;await page.locator('#restoreConfiguration').click();await idle();assert.equal(d.equipment[0].name,name);assert((await page.locator('#message').innerText()).includes('fehlgeschlagen'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
   writeMode='drop-ack';await page.locator('#restoreConfiguration').click();await page.waitForFunction(()=>!busy);writeMode='';await refreshFixture();assert.equal(packets.filter(p=>p.cmd==='restore_equipment').length,3);assert.equal(d.rest_mode.enabled,true);assert.equal(await page.evaluate(()=>pendingEquipment),null);
@@ -275,6 +388,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.equipment_revision++;
   await refreshFixture();
   assert.equal(await page.locator('#virtualBackupCheck').innerText(),'');
+  assert(await page.locator('#restoreVirtualBackup').isDisabled());
+  await page.evaluate(()=>importVirtualSensors());
+  await chooseVirtual(virtualBackup);
   await page.locator('#checkVirtualBackup').click();
   await page.waitForFunction(()=>el('virtualBackupCheck').textContent.includes('geprüft.'));
   assert.equal(packets.length,beforeVirtualCheck);
@@ -293,11 +409,63 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#restoreVirtualBackup').click();
   await idle();
   assert.equal(packets.at(-1).cmd,'restore_virtual_sensors');
+  assert.equal(packets.at(-1).boot_session_id,d.boot_session_id);
+  assert.equal(packets.at(-1).expected_dependency_revision,d.equipment_revision);
   assert.equal(d.virtual_sensors.items[0].name,'Nord');
   assert.equal(d.rest_mode.enabled,true);
   assert((await page.locator('#virtualBackupStatus').innerText()).includes('pausiert'));
+  const stepFile=page.locator('#settingFile'),applySetting=page.locator('#applySetting');
+  const setting={format:'grova-restore-setting',version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,
+   expected_revision:d.equipment_revision,expected_dependency_revision:d.virtual_sensors.revision,
+   scope:'history_limit',expected:'monthly',value:'weekly'};
+  await page.locator('#nav-settings').click();
+  await page.locator('#settingReview summary').click();
+  const chooseSetting=async change=>{
+   await stepFile.setInputFiles({name:'step.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...setting,...change}))});
+   await page.waitForFunction(()=>!!el('settingReviewText').textContent);
+  };
+  const beforeSteps=packets.length;
+  for(const [scope,expected,value] of [
+   ['climate_targets',d.targets,{temperature_c:24,humidity_pct:67}],
+   ['climate_inputs',{mode:'auto'},{mode:'fixed',temperature_source:'SHT4x@ch0/0x44',humidity_source:'SHT4x@ch1/0x44'}],
+   ['display_geometry',d.display,{controller:'SH1107',offset:127,rotation:3}],
+   ['saved_ota_hostname_prefix',d.ota_hostname_prefix,'pending'],
+   ['schedule_timezone',d.schedule_timezone,'UTC'],
+   ['rtc_enabled',d.rtc.enabled,!d.rtc.enabled]]){
+   await chooseSetting({scope,expected,value});
+   assert(await applySetting.isEnabled(),scope);
+  }
+  for(const change of [{scope:'set_rest_mode'},{expected:'daily'},{value:'unknown'},{cmd:'set_targets'},
+   {cube_id:'different'},{boot_session_id:'other'},{expected_dependency_revision:0},{expected_revision:null},
+   {scope:'rtc_enabled',expected:1,value:false},{scope:'history_limit',value:'monthly'}]){
+   await chooseSetting(change);
+   assert(await applySetting.isDisabled());
+  }
+  await chooseSetting({});
+  assert(await applySetting.isEnabled());
+  assert.match(await page.locator('#settingReviewText').innerText(),/monthly.*weekly.*verloren/);
+  d.history_retention.limit='daily';
+  await refreshFixture();
+  assert(await applySetting.isDisabled());
+  d.history_retention.limit='monthly';
+  await refreshFixture();
+  assert(await applySetting.isDisabled());
+  await chooseSetting({});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await applySetting.click();
+  assert.equal(packets.length,beforeSteps);
+  page.once('dialog',dialog=>dialog.accept());
+  await applySetting.click();
+  await idle();
+  assert.equal(packets.length,beforeSteps+1);
+  assert.deepEqual(packets.at(-1),{cmd:'restore_setting',confirm:true,scope:setting.scope,
+   expected:setting.expected,value:setting.value,expected_revision:d.equipment_revision,
+   expected_dependency_revision:d.virtual_sensors.revision,boot_session_id:d.boot_session_id});
+  assert(await applySetting.isDisabled());
+  await page.locator('#settingReview summary').click();
   d.rest_mode.enabled=false;
   await refreshFixture();
+  assert(await stepFile.isDisabled());
   const selectProfile=async()=>{
    await profileFile.setInputFiles([]);
    await profileFile.setInputFiles(profilePath);

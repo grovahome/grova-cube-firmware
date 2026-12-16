@@ -5,7 +5,8 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from verify_soak_update import capture_evidence, verify_update, DIGEST_FIELDS, SCOPE_FIELDS
+from configuration_backup import manifest_from_receipt
+from verify_soak_update import capture_evidence, verify_handoff, verify_update, DIGEST_FIELDS, SCOPE_FIELDS
 
 
 class SoakUpdateTest(unittest.TestCase):
@@ -22,6 +23,99 @@ class SoakUpdateTest(unittest.TestCase):
 
     def check(self, post):
         return verify_update(self.before, post, self.image, self.board, "ota_1")
+
+    def test_running_image_must_be_observed_and_checked_independently(self):
+        post = dict(self.after, firmware_image_sha256="cd"*32)
+        with self.assertRaisesRegex(ValueError, "running image"):
+            self.check(post)
+        self.image["firmware_image_sha256"] = "cd"*32
+        result = self.check(post)
+        self.assertEqual(result["firmware_image_sha256"], "cd"*32)
+        for wrong in (self.after, dict(post, firmware_image_sha256="ab"*32), dict(post, firmware_image_sha256=None)):
+            with self.assertRaisesRegex(ValueError, "running image"):
+                self.check(wrong)
+        self.before = dict(post)
+        same = self.check(post)
+        self.assertEqual(capture_evidence(post, same)["preflight_firmware_image_sha256"], "cd"*32)
+        with self.assertRaisesRegex(ValueError, "running image"):
+            capture_evidence(dict(post, firmware_image_sha256="ef"*32), same)
+
+    def test_handoff_needs_both_complete_receipts(self):
+        previous = dict(self.after, **self.before, schedule_resume_pending=False, schedule_run_enabled=False,
+                        pause_save_failed=False, application_sha256="ae"*32, firmware_image_sha256="ab"*32,
+                        chip_revision=1, checked_chip_revision=1,
+                        firmware_ota={"running_slot": "ota_0", "state": "valid", "sdk_only": True})
+        manifest = manifest_from_receipt(previous)
+        current = {**previous, **self.after, "firmware_image_sha256": "ef"*32}
+        image = dict(self.image, checked_chip_revision=1, firmware_image_sha256="ef"*32)
+        def grade(a, b):
+            return verify_handoff(manifest, a, b, image, self.board, "ota_1")
+        self.assertEqual(grade(previous, current)["outcome"], "new_boot_accepted")
+        # A version 9 manifest may carry only history in addition to its three exports.
+        limit_only = dict(previous, history_limit="monthly")
+        manifest = manifest_from_receipt(limit_only)
+        self.assertEqual(manifest["version"], 9)
+        scopes = grade(limit_only, dict(current, history_limit="monthly", rtc_enabled=True))["backup_scopes"]
+        self.assertIn("rtc_enabled", scopes["omitted"])
+        self.assertEqual(len(scopes["omitted"]), 7)
+        self.assertEqual(scopes["matched"], ["equipment", "virtual_sensors", "dashboard_layout", "history_limit"])
+        manifest = manifest_from_receipt(previous)
+        german = dict(previous, oled_language="de")
+        for changed in (current, dict(current, oled_language="en"), dict(current, oled_language="DE")):
+            with self.subTest(language=changed.get("oled_language")), self.assertRaisesRegex(ValueError, "language"):
+                grade(german, changed)
+        self.assertTrue(grade(german, dict(current, oled_language="de"))["oled_language_matched"])
+        self.assertNotIn("oled_language_matched", grade(previous, dict(current, oled_language="en")))
+        records = {"profile_phase": [1, 7], "usage_meters": [2, 8], "sensor_offsets": [3, 9]}
+        pinned = dict(previous, local_records=records)
+        for key in records:
+            for change in ([0, 0], [records[key][0], 1], None, [True, 7], [2, -1], [3, 2**32]):
+                bad = dict(current, local_records={**records, key: change})
+                with self.subTest(key=key, change=change), self.assertRaisesRegex(ValueError, "local record"):
+                    grade(pinned, bad)
+        with self.assertRaisesRegex(ValueError, "local record"):
+            grade(pinned, current)
+        self.assertTrue(grade(pinned, dict(current, local_records=records))["local_records_matched"])
+        self.assertNotIn("local_records_matched", grade(previous, dict(current, local_records=records)))
+        for key in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed", "healthy",
+                    "settings_ok", "all_outputs_off", "analog_setpoints_v", "application_sha256", "paused",
+                    "chip_revision", "checked_chip_revision", "firmware_ota"):
+            for side, record in enumerate((previous, current)):
+                incomplete = {k: v for k, v in record.items() if k != key}
+                pair = (previous, incomplete) if side else (incomplete, current)
+                with self.subTest(key=key, side=side), self.assertRaises(ValueError):
+                    grade(*pair)
+        with self.assertRaises(ValueError):
+            grade(dict(previous, firmware_ota={"running_slot": "ota_0"}), current)
+        with self.assertRaises(ValueError):
+            grade(dict(previous, firmware_ota=current["firmware_ota"]), current)
+
+    def test_same_release_cannot_replace_the_application_without_a_catalog(self):
+        image = dict(self.image, firmware_version="v1.0.3", firmware_image_sha256="34"*32, checked_chip_revision=1)
+        current = dict(self.after, **image, chip_revision=1, schedule_resume_pending=False, schedule_run_enabled=False,
+                       pause_save_failed=False)
+        previous = dict(current, boot_session_id=self.before["boot_session_id"],
+                        firmware_ota={"running_slot": "ota_0", "state": "valid", "sdk_only": True})
+
+        def reinstall(**changes):
+            capture = dict(previous, **changes)
+            return verify_handoff(manifest_from_receipt(capture), capture, current, image, self.board, "ota_1")
+
+        for field, changed in (("application_sha256", "78"*32), ("firmware_elf_sha256", "56"*32),
+                               ("firmware_image_sha256", "12"*32), ("firmware_version", "v1.00.3")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                reinstall(**{field: changed})
+        self.assertTrue(reinstall()["same_release"])
+        legacy = {k: v for k, v in previous.items() if k != "firmware_image_sha256"}
+        self.assertTrue(verify_handoff(manifest_from_receipt(legacy), legacy, current, image,
+                                       self.board, "ota_1")["same_release"])
+
+    def test_same_boot_cannot_change_the_selected_file(self):
+        self.before.update(self.image)
+        post = dict(self.after, boot_session_id=self.before["boot_session_id"])
+        result = self.check(post)
+        with self.assertRaisesRegex(ValueError, "application"):
+            capture_evidence(dict(post, application_sha256="f"*64), result)
 
     def test_health_requires_consistent_storage(self):
         result = self.check(self.after)
@@ -52,6 +146,19 @@ class SoakUpdateTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "equipment_storage_checks." + key):
                         capture_evidence(bad, result)
         self.check(dict(self.after, equipment_storage_checks={"pump_budget": False}))
+
+    def test_boot_nvs_snapshots_are_independent_across_boots(self):
+        full = dict(used_entries=630, free_entries=0, total_entries=630, namespace_count=10)
+        before = dict(self.after, boot_nvs=full)
+        changed = dict(before, boot_nvs=dict(full, used_entries=400, free_entries=230))
+        result = self.check(changed)
+        self.assertEqual(capture_evidence(before, result)["preflight_boot_nvs"], full)
+        self.assertEqual(result["boot_nvs"]["free_entries"], 230)
+        self.before = before
+        with self.assertRaisesRegex(ValueError, "single boot"):
+            capture_evidence(before, self.check(changed))
+        with self.assertRaisesRegex(ValueError, "NVS"):
+            self.check(dict(changed, boot_nvs=None))
 
     def test_updated_and_already_current_images(self):
         self.assertIn(self.after["firmware_elf_sha256"], self.check(self.after)["recording_args"])
@@ -166,6 +273,14 @@ class SoakUpdateTest(unittest.TestCase):
             for wrong in (None, not saved, int(saved)):
                 with self.assertRaises(ValueError):
                     self.check({**self.after, "rtc_enabled": wrong})
+
+    def test_history_limit_must_survive_update(self):
+        for limit in ("live", "daily", "weekly", "monthly"):
+            self.before["history_limit"] = limit
+            self.check(dict(self.after, history_limit=limit))
+            for value in (None, False, "unverified", "live" if limit != "live" else "daily"):
+                with self.assertRaises(ValueError):
+                    self.check(dict(self.after, history_limit=value))
 
     def test_optional_display_geometry_requires_matching_postflight(self):
         geometry = dict(controller="SSD1306", rotation=1, offset=63)

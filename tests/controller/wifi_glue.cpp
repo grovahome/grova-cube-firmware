@@ -4,6 +4,8 @@
 bool otaOutputsInhibited = false;
 bool otaFansStopped = false;
 
+const char* founderApp::runningImageDigest() { return ""; }
+
 bool founderApp::stationChangeAllowed() {
   return restMode_isEnabled() && restMode_settingsReady() && !otaOutputsInhibited;
 }

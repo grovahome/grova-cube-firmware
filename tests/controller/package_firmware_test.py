@@ -611,6 +611,21 @@ class PackageFirmwareTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("OTA data partition", result.stderr)
 
+    def test_checks_optional_history_partition_before_first_flash(self):
+        def history(offset=0xc90000, size=0x360000, subtype=0x82):
+            return data_partition(offset, size, subtype=subtype, label=b"spiffs")
+
+        self.replace_partition_table(partition_table(after=(history(),)))
+        good = self.verify()
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for partitions in ((history(subtype=0x81),), (history(size=0x350000),),
+                           (history(offset=0xca0000),), (history(), history(0xff0000, 0x1000))):
+            with self.subTest(partitions=partitions):
+                self.replace_partition_table(partition_table(after=partitions))
+                bad = self.verify()
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn("Founder spiffs", bad.stderr)
+
     def test_requires_the_named_founder_settings_partition(self):
         for nvs in (
             (),
@@ -905,6 +920,12 @@ class OtaReleaseManifestTest(unittest.TestCase):
             self.assertEqual(old.read_bytes(), blob)
             self.assertEqual(archive.read_bytes(), original)
         self.assertIn("16 KiB", reject(recovery + config, raw=padded + b" "))
+        for wrong in (None, "0" * 64, "bad", observed["application_sha256"], candidate.read_bytes()[-32:].hex()):
+            self.assertIn("running image", reject(recovery, dict(receipt, firmware_image_sha256=wrong)))
+        # A current release can also be checked without a recovery application.
+        current = dict(receipt, **verify_ota_image_data(candidate.read_bytes(), candidate.name),
+                       firmware_image_sha256=blob[-32:].hex())
+        self.assertIn("running image", reject([], current))
         for extra, error in (('"paused":false', "Duplicate"), ('"metric":NaN', "Non-finite"),
                              ('"metric":1e400', "Non-finite")):
             raw = ('{' + extra + ',' + json.dumps(receipt)[1:]).encode()
@@ -1066,6 +1087,50 @@ class OtaReleaseManifestTest(unittest.TestCase):
                     self.assertEqual(destination.read_bytes(), applications["beta"].read_bytes())
                     destination.unlink()
                 self.assertFalse(destination.exists())
+
+    def test_channel_consent_and_downgrade_matrix_before_export(self):
+        stable, beta = "v1.10.0", "founder-dev.20261216.452"
+        folder = self.manifest_path.parent
+        images = {}
+        for channel, version in (("stable", stable), ("beta", beta)):
+            images[channel] = folder / (channel + ".bin")
+            images[channel].write_bytes(application_image(9, FOUNDER_VERSION_PREFIX + version.encode() + b"\0"))
+
+        for bundle in (False, True):
+            source = folder / ("matrix.zip" if bundle else "matrix.json")
+            create_catalog(source, images, bundle=bundle)
+            for installed, channel, consent, expected in (
+                ("v1.9.99999", None, False, "upgrade"),
+                (stable, "stable", False, "current"),
+                ("v1.010.0", "stable", False, None),
+                (stable, "beta", False, None),
+                (stable, "beta", True, "channel_switch"),
+                (beta, None, False, None),
+                (beta, None, True, "channel_switch"),
+                ("founder-dev.20261215.9999999999", "beta", False, "upgrade"),
+                (beta, "beta", False, "current"),
+                ("founder-dev.20261216.0452", "beta", True, None),
+                ("founder-dev.20261216.453", "beta", True, None),
+                ("v2.0.0", "stable", True, None),
+            ):
+                with self.subTest(bundle=bundle, installed=installed, channel=channel, consent=consent):
+                    target = folder / f"chosen-{bundle}-{installed}-{channel}-{consent}.bin"
+                    args = [sys.executable, str(ROOT / "tools/select_ota_release.py"), str(source),
+                            "--installed-version", installed, "--export-application", str(target)]
+                    if bundle:
+                        args.append("--bundle")
+                    if channel:
+                        args.extend(["--channel", channel])
+                    if consent:
+                        args.append("--allow-channel-switch")
+                    result = subprocess.run(args, text=True, capture_output=True)
+                    if expected is None:
+                        self.assertEqual((result.returncode, result.stdout, target.exists()), (2, "", False))
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(json.loads(result.stdout)["transition"], expected)
+                        self.assertEqual(target.read_bytes(), images[channel or "stable"].read_bytes())
+                        target.unlink()
 
     def test_cross_channel_and_older_selection_policy(self):
         self.assertEqual(self.verify(installed="v1.1.9")["transition"], "upgrade")

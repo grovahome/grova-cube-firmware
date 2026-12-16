@@ -5,6 +5,8 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[],scoreRequests=[];
  let scoreCoverage=true;
+ const pidRequests=[];
+ let pidForeign=false,holdPid;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  const namedSource='virtual/000000000000/1';
  let calendarReady=true,calendarSamples=1700,previousSamples=1500;
@@ -108,6 +110,13 @@ const {chromium}=require(args['--playwright']||'playwright');
     return route.fulfill({json:{schema:1,signal:'messwert',unit:'C',
      capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[0,21,null]}});
    }
+   if(url.pathname==='/api/v1/history/pid'){
+    assert.equal(req.method(),'POST');
+    const q=req.postDataJSON();pidRequests.push(q);
+    if(holdPid)await holdPid;
+    return route.fulfill({json:{simulation:true,cube_id:d.cube_id,boot_session_id:pidForeign?'old':d.boot_session_id,
+     signal:q.signal,source:q.source,percent:[30,35,null,30],uptimes_ms:[10,30010,60010,90010],gaps:1,tracked:2,limited:0}});
+   }
    if(url.pathname==='/api/v1/history/climate-score'){
     assert.equal(req.method(),'POST');
     const payload=req.postDataJSON();scoreRequests.push(payload);
@@ -129,6 +138,11 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
+    if(p.cmd==='set_history_retention'){
+     const limit=p.limit;
+     d.history_retention={limit,settings_ok:true,daily:limit!=='live',weekly:['weekly','monthly'].includes(limit),
+                          monthly:limit==='monthly'};
+    }
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
     if(p.cmd==='configure_equipment'){
      assert.equal(p.expected_revision,d.equipment_revision);
@@ -298,6 +312,37 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#lightThresholdForm').isHidden());
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   const primary='SHT4x@ch0/0x44',temperature='climate.temperature_c';
+  const pid=page.locator('#pidPreview'),runPid=pid.getByRole('button',{name:'PID simulieren'});
+  await pid.locator('summary').first().click();
+  await pid.locator('[name=target]').fill('25');
+  await pid.locator('[name=min_percent]').fill('31');
+  await runPid.click();
+  assert.match(await pid.getByRole('status').innerText(),/Grenzen/);
+  assert.equal(pidRequests.length,0);
+  await pid.locator('[name=min_percent]').fill('0');
+  await runPid.click();
+  await page.waitForFunction(()=>!el('pidSamples').hidden);
+  assert.deepEqual(pidRequests[0],{source:primary,signal:temperature,minutes:Number(await page.locator('#trendRange').inputValue()),
+   target:25,direction:'raise',min_percent:0,max_percent:100,kp:2,ki:0.1,kd:0,initial_percent:30,filter_s:10,rate_pct_s:1});
+  await pid.locator('#pidSamples summary').click();
+  assert.match(await pid.locator('li').nth(2).innerText(),/Messlücke/);
+  assert.equal(await pid.locator('li').count(),4);
+  await pid.locator('[name=ki]').fill('0.2');
+  assert(await pid.locator('#pidSamples').isHidden());
+  pidForeign=true;await runPid.click();
+  await page.waitForFunction(()=>el('pidResult').textContent.includes('Keine passende'));
+  pidForeign=false;
+  let releasePid;
+  holdPid=new Promise(resolve=>{releasePid=resolve;});
+  const pendingPid=page.waitForRequest(r=>r.url().endsWith('/api/v1/history/pid'));
+  await runPid.click();await pendingPid;
+  await pid.locator('[name=target]').fill('24');
+  releasePid();
+  await page.waitForFunction(()=>!el('pidSubmit').disabled);
+  assert.equal(await pid.getByRole('status').innerText(),'');
+  assert(await pid.locator('#pidSamples').isHidden());
+  assert.equal(packets.length,0);
+  await pid.locator('summary').first().click();
   const rule={source:primary,signal:temperature,direction:'lower',target:25,band:4,minimum:22,maximum:28};
   const saveStatus=async()=>{d.equipment_revision++;await refreshStatus();};
   d.fan_ports[0]={...d.fan_ports[0],enabled:true,mode:'automatic',automation:{rules:[rule]}};
@@ -751,6 +796,86 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#actuationComparison').isHidden());
   await page.locator('#trendRange').selectOption('60');
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
+  const retention=page.locator('#retentionLimit'),save=page.locator('#saveRetention');
+  assert(await save.isDisabled());
+  // The earlier source-switch scenario latched the Core change. Require a
+  // fresh page on the original fixture before exercising local writes.
+  await refreshFixture();
+  assert(await retention.isDisabled());
+  d.rest_mode.enabled=false;
+  await page.reload();
+  await refreshFixture();
+  await page.locator('#nav-history').click();
+  await page.locator('#historyRetention summary').click();
+  assert.equal(await retention.inputValue(),'monthly');
+  await retention.selectOption('live');
+  assert(await save.isDisabled());
+  d.rest_mode.enabled=true;
+  await refreshFixture();
+  assert(await save.isEnabled());
+  page.once('dialog',dialog=>dialog.dismiss());
+  await save.click();
+  assert.equal(packets.length,0);
+  await page.locator('#trendRange').selectOption('daily');
+  page.once('dialog',dialog=>dialog.accept());
+  await save.click();
+  await page.waitForFunction(()=>!busy&&state.history_retention.limit==='live');
+  assert.deepEqual(packets,[{cmd:'set_history_retention',expected_limit:'monthly',limit:'live',
+                             boot_session_id:d.boot_session_id,confirm:true}]);
+  assert.equal(await page.locator('#trendRange').inputValue(),'60');
+  assert(await page.locator('#dailyHistory').isHidden());
+  assert.equal(await page.locator('#dailyBuckets tr').count(),0);
+  assert(await page.locator('#historyCsv').isHidden());
+  assert(await page.locator('#trendRange option[value=daily]').evaluate(option=>option.disabled));
+  d.history_retention={limit:'weekly',settings_ok:true,daily:true,weekly:false,monthly:false};
+  await refreshFixture();
+  assert(await page.locator('#dailyHistory').isVisible());
+  assert(await page.locator('#historyTier option[value=weekly]').evaluate(option=>option.disabled));
+  assert.match(await page.locator('#retentionStatus').innerText(),/7 Tage.*RAM: Bis zu 24 Stunden\./);
+  d.history_retention={limit:'unverified',settings_ok:false,daily:false,weekly:false,monthly:false};
+  await refreshFixture();
+  assert.equal(await retention.inputValue(),'');
+  assert(await save.isDisabled());
+  assert.match(await page.locator('#retentionStatus').innerText(),/unbestätigt/);
+  await retention.selectOption('daily');
+  assert(await save.isEnabled());
+  assert.equal(packets.length,1);
+  d.equipment=[{id:'dev1',name:'Wasser',profile:'pump',output:'OUT5_1',voltage:5,mode:'manual',max_runtime_ms:1000,
+   applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,reason:'REST'}];
+  await refreshFixture();
+  await page.locator('#usageMeters summary').click();
+  const start=page.locator('#meterStart'),store=page.locator('#meterSave'),meterStatus=page.locator('#meterStatus');
+  assert.equal(await page.locator('#meterUnit').inputValue(),'mL');
+  await page.locator('#meterLimit').fill('0,250');
+  await page.locator('#meterRate').fill('2,5001');
+  assert(await start.isDisabled());
+  await page.locator('#meterRate').fill('2,5');
+  page.once('dialog',dialog=>dialog.dismiss());await start.click();
+  assert.equal(packets.length,1);
+  page.once('dialog',dialog=>dialog.accept());await start.click();await idle();
+  assert.deepEqual(packets.at(-1),{cmd:'usage_meter',action:'start',output:'OUT5_1',unit:'mL',rate_milli:2500,
+   threshold_milli:250,expected_revision:0,expected_equipment_revision:d.equipment_revision,
+   boot_session_id:d.boot_session_id,confirm:true});
+  const meter={output:'OUT5_1',unit:'mL',rate_milli:2500,threshold_milli:250,saved_starts:0,saved_on_ms:0,
+   state:'counting',starts:1,on_ms:100,estimated:0.25,threshold_reached:true};
+  d.usage_meters={settings_ok:true,revision:1,items:[meter]};
+  d.rest_mode.enabled=false;await refreshFixture();
+  assert.match(await meterStatus.innerText(),/geschätzt 0,25 mL.*Schwelle erreicht/);
+  assert(await store.isDisabled());
+  d.rest_mode.enabled=true;await refreshFixture();
+  assert(await store.isEnabled());
+  page.once('dialog',dialog=>dialog.accept());await store.click();await idle();
+  assert.deepEqual(packets.at(-1),{cmd:'usage_meter',action:'save',output:'OUT5_1',
+   expected_revision:1,expected_equipment_revision:d.equipment_revision,boot_session_id:d.boot_session_id,confirm:true});
+  meter.state='saved';await refreshFixture();
+  assert(await page.locator('#meterResume').isEnabled()&&await store.isHidden());
+  meter.state='assignment_changed';await refreshFixture();
+  assert.match(await meterStatus.innerText(),/Schätzung gesperrt/);
+  assert(await page.locator('#meterResume').isHidden()&&await page.locator('#meterClear').isEnabled());
+  d.usage_meters={settings_ok:false};await refreshFixture();
+  assert.match(await meterStatus.innerText(),/nicht lesbar/);
+  assert(await page.locator('#meterClear').isDisabled());
+  assert.equal(packets.length,3);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');
  }finally{await browser.close();}

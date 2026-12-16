@@ -307,6 +307,12 @@ separate qualification. The verifier checks that the partition table contains
 one `nvs` settings partition with data type 1, subtype 2, offset 0x9000
 and size 0x5000, matching the layout used by Preferences. The only supported application partitions in this package are `ota_0` and `ota_1`. An extra factory, test or OTA application slot fails verification even when the table and its checksums are internally consistent. The verifier also pins the two-sector OTA initializer shipped by the configured `espressif32@6.13.0` toolchain. Review this digest when upgrading the toolchain.
 
+If a first-flash table declares `spiffs`, the verifier requires one data
+partition of subtype 0x82 at 0xc90000 with size 0x360000. Older tables
+without that name can pass package verification but provide no history
+checkpoint storage. Founder .462 checks the installed table again before
+mounting, including overlap and encryption. OTA preserves that table.
+
 Production release acceptance needs an independently provisioned publisher key,
 signed metadata binding the image digest to board profile and release
 version, and an authorized recovery and key rotation path. Device-side
@@ -314,6 +320,38 @@ verification before activation is a separate acceptance gate. The choice
 of key custody, revocation and recovery owners is open. Secure Boot and flash
 encryption qualification require a dedicated board and a tested USB recovery
 procedure before any irreversible configuration change.
+
+## Founder OTA channel selection
+
+From .452 the **running** Founder image checks the staged version
+before activation. Stable uses `vMAJOR.MINOR.PATCH` and Beta uses
+`founder-dev.YYYYMMDD.REVISION`. Both the selector and firmware compare
+numeric components within a channel. A reinstall or an upgrade on that
+channel needs no channel selection. An older version on the same channel
+or an unrecognized version is refused. Keep the verified standalone
+recovery image and a qualified USB path for manual recovery.
+
+For a deliberate switch in either direction, select the desired channel
+on the host with `--installed-receipt`, the expected board and
+`--allow-channel-switch`. Beta also needs `--channel beta`. Verify the
+intended file and obtain the exact version from the selection report.
+On a paused Core with OTA ready, enter `ota select VERSION` on the local
+USB console and check the echoed version. This permits only that label
+on the next OTA attempt started within 120 seconds. Use
+`ota select cancel` to withdraw it. Loss of maintenance readiness or
+station service, restart, a failed transfer or completion clears the
+selection. The console writes no setting and initiates no transfer.
+
+From Founder .475 a same-channel, numerically equal release must use
+the exact original label. For a reinstall the staged image's trailing
+32 bytes must match the running partition digest cached at boot. A
+missing digest or failed trailer read blocks that reinstall. Give a
+changed build a new version. This check can catch an unintended rebuild
+before activation. It compares the declared digest and leaves actual
+image validation to the SDK. It cannot authenticate the publisher or
+guarantee a specific new build. Verify the source, digest and independent
+[postflight evidence](board-bringup.md#board-1-ota-handoff-from-founder-451).
+Hardware rollback and production trust remain OTA-001 and SEC-004 work.
 
 ## Founder OTA boot acceptance
 
@@ -330,7 +368,15 @@ Founder now overrides `verifyRollbackLater()` and applies these gates:
 | Running slot has no pending boot record | Use the normal boot and schedule recovery path. |
 | Running slot is pending | Start with all outputs inhibited by the existing boot and Rest policies. Suppress saved auto-resume and revoke a previously stored release before calling the acceptance function. A regular paused bench update keeps the existing configuration and Pause. |
 | Critical local initialization completed | Require the existing application, equipment, Pause, clock, fan and WLAN storage checks, the output drivers, and successful boot Pause. Evaluate at the end of `setup()`, before the first control, HTTP, MQTT, serial or OLED input loop. Only then ask the SDK to mark the slot valid. |
-| Critical check or SDK acknowledgement fails | Keep runtime Pause and latch the driver inhibit. Preserve the pending SDK boot state for bench diagnosis, and report the acceptance failure separately. Any controlled retry or reboot requires a known recovery image and measured recovery. |
+| Critical check, SDK acknowledgement or readback fails | Keep runtime Pause and latch the driver inhibit. From Founder .455 an SDK success must be followed by a successful read of the running slot as `valid`. Report the SDK state separately, even if the write landed and only readback failed. Any controlled retry or reboot requires a known recovery image and measured recovery. |
+
+From .460 the controller also asks the SDK to verify the running app
+partition at boot. A missing, unreadable or all-zero result prevents
+confirmation of a pending slot. Ordinary status reads use the cached
+result. The [Board 1 checks](board-bringup.md#board-1-ota-handoff-from-founder-451)
+compare that observation with the intended standalone image on the host.
+This adds a boot-time flash read. Measure its impact on startup before
+qualifying loads. Production signature enforcement remains open.
 
 The application must remain usable offline. Access-point setup, optional
 sensors, a broker, an external time source and remote diagnostics are outside
@@ -375,7 +421,9 @@ device limits still apply. Inspect the source and `winning_rule` in
 separately. For PWM channels the equipment layer forwards its chosen
 percentage via `fan_setDemand` to the fan arbiter's manual input.
 The low-level mode therefore cannot identify which rule won.
-Shared groups remain a separate AUTO-010 feature.
+From Founder .456 [local action groups](equipment.md#local-action-groups)
+expand to unique manual assignments on the current revision. They cannot
+override an automatic owner. No saved rule gains another actuator.
 
 #### Continuous sensor demand during clock loss
 

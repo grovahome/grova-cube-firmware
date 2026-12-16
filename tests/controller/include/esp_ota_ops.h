@@ -51,7 +51,19 @@ inline const esp_partition_t* runningPartition = &fakeOta0;
 inline esp_ota_img_states_t runningState = ESP_OTA_IMG_UNDEFINED;
 inline int runningStateResult = ESP_ERR_NOT_FOUND;
 inline int confirmResult = ESP_OK;
+inline esp_ota_img_states_t confirmedState = ESP_OTA_IMG_VALID;
+inline int confirmationReadResult = ESP_OK;
 inline unsigned confirmCalls = 0;
+inline unsigned imageChecks = 0;
+inline int imageResult = ESP_OK;
+inline uint8_t imageByte = 0x5a;
+
+inline int esp_partition_get_sha256(const esp_partition_t* partition, uint8_t* digest) {
+  ++imageChecks;
+  if (!partition || partition != runningPartition) return ESP_ERR_NOT_SUPPORTED;
+  for (unsigned i = 0; i < 32; ++i) digest[i] = imageByte;
+  return imageResult;
+}
 
 inline const esp_partition_t* esp_ota_get_running_partition() {
   return runningPartition;
@@ -65,6 +77,9 @@ inline int esp_ota_get_state_partition(const esp_partition_t* partition, esp_ota
 
 inline int esp_ota_mark_app_valid_cancel_rollback() {
   ++confirmCalls;
-  if (confirmResult == ESP_OK) runningState = ESP_OTA_IMG_VALID;
+  if (confirmResult == ESP_OK) {
+    runningState = confirmedState;
+    runningStateResult = confirmationReadResult;
+  }
   return confirmResult;
 }

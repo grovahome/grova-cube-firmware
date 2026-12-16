@@ -6,10 +6,10 @@ from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 
-from bench_identity import paired_identity
+from bench_identity import paired_identity, read_status
 from firmware_image import pause_evidence
-from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, STATUS_MAX_BODY, exact_zero_readings,
-                         parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
+from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, exact_zero_readings,
+                         reported_analog_setpoints, reports_all_outputs_off)
 
 
 # Keep the first and last measurements distinct. The original worksheet
@@ -72,15 +72,9 @@ def evaluate(stream, tolerance_v, uncertainty_v="0"):
             "outputs": outputs, "worksheet_verdict": overall}
 
 
-def status_context(paths):
-    snapshots = []
-    for path in paths:
-        with path.open("rb") as source:
-            raw = source.read(STATUS_MAX_BODY + 1)
-        if len(raw) > STATUS_MAX_BODY:
-            raise ValueError("Oversized local status file")
-        snapshots.append(parse_controller_json(raw.decode("utf-8-sig")))
-    identity = paired_identity(*snapshots)
+def status_context(paths, *, application=None):
+    snapshots = [read_status(path) for path in paths]
+    identity = paired_identity(*snapshots, application=application)
     if not {"hardware_profile", "equipment_revision", "running_slot"} <= identity.keys():
         raise ValueError("Expected Founder profile, equipment revision and running slot")
     if identity["uptime_s"][0] == identity["uptime_s"][1]:
@@ -102,12 +96,15 @@ def main():
     parser.add_argument("--uncertainty-v", default="0", help="Absolute meter uncertainty in volts (default 0)")
     parser.add_argument("--local-status", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
                         help="Two saved local status JSON files bracketing the measurements")
+    parser.add_argument("--application", type=Path, help="Check both status samples against a local Founder binary")
     args = parser.parse_args()
+    if args.application and not args.local_status:
+        parser.error("--application requires --local-status")
     try:
         with args.worksheet.open(encoding="utf-8-sig", newline="") as stream:
             report = evaluate(stream, args.tolerance_v, args.uncertainty_v)
         if args.local_status:
-            report["status_context"] = status_context(args.local_status)
+            report["status_context"] = status_context(args.local_status, application=args.application)
     except (ValueError, OSError, csv.Error) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))

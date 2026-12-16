@@ -17,17 +17,20 @@
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/json_response.h"
+#include "controller/nvs_capacity.h"
 #include "controller/outputs.h"
+#include "controller/profile_bindings.h"
 #include "controller/schedule_policy.h"
 #include "controller/strict_json.h"
 #include "controller/storage_checksum.h"
 #include "controller/storage_readback.h"
+#include "modules/command_deadline.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
 namespace founderEquipment {
-static constexpr unsigned MaxConfigurationSchema = 8;
+static constexpr unsigned MaxConfigurationSchema = 9;
 static constexpr uint32_t DayMs = 86400000;
 static constexpr uint32_t LastBudgetDay = UINT32_MAX / 86400;
 
@@ -37,8 +40,24 @@ static uint32_t startupRemaining(uint32_t lockMs) {
   return uptimeMs < lockMs ? lockMs - uint32_t(uptimeMs) : 0;
 }
 static constexpr char ContinueOnClockLoss[] = "continue_on_clock_loss";
+// A zone belongs to the same saved row as its rules. Existing slot and
+// companion allocation keep every physical resource exclusive.
+using ZoneId = char[49];
+static bool parseZone(JsonObjectConst root, JsonVariantConst value, bool automatic, ZoneId& zone, String& error) {
+  zone[0] = 0;
+  if (value.isUnbound()) return true;
+  const auto name = value.as<JsonString>();
+  if (!automatic || (!root["schema"].isUnbound() && root["schema"] != 9) ||
+      !name || name.size() >= sizeof(zone) || !founderProfile::validZoneId(name)) {
+    error = "Expected one valid zone per assigned automatic device";
+    return false;
+  }
+  strcpy(zone, name.c_str());
+  return true;
+}
 struct Device {
   const Profile* profile = nullptr;
+  ZoneId zone{};
   char name[40] = {};
   int output = -1, power = -1;
   unsigned voltage = 0, maxRuntime = 0, dailyLimitMs = 0;
@@ -56,6 +75,7 @@ static const char* completeText(JsonVariantConst value) {
 }
 struct FanPort {
   bool enabled = false;
+  ZoneId zone{};
   char name[40] = {};
   bool automatic = false;
   bool continueOnClockLoss = false;
@@ -192,6 +212,7 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
     }
+    if (!parseZone(root, row["zone"], next[i].enabled && next[i].automatic, next[i].zone, error)) return false;
     if (!parseClockLoss(row[ContinueOnClockLoss],
                         next[i].enabled && next[i].automatic && clockLossCandidate(next[i].automation, false),
                         next[i].continueOnClockLoss, error)) return false;
@@ -778,6 +799,7 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
     }
+    if (!parseZone(root, row["zone"], device.automatic, device.zone, error)) return false;
     if (!parseClockLoss(row[ContinueOnClockLoss],
                         device.automatic && clockLossCandidate(device.automation, p->timed),
                         device.continueOnClockLoss, error)) return false;
@@ -1017,6 +1039,7 @@ void appendStorageChecks(JsonObject checks) {
 static void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                 uint32_t version, JsonObject root) {
   unsigned schema = 1;
+  bool zoned = false;
   bool usesSourcePolicy = false;
   bool clockLossConfigured = false;
   const auto addClockLoss = [&](JsonObject row, bool enabled) {
@@ -1040,6 +1063,10 @@ static void appendConfiguration(const Device (&next)[Count], const FanPort (&nex
     auto row = fans.add<JsonObject>();
     row["enabled"] = fan.enabled;
     row["name"] = fan.name;
+    if (*fan.zone) {
+      row["zone"] = fan.zone;
+      zoned = true;
+    }
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
     addClockLoss(row, fan.continueOnClockLoss);
     appendAutomation(row, fan.automation, fan.role, true, false);
@@ -1058,6 +1085,10 @@ static void appendConfiguration(const Device (&next)[Count], const FanPort (&nex
       row["id"] = id;
       row["profile"] = next[i].profile->id;
       row["name"] = next[i].name;
+      if (*next[i].zone) {
+        row["zone"] = next[i].zone;
+        zoned = true;
+      }
       row["output"] = channels()[next[i].output].id;
       row["mode"] = next[i].automatic ? "automatic" : next[i].plan.enabled ? "scheduled" : "manual";
       addClockLoss(row, next[i].continueOnClockLoss);
@@ -1080,7 +1111,7 @@ static void appendConfiguration(const Device (&next)[Count], const FanPort (&nex
       }
     }
   }
-  root["schema"] = usesSourcePolicy ? 8 : usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
+  root["schema"] = zoned ? 9 : usesSourcePolicy ? 8 : usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
 }
 static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                    uint32_t version, String& bytes) {
@@ -1137,7 +1168,7 @@ bool backup(String& output) {
   if (!buildBackupConfiguration(root["configuration"].to<JsonObject>())) return false;
   return founderJson::writeBoundedObject(output, root, BackupMaxBytes);
 }
-bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) {
+bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, founderStorage::RestoreSize* estimate) {
   const auto b = request["backup"];
   const auto c = b["configuration"];
   if (!request["expected_revision"].is<uint32_t>() || !b.is<JsonObjectConst>() ||
@@ -1158,13 +1189,14 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
   }
   JsonDocument next;
   next["expected_revision"] = request["expected_revision"];
+  next["schema"] = c["schema"];
   next["equipment"].set(c["equipment"]);
   next["fan_ports"].set(c["fan_ports"]);
   if (next.overflowed()) {
     message = "Not enough memory for backup";
     return false;
   }
-  return configure(next.as<JsonObjectConst>(), message, validateOnly, true);
+  return configure(next.as<JsonObjectConst>(), message, validateOnly, true, estimate);
 }
 static unsigned countMissingNamedSignals(const founderAutomation::Config& config, const char** absentSource = nullptr) {
   unsigned missing = 0;
@@ -1268,11 +1300,13 @@ struct DraftPreview {
   unsigned replayMinutes;
   unsigned replayRulePriority;
   JsonObjectConst expression;
+  bool temperaturePreview;
   int code;
 };
 
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
-                                 bool restoringBackup, DraftPreview* preview = nullptr) {
+                                 bool restoringBackup, DraftPreview* preview = nullptr,
+                                 founderStorage::RestoreSize* estimate = nullptr) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -1356,6 +1390,13 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
       if (preview->replayMinutes) {
         const unsigned priority = preview->replayRulePriority;
+        if (preview->temperaturePreview &&
+            (slot < Count || !analog || timed || priority || config.count != 1 || config.condition.count ||
+             !expression.isNull() || config.rules[0].signal != SIGNAL_CLIMATE_TEMPERATURE_C ||
+             config.rules[0].sourcePolicy || config.rules[0].curveCount)) {
+          message = "Temperature comparison requires a single linear fan rule without a condition or source policy";
+          return false;
+        }
         if (priority && (priority > config.count || !config.rules[priority - 1].sourcePolicy)) {
           message = "Selected replay rule requires an assigned source policy";
           return false;
@@ -1371,7 +1412,8 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
         replay["equipment_revision"] = revision;
         replay["timed"] = timed;
         founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
-                                               analog, preview->replayMinutes, condition, priority);
+                                               analog, preview->replayMinutes, condition, priority,
+                                               preview->temperaturePreview);
         if (!founderJson::writeBoundedObject(message, replay, MaxAutomationPreviewBytes)) {
           message = "History replay unavailable";
           preview->code = 503;
@@ -1404,11 +1446,25 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     message = "Pump runtime budget storage unavailable";
     return false;
   }
+  const bool firstBudget = !budgetPresent && usesBudget(next);
+  // A first limit creates two separate blobs before the assignment.
+  // Each needs its own index and chunk header.
+  founderStorage::RestoreSize required;
+  required.recordBytes = bytes.length();
+  if (firstBudget) {
+    required.initialBudgetEntries = founderStorage::minimumBlobEntries(sizeof(PumpBudget)) +
+                                    founderStorage::minimumBlobEntries(sizeof(uint32_t[2]));
+  }
   if (validateOnly) {
+    if (estimate) *estimate = required;
     message = "Configuration validated";
     return true;
   }
-  if (!budgetPresent && usesBudget(next) && !saveBudget(PumpBudget{})) {
+  if (firstBudget && !required.fits()) {
+    message = "Insufficient or unknown NVS space for initial pump budget and equipment";
+    return false;
+  }
+  if (firstBudget && !saveBudget(PumpBudget{})) {
     message = "Pump runtime budget storage unavailable";
     return false;
   }
@@ -1436,7 +1492,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   message = "Device assignment saved; all outputs off";
   return true;
 }
-static bool reserve(unsigned i, const char* event) {
+static bool eventAvailable(unsigned i, const char* event) {
   if (!eventsOk || !cleanText(event, 47)) {
     return false;
   }
@@ -1445,6 +1501,10 @@ static bool reserve(unsigned i, const char* event) {
       return false;
     }
   }
+  return true;
+}
+static bool reserve(unsigned i, const char* event) {
+  if (!eventAvailable(i, event)) return false;
   Ledger next = ledger;
   auto& action = next.actions[next.next];
   memset(&action, 0, sizeof(action));
@@ -1505,8 +1565,9 @@ bool stopLocalTimed(unsigned index) {
   return setAssignedLevel(index, 0);
 }
 
-bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
-  return processConfiguration(request, message, validateOnly, restoringBackup);
+bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup,
+               founderStorage::RestoreSize* estimate) {
+  return processConfiguration(request, message, validateOnly, restoringBackup, nullptr, estimate);
 }
 
 bool resetAssignments(uint32_t expectedRevision, String& message) {
@@ -1541,6 +1602,9 @@ int previewAutomationDraft(const String& body, String& output) {
              (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>()) ||
              (!request["condition"].isNull() && !request["condition"].is<JsonObjectConst>())) {
     message = "Invalid preview draft";
+  } else if (!request["temperature_preview"].isUnbound() &&
+             (!request["temperature_preview"].is<bool>() || request["replay_minutes"].isNull())) {
+    message = "Temperature comparison requires an explicit boolean and history window";
   } else if (!request["replay_rule_priority"].isUnbound() &&
              (request["replay_minutes"].isNull() || !request["replay_rule_priority"].is<unsigned>() ||
               !request["replay_rule_priority"].as<unsigned>() ||
@@ -1553,7 +1617,7 @@ int previewAutomationDraft(const String& body, String& output) {
   } else {
     DraftPreview preview{request["slot"].as<unsigned>(), request["test_readings"].as<JsonArrayConst>(),
                          request["replay_minutes"].as<unsigned>(), request["replay_rule_priority"].as<unsigned>(),
-                         request["condition"].as<JsonObjectConst>(), 400};
+                         request["condition"].as<JsonObjectConst>(), request["temperature_preview"] | false, 400};
     if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true, false, &preview)) {
       output = std::move(message);
       return 200;
@@ -1569,7 +1633,64 @@ int previewAutomationDraft(const String& body, String& output) {
   return 503;
 }
 
-bool operate(JsonObjectConst request, String& message) {
+static const char* pulseBlocker(unsigned i, unsigned runtime, uint32_t epoch) {
+  const auto& d = devices[i];
+  if (!runtime || runtime > d.maxRuntime || startupRemaining(d.profile->startupLockMs) ||
+      founderOutputs::applied(d.output) > 0 || !founderOutputs::ready()) {
+    return "Runtime, startup lock or already running protection";
+  }
+  const auto* blocker = budgetBlocker(d, runtime, epoch);
+  return blocker ? blocker->message : nullptr;
+}
+
+// Reservations can block on storage. A deadline is still exclusive at
+// driver dispatch and a daily charge only covers the original UTC day.
+static bool pulseClockValid(const Device& device, uint32_t reservedAt, uint32_t expiry, uint32_t now) {
+  if (!reservedAt || now < reservedAt || !commandDeadlineAllows(expiry, now != 0, now)) return false;
+  return !device.dailyLimitMs || now / 86400 == reservedAt / 86400;
+}
+
+static bool occurrenceStillDue(const Device& device, uint32_t reservedAt, uint32_t token) {
+  const auto now = founderClock::calendar();
+  if (!pulseClockValid(device, reservedAt, 0, now.epoch) || now.minute >= 1440 || now.dayKey < 0) return false;
+  if (device.automatic) {
+    // Conditions and cooldown were evaluated for this particular minute.
+    return now.epoch / 60 == reservedAt / 60 && founderSchedule::token(now.dayKey, now.minute) == token;
+  }
+  // A different occurrence must go through its own reservation even if
+  // the old one is still inside its catch-up window.
+  const auto due = founderSchedule::latest(device.plan, now.dayKey, now.minute);
+  return due.token == token && due.ageMinutes <= device.plan.catchUpMinutes;
+}
+
+static bool startManualPulse(unsigned i, unsigned runtime, const char* event, String& message,
+                             uint32_t commandEpoch, uint32_t expiry) {
+  const auto& d = devices[i];
+  const auto epoch = expiry ? commandEpoch : (d.dailyLimitMs ? founderClock::epoch() : 0);
+  if (const char* blocker = pulseBlocker(i, runtime, epoch)) {
+    message = blocker;
+    return false;
+  }
+  // Reserve durably BEFORE energizing. A later failed start consumes the event.
+  if (!reserve(i, event)) {
+    message = "Event already reserved or storage write failed";
+    return false;
+  }
+  if (!chargeBudget(d, runtime, epoch)) {
+    message = "Pump runtime budget write failed";
+    return false;
+  }
+  if ((expiry || d.dailyLimitMs) && !pulseClockValid(d, epoch, expiry, founderClock::epoch())) {
+    message = "Pulse deadline or budget day no longer valid. Event remains consumed";
+    return false;
+  }
+  const bool ok = founderOutputs::pulseDevice(i, d.output, runtime);
+  if (ok) requested[i] = 100;
+  message = ok ? "Timed device started" : "Timed start rejected; event remains consumed";
+  return ok;
+}
+
+bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch) {
   const char* id = completeText(request["id"]);
   if (!id) {
     message = "Missing device id";
@@ -1602,32 +1723,8 @@ bool operate(JsonObjectConst request, String& message) {
       message = "Timed device requires runtime_ms and a unique event_id";
       return false;
     }
-    unsigned runtime = request["runtime_ms"];
-    if (!runtime || runtime > d.maxRuntime || startupRemaining(d.profile->startupLockMs) ||
-        founderOutputs::applied(d.output) > 0 || !founderOutputs::ready()) {
-      message = "Runtime, startup lock or already running protection";
-      return false;
-    }
-    const auto epoch = d.dailyLimitMs ? founderClock::epoch() : 0;
-    if (const auto* blocker = budgetBlocker(d, runtime, epoch)) {
-      message = blocker->message;
-      return false;
-    }
-    // Reserve durably BEFORE energizing. A later failed start consumes the event.
-    if (!reserve(i, event)) {
-      message = "Event already reserved or storage write failed";
-      return false;
-    }
-    if (!chargeBudget(d, runtime, epoch)) {
-      message = "Pump runtime budget write failed";
-      return false;
-    }
-    bool ok = founderOutputs::pulseDevice(i, d.output, runtime);
-    if (ok) {
-      requested[i] = 100;
-    }
-    message = ok ? "Timed device started" : "Timed start rejected; event remains consumed";
-    return ok;
+    return startManualPulse(i, request["runtime_ms"].as<unsigned>(), event, message,
+                            commandEpoch, request["expires_at_s"] | 0U);
   }
   if (strcmp(cmd, "set_device") || d.profile->timed) {
     message = "Use timed start/stop for this device";
@@ -1695,6 +1792,15 @@ uint32_t localRevision() {
   return revision;
 }
 
+bool fixedRateLoad(unsigned channel, bool flow) {
+  if (channel >= 3 || !settingsReady()) return false;
+  for (const auto& device : devices) {
+    if (device.profile && device.output == int(channel))
+      return !device.profile->analog && (!flow || device.profile->timed);
+  }
+  return false;
+}
+
 bool localDevice(unsigned index, LocalDevice& out) {
   if (index >= LocalDeviceCount) {
     return false;
@@ -1748,6 +1854,94 @@ bool setLocalLevel(unsigned index, unsigned percent) {
   entry.active = true;
   entry.percent = percent;
   return true;
+}
+
+namespace {
+// Index by the already exclusive equipment slot, never by a caller's raw port.
+// A group exists only for this revision-bound request.
+enum class Intent : uint8_t { None, Stop, Level, Pulse };
+struct ManualIntent {
+  Intent kind;
+  unsigned value;
+  const char* event;
+};
+
+static int actionSlot(const char* id) {
+  if (!id) return -1;
+  if (!strcmp(id, "FAN1")) return Count;
+  if (!strcmp(id, "FAN2")) return Count + 1;
+  return slot(id);
+}
+
+static const char* expandActions(JsonArrayConst actions, ManualIntent (&plan)[LocalDeviceCount]) {
+  if (!actions.size() || actions.size() > LocalDeviceCount) return "Expected one to seven actions";
+  bool hasPulse = false;
+  for (JsonObjectConst action : actions) {
+    const auto* kind = completeText(action["kind"]);
+    const auto targets = action["targets"].as<JsonArrayConst>();
+    if (!kind || !targets.size() || targets.size() > LocalDeviceCount) return "Invalid action or target list";
+    for (JsonVariantConst target : targets) {
+      const int i = actionSlot(completeText(target));
+      LocalDevice device{};
+      if (i < 0 || !localDevice(i, device) || device.mode != LocalMode::Manual)
+        return "Target must be an assigned manual device";
+      if (plan[i].kind != Intent::None) return "Duplicate or overlapping action target";
+      if (!strcmp(kind, "stop") && action.size() == 2) {
+        plan[i] = {Intent::Stop, 0, nullptr};
+      } else if (!strcmp(kind, "switch") && action.size() == 3 && action["state"].is<bool>() &&
+                 !device.timed && !device.variable) {
+        plan[i] = {Intent::Level, action["state"].as<bool>() ? 100U : 0U, nullptr};
+      } else if (!strcmp(kind, "level") && action.size() == 3 && device.variable && !device.timed &&
+                 action["percent"].is<unsigned>() && action["percent"].as<unsigned>() <= 100) {
+        if (i >= int(Count) && fan_getTachoFault(i - Count + 1)) return "Fan fault blocks group demand";
+        plan[i] = {Intent::Level, action["percent"].as<unsigned>(), nullptr};
+      } else if (!strcmp(kind, "pulse") && action.size() == 4 && device.timed && !hasPulse &&
+                 targets.size() == 1 && action["runtime_ms"].is<unsigned>()) {
+        const auto* event = completeText(action["event_id"]);
+        const auto runtime = action["runtime_ms"].as<unsigned>();
+        if (!eventAvailable(i, event)) return "Invalid or reserved pulse event";
+        if (const auto* reason = pulseBlocker(i, runtime, devices[i].dailyLimitMs ? founderClock::epoch() : 0))
+          return reason;
+        plan[i] = {Intent::Pulse, runtime, event};
+        hasPulse = true;
+      } else {
+        return "Unsupported action, value or device type";
+      }
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+
+ActionResult applyActions(JsonArrayConst actions, String& message, uint32_t commandEpoch, uint32_t expiry) {
+  ManualIntent plan[LocalDeviceCount]{};
+  if (!manualAllowed()) {
+    message = "Manual actions are blocked";
+    return ActionResult::Rejected;
+  }
+  if (const auto* reason = expandActions(actions, plan)) {
+    message = reason;
+    return ActionResult::Rejected;
+  }
+  // Complete all checks before touching a driver. Stop first, apply continuous
+  // demands in slot order and only then attempt one journalled pulse.
+  for (Intent phase : {Intent::Stop, Intent::Level, Intent::Pulse}) {
+    for (unsigned i = 0; i < LocalDeviceCount; ++i) {
+      const auto& action = plan[i];
+      if (action.kind != phase) continue;
+      if (!manualAllowed()) return ActionResult::Failed;
+      bool ok;
+      if (phase == Intent::Stop) {
+        ok = i < Count ? setAssignedLevel(i, 0) : setFanManual(i - Count + 1, 0);
+      } else if (phase == Intent::Level) {
+        ok = setLocalLevel(i, action.value);
+      } else {
+        ok = startManualPulse(i, action.value, action.event, message, commandEpoch, expiry);
+      }
+      if (!ok) return ActionResult::Failed;
+    }
+  }
+  return ActionResult::Applied;
 }
 
 bool cancelLocalOverride(unsigned index) {
@@ -1806,6 +2000,19 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     }
   }
   return result;
+}
+
+// Re-resolve cached inputs after storage without advancing the automation
+// state twice. A new fallback must qualify on a new evaluation.
+static bool samePulseInputs(const founderAutomation::Config& config, const founderAutomation::Decision& decision) {
+  const founderAutomation::ReadingAt read{uint32_t(millis())};
+  for (unsigned i = 0; i < config.count; ++i) {
+    const auto current = founderAutomation::resolveRule(config.rules[i], read);
+    const auto& prior = decision.rules[i];
+    if (founderAutomation::quality(current.input) != grovaSignal::Quality::Valid ||
+        current.selected != prior.selected || current.input.value != prior.input.value) return false;
+  }
+  return true;
 }
 
 void loop(const founderClock::CalendarTime& calendar) {
@@ -2001,8 +2208,10 @@ void loop(const founderClock::CalendarTime& calendar) {
       }
       continue;
     }
+    if (!occurrenceStillDue(d, calendar.epoch, due.token)) pulseBlock[i] = "PUMP_TIME_CHANGED";
+    else if (sensor && !samePulseInputs(d.automation, deviceDecision[i])) pulseBlock[i] = "PUMP_INPUT_CHANGED";
     activeAt[i] = millis();
-    const bool started = founderOutputs::pulseDevice(i, d.output, slot.runtimeMs);
+    const bool started = !pulseBlock[i] && founderOutputs::pulseDevice(i, d.output, slot.runtimeMs);
     next = planLedger;
     auto& updated = next.last[i];
     const uint32_t observedAt = getEpochSeconds();
@@ -2113,6 +2322,7 @@ bool appendJson(String& out, uint32_t epoch) {
     auto row = fans.add<JsonObject>();
     row["enabled"] = fan.enabled;
     row["name"] = fan.name;
+    if (*fan.zone) row["zone"] = fan.zone;
     row["override_remaining_s"] = (overrideRemaining(Count + (&fan - fanPorts)) + 999) / 1000;
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
     if (fan.continueOnClockLoss) row[ContinueOnClockLoss] = true;
@@ -2207,6 +2417,7 @@ bool appendJson(String& out, uint32_t epoch) {
       snprintf(id, sizeof(id), "dev%u", i + 1);
       row["id"] = id;
       row["name"] = d.name;
+      if (*d.zone) row["zone"] = d.zone;
       row["profile"] = d.profile->id;
       row["output"] = channels()[d.output].id;
       row["mode"] = d.automatic ? "automatic" : d.plan.enabled ? "scheduled" : "manual";

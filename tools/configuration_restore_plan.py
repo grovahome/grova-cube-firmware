@@ -1,5 +1,10 @@
 """Order a manual same-Core restore review. This module never sends commands."""
 
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
 from configuration_backup import DASHBOARD, EQUIPMENT, MANIFEST, VIRTUAL
 from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, exact_zero_readings, reported_analog_setpoints,
                          reports_all_outputs_off)
@@ -41,7 +46,8 @@ def mqtt_sensor_requirements(sensors, climate_inputs):
 
 def scope_differences(report, saved, current, sensors, installed, layout, current_layout):
     order = ("mqtt_inputs", "virtual_sensors", "climate_inputs", "climate_targets", "rtc_enabled",
-             "schedule_timezone", "equipment", "dashboard_layout", "display_geometry", "saved_ota_hostname_prefix")
+             "schedule_timezone", "equipment", "dashboard_layout", "display_geometry", "saved_ota_hostname_prefix",
+             "history_limit")
     changed = {key for key in order if key in report and not report[key]["matches"]}
     # Founder preserves a larger next_id across a restore to avoid reusing identifiers.
     if installed["next_id"] < sensors["next_id"] or installed["items"] != sensors["items"]:
@@ -53,7 +59,26 @@ def scope_differences(report, saved, current, sensors, installed, layout, curren
     return [scope for scope in order if scope in changed]
 
 
-def plan_review(differences, missing_definitions, required_mqtt, bindings):
+def preview_space(space, scope):
+    fields = {"record_bytes", "minimum_entries", "free_entries"}
+    extra = 0
+    if isinstance(space, dict) and "initial_budget_entries" in space:
+        extra = space["initial_budget_entries"]
+        if scope != "equipment" or type(extra) is not int or extra != 6:
+            raise ValueError("Invalid NVS entry count for initial pump budget")
+        fields.add("initial_budget_entries")
+    if (not isinstance(space, dict) or set(space) != fields or
+            any(type(space[key]) is not int or not 0 < space[key] <= 16384
+                for key in ("record_bytes", "minimum_entries")) or
+            space["minimum_entries"] != 2 + (space["record_bytes"] + 31) // 32 + extra):
+        raise ValueError("Invalid NVS record size in restore preview")
+    free = space["free_entries"]
+    if free is not None and (type(free) is not int or not 0 <= free < 2**32):
+        raise ValueError("Invalid NVS entry count in restore preview")
+    return space
+
+
+def plan_review(differences, missing_definitions, required_mqtt, bindings, previews=None):
     # Check what would remain AFTER the proposed scopes. Restoring a whole registry
     # can drop the only existing definition of a source used by an archived rule.
     blockers = [{"missing_definition": source} for source in sorted(missing_definitions)]
@@ -61,6 +86,13 @@ def plan_review(differences, missing_definitions, required_mqtt, bindings):
     for key, signal in sorted(required_mqtt):
         if available.get(key) != signal:
             blockers.append({"missing_binding": "mqtt/" + key, "required_signal": signal})
+    # Measurements are only meaningful for the next write. A previous
+    # step can consume or release entries. Re-read after every change.
+    if differences and previews:
+        scope = differences[0]
+        space = previews.get(scope, {}).get("nvs")
+        if space and (space["free_entries"] is None or space["free_entries"] < space["minimum_entries"]):
+            blockers.append({"scope": scope, "nvs": "unavailable" if space["free_entries"] is None else "insufficient"})
     plan = {"read_only": True, "differences": differences, "blockers": blockers, "review_next": None}
     if blockers:
         plan["status"] = "blocked"
@@ -72,3 +104,58 @@ def plan_review(differences, missing_definitions, required_mqtt, bindings):
     else:
         plan["status"] = "matches"
     return plan
+
+
+def stage_next(path, report, manifest, current, equipment, sensors, layout):
+    """Expose one reviewed scope, using only the already verified in-memory objects."""
+    plan = report["restore_plan"]
+    if plan["status"] != "review" or plan["blockers"]:
+        raise ValueError("No unblocked restore step is available")
+    scope = plan["review_next"]["scope"]
+    previews = report["controller_previews"]
+    if scope in ("equipment", "virtual_sensors", "dashboard_layout"):
+        if "validated_revision" not in previews[scope]:
+            raise ValueError("Next restore scope did not pass firmware validation")
+        if scope == "equipment":
+            config = equipment["configuration"]
+            if "schema" not in config or len(config["fan_ports"]) != 2:
+                raise ValueError("Dashboard restore requires an equipment schema and both fan ports")
+            document, limit = equipment, 16384
+        elif scope == "virtual_sensors":
+            document, limit = sensors, 8192
+        else:
+            document, limit = {"format": "grova-dashboard-layout", "version": 1, "layout": layout}, 12288
+    elif scope == "mqtt_inputs":
+        document = {"format": "grova-mqtt-inputs", "version": 1, "cube_id": report["cube_id"],
+                    "inputs": manifest[scope]}
+        limit = 2048
+    elif scope in ("climate_inputs", "climate_targets", "rtc_enabled", "schedule_timezone",
+                   "display_geometry", "saved_ota_hostname_prefix", "history_limit"):
+        document = {"format": "grova-restore-setting", "version": 1, "scope": scope,
+                    "cube_id": report["cube_id"], "boot_session_id": report["boot_session_id"],
+                    "expected_revision": current["equipment_revision"],
+                    "expected_dependency_revision": current["virtual_sensors"]["revision"],
+                    "expected": report[scope]["current"], "value": manifest[scope]}
+        limit = 2048
+    else:
+        raise ValueError("Unsupported restore scope")
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    if len(payload) > limit:
+        raise ValueError("Restore file exceeds the dashboard limit")
+    if path.suffix.lower() != ".json":
+        raise ValueError("Restore file must use a new .json name")
+    pending = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=".grova-step-", delete=False) as temporary:
+            pending = Path(temporary.name)
+            temporary.write(payload)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        with pending.open("rb") as staged:
+            if staged.read(len(payload) + 1) != payload:
+                raise ValueError("Restore file readback failed")
+        os.link(pending, path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+    return {"scope": scope, "format": document["format"], "bytes": len(payload)}

@@ -3,6 +3,31 @@
 Status: 2026-10-06. OTA-installed on Cube 002 / PCB v1 only, on the
 `grova-core-v1` line. Cube 001 stays frozen.
 
+## Setup language
+
+From Founder .477, the setup page offers Deutsch and English. The
+choice applies to this page on the current browser origin. Changing
+it leaves credentials, pending trials and the Core's display language
+alone. The page remembers only the language preference. When browser
+storage is disabled, German is the default on the next visit.
+Changing to another address can also start a new preference.
+
+## Confirming a network change
+
+From Founder .478 a successful `POST /api/v1/wifi` returns HTTP 202
+with `ok: true` and a random `attempt` of 16 lowercase hexadecimal
+digits. The same value appears in `GET /api/v1/wifi` through the trial
+and its result. Rejected submissions preserve the last value. It
+changes on the next accepted credential trial and is absent after
+restart. This public correlation value grants no access.
+
+Wait for a matching attempt, the selected SSID, `state: saved`,
+`testing: false`, `connected: true` and a usable IPv4 address before
+following the dashboard link. When reusing a network name, an earlier
+success may still describe the old password. A missing acknowledgement
+or a different attempt leaves the change unconfirmed. Check the Core
+before retrying. The browser never resubmits the credentials by itself.
+
 ## Founder direct access
 
 On a Founder controller in first-time setup, join the password-protected

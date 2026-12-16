@@ -43,6 +43,14 @@ boolean visibility choices, for example:
 
 This example shows **Berechnetes Raumklima** and hides **Nächste Aktion**.
 `widget.resources` controls the internal heap and PSRAM readings in **Speicherreserven**.
+`widget.metrics` shows the live readings and `widget.trends` enables the
+miniature graphs inside those readings. Hiding the readings preserves the
+graph preference. `widget.alerts` shows the newest logged warning. The
+operation state and active warning banner always remain independent.
+`widget.profiles` and `widget.zones` show the draft while its Core,
+boot and equipment revision match. The zone widget also lists separately
+the saved assignments from connected status. Only those rows carry
+runtime rule demand or a paused or blocked indication.
 Any omitted widget keeps its current setting. Both Founder preview routes
 validate the preset. In System, review the proposed visibility changes and
 choose **Profilansicht in diesem Browser übernehmen** to save them for this
@@ -59,8 +67,13 @@ zones. A zone ID follows the profile ID grammar. Each zone declares its
 device roles and the sensor roles its rules may read. Multiple zones may
 explicitly include the same sensor. The import preview rejects two device
 roles bound to the same physical slot. The binding and change previews name
-the zone of each device. Applying a reviewed draft uses the existing local
-equipment rules. Zone declarations belong to the portable profile.
+the zone of each device. Applying a reviewed draft on .468 or later
+stores the zone ID alongside each imported automatic assignment in
+equipment schema 9. Sensor roles resolve to concrete rule sources
+during preview. The portable role lists stay in the source file.
+Later local edits can change those bindings independently. Check the
+actual rules before release. A shared sensor is allowed. A shared
+actuator or power companion is rejected before saving.
 
 ```json
 "zones": {
@@ -84,8 +97,24 @@ System previews the ordered plan. To start a private journal from that
 revision, run `python tools/cycle_journal.py start cycle.sqlite --title
 "Trial" --epoch 1796688000 --phase-profile profile.json` on one line. The
 host validates the complete portable profile and pins its ID, version and
-exact file digest. The journal owns the manual cursor. Portable automatic
-phase actions and virtual-sensor definitions remain open.
+exact file digest. The journal owns its manual cursor.
+
+On Founder .463, **Nur Phasenplan auf dem Core speichern** copies the
+profile ID, version and ordered minimum durations into a separate local
+clock. It works even when equipment roles are unbound. The operator
+reviews the names and times, confirms saved Pause and releases operation
+separately. The clock measures released time, including time when
+individual outputs happen to be off. It excludes Pause and power loss.
+Changes to the wall clock do not advance it.
+
+In **Phasenzeit auf dem Core**, choose **Stand speichern** in Pause before
+a planned restart. Only the last saved elapsed time survives interruption.
+After a restart the operator must arm timing again in Pause. **Nächste
+Phase** requires the active minimum and starts the next counter at zero.
+Reaching a minimum never switches a load or changes a rule. Removing
+the local plan leaves the host journal and installed equipment intact.
+The two cursors do not synchronize. Portable automatic phase actions
+and virtual-sensor definitions remain open.
 
 ## Example profiles
 

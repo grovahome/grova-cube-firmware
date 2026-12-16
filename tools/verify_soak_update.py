@@ -4,16 +4,22 @@ import argparse
 import json
 from pathlib import Path
 from zipfile import BadZipFile
+import zlib
 
-from check_ota import RESET_REASONS, failure_evidence, preflight_evidence, runtime_diagnostics
+from check_ota import (RESET_REASONS, boot_nvs, failure_evidence, local_record_evidence, preflight_evidence,
+                       runtime_diagnostics, saved_progress)
 from configuration_backup import (
-    DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_receipt, read_verified_backup, validate_climate_inputs,
+    DIGEST_FIELDS, OPTIONAL_SCOPES, SCOPE_FIELDS, check_receipt, match_capture, read_receipt, read_verified_backup,
+    validate_climate_inputs,
     validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
-    validate_rtc_enabled,
+    validate_history_limit, validate_rtc_enabled,
 )
-from firmware_image import pause_evidence, receipt_chip_revision, verify_ota_image
+from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
+                            running_image_evidence, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings)
+from select_ota_release import (CHANNELS, check_recovery_application, check_reinstall, check_same_release,
+                                release_version, verify_release_bundle)
 
 
 def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
@@ -25,6 +31,27 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
     evidence["capture_receipt_matched"] = True
+    if not result["boot_changed"] and "application_sha256" in receipt:
+        if parse_application_digest(receipt["application_sha256"]) != result["application_sha256"]:
+            raise ValueError("The selected application changed within one boot")
+    if "boot_nvs" in receipt:
+        counters = boot_nvs(receipt)
+        if not result["boot_changed"] and result.get("boot_nvs") != counters:
+            raise ValueError("NVS boot counters changed or missing within a single boot")
+        evidence["preflight_boot_nvs"] = counters
+    if "oled_language" in evidence:
+        if evidence.pop("oled_language") != result.get("oled_language"):
+            raise ValueError("OLED language changed or is unavailable after boot")
+        evidence["oled_language_matched"] = True
+    if "local_records" in evidence:
+        if evidence.pop("local_records") != result.get("local_records"):
+            raise ValueError("Saved local records changed or are unavailable after boot")
+        evidence["local_records_matched"] = True
+    if "firmware_image_sha256" in receipt:
+        previous_digest = running_image_evidence(receipt)["firmware_image_sha256"]
+        if not result["boot_changed"] and result.get("firmware_image_sha256") != previous_digest:
+            raise ValueError("The running image changed within one boot")
+        evidence["preflight_firmware_image_sha256"] = previous_digest
     if "preflight_running_slot" in evidence:
         previous = evidence["preflight_running_slot"]
         changed = previous != result["running_slot"]
@@ -36,14 +63,17 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
     return evidence
 
 
-def verify_postflight_image(path, post, *, require_chip_revision=False):
+def verify_postflight_image(path, post, *, require_chip_revision=False, require_running_image=False):
     if not isinstance(post, dict):
         raise ValueError("Expected a postflight receipt object")
     revision = receipt_chip_revision(post, required=require_chip_revision)
-    return verify_ota_image(path, chip_revision=revision)
+    data = read_ota_image(path)
+    image = verify_ota_image_data(data, path.name, chip_revision=revision)
+    image.update(running_image_evidence(post, expected=data[-SHA256_SIZE:].hex(), required=require_running_image))
+    return image
 
 
-def verify_update(manifest, post, image, board, slot, *, expected_reset=None, require_new_boot=False):
+def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_new_boot, recovery):
     if not isinstance(post, dict) or manifest["cube_id"] != board or post.get("cube_id") != board:
         raise ValueError("Preflight and postflight must identify the commissioned board")
     if post.get("hardware_profile") != FOUNDER_PROFILE or any(post.get(key) is not True for key in
@@ -54,8 +84,12 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
     pause_evidence(post, require_healthy=True)
     failure_evidence(post)
     ota = post.get("firmware_ota")
-    if (not isinstance(ota, dict) or "sdk_only" in ota or slot not in OTA_SLOTS or ota.get("running_slot") != slot or
-            ota.get("state") != "valid" or ota.get("acceptance") != "accepted"):
+    if not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or ota.get("state") != "valid":
+        raise ValueError("Postflight lacks the expected accepted OTA slot")
+    if recovery:
+        if ota.get("sdk_only") is not True or "acceptance" in ota:
+            raise ValueError("Recovery requires the previous valid slot on a normal SDK-only boot")
+    elif "sdk_only" in ota or ota.get("acceptance") != "accepted":
         raise ValueError("Postflight lacks the expected accepted OTA slot")
     for key in ("application_sha256", "firmware_elf_sha256", "firmware_version"):
         if not image.get(key) or post.get(key) != image[key]:
@@ -74,6 +108,9 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
     if "climate_targets" in manifest:
         if validate_climate_targets(post.get("climate_targets")) != manifest["climate_targets"]:
             raise ValueError("Configuration changed across the update at climate_targets")
+    if "history_limit" in manifest:
+        if validate_history_limit(post.get("history_limit")) != manifest["history_limit"]:
+            raise ValueError("Configuration changed across the update at history_limit")
     if "display_geometry" in manifest:
         if validate_display_geometry(post.get("display_geometry")) != manifest["display_geometry"]:
             raise ValueError("Configuration changed across the update at display_geometry")
@@ -96,6 +133,13 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
                                "--expect-boot-session", boot, "--expect-elf-sha256", image["firmware_elf_sha256"],
                                "--expect-equipment-revision", str(post["equipment_revision"]),
                                "--expect-equipment-sha256", post["equipment_sha256"], "--require-zero-analog-setpoints"]}
+    result.update(local_record_evidence(post))
+    if "boot_nvs" in post:
+        result["boot_nvs"] = boot_nvs(post)
+    if "firmware_image_sha256" in post or "firmware_image_sha256" in image:
+        if not running_image_evidence(image):
+            raise ValueError("Missing local comparison for running image SHA-256")
+        result.update(running_image_evidence(post, expected=image["firmware_image_sha256"], required=True))
     if "checked_chip_revision" in image:
         result["checked_chip_revision"] = image["checked_chip_revision"]
     if expected_reset is not None:
@@ -107,6 +151,90 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
     return result
 
 
+def verify_update(manifest, post, image, board, slot, *, expected_reset=None, require_new_boot=False):
+    return _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
+                        require_new_boot=require_new_boot, recovery=False)
+
+
+def checked_progress(receipt):
+    progress = receipt.get("local_progress")
+    if not isinstance(progress, dict) or set(progress) != {"profile_phase", "usage_meters"}:
+        raise ValueError("Missing local progress evidence")
+    return saved_progress({**progress, "local_records": receipt.get("local_records")})
+
+
+def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_reset=None, recovery=False):
+    """Grade a first accepted boot or a return to the original slot. Never infer why a boot occurred."""
+    match_capture(manifest, receipt)
+    result = _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
+                          require_new_boot=True, recovery=recovery)
+    evidence = capture_evidence(receipt, result, require_slot_change=not recovery, require_chip_revision=True)
+    if not (evidence.get("preflight_sdk_state_checked") or evidence.get("preflight_acceptance_checked")):
+        raise ValueError("Handoff requires a valid preflight OTA slot")
+    for record in (receipt, post):
+        preflight_evidence(record, require_slot=True)
+        if record.get("healthy") is not True or not exact_zero_readings(
+                record.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
+            raise ValueError("Handoff requires health and both zero analog setpoints on both boots")
+        if any(record.get(key) is not False for key in
+               ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed")):
+            raise ValueError("Handoff requires explicit saved Pause evidence on both boots")
+        if (receipt_chip_revision(record, required=True) != result["checked_chip_revision"] or
+                "checked_chip_revision" not in record):
+            raise ValueError("Handoff requires observed and checked chip revisions on both boots")
+        if parse_application_digest(record.get("application_sha256")) == "0" * 64:
+            raise ValueError("Missing application fingerprint")
+    running_image_evidence(result, required=True)
+    result.update(evidence)
+    result["backup_scopes"] = {
+        "matched": ["equipment", "virtual_sensors", "dashboard_layout", *(k for k in OPTIONAL_SCOPES if k in manifest)],
+        "omitted": [k for k in OPTIONAL_SCOPES if k not in manifest],
+    }
+    if "local_progress" in receipt or "local_progress" in post:
+        expected = checked_progress(receipt)
+        if expected["profile_phase"]["count"]:
+            expected["profile_phase"]["armed"] = False
+        for item in expected["usage_meters"]["items"]:
+            item["state"] = "saved"
+        if checked_progress(post) != expected:
+            raise ValueError("Local progress changed or restarted after boot")
+        result["local_progress_matched_disarmed"] = True
+    if recovery:
+        if evidence.get("slot_changed") is not False:
+            raise ValueError("Recovery must be on the original running slot")
+        for key in ("application_sha256", "firmware_image_sha256", "firmware_version", "firmware_elf_sha256"):
+            if receipt.get(key) != post[key]:
+                raise ValueError(f"Recovery differs from the previous image at {key}")
+        result.pop("recording_args")
+        result["outcome"] = "previous_image_running"
+    else:
+        # Equal channel/version numbers must identify one build, even
+        # without a signed catalog. Legacy labels support literal equality.
+        before, after = receipt["firmware_version"], image["firmware_version"]
+        try:
+            same = release_version(before) == release_version(after)
+        except ValueError:
+            same = before == after
+        if same:
+            check_same_release(image, receipt, image["firmware_image_sha256"])
+        result["same_release"] = same
+        result["outcome"] = "new_boot_accepted"
+    return result
+
+
+def signed_release_evidence(bundle, publisher_key, channel, before, image, *, allow_switch=False):
+    """Recheck the signed bytes and channel policy against the two locally verified inputs."""
+    if publisher_key is None:
+        raise ValueError("Signed handoff requires a trusted publisher key")
+    report = verify_release_bundle(bundle, channel, before["firmware_version"], allow_switch,
+                                   publisher_key=publisher_key, chip_revision=image["checked_chip_revision"])
+    for field in ("application_sha256", "firmware_version", "firmware_elf_sha256"):
+        if report[field] != image[field]:
+            raise ValueError(f"Selected signed release differs from the application at {field}")
+    check_reinstall(report, before, image["firmware_image_sha256"])
+    return {key: report[key] for key in ("channel", "transition", "catalog_signature_verified")}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path, help="Three-scope ZIP saved before OTA")
@@ -114,6 +242,8 @@ if __name__ == "__main__":
     parser.add_argument("application", type=Path, help="Qualified standalone firmware.bin for this run")
     parser.add_argument("--board-id", required=True)
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, required=True)
+    parser.add_argument("--require-running-image", action="store_true",
+                        help="Require the postflight running app content digest to match the selected image")
     parser.add_argument("--require-chip-revision", action="store_true",
                         help="Require observed silicon revision and match it against the local application header")
     parser.add_argument("--require-new-boot", action="store_true",
@@ -124,19 +254,67 @@ if __name__ == "__main__":
                         help="Match the original check_ota.py receipt to the backup and compare boot evidence")
     parser.add_argument("--require-slot-change", action="store_true",
                         help="Require a new boot on the other OTA slot relative to --capture-receipt")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--require-handoff", action="store_true",
+                      help="Require both paused receipts, changed boot and slot, accepted image and verified running digest")
+    mode.add_argument("--verify-recovery", action="store_true",
+                      help="Verify a new normal boot with the original slot, application and configuration")
+    parser.add_argument("--release-bundle", type=Path, help="Recheck a signed OTA ZIP against the accepted application")
+    parser.add_argument("--publisher-key", type=Path, help="Independently trusted OpenSSH Ed25519 public key")
+    parser.add_argument("--channel", choices=CHANNELS, help="Intended channel in the signed bundle")
+    parser.add_argument("--allow-channel-switch", action="store_true", help="Permit a deliberate signed channel change")
+    parser.add_argument("--require-local-settings", action="store_true",
+                        help="Require matching records, saved progress, disarmed restart and OLED language on both boots")
+    parser.add_argument("--require-all-backup-scopes", action="store_true",
+                        help="Require all eleven backup scopes on the two boots and in the archive")
+    parser.add_argument("--recovery-application", type=Path, metavar="CURRENT.bin",
+                        help="Recheck the original local binary against the preflight receipt on a handoff")
     args = parser.parse_args()
+    release = (args.release_bundle, args.publisher_key, args.channel)
+    if (any(release) or args.allow_channel_switch) and not (args.require_handoff and all(release)):
+        parser.error("Signed release checks require --require-handoff, --release-bundle, --publisher-key and --channel")
+    strict = args.require_handoff or args.verify_recovery
+    if args.recovery_application and not args.require_handoff:
+        parser.error("--recovery-application requires --require-handoff")
+    if args.require_all_backup_scopes and not strict:
+        parser.error("--require-all-backup-scopes requires --require-handoff or --verify-recovery")
+    if args.require_local_settings and not strict:
+        parser.error("--require-local-settings requires --require-handoff or --verify-recovery")
+    if strict and not args.capture_receipt:
+        parser.error("Handoff and recovery checks require --capture-receipt")
+    if args.verify_recovery and args.require_slot_change:
+        parser.error("--verify-recovery conflicts with --require-slot-change")
     if args.require_slot_change and not args.capture_receipt:
         parser.error("--require-slot-change requires --capture-receipt")
     try:
         manifest, *_ = read_verified_backup(args.backup)
         post = read_receipt(args.postflight)
-        image = verify_postflight_image(args.application, post, require_chip_revision=args.require_chip_revision)
-        result = verify_update(manifest, post, image, args.board_id, args.expect_slot,
-                               expected_reset=args.expect_reset_reason, require_new_boot=args.require_new_boot)
-        if args.capture_receipt:
+        image = verify_postflight_image(args.application, post, require_chip_revision=strict or args.require_chip_revision,
+                                        require_running_image=strict or args.require_running_image)
+        if strict:
+            before = read_receipt(args.capture_receipt)
+            result = verify_handoff(manifest, before, post, image, args.board_id,
+                                    args.expect_slot, expected_reset=args.expect_reset_reason, recovery=args.verify_recovery)
+            omitted = result["backup_scopes"]["omitted"]
+            if args.require_all_backup_scopes and omitted:
+                raise ValueError("Missing backup scopes: " + ", ".join(omitted))
+            if args.recovery_application:
+                result["recovery_application"] = check_recovery_application(
+                    args.recovery_application, before, result["checked_chip_revision"])
+            if args.require_local_settings and not (result.get("local_records_matched") and
+                                                    result.get("oled_language_matched") and
+                                                    result.get("local_progress_matched_disarmed")):
+                raise ValueError("Missing local record or OLED language evidence on one or both boots")
+            if args.release_bundle:
+                result["signed_release"] = signed_release_evidence(*release, before, image,
+                                                                  allow_switch=args.allow_channel_switch)
+        else:
+            result = verify_update(manifest, post, image, args.board_id, args.expect_slot,
+                                   expected_reset=args.expect_reset_reason, require_new_boot=args.require_new_boot)
+        if args.capture_receipt and not strict:
             receipt = check_receipt(manifest, args.capture_receipt)
             result.update(capture_evidence(receipt, result, require_slot_change=args.require_slot_change,
                                            require_chip_revision=args.require_chip_revision))
-    except (ValueError, OSError, BadZipFile) as error:
+    except (ValueError, OSError, BadZipFile, RuntimeError, zlib.error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))
