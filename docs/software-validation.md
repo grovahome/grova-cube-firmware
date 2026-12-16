@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .480 navigation
+
+On 16 December 2026, [PR run 1076](https://github.com/grovahome/grova-cube-firmware/actions/runs/49779846346/job/153359935749)
+failed the UI-009 viewport assertion. On .479 a local 320 px reproduction
+with DejaVu Sans placed the Pause banner 2 px above the viewport after
+re-selecting Overview. Explicitly scrolling down before pressing Enter
+reproduced the failure with the default font as well.
+
+Founder .480 scrolls to the top after the navigation guards allow the
+selection, including the current view. The test now starts with the
+banner off screen and checks both banners, focus and page width across
+all five views at 320, 390 and 1180 px. It passed locally with both
+font settings. All 13 full browser suites and selected diagnostics
+passed with simulated data. The compiled dashboard served two clients.
+The web checks and Founder S3 build passed with the embedded version
+`founder-dev.20261216.480` and 2,040,080 application bytes. No hardware
+was used. The next PR result was pending at commit time.
+
 ## Founder .479 local regression
 
 On 16 December 2026 all three PlatformIO builds passed (`grova_core_v1`,

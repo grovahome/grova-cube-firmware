@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-009. Founder .480 brings the Pause and warning banners back into
+  view when the current navigation tab is selected again.
+
 - PERF-001, CORE-003 and CFG-002. Founder .479 includes first-use pump
   budget storage in the equipment restore estimate and write checks.
 

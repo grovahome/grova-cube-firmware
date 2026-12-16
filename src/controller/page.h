@@ -597,7 +597,8 @@ const reasons={...pumpBlockReasons,MANUAL_OVERRIDE:'Lokaler Handbetrieb hat Vorr
 function showView(view){
  if(view!==currentView&&(pendingEquipment||equipmentSaving)&&wizard)return;
  if(view!==currentView&&wizard){if(equipmentDirty&&!confirm('Ungespeicherten Entwurf verwerfen?'))return;cancelWizard(false);}
- if(view!==currentView)window.scrollTo(0,0);
+ // Re-selecting a tab must also bring the shared safety banners back into view.
+ window.scrollTo(0,0);
  if(el('dashboardSettings').open)el('dashboardSettings').close();
  currentView=view;
  for(const name of ['overview','manage','sensors','history','settings']){

@@ -190,6 +190,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   for(const width of [320,390,1180]){
    await page.setViewportSize({width,height:844});
    await page.locator('#nav-overview').focus();
+   if(width===320){
+    // Re-selecting the current tab must reveal the safety summaries after scrolling.
+    assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
+    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+    assert(await operation.evaluate(node=>node.getBoundingClientRect().top<0));
+   }
    for(const [index,view] of views.entries()){
     const nav=page.locator('#nav-'+view);
     if(index)await page.keyboard.press('Tab');
@@ -202,11 +208,12 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.equal(await operation.getAttribute('data-paused'),'true');
     assert.match(await operation.innerText(),/Ausgänge pausiert/);
     assert.match(await warnings.innerText(),/Einstellungen oder Speicher prüfen/);
-    assert(await page.evaluate(()=>{
+    const layout=await page.evaluate(()=>{
      const banners=['operationState','warningPanel'].map(id=>document.getElementById(id).getBoundingClientRect());
-     return banners.every(rect=>rect.width>0&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight)
-      &&document.documentElement.scrollWidth<=innerWidth;
-    }));
+     return {scrollY,scrollWidth:document.documentElement.scrollWidth,
+      visible:banners.every(rect=>rect.width>0&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight)};
+    });
+    assert(layout.visible&&layout.scrollWidth<=width,`${view} at ${width}px: ${JSON.stringify(layout)}`);
    }
   }
   await page.setViewportSize({width:320,height:844});
