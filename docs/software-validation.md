@@ -1,5 +1,18 @@
 # Software validation
 
+## Timer lag for one Board 1 pulse
+
+On 16 December 2026 synthetic before and after counters reported a new
+4 µs lag after a previous 90 µs peak. The pump trace CLI accepted a
+4 µs limit and rejected 3 µs for that deadline. Zero lag met a zero
+limit. No new deadline, repeated deadlines, another port expiring,
+a different boot and a saturated lag left the comparison unavailable.
+The simulated electrical width and exit code stayed unchanged.
+
+All 11 pump trace and five analog worksheet tests passed locally.
+The [loaded pulse and water stop](board-bringup.md#board-1-worksheet-for-core-003-and-analog-outputs)
+still require independent measurements with concurrent HTTP and MQTT traffic.
+
 ## Installed receipt parsing before release selection
 
 On 16 December 2026 the selector rejected a valid UTF-8 receipt with a

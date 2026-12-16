@@ -190,6 +190,21 @@ def cutoff_observation(before, after, port):
     return result
 
 
+def cutoff_lag_check(observation, limit):
+    """Compare one isolated timer expiry, independently of the electrical trace."""
+    check = {"required_max_us": limit}
+    if "unavailable" in observation:
+        check["unavailable"] = observation["unavailable"]
+    elif observation["count_delta"] != 1 or observation["other_port_delta"] != 0:
+        check["unavailable"] = "Expected one new deadline on the selected port and none on other ports"
+    elif observation["latest_lag_us"] == UINT32_MAX:
+        check["unavailable"] = "Saturated timer lag"
+    else:
+        lag = observation["latest_lag_us"]
+        check.update(measured_us=lag, passed=lag <= limit)
+    return check
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
@@ -206,9 +221,13 @@ def main():
     parser.add_argument("--local-status", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
                         help="Archived local status JSON from before and after the pulse")
     parser.add_argument("--port", choices=PORTS, help="Commissioned port for the local status comparison")
+    parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
+                        help="Compare one new port timer lag with this limit. Exit code still grades electrical width only.")
     args = parser.parse_args()
     if bool(args.port) != bool(args.local_status):
         parser.error("--local-status and --port must be supplied together")
+    if args.max_cutoff_lag_us is not None and (not args.local_status or args.max_cutoff_lag_us < 0):
+        parser.error("--max-cutoff-lag-us requires --local-status, --port and a non-negative limit")
     try:
         with ExitStack() as stack:
             def open_csv(path):
@@ -220,6 +239,8 @@ def main():
             if args.local_status:
                 before, after = (parse_controller_json(path.read_text(encoding="utf-8-sig")) for path in args.local_status)
                 report["cutoff_observation"] = cutoff_observation(before, after, args.port)
+                if args.max_cutoff_lag_us is not None:
+                    report["cutoff_lag_check"] = cutoff_lag_check(report["cutoff_observation"], args.max_cutoff_lag_us)
     except (ValueError, OSError, csv.Error) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))

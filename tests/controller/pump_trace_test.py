@@ -170,6 +170,49 @@ class TraceTest(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertIn("unavailable", cutoff_observation(before, invalid, "OUT12_1"))
 
+    def test_lag_limit_uses_one_new_port_deadline_independently_of_scope_width(self):
+        def timing(count, latest, peak):
+            return dict(deadline_count=count, last_lag_us=latest, max_lag_us=peak)
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            trace = folder / "trace.csv"
+            trace.write_text("time_ms,load_signal\n" + "".join(f"{t},{v}\n" for t, v in self.values))
+            before, after = folder / "before.json", folder / "after.json"
+            prior = dict(cube_id="fixture", boot_session_id="01"*8, firmware_version="founder-dev.20261215.451",
+                         firmware_elf_sha256="ab"*32, uptime_s=30)
+            old = timing(1, 90, 90)
+            before.write_text(json.dumps(dict(prior, timed_digital_cutoff=dict(old, outputs={"OUT5_1": old}))))
+            cli = [sys.executable, ROOT / "tools/analyze_pump_trace.py", trace, "--command-ms", "5",
+                   "--early-ms", "1", "--late-ms", "1", "--on-level", "4", "--off-level", "1",
+                   "--max-gap-ms", "1", "--edge-uncertainty-ms", "0", "--max-cutoff-lag-us"]
+            local = ["--local-status", before, after, "--port", "OUT5_1"]
+
+            def compare(limit, *, count=2, lag=4, other=False, **changes):
+                outputs = {"OUT5_1": timing(count, lag, max(90, lag))}
+                if other:
+                    outputs["OUT12_1"] = timing(1, lag, lag)
+                total = dict(timing(count + int(other), lag, max(90, lag)), outputs=outputs)
+                after.write_text(json.dumps(dict(prior, timed_digital_cutoff=total, **changes)))
+                run = subprocess.run([*cli, str(limit), *local], capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                report = json.loads(run.stdout)
+                self.assertEqual(report["electrical_verdict"], "PASS")
+                return report["cutoff_lag_check"]
+
+            for limit in (3, 4):
+                self.assertEqual(compare(limit), {"required_max_us": limit, "measured_us": 4, "passed": limit == 4})
+            self.assertTrue(compare(0, lag=0)["passed"])
+            for changes in (dict(count=1, lag=90), dict(count=3), dict(other=True),
+                            dict(boot_session_id="02"*8), dict(lag=2**32-1)):
+                with self.subTest(changes=changes):
+                    check = compare(2**32-1, **changes)
+                    self.assertIn("unavailable", check)
+                    self.assertNotIn("passed", check)
+            for args in (["4"], ["-1", *local]):
+                invalid = subprocess.run([*cli, *args], capture_output=True, text=True)
+                self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
+
     def test_cli_verdict_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "electrical.csv"

@@ -1395,6 +1395,15 @@ The aggregate latest lag must match one of the ports with a new deadline
 and stay unchanged if no deadline count advanced. Simultaneous expirations
 can have different lags. Duplicate JSON fields invalidate the input file.
 
+For the firmware timing entry, add `--max-cutoff-lag-us LIMIT` with the
+agreed maximum in microseconds. Read `cutoff_lag_check` separately from
+the electrical verdict. It compares the latest lag with the inclusive
+limit only for one new deadline on the commissioned port and none on
+the other ports. A missing comparison or saturated lag yields
+`unavailable` without a `passed` field. Confirm that the saved pair
+brackets the intended pulse. This counter cannot establish the time
+of the electrical edge or water stop.
+
 When either status carries `hardware_profile`, `equipment_revision` or
 `firmware_ota`, both files must agree on the corresponding Founder S3
 profile, unsigned revision or running OTA slot. The same rule applies to

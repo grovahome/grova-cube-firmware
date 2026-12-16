@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003, TEST-004. The pump trace tool can check one isolated
+  timer expiry against a supplied lag limit. Electrical pulse width
+  still determines the exit code.
+
 - SEC-004, OTA-002. Release selection accepts UTF-8 installed receipts
   with a byte order mark and rejects non-finite numbers before export.
 
