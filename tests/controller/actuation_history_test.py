@@ -681,6 +681,36 @@ class ActuationHistoryTest(unittest.TestCase):
                         export_window(archive, keys, None, None, now, stream, output_format=fmt)
                     self.assertEqual(stream.getvalue(), "")
 
+    def test_integer_measurements_must_round_trip_through_sqlite_real(self):
+        now = 1700001000
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "history.sqlite", Path(directory) / "live.json"
+            configure(archive, "fixture", 1, now)
+            history = snapshot()
+
+            def store(at):
+                src.write_text(json.dumps(history))
+                return ingest(archive, src, "fixture", [(SENSOR, QUANTITY)], at)
+
+            history["samples"][0]["epoch_s"] = now - 86400
+            self.assertEqual(store(now)["inserted"], 1)
+            history["samples"][1]["epoch_s"] = now
+            history["samples"][2]["epoch_s"] = now + 1
+            values = history["series"][0]["values"]
+            for invalid in (2**53 + 1, -(2**53 + 1), 2**63 + 1):
+                values[2] = invalid
+                with self.subTest(value=invalid), self.assertRaisesRegex(ValueError, "exactly"):
+                    store(now + 1)
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("SELECT epoch FROM points").fetchall(), [(now - 86400,)])
+
+            values[1:3] = [2**53, 2**63]
+            result = store(now + 1)
+            self.assertEqual((result["inserted"], result["expired_points"]), (2, 1))
+            self.assertEqual(store(now + 1)["existing"], 2)
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("SELECT value FROM points ORDER BY epoch").fetchall(), [(2**53,), (2**63,)])
+
     def test_reimport_without_ages_rejects_corrupt_stored_age_atomically(self):
         now = 1700001000
         keys = [(SENSOR, QUANTITY)]

@@ -208,6 +208,12 @@ def store_series(path, controller, now, capture, batches, undated):
                     continue
                 if epoch > now:
                     raise ValueError("Observed history timestamp is in the future")
+                if type(value) is int:
+                    # Bind the REAL column directly, including exact values beyond SQLite's signed integer range.
+                    measurement = float(value)
+                    if measurement != value:
+                        raise ValueError("Integer measurement cannot be stored exactly as a SQLite REAL")
+                    value = measurement
                 point = (epoch, row["source"], row["signal"], row["unit"], row["kind"], tick, value, age)
                 inserted = db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?) "
                                       "ON CONFLICT(epoch,source,signal) DO NOTHING", (*point, *provenance)).rowcount

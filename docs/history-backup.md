@@ -632,6 +632,10 @@ requested series and prunes against the host's UTC clock. Archived points
 include the source, signal, unit, kind, observed epoch, uptime and nullable
 numeric value. Undated samples are counted separately. Replaying overlapping
 snapshots is idempotent. Conflicts roll back the entire import and its expiry.
+The archive stores measurements as SQLite `REAL`. If an incoming JSON
+integer would round in that column, the import rolls back. Exactly
+representable integers within the live measurement range can be replayed
+even when they exceed the signed 64-bit integer range.
 Export checks the numeric range of stored measurements, capture timestamps
 and sensor ages before publishing the result. Missing measurements still
 require a valid capture uptime.

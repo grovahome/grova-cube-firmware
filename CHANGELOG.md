@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004. SQLite imports reject integer measurements that would
+  silently round and conflict on replay.
+
 - CORE-003, TEST-004. The pump trace tool can check one isolated
   timer expiry against a supplied lag limit. Electrical pulse width
   still determines the exit code.

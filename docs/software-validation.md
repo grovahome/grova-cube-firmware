@@ -1,5 +1,15 @@
 # Software validation
 
+## Integer measurements in the history archive
+
+On 16 December 2026 a synthetic import of `2**53 + 1` rounded down
+by one and the same snapshot conflicted on replay. Binding `2**63`
+as a SQLite integer raised an overflow. The corrected import rejected
+both signs of `2**53 + 1` and the positive `2**63 + 1`, rolling back
+an earlier insert and retention expiry. The exact values `2**53`
+and `2**63` survived readback and replay. All 41 local
+`actuation_history_test.py` cases passed. The archive schema is unchanged.
+
 ## Timer lag for one Board 1 pulse
 
 On 16 December 2026 synthetic before and after counters reported a new

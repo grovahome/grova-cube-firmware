@@ -24,6 +24,12 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, one is hardware validated, 20 are software tested and
 7 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
 
+### HIST-004 on 16 December
+
+[SQLite import and replay](software-validation.md#integer-measurements-in-the-history-archive)
+now preserve exact integer measurements or roll back the import.
+Controller storage and on-target memory measurements remain open.
+
 ### CORE-003 and TEST-004 on 16 December
 
 The [offline pump trace check](software-validation.md#timer-lag-for-one-board-1-pulse)
