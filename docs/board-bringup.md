@@ -1861,7 +1861,8 @@ both controller health and valid settings across the check, including the
 second status read after an equipment export. A reported failure in
 application, Pause, equipment, clock, fan or Wi-Fi settings contradicts
 a successful health check. Each reported mandatory check must be boolean
-true. Older samples may omit individual checks. Optional settings are
+true, including `equipment_settings_ok` even when `settings_checks.equipment`
+is true. Older samples may omit individual checks. Optional settings are
 assessed separately. For DIAG-001, add
 `--expect-reset-reason SOFTWARE` when a software restart is independently
 known. Each requested status sample must match the cause and contain a boot
@@ -1902,6 +1903,40 @@ boots. Any explicit acceptance must still be `accepted`. If the field
 is absent, the SDK-only receipt is usable for preflight. It cannot
 satisfy postflight in `verify_soak_update.py`. The update procedure
 requires a trusted image source and separate electrical output validation.
+
+### Board 1 OTA handoff from Founder .451
+
+Pending supervised test with loads isolated and a verified recovery path.
+The sending host and the observer must use the same Board 1 preflight.
+The observer requires .451 or later **already running**. An update to
+install .451 on an older build cannot test the stream.
+
+1. Save `before.json` and `before.zip` together using `check_ota.py` with
+   `--application current.bin --configuration-backup before.zip --require-valid-slot
+   --require-healthy --require-zero-analog-setpoints`. Record the source slot
+   and boot. Check the [recovery files](architecture.md#firmware-release-trust-boundaries)
+   and pin the intended standalone application before transfer.
+2. Open the [observer](api.md#current-founder-esp32-s3-api) and match its
+   ready boot to preflight. Record delivery during writing and whether
+   `finished` arrived before disconnect. Score delivery separately.
+3. On the first reconnect, use the same board and revision with
+   `--previous-boot-session BEFORE_BOOT --expect-slot OTHER_SLOT --application selected.bin
+   --require-accepted --require-healthy --require-zero-analog-setpoints
+   --equipment --virtual-sensors --dashboard-layout`. Request the same optional
+   settings on both sides. Save `after.json` and run the offline check.
+
+```sh
+python tools/verify_soak_update.py before.zip after.json selected.bin --board-id BOARD_ID --expect-slot OTHER_SLOT --capture-receipt before.json --require-new-boot --require-slot-change --require-chip-revision
+```
+
+Require a new boot on the other slot with SDK `valid` and application
+`accepted`, matching version and ELF, and unchanged revisions and digests
+for all three scopes. The application SHA-256 identifies the local file.
+In both receipts require Pause, seven zero duties, both analog setpoints
+at zero and explicit `false` for `pause_save_failed`, `schedule_run_enabled`
+and `schedule_resume_pending`. Measure the outputs independently across
+transfer and reboot. Keep interruption, recovery and rollback as separate
+bench results.
 
 ### Interrupted OTA bench check
 

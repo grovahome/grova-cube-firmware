@@ -838,6 +838,26 @@ class CheckOtaTest(unittest.TestCase):
                     self.assertEqual((result, stdout), (2, ""))
                     self.assertIn("equipment_storage_checks", stderr)
 
+    def test_accepted_boot_rejects_conflicting_equipment_health(self):
+        status = dict(STATUS, healthy=True, settings_ok=True, settings_checks={"equipment": True},
+                      equipment_settings_ok=True, boot_session_id="22" * 8,
+                      firmware_ota={"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"})
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": status["hardware_profile"], "firmware_version": status["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        options = ("--previous-boot-session", "11" * 8, "--expect-elf-sha256", ELF_SHA256,
+                   "--expect-slot", "ota_1", "--require-accepted", "--require-healthy")
+        self.assertEqual(self.run_check(status, *options, "--equipment", equipment=backup)[0], 0)
+        bad = dict(status, equipment_settings_ok=False)
+        for phase, result in (
+            ("before export", self.run_check(bad, *options)),
+            ("after export", self.run_check(status, *options, "--equipment", equipment=backup, after_status=bad)),
+        ):
+            with self.subTest(phase=phase):
+                code, stdout, stderr = result
+                self.assertEqual((code, stdout), (2, ""))
+                self.assertIn("equipment_settings_ok", stderr)
+
     def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
                   "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}

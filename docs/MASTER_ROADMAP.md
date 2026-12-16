@@ -24,6 +24,15 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, one is hardware validated, 20 are software tested and
 7 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
 
+### OTA-001 on 16 December
+
+The [Board 1 handoff](board-bringup.md#board-1-ota-handoff-from-founder-451)
+separates stream delivery from proof of a new boot, the selected image,
+preserved configuration and continued Pause. [Local receipt tests](software-validation.md#board-1-ota-receipt-checks)
+now reject conflicting equipment health. Physical acceptance remains open.
+The [PR build for `47bfc05`](https://github.com/grovahome/grova-cube-firmware/actions/runs/49674412075)
+passed before these changes.
+
 ### PlatformIO CI on 16 December
 
 All 13 browser suites passed locally with synchronized status reads.

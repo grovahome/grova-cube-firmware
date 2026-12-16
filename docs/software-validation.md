@@ -1,5 +1,19 @@
 # Software validation
 
+## Board 1 OTA receipt checks
+
+On 16 December 2026 a simulated accepted boot with a new ID, expected
+slot and matching ELF produced a healthy receipt despite
+`equipment_settings_ok=false`. The conflict passed both before and after
+the equipment export. The corrected health check rejected both cases
+without issuing a receipt. Saved capture and postflight checks also
+rejected false, null, numeric and string values for that flag.
+
+Twelve selected `check_ota_test.py` cases, all 18 `soak_update_test.py`
+cases and two release selector tests for installed receipts and recovery
+files passed locally. The [Board 1 procedure](board-bringup.md#board-1-ota-handoff-from-founder-451)
+still needs physical evidence.
+
 ## Local recovery files before OTA export
 
 The 15 December offline replay used the Board 1 .336 receipt from

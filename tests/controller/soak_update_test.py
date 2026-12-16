@@ -36,6 +36,13 @@ class SoakUpdateTest(unittest.TestCase):
 
     def test_detailed_equipment_storage_evidence(self):
         result = self.check(self.after)
+        for value in (False, 1, None, "true"):
+            bad = dict(self.after, equipment_settings_ok=value, settings_checks={"equipment": True})
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "equipment_settings_ok"):
+                    self.check(bad)
+                with self.assertRaisesRegex(ValueError, "equipment_settings_ok"):
+                    capture_evidence(bad, result)
         for key in ("storage", "configuration", "manual_events", "scheduled_runs"):
             for value in (False, 1, None, "true"):
                 bad = dict(self.after, equipment_storage_checks={key: value})

@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Healthy OTA checks reject a failed equipment settings flag
+  even if the controller's overall settings check passed.
+
 - CI. Browser tests wait for a fresh status response after changing mock data.
   PlatformIO reports the failing suite and avoids duplicate builds when an
   active pull request already tests the same tree.
