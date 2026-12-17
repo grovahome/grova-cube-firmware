@@ -644,6 +644,10 @@ consumed) in `automation_status.execution_block` and the equipment
 and a winning rule can coexist with zero drive. On clock reversal the
 cooldown counter cannot predict the next eligible start. A later local
 minute and all other gates still have to permit operation.
+From .481 the consumed minute and sensor cooldown consider both the
+logical slot and physical switch port. After reassignment the reported
+`cooldown_remaining_s` can reflect a different slot's previous use of
+that port. `last_run` continues to describe the current slot's history.
   From .473, a failed start after the reservation can show
   `PUMP_INPUT_CHANGED` (stale, changed or no longer supported by the
   selected source policy) or `PUMP_TIME_CHANGED` (clock, budget day,

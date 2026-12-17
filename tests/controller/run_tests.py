@@ -154,6 +154,15 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--budget-history-load', budget_history, state], cwd=root, check=True)
     subprocess.run([str(api_binary), '--initial-budget-marker'], cwd=root, check=True)
     print('Daily budget presence: 16 cold starts and a failed first marker write passed', flush=True)
+    remapped = Path(temp) / 'sensor-remapped.bin'
+    for scenario in ('--auto-remap-save', '--auto-remap-load'):
+        subprocess.run([str(api_binary), scenario, remapped], cwd=root, check=True)
+    reused = Path(temp) / 'sensor-reused.bin'
+    for scenario in ('--auto-reuse-save', '--auto-reuse-load'):
+        subprocess.run([str(api_binary), scenario, reused], cwd=root, check=True)
+    for fault in ('checksum', 'truncated', 'token', 'time'):
+        subprocess.run([str(api_binary), '--auto-reuse-damaged', reused, fault], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--plan-remap-minute'], cwd=root, check=True)
     started_snapshot = Path(temp) / 'sensor-started.bin'
     subprocess.run([str(api_binary), '--auto-pump-started', started_snapshot], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-budget-started', started_snapshot, '0'], cwd=root, check=True)

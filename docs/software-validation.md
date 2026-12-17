@@ -1,5 +1,27 @@
 # Software validation
 
+## Pump slot changes on Founder .481
+
+On 17 December 2026 the host application reproduced a second start
+inside a sensor cooldown, including after process restart, and a repeated
+scheduled minute after swapping the light and pump. Reusing the old slot
+on another port also lost the first port's longer cooldown.
+
+Nine new host cases now pass. The original port stays off with one second
+left, refuses the consumed local minute after cooldown, then accepts the
+next eligible 500 ms request. The blocked attempts leave the journal
+unchanged. Slot reuse preserves the old guard across restart and the
+journal returns to schema 2 once both records cover their ports. A bad
+checksum, truncated extension and individually missing minute or timestamp
+with a recomputed checksum keep operation paused. Another 65 host cases
+covered time changes, reservations, daily limits, migration, restarts,
+readback and damaged journals.
+
+The Founder-S3 build passed and the image reader verified the embedded
+version `founder-dev.20261217.481`. A physical interruption during the
+extended write, actual cutoff and water delivery remain open. For a
+downgrade with an active extension see [journal compatibility](scheduling.md#pump-execution-and-interruption).
+
 ## Identity guards in matching workload windows
 
 On 17 December 2026 the strict comparator accepted three synthetic

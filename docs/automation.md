@@ -89,6 +89,8 @@ occurrence BEFORE GPIO, records accepted start and observed completion/interrupt
 and blocks duplicate/future high-water tokens. Cold reserved/started records become
 INTERRUPTED_UNKNOWN and are never replayed immediately. The recorded time never
 moves backward on boot/completion, so a clock rollback cannot shorten the pause.
+From .481 both the slot and its physical switch port must clear the pause and
+minute guards, including after [reassignment](scheduling.md#pump-execution-and-interruption).
 Absent demand stops an active sensor pulse; journal failure stops outputs and
 persists Pause. Physical timer cutoff, 10-second profile cap, lower per-device cap
 and 10-minute pump boot lock remain active. Water delivery remains unmeasured.

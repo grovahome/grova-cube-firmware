@@ -2,6 +2,14 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and CFG-001 on Founder .481
+
+[Slot changes and port history](software-validation.md#pump-slot-changes-on-founder-481)
+now preserve the consumed minute and sensor cooldown across reassignment
+and process restart. The Founder-S3 build passed. Schema 3 requires a
+compatible build while a displaced guard is present. Physical power cuts,
+load cutoff and delivered water still need bench evidence.
+
 ### PERF-003 and TEST-004 on 17 December
 
 [Strict workload comparison](software-validation.md#identity-guards-in-matching-workload-windows)

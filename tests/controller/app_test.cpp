@@ -2373,9 +2373,29 @@ int main(int argc, char** argv) {
   const bool legacyRevision = !strcmp(mode, "--plan-legacy-revision-load");
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
   if (!strcmp(mode, "--history-retention-load") || !strcmp(mode, "--phase-load") ||
-      !strcmp(mode, "--usage-meter-load") || !strcmp(mode, "--zone-load")) {
+      !strcmp(mode, "--usage-meter-load") || !strcmp(mode, "--zone-load") ||
+      !strcmp(mode, "--auto-remap-load") || !strcmp(mode, "--auto-reuse-load")) {
     assert(argc == 3);
     loadNvs(argv[2]);
+  }
+  if (!strcmp(mode, "--auto-reuse-damaged")) {
+    assert(argc == 4);
+    loadNvs(argv[2]);
+    auto& data = testNvs::data.at("founder-devices/plan-ledger");
+    constexpr size_t prefix = 6 + 5 * 17 + 1;
+    uint32_t words[prefix + 7];
+    assert(data.size() == sizeof(words));
+    memcpy(words, data.data(), sizeof(words));
+    assert(words[0] == 3 && words[prefix + 2] && words[prefix + 3]);
+    const std::string fault = argv[3];
+    if (fault == "checksum") data.back() ^= 1;
+    else if (fault == "truncated") data.resize(prefix * sizeof(uint32_t));
+    else {
+      assert(fault == "token" || fault == "time");
+      words[prefix + (fault == "token" ? 2 : 3)] = 0;
+      words[prefix + 6] = founderStorage::bytesChecksum(words, sizeof(words) - sizeof(uint32_t));
+      memcpy(data.data(), words, sizeof(words));
+    }
   }
   if (argc > 2 &&
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
@@ -10133,6 +10153,120 @@ int main(int argc, char** argv) {
       assert(founderOutputs::applied(1) == 0);
       return 0;
     }
+    if (!strcmp(mode, "--auto-reuse-damaged")) {
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      assert(!founderApp::setRest(false) && !highWrites[founder::OUT5_1]);
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-reuse-save") || !strcmp(mode, "--auto-reuse-load")) {
+      assert(argc == 3);
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto demand = [] {
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+        founderApp::loop();
+      };
+      if (!strcmp(mode, "--auto-reuse-save")) {
+        JsonDocument next;
+        assert(!deserializeJson(next, cfg));
+        auto pump = next["equipment"][0];
+        const auto assign = [&](unsigned revision) {
+          if (revision) {
+            assert(founderApp::setRest(true));
+            next["expected_revision"] = revision;
+          }
+          String body;
+          serializeJson(next, body);
+          assert(run(body.c_str()));
+        };
+        pump["automation"]["cooldown_s"] = 120;
+        assign(0);
+        demand();
+        assert(founderOutputs::remainingMs(1) == 500);
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        // Reuse the first slot on a different output after the short cooldown.
+        pump["output"] = "OUT12_1";
+        pump["voltage"] = 12;
+        pump["automation"]["cooldown_s"] = 60;
+        assign(1);
+        testEpoch += 60;
+        ++minuteOfDay;
+        demand();
+        assert(founderOutputs::remainingMs(0) == 500);
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        pump["output"] = "OUT5_1";
+        pump["voltage"] = 5;
+        pump["id"] = "dev3";
+        pump["automation"]["cooldown_s"] = 120;
+        assign(2);
+        saveNvs(argv[2]);
+      } else {
+        testEpoch += 60;
+        ++minuteOfDay;
+      }
+      const auto writes = highWrites[founder::OUT5_1];
+      demand();
+      assert(!restMode_isEnabled());
+      assert(highWrites[founder::OUT5_1] == writes && founderOutputs::applied(1) == 0);
+      assert(statusJson()["equipment"][1]["automation_status"]["cooldown_remaining_s"] == 60);
+      testEpoch += 60;
+      ++minuteOfDay;
+      demand();
+      assert(founderOutputs::remainingMs(1) == 500);
+      // Both outputs now have their own last_run again.
+      const auto& compact = testNvs::data.at("founder-devices/plan-ledger");
+      assert(compact.size() == (6 + 5 * 17 + 1) * sizeof(uint32_t) && compact[0] == 2);
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-remap-save") || !strcmp(mode, "--auto-remap-load")) {
+      assert(argc == 3);
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto demand = [] {
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+        founderApp::loop();
+      };
+      const bool save = !strcmp(mode, "--auto-remap-save");
+      if (save) {
+        assert(run(cfg));
+        demand();
+        assert(founderOutputs::remainingMs(1) == 500);
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        assert(founderApp::setRest(true));
+        JsonDocument next;
+        assert(!deserializeJson(next, cfg));
+        next["expected_revision"] = 1;
+        next["equipment"][0]["id"] = "dev2";
+        next["equipment"][1]["id"] = "dev1";
+        String body;
+        serializeJson(next, body);
+        assert(run(body.c_str()));
+        saveNvs(argv[2]);
+      }
+      const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
+      const auto writes = highWrites[founder::OUT5_1];
+      testEpoch += 59;
+      demand();
+      assert(!restMode_isEnabled());
+      assert(founderOutputs::applied(1) == 0 && highWrites[founder::OUT5_1] == writes);
+      const auto status = statusJson();
+      const auto decision = status["equipment"][1]["automation_status"];
+      assert(decision["execution_block"] == "PUMP_COOLDOWN" && decision["cooldown_remaining_s"] == 1);
+      ++testEpoch;
+      demand();
+      assert(statusJson()["equipment"][1]["reason"] == "PUMP_MINUTE_USED");
+      assert(testNvs::data.at("founder-devices/plan-ledger") == ledger && highWrites[founder::OUT5_1] == writes);
+      ++minuteOfDay;
+      demand();
+      assert(founderOutputs::remainingMs(1) == 500 && highWrites[founder::OUT5_1] == writes + 1);
+      return 0;
+    }
     if (!strcmp(mode, "--auto-pump-started")) {
       assert(argc == 3 && run(cfg));
       nowMs = 600000;
@@ -12295,6 +12429,35 @@ int main(int argc, char** argv) {
       ++simulatedDateKey;
       testEpoch += 86400;
       nowMs += 86400000;
+      founderApp::loop();
+      assert(founderOutputs::remainingMs(1) == 500);
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-remap-minute")) {
+      minuteOfDay = 479;
+      assert(run(config));
+      nowMs = 600000;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(founderOutputs::remainingMs(1) == 500);
+      nowMs += 500;
+      testTimer::fire();
+      founderApp::loop();
+      assert(founderApp::setRest(true));
+      JsonDocument next;
+      assert(!deserializeJson(next, config));
+      next["expected_revision"] = 1;
+      next["equipment"][0]["id"] = "dev2";
+      next["equipment"][1]["id"] = "dev1";
+      String body;
+      serializeJson(next, body);
+      assert(run(body.c_str()));
+      const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
+      founderApp::loop();
+      assert(!restMode_isEnabled());
+      assert(highWrites[founder::OUT5_1] == 1 && founderOutputs::applied(1) == 0);
+      assert(testNvs::data.at("founder-devices/plan-ledger") == ledger);
+      ++minuteOfDay;
       founderApp::loop();
       assert(founderOutputs::remainingMs(1) == 500);
       return 0;

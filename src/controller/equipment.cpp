@@ -277,12 +277,39 @@ struct RunRecord {
 struct LegacyPlanLedger {
   uint32_t schema = 1, token[Count] = {}, checksum = 0;
 };
+struct PulseGuard {
+  uint32_t token = 0, recordedAt = 0;
+  void include(uint32_t minute, uint32_t epoch) {
+    token = std::max(token, minute);
+    recordedAt = std::max(recordedAt, epoch);
+  }
+};
 struct PlanLedger {
   uint32_t schema = 2, token[Count] = {};
   RunRecord last[Count];
   uint32_t checksum = 0;
+  // Only schema 3 has this tail. Keep schema 2 while the slot records
+  // themselves carry every physical port's high-water marks.
+  PulseGuard displaced[3];
+  uint32_t extendedChecksum = 0;
 };
+constexpr size_t SlotLedgerSize = offsetof(PlanLedger, displaced);
 static PlanLedger planLedger;
+static PulseGuard portGuard(const PlanLedger& ledger, unsigned output) {
+  PulseGuard guard;
+  if (output >= 3) return guard;
+  guard = ledger.displaced[output];
+  for (const auto& r : ledger.last) {
+    // Empty and migrated records have no physical identity.
+    if (r.recordedAt && r.output == output) guard.include(r.token, r.recordedAt);
+  }
+  return guard;
+}
+static PulseGuard pulseGuard(unsigned i) {
+  auto guard = portGuard(planLedger, devices[i].output);
+  guard.include(planLedger.token[i], planLedger.last[i].recordedAt);
+  return guard;
+}
 static bool plansOk = true, activeRuns[Count] = {};
 static uint32_t activeAt[Count] = {};
 static bool validPlanToken(uint32_t token) {
@@ -311,6 +338,21 @@ static bool validRunRecord(const RunRecord& r, uint32_t token) {
 }
 static uint32_t planChecksum(const PlanLedger& l) {
   return founderStorage::bytesChecksum(&l, offsetof(PlanLedger, checksum));
+}
+static uint32_t extendedPlanChecksum(const PlanLedger& l) {
+  return founderStorage::bytesChecksum(&l, offsetof(PlanLedger, extendedChecksum));
+}
+static bool validPlanLedger(const PlanLedger& saved, size_t length) {
+  if (saved.checksum != planChecksum(saved)) return false;
+  if (length == SlotLedgerSize) return saved.schema == 2;
+  if (saved.schema != 3 || saved.extendedChecksum != extendedPlanChecksum(saved)) return false;
+  bool present = false;
+  for (const auto& guard : saved.displaced) {
+    if (!guard.token && !guard.recordedAt) continue;
+    if (!validPlanToken(guard.token) || !guard.recordedAt) return false;
+    present = true;
+  }
+  return present;
 }
 // Charge the physical switch port so reordering equipment slots cannot refill it.
 struct PumpBudget {
@@ -508,8 +550,24 @@ static bool chargeBudget(const Device& device, uint32_t runtime, uint32_t epoch)
   return saveBudget(next);
 }
 static bool savePlanLedger(PlanLedger next) {
+  // Reusing a slot for a different pump can erase the only record for
+  // its old port. Carry both maxima in the same verified write until
+  // another slot record covers them, even across a clock correction.
+  next.schema = 2;
+  for (unsigned p = 0; p < 3; ++p) {
+    const auto before = portGuard(planLedger, p);
+    next.displaced[p] = {};
+    const auto after = portGuard(next, p);
+    if (before.token > after.token || before.recordedAt > after.recordedAt) {
+      next.displaced[p] = before;
+      next.schema = 3;
+    }
+  }
   next.checksum = planChecksum(next);
-  if (writeReservation("plan-ledger", next) != StorageWrite::Confirmed || !schedulePresence.confirm()) {
+  next.extendedChecksum = next.schema == 3 ? extendedPlanChecksum(next) : 0;
+  const size_t length = next.schema == 3 ? sizeof(next) : SlotLedgerSize;
+  if (founderStorage::writeVerified(settings, "plan-ledger", &next, length) != StorageWrite::Confirmed ||
+      !schedulePresence.confirm()) {
     plansOk = false;
     return false;
   }
@@ -948,7 +1006,8 @@ void begin() {
   loadBudget();
   if (schedulePresence.present("plan-ledger", plansOk)) {
     bool rewrite = false;
-    if (settings.getBytesLength("plan-ledger") == sizeof(LegacyPlanLedger)) {
+    const size_t length = settings.getBytesLength("plan-ledger");
+    if (length == sizeof(LegacyPlanLedger)) {
       LegacyPlanLedger old;
       plansOk = settings.getBytes("plan-ledger", &old, sizeof(old)) == sizeof(old) &&
                 old.schema == 1 &&
@@ -970,9 +1029,8 @@ void begin() {
       }
     } else {
       PlanLedger saved;
-      plansOk = settings.getBytesLength("plan-ledger") == sizeof(saved) &&
-                settings.getBytes("plan-ledger", &saved, sizeof(saved)) == sizeof(saved) &&
-                saved.schema == 2 && saved.checksum == planChecksum(saved);
+      plansOk = (length == SlotLedgerSize || length == sizeof(saved)) &&
+                settings.getBytes("plan-ledger", &saved, length) == length && validPlanLedger(saved, length);
       if (plansOk) {
         for (unsigned i = 0; i < Count; ++i) {
           if (!validRunRecord(saved.last[i], saved.token[i])) plansOk = false;
@@ -1991,7 +2049,7 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     if (!device.profile || device.automatic) continue;
     const auto startup = startupRemaining(device.profile->startupLockMs);
     unsigned wait = blockedMinutes(std::max(device.profile->timed ? startup : 0U, overrideRemaining(i)));
-    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait, planLedger.token[i]);
+    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait, pulseGuard(i).token);
   }
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
@@ -2146,9 +2204,10 @@ void loop(const founderClock::CalendarTime& calendar) {
     if (startupRemaining(d.profile->startupLockMs) || founderOutputs::applied(d.output) > 0) {
       continue;
     }
+    const auto guard = pulseGuard(i);
     if (sensor) {
       if (!sensorDemand) continue;
-      const uint32_t at = planLedger.last[i].recordedAt;
+      const uint32_t at = guard.recordedAt;
       if (at && (calendar.epoch < at || calendar.epoch - at < d.automation.cooldownSeconds)) {
         pulseBlock[i] = calendar.epoch < at ? "PUMP_CLOCK_REVERSED" : "PUMP_COOLDOWN";
         continue;
@@ -2161,7 +2220,7 @@ void loop(const founderClock::CalendarTime& calendar) {
       due.ageMinutes = 0;
     }
     if (!due.token || (!sensor && due.token < d.plan.sinceToken) ||
-        due.token <= planLedger.token[i]) {
+        due.token <= guard.token) {
       if (sensor) pulseBlock[i] = due.token ? "PUMP_MINUTE_USED" : "WAIT_TIME";
       continue;
     }
@@ -2436,7 +2495,7 @@ bool appendJson(String& out, uint32_t epoch) {
             clockLossCandidate(d.automation, d.profile->timed);
         if (d.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
         if (d.profile->timed) {
-          const uint32_t at = planLedger.last[i].recordedAt;
+          const uint32_t at = pulseGuard(i).recordedAt;
           const uint32_t elapsed = epoch >= at ? epoch - at : 0;
           row["automation_status"]["cooldown_remaining_s"] =
               at && elapsed < d.automation.cooldownSeconds ? d.automation.cooldownSeconds - elapsed

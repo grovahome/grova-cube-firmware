@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CFG-001. Founder .481 guards scheduled and sensor pulses
+  across slot changes on the same switch port. If slot reuse displaces
+  a port guard, older firmware will stay paused on the extended journal.
+
 - PERF-003 and TEST-004. Strict workload comparisons require the same
   identity checks in both capture headers.
 

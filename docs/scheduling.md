@@ -210,6 +210,22 @@ force OFF and a blocked state. The legacy high-water ledger migrates without
 inventing successful runs (LEGACY_UNKNOWN). Only the last planned event per
 logical device slot is retained, not an unlimited log or manual-run history.
 
+From Founder .481 the next planned or sensor pulse must also clear the
+highest consumed minute on its physical switch port. Sensor cooldown uses
+the later recorded time from that port and the logical slot, with the
+currently configured duration. A saved slot swap, Pause, or restart does
+not clear the port guard. Manual event IDs still belong to their slot.
+
+Schema 2 remains the normal journal. If replacing a slot record would
+lose a port's minute or timestamp, schema 3 appends three pairs of
+high-water marks and a checksum over the whole record (28 extra bytes).
+Both checksums and the exact length must match. An incomplete pair blocks
+release. The next write returns to schema 2 when the slot records again
+cover all port guards. Older firmware cannot read schema 3 and will keep
+operation paused. Preserve the journal and use a compatible build for
+recovery. An upgrade can use only the port evidence still present in
+schema 2. Schema 1 has no port identity and retains its slot guard.
+
 From Founder .415, a missing schedule or manual event journal prompts a
 second key lookup during startup. Conflicting results block release and
 preserve the bytes for a later clean restart. Two negative results still
