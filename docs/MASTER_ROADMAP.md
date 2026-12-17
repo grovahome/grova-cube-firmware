@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-008 port assignment on 17 December
+
+[Fixed-rate attribution](software-validation.md#exclusive-ownership-of-fixed-rate-digital-loads)
+requires a unique direct switch and slot. Meter calibration remains open.
+
 ### INS-008 and CORE-003 cumulative usage on 17 December
 
 [Counter checks](software-validation.md#commanded-time-and-start-totals)

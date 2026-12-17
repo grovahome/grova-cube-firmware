@@ -329,6 +329,32 @@ class DigitalUsageTest(unittest.TestCase):
                     self.assertRegex(result.stderr, "Duplicate field|Non-finite number")
                     self.assertEqual(ledger.read_bytes(), previous)
 
+    def test_direct_switch_requires_exclusive_slot_and_port_before_import(self):
+        other = {"id": "dev1", "profile": "light_0_10v", "output": "0_10V_OUT_1",
+                 "power_output": "OUT12_2"}
+        valid = copy.deepcopy([self.before, self.after])
+        for status in valid:
+            status["equipment"].append(other)
+        self.assertEqual(estimate(*valid, self.port, watts=4)["estimated_energy_wh"], 2)
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            for conflict in ("companion", "self", "second port", "profile"):
+                for index in range(2):
+                    pair = copy.deepcopy(valid)
+                    status = pair[index]
+                    if conflict == "companion":
+                        status["equipment"][1]["power_output"] = self.port
+                    elif conflict == "self":
+                        status["equipment"][0]["power_output"] = self.port
+                    elif conflict == "second port":
+                        status["outputs"].append({**status["outputs"][0], "id": "OUT12_2"})
+                    else:
+                        status["equipment"][0]["profile"] = "light_0_10v"
+                    with self.subTest(conflict=conflict, endpoint=index), self.assertRaisesRegex(
+                            ValueError, "Ambiguous equipment assignment"):
+                        estimate(*pair, self.port, watts=4, ledger=ledger)
+                    self.assertFalse(ledger.exists())
+
     def test_status_identity_must_agree_before_opening_the_ledger(self):
         info = dict(firmware_ota={"running_slot": "ota_0"}, firmware_image_sha256="bc" * 32,
                     chip_revision=1, firmware_version="test")

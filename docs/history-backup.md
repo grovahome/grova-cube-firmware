@@ -1007,7 +1007,10 @@ The ledger sums recorded command durations. `gap_uptime_s` counts uncovered
 seconds between the first and last recorded windows within each boot. A later
 import can fill a gap. Replaying a window keeps the totals unchanged.
 Both status captures must contain unique JSON fields and finite numbers.
-The estimator checks the files before opening the ledger.
+The estimator checks the files before opening the ledger. The selected
+port must be the only output of a direct digital profile at both ends.
+A second output claiming the same slot or another device claiming the
+port as its switched supply makes the attribution ambiguous.
 The ELF fingerprint must be nonzero. Both ends of a window must agree
 on any reported version, hardware profile, build environment, chip
 revision, running image and OTA slot. The ledger stores a digest of that

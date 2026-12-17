@@ -1,5 +1,14 @@
 # Software validation
 
+## Exclusive ownership of fixed-rate digital loads
+
+On 17 December 2026 a second device claiming the pump port as its
+switched supply still produced a consumption entry. The host now checks
+the direct profile, slot and supply claims at each endpoint. All 15
+digital estimator tests passed, including eight conflicting captures
+rejected before creating a ledger and a separate supply left valid.
+These checks establish attribution in the saved data only.
+
 ## Commanded time and start totals
 
 On 17 December 2026 the previous tools accepted positive cumulative

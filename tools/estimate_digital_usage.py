@@ -15,6 +15,8 @@ from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AU
                          STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
 
 DIGITAL = sorted(FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS)
+# Direct, non-analog profiles from founderEquipment::profiles.
+DIRECT_PROFILES = ("switch", "pump", "valve_pulse", "light_switch", "fan_switch")
 MAX_UPTIME_S = 2**63 // 1_000_000
 
 
@@ -45,7 +47,11 @@ def observed_port(status, port):
     owners = [device for device in equipment if isinstance(device, dict)
               and (device.get("id") == device_id or device.get("output") == port)]
     if (len(owners) != 1 or owners[0].get("id") != device_id or owners[0].get("output") != port
-            or not isinstance(owners[0].get("profile"), str) or not owners[0]["profile"]):
+            or owners[0].get("profile") not in DIRECT_PROFILES
+            or owners[0].get("power_output") is not None
+            or any(device.get("power_output") == port for device in equipment if isinstance(device, dict))
+            or any(other is not row and other.get("device_slot") == slot
+                   for other in rows if isinstance(other, dict))):
         raise ValueError("Ambiguous equipment assignment")
     usage = command_usage(row.get("commanded_usage_since_boot"))
     if usage is None or usage["starts"] == UINT32_MAX:
