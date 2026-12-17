@@ -19,12 +19,14 @@ def consecutive(timeline, start, end):
 
 
 def observed_time(history, timeline, start, end):
-    """Only expose wall time when each epoch agrees with the first at whole-second precision."""
+    """Require one offset from monotonic uptime that explains every whole-second timestamp."""
     epochs = [s.get("epoch_s") for s in history["samples"][start:end + 1]]
     if any(type(t) is not int or not 0 < t <= UINT32_MAX for t in epochs):
         return None
-    if any(abs((t - epochs[0]) * 1000 - (timeline[start + i] - timeline[start])) >= 1000
-           for i, t in enumerate(epochs)):
+    # Each timestamp permits offsets in [offset, offset + 1000). The
+    # intersection must cover the entire event, including both baselines.
+    offsets = [t * 1000 - timeline[start + i] for i, t in enumerate(epochs)]
+    if max(offsets) - min(offsets) >= 1000:
         return None
     return {"first_epoch_s": epochs[0], "last_epoch_s": epochs[-1]}
 

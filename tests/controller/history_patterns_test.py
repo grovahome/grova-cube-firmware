@@ -104,6 +104,28 @@ class WateringPatternsTest(unittest.TestCase):
 
 
 class JournalComparisonTest(unittest.TestCase):
+    def test_clock_offsets_must_share_one_whole_second_rounding_window(self):
+        cube = "grova-core-001122334455"
+        history = capture([0, 0, 100, 0, 0], [40, 40, 45, 50, 50],
+                          [0, 30500, 60000, 90000, 119501])
+        history["capture"] = {"cube_id": cube, "boot_session_id": "ab" * 8}
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = 100 + 30 * i
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cycle.sqlite"
+            initialize(path, "test", 100, cube)
+            observe(path, 160, "watering", "test")
+            for tick, expected in ((119501, "one_observation"), (119500, "unqualified_clock")):
+                # Relative to the first reading, -500 and +500 ms each
+                # look plausible but cannot come from one clock offset.
+                history["samples"][-1]["uptime_ms"] = tick
+                report = {"pulses": pulses(history)}
+                compare_observations(path, history, report, "watering")
+                event, = report["pulses"]
+                self.assertEqual(event["assessment"], "possible_watering")
+                self.assertEqual(event["journal_comparison"]["status"], expected)
+                self.assertEqual("observed_epoch_s" in event["journal_comparison"], expected == "one_observation")
+
     def test_clock_rollback_repeats_watering_window(self):
         cube = "grova-core-001122334455"
         history = capture([0, 0, 100, 0, 0, 0] * 2, [40, 40, 45, 50, 50, 40] * 2)

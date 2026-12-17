@@ -1,5 +1,14 @@
 # Software validation
 
+## Journal matches across a complete measurement window
+
+On 17 December 2026 a watering observation matched despite conflicting
+clock offsets around the first sample. All 14 history pattern cases
+passed after checking the common overlap of all timestamp ranges.
+The boundary test accepts a 999 ms spread. At 1000 ms it retains the
+pattern and reports an unqualified clock without attributing the journal
+entry. The heuristic cannot establish delivery or an enclosure opening.
+
 ## Founder checksum alignment bytes
 
 On 17 December 2026 the offline reader accepted a changed first or
@@ -5752,8 +5761,10 @@ The report counts matching entries of the same kind as zero, one or multiple.
 It includes the observed time when a single entry belongs to one transition
 window. If a clock rollback repeats an observation time across two capture
 spans, the comparison reports `ambiguous_capture_time` even when only one
-span contains a candidate. It also flags
-missing clock evidence and windows outside the cycle.
+span contains a candidate. The entire evidence window must admit
+one offset between monotonic milliseconds and the whole-second clock.
+Missing or incompatible times yield `unqualified_clock`. Windows
+outside the cycle are flagged separately.
 
 ### Reconnect and availability
 

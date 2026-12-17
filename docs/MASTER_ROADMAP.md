@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-006 and HUB-006 history timing
+
+[Journal comparisons](software-validation.md#journal-matches-across-a-complete-measurement-window)
+withhold attribution when timestamps conflict. A monitored cycle is still needed.
+
 ### SEC-004 and OTA-001 package verification
 
 [Checksum alignment](software-validation.md#founder-checksum-alignment-bytes)
