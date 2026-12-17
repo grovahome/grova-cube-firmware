@@ -17,7 +17,7 @@ from configuration_backup import (
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
                             running_image_evidence, verify_ota_image, verify_ota_image_data)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings
-from select_ota_release import (CHANNELS, check_recovery_application, check_reinstall, check_same_release,
+from select_ota_release import (CHANNELS, check_plan_reader, check_recovery_application, check_reinstall, check_same_release,
                                 release_version, verify_release_bundle)
 
 
@@ -75,6 +75,8 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
     if "pump_records" in evidence:
         if evidence.pop("pump_records") != result.get("pump_records"):
             raise ValueError("Pump journals or daily budget changed or are unavailable")
+        if result["boot_changed"]:
+            check_plan_reader(result, receipt)
         evidence["pump_records_matched"] = True
     if "firmware_image_sha256" in receipt:
         previous_digest = running_image_evidence(receipt)["firmware_image_sha256"]
@@ -158,12 +160,15 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
     result = {"cube_id": board, "boot_session_id": boot, "running_slot": slot,
               "boot_confirmation": "sdk_only" if sdk_only else "accepted",
               "preflight_boot_session_id": manifest["boot_session_id"], "boot_changed": new_boot,
-            "firmware_version": image["firmware_version"], "application_sha256": image["application_sha256"],
+              "firmware_version": image["firmware_version"], "application_sha256": image["application_sha256"],
+              "firmware_elf_sha256": image["firmware_elf_sha256"],
             "recording_args": ["--version", image["firmware_version"], "--cube-id", board, "--expect-slot", slot,
                                "--expect-boot-session", boot, "--expect-elf-sha256", image["firmware_elf_sha256"],
                                "--expect-equipment-revision", str(post["equipment_revision"]),
                                "--expect-equipment-sha256", post["equipment_sha256"], "--require-zero-analog-setpoints"]}
     result.update(failures)
+    if image.get("supports_plan_ledger_v3") is True:
+        result["supports_plan_ledger_v3"] = True
     if "idle_counters" in post:
         result["idle_counters"] = idle_counters(post)
     result.update(local_record_evidence(post))

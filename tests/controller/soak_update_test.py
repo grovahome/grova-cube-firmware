@@ -176,6 +176,15 @@ class SoakUpdateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pump record"):
                 self.check(dict(post, pump_records=dict(records, manual_events=None)))
 
+    def test_postflight_cannot_self_assert_a_schema_three_reader(self):
+        records = dict(manual_events=[0, 0], scheduled_runs=[3, 8], pump_budget=[0, 0])
+        prior = dict(self.after, **self.before, pump_records=records)
+        post = dict(self.after, pump_records=records, supports_plan_ledger_v3=True)
+        with self.assertRaisesRegex(ValueError, "pump journal schema 3"):
+            capture_evidence(prior, self.check(post))
+        self.image["supports_plan_ledger_v3"] = True
+        self.assertTrue(capture_evidence(prior, self.check(post))["pump_records_matched"])
+
     def test_idle_counter_evidence_compares_only_within_the_observed_boot(self):
         usage = {port: dict(starts=7, on_ms=600) for port in
                  ("OUT5_1", "OUT12_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2", "FAN1", "FAN2")}

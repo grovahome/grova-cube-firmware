@@ -199,13 +199,18 @@ def verify_release_bundle(*args, **kwargs):
 def check_reinstall(report, observed, image_digest):
     if report["transition"] == "current":
         check_same_release(report, observed, image_digest)
+    check_plan_reader(report, observed)
+
+
+def check_plan_reader(report, observed):
     # A known schema 3 journal cannot be restored from the configuration
     # ZIP. Require an explicit reader capability even on channel changes.
     journals = observed.get("pump_records")
-    if journals and journals["scheduled_runs"][0] == 3 and not report.get("supports_plan_ledger_v3"):
+    if journals and journals["scheduled_runs"][0] == 3 and report.get("supports_plan_ledger_v3") is not True:
         # A byte-identical copy of the installed application can already
         # read that journal, including a build predating the capability tag.
-        if report["transition"] != "current" or observed.get("application_sha256") != report["application_sha256"]:
+        if any(observed.get(key) != report[key] for key in
+               ("application_sha256", "firmware_version", "firmware_elf_sha256")):
             raise ValueError("Selected application lacks support evidence for pump journal schema 3")
 
 

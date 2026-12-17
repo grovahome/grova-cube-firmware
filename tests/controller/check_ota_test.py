@@ -2149,6 +2149,14 @@ class CheckOtaTest(unittest.TestCase):
         command, before, after, original, post = self.comparison_files(pump_records=records)
         before.write_text(json.dumps(original))
         options = [*command, "--require-pump-records", "--capture-receipt", str(before)]
+        # Matching journal checksums cannot establish that the new binary has a reader.
+        for args in (options, [*command, "--capture-receipt", str(before)]):
+            rejected = subprocess.run(args, text=True, capture_output=True)
+            self.assertEqual((rejected.returncode, rejected.stdout), (1, ""))
+            self.assertIn("pump journal schema 3", rejected.stderr)
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00GROVA-PLAN:3\x00"))
+        post.update(verify_ota_image(self.image))
+        after.write_text(json.dumps(post))
         ok = subprocess.run(options, text=True, capture_output=True)
         self.assertEqual(ok.returncode, 0, ok.stderr)
         self.assertTrue(json.loads(ok.stdout)["pump_records_matched"])

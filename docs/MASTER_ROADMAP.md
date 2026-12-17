@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and CORE-003 journal reader on 17 December
+
+[Paired boot evidence](software-validation.md#journal-reader-in-paired-boot-evidence)
+requires the schema 3 reader in a changed application, independently of
+catalog use. Original recovery files remain eligible.
+
 ### OTA-001 and SEC-004 candidate compatibility on 17 December
 
 [Local candidate verification](software-validation.md#candidate-silicon-range-after-an-interrupted-update)

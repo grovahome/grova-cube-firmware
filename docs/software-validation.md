@@ -1,5 +1,14 @@
 # Software validation
 
+## Journal reader in paired boot evidence
+
+On 17 December 2026 the offline checker accepted a different, unmarked
+application with equal schema 3 pump checksums. Both standard and strict
+paired comparisons now reject this case. Four focused host tests covered
+the local binary, a self-asserted receipt flag, the byte-identical recovery
+exception and the release selector. The capability comes from the verified
+image. No OTA transfer or hardware recovery was performed.
+
 ## Candidate silicon range after an interrupted update
 
 On 17 December 2026 the status checker accepted a size-matched file for

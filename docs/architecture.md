@@ -384,7 +384,9 @@ the tag. The check reads the staged bytes and adds no persistent setting.
 
 Use a current installed receipt containing `pump_records` for local
 selection. The selector requires the same capability for schema 3 before
-export. A byte-identical copy of the installed application verified by
+export. The offline comparison also checks it in the local image when
+the capture receipt shows schema 3 and the boot changes, including
+comparisons without a release catalog. A byte-identical copy of the installed application verified by
 its application SHA-256 can still serve as the original recovery image.
 Builds .481 through .484 already read schema 3 but lack the tag. The
 selector therefore cannot verify a different build from that series

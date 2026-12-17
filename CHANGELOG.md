@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and CORE-003. An archived boot change with a known schema 3 pump journal now requires reader evidence from the local binary or an identical recovery image even without a catalog.
+
 - OTA-001 and SEC-004. Match the interrupted sender's application header to the observed silicon independently of the installed image during capture and offline review.
 
 - OTA-001 and CORE-003. The offline verifier can require unchanged output and timer counters in the original boot even when both archived snapshots lack them.
