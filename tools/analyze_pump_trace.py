@@ -65,6 +65,7 @@ def analyze(stream, command, early, late, on_level, off_level, max_gap, uncertai
     starts = rows = 0
     rise = fall = None
     begins_off = ends_off = False
+    uncertain_level = False
     for fields in reader:
         if len(fields) != 2:
             raise ValueError(f"Expected two measurements at CSV line {reader.line_num}")
@@ -77,6 +78,10 @@ def analyze(stream, command, early, late, on_level, off_level, max_gap, uncertai
         off = value <= off_level if active_high else value >= off_level
         if first is None:
             first, begins_off = stamp, off
+        # Intermediate samples bound an edge only if the confirmed state
+        # changes. A return to the same state leaves a possible extra pulse.
+        if (on or off) and on == state and confirmed_at != previous:
+            uncertain_level = True
         previous, ends_off = stamp, off
         rows += 1
         if not (on or off):
@@ -112,13 +117,16 @@ def analyze(stream, command, early, late, on_level, off_level, max_gap, uncertai
         result["reason"] = "single_complete_pulse_not_bracketed"
     elif max_seen > max_gap:
         result["reason"] = "sampling_gap_exceeded"
+    elif uncertain_level:
+        result["reason"] = "unconfirmed_steady_level"
     elif minimum > high or maximum < low:
         result.update(electrical_verdict="FAIL", reason="width_outside_tolerance")
     elif low <= minimum and maximum <= high:
         result.update(electrical_verdict="PASS", reason="single_width_within_tolerance")
     else:
         result["reason"] = "width_uncertainty_crosses_tolerance"
-    bracketed = starts == 1 and begins_off and ends_off and rise is not None and fall is not None and max_seen <= max_gap
+    bracketed = (starts == 1 and begins_off and ends_off and rise is not None and fall is not None
+                 and max_seen <= max_gap and not uncertain_level)
     if water_stop is not None:
         start, stop = map(number, water_stop)
         if start > stop:

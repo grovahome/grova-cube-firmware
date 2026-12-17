@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 and TEST-004. The offline pump analyzer leaves a single
+  pulse inconclusive if an uncertain level could hide another switch.
+
 - UI-009. Founder .480 brings the Pause and warning banners back into
   view when the current navigation tab is selected again.
 

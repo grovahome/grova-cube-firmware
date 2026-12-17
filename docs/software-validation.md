@@ -1,5 +1,16 @@
 # Software validation
 
+## Uncertain level within a pump pulse
+
+On 17 December 2026 the existing five-millisecond fixture still gave
+PASS after the sample at 4 ms changed from 5 to 2, between the off
+and on thresholds of 1 and 4. Both neighbours confirmed on. The
+analyzer now reports INCONCLUSIVE, keeps the visual stop interval
+and withholds the derived delay and traffic overlap. Intermediate
+samples on a confirmed transition still widen its edge bounds.
+All 13 `TraceTest` cases passed offline. The prior pump start,
+timer and budget checks stand. No loaded output was measured.
+
 ## Founder .480 navigation
 
 On 16 December 2026, [PR run 1076](https://github.com/grovahome/grova-cube-firmware/actions/runs/49779846346/job/153359935749)

@@ -122,6 +122,15 @@ class TraceTest(unittest.TestCase):
         for partial in (self.values[2:], self.values[:7], [(0,0),(1,0)]):
             self.assertEqual(capture(partial)["electrical_verdict"], "INCONCLUSIVE")
 
+    def test_uncertain_level_inside_pulse_leaves_single_pulse_unconfirmed(self):
+        trace = [(t, 2 if t == 4 else v) for t, v in self.values]
+        events = io.StringIO("time_ms,uncertainty_ms,protocol\n3,0,http\n5,0,mqtt\n")
+        report = capture(trace, water_stop=("10", "12"), events=events)
+        self.assertEqual(report["electrical_verdict"], "INCONCLUSIVE")
+        self.assertEqual(report["reason"], "unconfirmed_steady_level")
+        self.assertEqual(report["water_observation"], {"observed_stop_window_ms": [10, 12]})
+        self.assertFalse(report["load_observation"]["both_protocols_observed_during_pulse"])
+
     def test_water_stop_delay_requires_one_complete_adequately_sampled_pulse(self):
         for trace, options in ((self.values[2:], {}), (self.values + [(9, 2)], {}), (self.values, {"max_gap": "0.5"})):
             report = capture(trace, water_stop=("10", "12"), **options)

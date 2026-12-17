@@ -24,12 +24,21 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, one is hardware validated, 21 are software tested and
 6 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
 
+### CORE-003 and TEST-004 on 17 December
+
+The [single-pulse analyzer](software-validation.md#uncertain-level-within-a-pump-pulse)
+leaves an interrupted sequence of confirmed levels inconclusive when
+the intervening samples cannot establish a second edge. Board 1 still
+needs a loaded trace, isolated timer expiry and independent water-stop
+observation during concurrent HTTP and MQTT traffic.
+
 ### UI-009 on Founder .480
 
 [PR run 1076](https://github.com/grovahome/grova-cube-firmware/actions/runs/49779846346)
 failed the shared banner check on .479. Re-selecting a tab now returns
 to the safety summaries. The [local regression](software-validation.md#founder-480-navigation)
-passed with both font settings. The new PR run is pending at commit time.
+passed with both font settings. [PR run 1078](https://github.com/grovahome/grova-cube-firmware/actions/runs/49782123035)
+passed on `821e7cf`.
 
 ### Founder .479 handoff on 16 December
 

@@ -1494,6 +1494,11 @@ stop interval independently. The exit code grades electrical width only (0 pass,
 inconclusive or invalid input). Check both protocols occurred inside the pulse
 and record the actual traffic rates separately.
 
+Samples between the thresholds widen a confirmed edge. If the signal
+returns to the same confirmed level, the analyzer cannot rule out an
+extra transition. It reports `unconfirmed_steady_level` and leaves
+the pulse, traffic overlap and derived water-stop delay open.
+
 Mark electrical PASS only for a single pulse within the agreed limit under
 documented load. Record continued water flow separately even if the electrical
 test passed. If a trace, timing limit or load overlap is missing, leave acceptance
