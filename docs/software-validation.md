@@ -1,5 +1,15 @@
 # Software validation
 
+## Digital usage totals over multiple windows
+
+On 17 December 2026 two adjacent one-second windows each adding 1800 ms
+were accepted in reverse import order. The combined 3600 ms exceeds even
+the rounded two-second span. Seven historical record faults also passed
+into the sum. The ordered ledger scan now rejects both types of evidence.
+Nine targeted ledger tests passed. The malformed cases rolled back the
+new window and its boot identity together. A corrected pair retained
+2600 ms and a separate boot still has independent counters.
+
 ## Digital usage windows and running image identity
 
 On 17 December 2026 the estimator counted windows with a zero ELF and

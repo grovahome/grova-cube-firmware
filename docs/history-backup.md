@@ -925,6 +925,11 @@ context per boot. It rejects later windows with missing or changed
 evidence in that boot, including retries. For an older ledger this check
 starts at the first successful import per boot with the updated tool.
 Earlier windows cannot be checked retrospectively without their captures.
+Before committing an import, the estimator scans all recorded windows in
+boot and uptime order. A malformed historical counter, overlap or ambiguous
+shared endpoint aborts the import. The one-second uptime tolerance applies
+between any two measurements within a boot. It cannot accumulate across
+adjacent windows. Gaps still contribute no estimated consumption.
 The report cannot measure downtime between boots or periods before the first
 and after the last observation.
 

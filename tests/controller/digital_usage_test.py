@@ -395,6 +395,38 @@ class DigitalUsageTest(unittest.TestCase):
             self.assertEqual(run(self.before, self.after), rebooted)
             self.assertNotIn(b"private", ledger.read_bytes())
 
+    def test_corrupt_historical_window_rolls_back_other_boot(self):
+        for damage in ("end_s=start_s", "last_ms=-1", "first_ms=1.25", "last_starts=4294967295",
+                       "first_starts=last_starts+1", "boot='bad'", "last_ms=4100000"):
+            with self.subTest(damage=damage), tempfile.TemporaryDirectory() as directory:
+                ledger = Path(directory) / "usage.sqlite"
+                estimate(self.before, self.after, self.port, 4, ledger=ledger)
+                with sqlite3.connect(ledger) as db:
+                    db.execute(f"UPDATE windows SET {damage}")
+                db.close()
+                new = {"boot_session_id": "1" * 16}
+                with self.assertRaises(ValueError):
+                    estimate(dict(self.before, **new), dict(self.after, **new), self.port, 4, ledger=ledger)
+                with sqlite3.connect(ledger) as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM windows").fetchone(), (1,))
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM boot_context").fetchone(), (1,))
+                db.close()
+
+    def test_one_second_rounding_tolerance_cannot_accumulate(self):
+        def snap(t, ms):
+            sample = copy.deepcopy(self.before)
+            sample["uptime_s"] = t
+            sample["outputs"][0]["commanded_usage_since_boot"]["on_ms"] = ms
+            return sample
+        a, b, c = snap(101, 3000), snap(102, 4800), snap(103, 6600)
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            estimate(b, c, self.port, 4, ledger=ledger)
+            with self.assertRaises(ValueError):
+                estimate(a, b, self.port, 4, ledger=ledger)
+            fixed = estimate(snap(101, 4000), b, self.port, 4, ledger=ledger)
+            self.assertEqual(fixed["recorded_windows"]["commanded_on_ms"], 2600)
+
     def test_concurrent_overlapping_writers_publish_one_window(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = Path(directory) / "usage.sqlite"

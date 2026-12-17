@@ -15,6 +15,7 @@ from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AU
                          STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
 
 DIGITAL = sorted(FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS)
+MAX_UPTIME_S = 2**63 // 1_000_000
 
 
 def read_status(path):
@@ -85,7 +86,7 @@ def observed_window(before, after, port):
             or first_owner != last_owner):
         raise ValueError("Equipment assignment, revision or running firmware context missing or changed")
     times = [status.get("uptime_s") for status in (before, after)]
-    if any(type(value) is not int or not 0 <= value <= 2**63 // 1_000_000 for value in times) or times[1] <= times[0]:
+    if any(type(value) is not int or not 0 <= value <= MAX_UPTIME_S for value in times) or times[1] <= times[0]:
         raise ValueError("Expected advancing boot uptime")
     elapsed = times[1] - times[0]
     on_ms = last["on_ms"] - first["on_ms"]
@@ -107,6 +108,43 @@ def with_estimates(report, watts, millilitres_per_second):
         raise ValueError("Estimate outside numeric range")
     return report
 
+
+
+def ledger_totals(db):
+    """Validate every endpoint contributing to the sum, including earlier boots."""
+    windows = boots = seconds = gaps = on_ms = starts = 0
+    previous_boot = previous = None
+    for boot, start, end, first_ms, first_count, last_ms, last_count in db.execute("""
+            SELECT boot,start_s,end_s,first_ms,first_starts,last_ms,last_starts
+            FROM windows ORDER BY boot,start_s"""):
+        if (not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot)
+                or any(type(n) is not int for n in (start, end, first_ms, first_count, last_ms, last_count))
+                or not 0 <= start < end <= MAX_UPTIME_S or not 0 <= first_count <= last_count < UINT32_MAX
+                or not 0 <= first_ms <= last_ms):
+            raise ValueError("Invalid stored usage window")
+        if boot != previous_boot:
+            boots += 1
+            previous_boot, previous, max_off_ms = boot, None, 0
+        if previous is not None:
+            gap = start - previous[0]
+            if (gap < 0 or first_ms < previous[1] or first_count < previous[2]
+                    or (gap == 0 and (first_ms, first_count) != previous[1:])):
+                raise ValueError("Overlapping windows or inconsistent counter boundaries")
+            gaps += gap
+        # Uptime is rounded down to seconds. Off time cannot go backwards
+        # by more than that precision relative to ANY earlier observation.
+        for uptime, counter in ((start, first_ms), (end, last_ms)):
+            off_ms = uptime * 1000 - counter
+            if off_ms < max_off_ms - 1000:
+                raise ValueError("Cumulative commanded time exceeds elapsed uptime")
+            max_off_ms = max(max_off_ms, off_ms)
+        previous = (end, last_ms, last_count)
+        windows += 1
+        seconds += end - start
+        on_ms += last_ms - first_ms
+        starts += last_count - first_count
+    return dict(windows=windows, observed_boots=boots, observed_uptime_s=seconds, gap_uptime_s=gaps,
+                commanded_on_ms=on_ms, commanded_starts=starts)
 
 
 def record_window(path, before, port, owner, first, last, times, watts, flow):
@@ -142,29 +180,8 @@ def record_window(path, before, port, owner, first, last, times, watts, flow):
         if prior is not None and prior != values:
             raise ValueError("Different observations for a previously recorded window")
         if prior is None:
-            left = db.execute("""SELECT end_s,last_ms,last_starts FROM windows
-                WHERE boot=? AND start_s<? ORDER BY start_s DESC LIMIT 1""", (boot, start)).fetchone()
-            right = db.execute("""SELECT start_s,first_ms,first_starts FROM windows
-                WHERE boot=? AND start_s>? ORDER BY start_s LIMIT 1""", (boot, start)).fetchone()
-            beginning = (start, first["on_ms"], first["starts"])
-            ending = (end, last["on_ms"], last["starts"])
-            for a, b in ((left, beginning), (ending, right)):
-                if a is None or b is None:
-                    continue
-                gap = b[0] - a[0]
-                if (gap < 0 or (gap == 0 and a != b) or b[2] < a[2] or
-                        not 0 <= b[1] - a[1] <= (gap + 1) * 1000):
-                    raise ValueError("Overlapping windows or inconsistent counter boundaries")
             db.execute("INSERT INTO windows VALUES(?,?,?,?,?,?,?)", (boot, start, *values))
-        windows, boots, seconds, gap_seconds, on_ms, starts = db.execute("""
-            SELECT SUM(n), COUNT(*), SUM(seconds), SUM(span - seconds), SUM(on_ms), SUM(starts)
-            FROM (SELECT COUNT(*) AS n, SUM(end_s - start_s) AS seconds,
-                         MAX(end_s) - MIN(start_s) AS span, SUM(last_ms - first_ms) AS on_ms,
-                         SUM(last_starts - first_starts) AS starts FROM windows GROUP BY boot)
-        """).fetchone()
-        totals = dict(windows=windows, observed_boots=boots, observed_uptime_s=seconds, gap_uptime_s=gap_seconds,
-                      commanded_on_ms=on_ms, commanded_starts=starts)
-        return with_estimates(totals, watts, flow)
+        return with_estimates(ledger_totals(db), watts, flow)
 
 
 def estimate(before, after, port, watts=None, millilitres_per_second=None, *, ledger=None):

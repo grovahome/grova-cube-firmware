@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-008 ledger totals on 17 December
+
+[Counter continuity](software-validation.md#digital-usage-totals-over-multiple-windows)
+is checked across all windows before an import commits. The estimate
+still excludes gaps and needs independent physical calibration.
+
 ### INS-008 and TEST-005 on 17 December
 
 [Digital usage windows](software-validation.md#digital-usage-windows-and-running-image-identity)
