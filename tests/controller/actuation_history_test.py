@@ -426,6 +426,14 @@ class ActuationHistoryTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "shared capture"):
                 read(b)
             b["samples"][0]["epoch_s"] -= 1
+            # A shared ring capture cannot have two different predecessors
+            # or successors, even when each timestamp is individually valid.
+            for index in (0, 9):
+                sample = b["samples"][index]
+                with self.subTest(index=index), patch.dict(sample, uptime_ms=sample["uptime_ms"] + 1000,
+                                                           epoch_s=sample["epoch_s"] + 1):
+                    with self.assertRaisesRegex(ValueError, "capture sequence"):
+                        read(b)
             epoch = b["samples"][-1]["epoch_s"]
             b["samples"][-1]["epoch_s"] = a["samples"][0]["epoch_s"]
             with self.assertRaisesRegex(ValueError, "distinct capture uptimes"):

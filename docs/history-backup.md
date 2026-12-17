@@ -764,6 +764,10 @@ Use `pull --sample-ages` with repeated `--series SOURCE SIGNAL` arguments for up
 to 64 distinct sensor series. Each exact series uses one request limited to 24 KiB.
 All responses must match the same cube and boot. Each series keeps its own
 sample window and ages. Each shared uptime tick must agree on its observed epoch.
+When two windows include the preceding or following capture of a shared
+tick, they must agree on that neighbour's uptime too. A shifted window
+may omit a neighbour at its boundary. A conflicting sequence stops the
+pull before any rows expire or enter the archive.
 A wall-clock rollback that assigns one epoch to two distinct ticks aborts the
 transaction. A subsequent pull can add
 ages to existing points originally imported from bulk history. Unavailable ages

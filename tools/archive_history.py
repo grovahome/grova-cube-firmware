@@ -159,6 +159,7 @@ def pull(path, origin, cube_id, selection, boot=None, *, sample_ages=False):
         raise ValueError(f"Choose between 1 and {MAX_SERIES} exact sensor series to pull measured ages")
     batches = []
     observed = {}
+    predecessors, successors = {}, {}
     for source, signal in keys:
         history = request_json(origin, IDENTIFIED_HISTORY_PATH, 24 * 1024, history_series=(source, signal))
         capture = check_capture_identity(history, cube_id, boot)
@@ -172,6 +173,11 @@ def pull(path, origin, cube_id, selection, boot=None, *, sample_ages=False):
         for tick, epoch in zip(ticks, epochs):
             if observed.setdefault(tick, epoch) != epoch:
                 raise ValueError("Conflicting observed timestamp for a shared capture")
+        # Every exact series uses the same ring. Windows can shift between
+        # reads, but adjacent captures must agree wherever they overlap.
+        for left, right in zip(ticks, ticks[1:]):
+            if successors.setdefault(left, right) != right or predecessors.setdefault(right, left) != left:
+                raise ValueError("Conflicting capture sequence in measured-age histories")
         batches.append((selected[0], ticks, epochs))
     dated = [epoch for epoch in observed.values() if epoch is not None]
     if len(set(dated)) != len(dated):

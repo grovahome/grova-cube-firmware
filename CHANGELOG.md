@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004. Multi-sensor history pulls reject conflicting capture
+  sequences before modifying the local SQLite archive.
+
 - SEC-004. First-flash and OTA manifest parsing rejects non-finite
   numbers anywhere in the document.
 

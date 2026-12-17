@@ -1,5 +1,16 @@
 # Software validation
 
+## Shared capture order in measured-age pulls
+
+On 17 December 2026 two simulated sensor histories from one boot had
+shifted windows. Changing both uptime and epoch by one second in the
+second window created a conflicting predecessor or successor for a
+shared capture. Each variant previously committed data. Both now
+stop before the SQLite transaction and leave the archive empty.
+The original windows still inserted 22 points and replayed all 22.
+Three selected host tests passed, including a 64-series storage limit
+and retry with 7,680 points. All requests used mocked responses.
+
 ## Finite package metadata
 
 On 17 December 2026 the first-flash CLI verified two fixture packages
