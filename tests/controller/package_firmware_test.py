@@ -950,7 +950,10 @@ class OtaReleaseManifestTest(unittest.TestCase):
         meters = dict(settings_ok=True, revision=1, items=[
             dict(output="OUT5_1", state="saved", starts=1, saved_starts=1, on_ms=180, saved_on_ms=180)])
         progress = dict(profile_phase=phase, usage_meters=meters)
-        extended = dict(receipt, boot_nvs=counters, local_records=records, local_progress=progress)
+        metrics = dict(reset_reason="SOFTWARE", task_count=11, free_heap=183432,
+                       minimum_free_heap=174252, minimum_free_loop_stack=4388)
+        extended = dict(receipt, boot_nvs=counters, local_records=records, local_progress=progress,
+                        runtime_diagnostics=metrics)
         padded = json.dumps(extended).encode("utf-8-sig").ljust(16 * 1024, b" ")
         for bundle in (False, True):
             source = self.manifest_path.with_suffix(".zip") if bundle else self.manifest_path
@@ -966,6 +969,7 @@ class OtaReleaseManifestTest(unittest.TestCase):
                     report = json.loads(result.stdout)
                     self.assertNotIn("private", result.stdout)
                     self.assertEqual(report["transition"], "upgrade")
+                    self.assertNotIn("runtime_diagnostics", report["installed_observation"])
                     self.assertEqual(target.read_bytes(), candidate.read_bytes())
                     if recovery[0] in options:
                         self.assertEqual(report["recovery_application"], dict(observed, checked_chip_revision=103))
@@ -978,6 +982,10 @@ class OtaReleaseManifestTest(unittest.TestCase):
         self.assertIn("16 KiB", reject(recovery + config, raw=padded + b" "))
         unsaved = dict(meters, items=[dict(meters["items"][0], on_ms=181)])
         for change, error in ((dict(boot_nvs=dict(counters, free_entries=231)), "NVS"),
+                              (dict(runtime_diagnostics=dict(metrics, boot_session_id="01"*8)), "another boot"),
+                              (dict(runtime_diagnostics=dict(metrics, firmware_elf_sha256="a1"*32)), "another boot"),
+                              (dict(runtime_diagnostics=dict(metrics, minimum_free_heap=183433)), "heap"),
+                              (dict(runtime_diagnostics=dict(metrics, reset_reason="invalid")), "diagnostics"),
                               (dict(local_records=dict(records, usage_meters=[2, 7])), "progress"),
                               (dict(local_progress=dict(progress, usage_meters=unsaved)), "unsaved"),
                               (dict(local_progress={}), "Missing local progress")):

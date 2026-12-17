@@ -435,6 +435,18 @@ def runtime_diagnostics(snapshot, expected_reset):
     return measured
 
 
+def saved_diagnostics(receipt, expected_reset=None):
+    metrics = receipt.get("runtime_diagnostics")
+    if not isinstance(metrics, dict) or metrics.get("reset_reason") not in RESET_REASONS:
+        raise ValueError("Missing or invalid archived runtime diagnostics")
+    # Older receipts keep these identities only at the top level. Never
+    # overwrite a conflicting identity supplied alongside the measurements.
+    identity = {key: receipt.get(key) for key in ("boot_session_id", "firmware_elf_sha256")}
+    if any(key in metrics and metrics[key] != value for key, value in identity.items()):
+        raise ValueError("Archived runtime diagnostics belong to another boot or image")
+    return runtime_diagnostics({**identity, **metrics}, expected_reset or metrics["reset_reason"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", help="Controller HTTP origin")

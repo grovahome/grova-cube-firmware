@@ -228,9 +228,11 @@ The 16 KiB limit includes any UTF-8 byte order mark. Duplicate keys and
 non-finite numbers anywhere in the receipt prevent export.
 If the receipt includes `boot_nvs` or `local_progress`, the selector
 also validates the startup counts and checks saved phase and meter
-values against their record revisions before export. Both observations
-remain optional. They describe the capture and cannot establish that
-progress survived a later restart.
+values against their record revisions before export. If present,
+`runtime_diagnostics` must have valid reset and memory data. Any boot
+or ELF identifiers in the metrics must agree with the receipt. The
+selector omits the metrics from its output. These optional observations
+describe one capture and cannot establish continuity across a restart.
 
 ~~~sh
 python tools/select_ota_release.py channels.zip --bundle --channel beta --board-id BOARD_ID --installed-receipt before.json --recovery-application current.bin --recovery-backup before.zip --export-application selected.bin

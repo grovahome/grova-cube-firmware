@@ -9,7 +9,7 @@ import re
 from zipfile import BadZipFile, ZipFile
 import zlib
 
-from check_ota import boot_nvs, checked_progress, preflight_evidence
+from check_ota import boot_nvs, checked_progress, preflight_evidence, saved_diagnostics
 from configuration_backup import match_capture, read_receipt, verify as verify_backup
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, parse_application_digest,
                             read_ota_image, receipt_chip_revision, running_image_evidence, verify_ota_image_data)
@@ -50,6 +50,8 @@ def installed_from_receipt(path, board_id, *, recovery_backup=None):
         boot_nvs(record)
     if "local_progress" in record:
         checked_progress(record)
+    if "runtime_diagnostics" in record:
+        saved_diagnostics(record)
     observation.update(flags)
     observation.update(checks)
     observation.update(running_image_evidence(record))

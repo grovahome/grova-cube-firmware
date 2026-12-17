@@ -2163,6 +2163,11 @@ exports on both sides, using `--equipment --virtual-sensors
 unchanged. For builds reporting the running digest, require it on
 both captures and on the offline comparison.
 
+If either receipt includes saved phase and meter progress, collect
+`--require-saved-progress` on both sides. The same paused boot must
+retain the same progress and arming state. A match reports
+`local_progress_unchanged`. This field is absent without progress data.
+
 ~~~sh
 python tools/verify_soak_update.py before.zip failed.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --failed-transfer-image candidate.bin --require-running-image
 ~~~

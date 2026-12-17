@@ -626,6 +626,23 @@ class CheckOtaTest(unittest.TestCase):
             self.assertEqual(report["size_matched_local_candidate"], local)
             self.assertFalse(report["boot_changed"] or report["slot_changed"])
             self.assertNotIn("recording_args", report)
+        records = dict(profile_phase=[0, 0], usage_meters=[1, 7], sensor_offsets=[0, 0])
+        item = dict(output="OUT5_1", state="saved", starts=1, saved_starts=1, on_ms=180, saved_on_ms=180)
+        def observed(sample, **change):
+            meters = dict(settings_ok=True, revision=1, items=[dict(item, **change)])
+            phase = dict(settings_ok=True, revision=0, count=0)
+            return dict(sample, local_records=records, local_progress=dict(profile_phase=phase, usage_meters=meters))
+        pinned = observed(prior)
+        for first, last in ((pinned, observed(post, on_ms=181, saved_on_ms=181)),
+                            (pinned, observed(post, on_ms=181)),
+                            (pinned, dict(post, local_records=records)),
+                            (dict(prior, local_records=records), observed(post))):
+            result = run(first, last)
+            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        result = run(pinned, observed(post))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["local_progress_unchanged"])
         for first, last in ((post, post), (prior, dict(post, ota_failure_count=3)),
                             (prior, dict(post, boot_session_id="02"*8)), (prior, dict(post, firmware_ota=accepted)),
                             (prior, dict(post, firmware_ota=dict(prior["firmware_ota"], running_slot="ota_1"))),

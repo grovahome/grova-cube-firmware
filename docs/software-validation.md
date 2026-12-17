@@ -1,5 +1,16 @@
 # Software validation
 
+## Archived diagnostics and paused transfer progress
+
+On 17 December 2026 the release selector exported a candidate for four
+inconsistent diagnostic records. The failed-transfer checker also accepted
+a changed saved meter total. Three local regression tests passed after the
+fix. Manifest and bundle selection still accept valid measurements without
+republishing them. The transfer comparison rejects changed, unsaved and
+one-sided progress. The archive check still distinguishes resets across
+boots. These were file checks with synthetic inputs. Sender logs, physical
+interruption and recovery remain necessary for bench acceptance.
+
 ## Scheduled journal state checks on Founder .488
 
 On 17 December 2026 seven checksum-correct mutations of a saved start

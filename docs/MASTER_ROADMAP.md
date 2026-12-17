@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and DIAG-001 on 17 December
+
+[Local file checks](software-validation.md#archived-diagnostics-and-paused-transfer-progress)
+now reject inconsistent boot metrics before release export and mismatched
+progress during a paused transfer. No bench result was inferred.
+
 ### CORE-003 and CFG-001 on Founder .488
 
 [Scheduled journal checks](software-validation.md#scheduled-journal-state-checks-on-founder-488)

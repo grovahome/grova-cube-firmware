@@ -7,7 +7,7 @@ from zipfile import BadZipFile
 import zlib
 
 from check_ota import (RESET_REASONS, boot_nvs, check_founder_target, checked_progress, failure_evidence,
-                       local_record_evidence, preflight_evidence, runtime_diagnostics)
+                       local_record_evidence, preflight_evidence, saved_diagnostics)
 from configuration_backup import (
     DIGEST_FIELDS, OPTIONAL_SCOPES, SCOPE_FIELDS, check_receipt, match_capture, read_receipt, read_verified_backup,
     validate_climate_inputs,
@@ -19,18 +19,6 @@ from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidenc
 from record_soak import BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings
 from select_ota_release import (CHANNELS, check_recovery_application, check_reinstall, check_same_release,
                                 release_version, verify_release_bundle)
-
-
-def saved_diagnostics(receipt, expected_reset=None):
-    metrics = receipt.get("runtime_diagnostics")
-    if not isinstance(metrics, dict) or metrics.get("reset_reason") not in RESET_REASONS:
-        raise ValueError("Missing or invalid archived runtime diagnostics")
-    # Older receipts keep these identities only at the top level. Never
-    # overwrite a conflicting identity supplied alongside the measurements.
-    identity = {key: receipt.get(key) for key in ("boot_session_id", "firmware_elf_sha256")}
-    if any(key in metrics and metrics[key] != value for key, value in identity.items()):
-        raise ValueError("Archived runtime diagnostics belong to another boot or image")
-    return runtime_diagnostics({**identity, **metrics}, expected_reset or metrics["reset_reason"])
 
 
 def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
@@ -197,6 +185,10 @@ def verify_failed_transfer(manifest, receipt, post, image, board, slot, candidat
     if result["boot_changed"]:
         raise ValueError("Failed transfer comparison requires the preflight boot")
     result.update(capture_evidence(receipt, result, require_chip_revision=require_chip_revision))
+    if "local_progress" in receipt or "local_progress" in post:
+        if checked_progress(receipt) != checked_progress(post):
+            raise ValueError("Local progress changed during the paused transfer")
+        result["local_progress_unchanged"] = True
     if not (result.get("preflight_health_checked") and result.get("preflight_analog_zero_checked")):
         raise ValueError("Failed transfer comparison needs healthy preflight and zero analog setpoints")
     if "application_sha256" not in receipt or (require_running_image and "firmware_image_sha256" not in receipt):
