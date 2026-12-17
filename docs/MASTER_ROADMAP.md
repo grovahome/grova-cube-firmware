@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### SEC-004 and OTA-001 flash mapping on 17 December
+
+[Offline verification](software-validation.md#founder-s3-flash-mapping-offsets)
+checks mapped offsets. Signing policy and physical recovery remain open.
+
 ### CORE-003 and PERF-003 timer totals on 17 December
 
 [Paused comparisons](software-validation.md#digital-start-bounds-for-paused-comparisons)

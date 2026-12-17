@@ -12,6 +12,9 @@ import struct
 ESP32S3_IMAGE_CHIP_ID = 9
 # Pinned esptool ESP32S3ROM instruction regions for Founder binaries.
 S3_CODE_RANGES = ((0x40370000, 0x403E0000), (0x42000000, 0x44000000), (0x600FE000, 0x60100000))
+# ESP32S3ROM DROM/IROM maps and ESP32S3FirmwareImage.IROM_ALIGN.
+S3_FLASH_RANGES = ((0x3C000000, 0x3E000000), (0x42000000, 0x44000000))
+S3_PAGE_BYTES = 65536
 IMAGE_HEADER_SIZE = 24
 SEGMENT_HEADER = struct.Struct("<II")
 # Both application slots in the pinned default_16MB.csv have this size.
@@ -169,6 +172,12 @@ def verify_image_segments(data, footer_limit, label):
                 raise ValueError(f"Invalid {label} load range at index {index}")
             if any(address < right and left < end for left, right in loaded):
                 raise ValueError(f"{label} load ranges overlap at index {index}")
+            # Founder bootloader and OTA slot bases are page aligned. A
+            # flash mapping preserves the payload offset within its page.
+            for low, high in S3_FLASH_RANGES:
+                if address < high and low < end and (
+                        not low <= address < end <= high or address % S3_PAGE_BYTES != start % S3_PAGE_BYTES):
+                    raise ValueError(f"Invalid {label} flash mapping at index {index}")
             loaded.append((address, end))
         if index == 0:
             first_segment = segment

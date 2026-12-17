@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder S3 flash mapping offsets
+
+On 17 December 2026 the image reader accepted four incorrect DROM or
+IROM mappings with valid XOR and recomputed digest. The installed
+esptool 4.11.0 S3 target defines both mapping regions and the 64 KiB
+alignment used by the image writer. The corrected reader passed four
+image and three package tests. A local .499 first-flash package also
+passed offline verification against the separately hashed application.
+This does not establish publisher trust or confirm a physical boot.
+
 ## Digital start bounds for paused comparisons
 
 On 17 December 2026 a fixture with three digital starts and four timer

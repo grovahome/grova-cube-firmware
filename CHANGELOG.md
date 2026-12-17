@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-004 / OTA-001. Check S3 flash mapping boundaries and offsets within 64 KiB pages in standalone applications and first-flash packages.
+
 - CORE-003 / PERF-003. Reject more timed expirations than digital starts in paused comparisons, including across disjoint windows from one boot.
 
 - OTA-001 / DIAG-001. Reject positive write counts on a CONNECT error in OTA evidence and the Founder .499 System panel.

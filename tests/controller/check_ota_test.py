@@ -942,6 +942,23 @@ class CheckOtaTest(unittest.TestCase):
             with self.subTest(address=address, entry=entry), self.assertRaisesRegex(ValueError, error):
                 check(address, entry)
 
+    def test_flash_mapped_segments_match_their_file_page_offsets(self):
+        def check(drom, irom):
+            data = bytearray(ota_image()[:-32])
+            struct.pack_into("<I", data, 4, irom)
+            struct.pack_into("<I", data, 24, drom)
+            struct.pack_into("<I", data, 24 + 8 + 256, irom)
+            self.image.write_bytes(data + hashlib.sha256(data).digest())
+            return verify_ota_image(self.image)
+
+        # Payloads start at file offsets 0x20 and 0x128. Header edits
+        # preserve the payload XOR and the outer SHA-256 is recomputed.
+        self.assertEqual(check(0x3c010020, 0x42020128)["firmware_elf_sha256"], ELF_SHA256)
+        for drom, irom in ((0x3c010024, 0x42020128), (0x3c010020, 0x42020124),
+                           (0x3bfffffc, 0x42020128), (0x3dfffffc, 0x42020128)):
+            with self.subTest(drom=drom, irom=irom), self.assertRaisesRegex(ValueError, "flash mapping"):
+                check(drom, irom)
+
     def test_alignment_segments_do_not_occupy_load_addresses(self):
         raw = ota_image()
         data = bytearray(raw[:24 + 8 + 256 + 8 + 4])
