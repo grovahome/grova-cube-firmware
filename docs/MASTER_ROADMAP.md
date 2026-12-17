@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### SEC-004 and OTA-001 package verification
+
+[Checksum alignment](software-validation.md#founder-checksum-alignment-bytes)
+was checked in both images and the local .506 package. Publisher trust remains open.
+
 ### UI-011 and CORE-005 on Founder .506
 
 [The next scheduled action](software-validation.md#next-scheduled-action-on-founder-506)

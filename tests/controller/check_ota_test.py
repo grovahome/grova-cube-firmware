@@ -1009,6 +1009,17 @@ class CheckOtaTest(unittest.TestCase):
             with self.subTest(drom=drom, irom=irom), self.assertRaisesRegex(ValueError, "flash mapping"):
                 check(drom, irom)
 
+    def test_nonzero_ota_checksum_padding_fails_with_matching_digest(self):
+        data = bytearray(ota_image()[:-32])
+        end = 24 + 8 + 256 + 8 + 4
+        self.assertGreater(len(data) - 1, end)
+        for offset in (end, len(data) - 2):
+            bad = data.copy()
+            bad[offset] = 0xff
+            self.image.write_bytes(bad + hashlib.sha256(bad).digest())
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, "OTA checksum padding"):
+                verify_ota_image(self.image)
+
     def test_alignment_segments_do_not_occupy_load_addresses(self):
         raw = ota_image()
         data = bytearray(raw[:24 + 8 + 256 + 8 + 4])

@@ -187,6 +187,10 @@ def verify_image_segments(data, footer_limit, label):
     checksum_offset = cursor | 15
     if checksum_offset + 1 != footer_limit:
         raise ValueError(f"Unexpected {label} image footer length")
+    # The pinned esptool writer seeks over these bytes in a fresh file.
+    # They are covered by the digest but not by the segment XOR.
+    if any(data[cursor:checksum_offset]):
+        raise ValueError(f"Nonzero {label} checksum padding")
     if data[checksum_offset] != checksum:
         raise ValueError(f"Invalid {label} image checksum")
     if not any(low <= start <= entry < end <= high for start, end in loaded for low, high in S3_CODE_RANGES):

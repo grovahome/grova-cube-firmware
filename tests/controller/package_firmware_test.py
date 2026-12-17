@@ -446,6 +446,7 @@ class PackageFirmwareTest(unittest.TestCase):
             (4, 4, "bootloader entry"),
             (28, 0xff, "bootloader segment extends beyond the image data"),
             (28, 5, "bootloader segment length"),
+            (len(payload) - 2, 0xff, "bootloader checksum padding"),
             (len(payload) - 1, payload[-1] ^ 1, "Invalid bootloader image checksum"),
         ):
             with self.subTest(expected=expected):

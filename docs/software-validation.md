@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder checksum alignment bytes
+
+On 17 December 2026 the offline reader accepted a changed first or
+last padding byte with a recomputed image digest. The pinned esptool
+writer leaves zeros up to the aligned checksum. Six image and package
+cases passed with those bytes checked. The actual .506 application and
+first-flash package also passed offline verification against a separately
+computed application hash. This does not certify a publisher or a boot.
+
 ## Next scheduled action on Founder .506
 
 On 17 December 2026 a null percentage was displayed as ON. The

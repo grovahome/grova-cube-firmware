@@ -2034,8 +2034,10 @@ bootloader checks reject overlapping or wrapping load ranges. The entry
 point must fall in a loaded segment within a Founder S3 instruction
 region. A flash-mapped segment must fit entirely within the S3 DROM
 or IROM range and preserve the payload offset within its 64 KiB page.
-Zero-address alignment segments must be zero-filled. These
-structural checks cannot establish that the program will boot.
+The pinned build tools zero-fill both the zero-address alignment
+segments and the gap before the checksum. Both areas are checked
+even when the digest matches. These structural checks cannot
+establish that the program will boot.
 
 After reconnect, repeat the board check with the same revision and add
 `--application .pio/build/grova_founder_s3/firmware.bin`. It verifies the
