@@ -114,13 +114,16 @@ def require_comparable_run(report):
         raise ValueError("Both captures need the same valid sensor sources throughout their own samples")
 
 
-def verified_equipment_digest(report):
+def equipment_digests(report):
     pin = report.get("expected_equipment_sha256")
-    if pin is not None:
-        evidence = report["equipment_digest_evidence"]
-        if not evidence["stable"] or evidence["first"] != pin:
+    evidence = report["equipment_digest_evidence"]
+    observed = evidence["first"]
+    # Keep observed configuration identity separate from a predeclared pin.
+    if pin is not None or evidence["observed"]:
+        if (not evidence["stable"] or not valid_elf_fingerprint(observed) or
+                (pin is not None and pin != observed)):
             raise ValueError("Both captures need the same verified equipment digest")
-    return pin
+    return {"observed_equipment_sha256": observed, "verified_equipment_sha256": pin}
 
 
 def check_status_encoding(report):
@@ -162,7 +165,8 @@ def compare_reports(before, after, mqtt_state=None, *, require_idle_counters=Fal
             raise ValueError(f"Both captures need MQTT {mqtt_state} in every recorded sample")
     fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
     differences = [field for field in fixture_fields if before[field] != after[field]]
-    if verified_equipment_digest(before) != verified_equipment_digest(after):
+    digests = equipment_digests(before)
+    if digests != equipment_digests(after):
         raise ValueError("Both captures need the same verified equipment digest")
     sensors = before["valid_sensor_inventory"]["first_sources"]
     if sensors != after["valid_sensor_inventory"]["first_sources"]:
@@ -199,7 +203,7 @@ def compare_reports(before, after, mqtt_state=None, *, require_idle_counters=Fal
                                             after["memory_metric_sample_counts"][field], before["samples"], after["samples"])
     return {
         "uptime_relation": relation,
-        "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors},
+        "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors, **digests},
         "runs": {name: {**{key: report[key] for key in run_fields},
                         "idle_counters": idle_counters(report, require_idle_counters)}
                  for name, report in (("before", before), ("after", after))},
@@ -232,7 +236,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         if report["alternating_status"] and not report["alternating_status"]["order_and_measurements_complete"]:
             raise ValueError(f"Incomplete alternating transport evidence in {label} window")
         current = {key: report[key] for key in ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())}
-        current["verified_equipment_sha256"] = verified_equipment_digest(report)
+        current.update(equipment_digests(report))
         current["valid_sensor_sources"] = sensors["first_sources"]
         if same_image_workload:
             check_status_encoding(report)

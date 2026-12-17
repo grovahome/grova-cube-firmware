@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 and TEST-004 equipment observations on 17 December
+
+[Observed configuration identity](software-validation.md#observed-configuration-identity-in-workload-runs)
+now constrains saved comparisons even without a predeclared digest.
+This supplies no new terminal workload result.
+
 ### UI-011 and UI-008 on Founder .496
 
 [Chart and event labels](software-validation.md#chart-and-overlay-languages-on-founder-496)

@@ -1067,6 +1067,13 @@ a Core and boot ID, their firmware, ELF and running slot must agree.
 Older observations can omit the slot on both sides. A comparison of
 initial windows never supplies a terminal result.
 
+The comparison reports `observed_equipment_sha256` separately from
+`verified_equipment_sha256`. Once a configuration digest is observed,
+both runs need complete, stable and matching observations. An all-zero
+digest is unusable. A matching observation alone cannot satisfy the
+predeclared pin required for `--same-image-workload`. Two older captures
+without observations or pins retain the revision-only comparison.
+
 Both comparison modes report `uptime_relation`. On one boot, disjoint
 uptime ranges establish the order independently of the argument order.
 The heap, main loop stack and PSRAM low-water marks cannot increase in

@@ -259,6 +259,24 @@ class CompareSoakTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "same verified equipment digest"):
                 compare_reports(before, other)
 
+    def test_unpinned_equipment_observations_must_still_agree(self):
+        def measured(*digests):
+            reads = [dict(type="snapshot_request", route="equipment_configuration", status=200, bytes=42,
+                          elapsed_s=2+i, equipment_sha256=value) for i, value in enumerate(digests)]
+            return capture(extra_reads=reads)
+        digest = "ab" * 32
+        before = measured(digest, digest)
+        for other in (measured("cd" * 32), measured(digest, "cd" * 32), measured(digest, None),
+                      measured("0" * 64), capture()):
+            with self.assertRaisesRegex(ValueError, "equipment digest"):
+                compare_reports(before, other)
+        result = compare_reports(before, measured(digest.upper()))
+        self.assertEqual(result["fixture"]["observed_equipment_sha256"], digest)
+        self.assertIsNone(result["fixture"]["verified_equipment_sha256"])
+        with self.assertRaisesRegex(ValueError, "equipment digest"):
+            empty = dict(measured("0" * 64), expected_equipment_sha256="0" * 64)
+            compare_reports(empty, empty)
+
     def test_fixed_transport_requires_matching_observations_in_strict_windows(self):
         pin = "a1" * 32
         start = dict(type="start", firmware="test", interval_s=1, duration_s=10, expected_equipment_sha256=pin,
@@ -289,6 +307,9 @@ class CompareSoakTest(unittest.TestCase):
                 self.assertEqual(compare(mode, mode)["status_transfer"]["samples_by_encoding"], {mode: 2})
             self.assertEqual(compare("deflate", "identity", False)["status_transfer"]["samples_by_encoding"],
                              {"identity": 2})
+            del start["expected_equipment_sha256"]
+            with self.assertRaisesRegex(ValueError, "verified equipment"):
+                compare("identity", "identity")
 
     def test_completed_comparison_applies_recorded_route_gap(self):
         before = capture()

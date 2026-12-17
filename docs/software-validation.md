@@ -1,5 +1,14 @@
 # Software validation
 
+## Observed configuration identity in workload runs
+
+On 17 December 2026 an unpinned workload comparison accepted two different
+configuration fingerprints at the same equipment revision. The 17 local
+comparison tests now pass, including different, incomplete, zero and
+changing observations, legacy revision-only data and the extra pin
+required for a strict same-image comparison. The recorder and physical
+captures were untouched. The pending workload needs its own final audit.
+
 ## Chart and overlay languages on Founder .496
 
 On 17 December 2026 Chromium checked English and German series labels,
