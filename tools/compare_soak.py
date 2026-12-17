@@ -6,7 +6,8 @@ import math
 from pathlib import Path
 
 from firmware_image import valid_elf_fingerprint
-from record_soak import (BOOT_SESSION_HEX, FOUNDER_OUTPUT_IDS, INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
+from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS, FOUNDER_OUTPUT_IDS,
+                         INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
                          UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks)
 
 
@@ -32,6 +33,16 @@ def output_counters(report):
             "timed_cutoffs": report["timed_digital_cutoff_counts"]}
 
 
+def digital_totals(report, edge):
+    ports = FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS
+    usage = [report["output_command_usage"].get(port) for port in ports]
+    cutoffs = report["timed_digital_cutoff_counts"]
+    if any(not window or window["samples"] != report["samples"] or window["delta"] is None
+           for window in [cutoffs, *usage]):
+        return None
+    return cutoffs[edge]["deadline_count"], sum(window[edge]["starts"] for window in usage)
+
+
 def idle_counters(report, required):
     """Zero duty at sample time cannot rule out a pulse between samples."""
     missing = []
@@ -42,6 +53,9 @@ def idle_counters(report, required):
             missing.append(name)
     if required and missing:
         raise ValueError("Incomplete idle counter evidence for " + ", ".join(missing))
+    totals = digital_totals(report, "last")
+    if totals and totals[0] > totals[1]:
+        raise ValueError("Timed expirations exceed digital starts in a paused capture")
     return {"complete": not missing, "unverified": missing}
 
 
@@ -70,6 +84,10 @@ def check_shared_boot(before, after):
             last = following[name]
             if first and last and any(last["first"][k] < value for k, value in first["last"].items()):
                 raise ValueError(f"Output counter decreased within one boot at {name}")
+        # Both boundaries are paused and off. A new expiry needs a new start.
+        previous, current = digital_totals(early, "last"), digital_totals(late, "first")
+        if previous and current and current[0] - previous[0] > current[1] - previous[1]:
+            raise ValueError("Timed expirations exceed digital starts between paused captures")
         for pool in ("heap", "loop_stack", "psram"):
             field = f"{pool}_low_water_min_bytes"
             if early[field] is not None and late[field] is not None and late[field] > early[field]:

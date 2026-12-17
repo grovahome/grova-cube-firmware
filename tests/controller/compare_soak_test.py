@@ -75,6 +75,29 @@ class CompareSoakTest(unittest.TestCase):
                 for run in result["runs"].values():
                     self.assertTrue(run["idle_counters"]["complete"])
 
+    def test_cutoff_totals_must_fit_digital_starts_in_each_paused_window(self):
+        def counters(**values):
+            return dict(first=values, last=values, samples=2, decreased=False, delta=dict.fromkeys(values, 0))
+
+        digital = ("OUT12_1", "OUT5_1", "OUT12_2")
+        usage = {port: counters(on_ms=1000, starts=1 if port in digital else 100) for port in FOUNDER_OUTPUT_IDS}
+        base = dict(capture(), output_command_usage=usage, timed_digital_cutoff_counts=counters(deadline_count=3))
+        self.assertTrue(compare_reports(base, base, require_idle_counters=True)["runs"]["after"]["idle_counters"]["complete"])
+        impossible = dict(base, timed_digital_cutoff_counts=counters(deadline_count=4))
+        for required in (False, True):
+            with self.assertRaisesRegex(ValueError, "digital starts"):
+                compare_reports(base, impossible, require_idle_counters=required)
+        missing = dict(impossible, output_command_usage={k: v for k, v in usage.items() if k != "OUT5_1"})
+        self.assertFalse(compare_reports(base, missing)["runs"]["after"]["idle_counters"]["complete"])
+        early = dict(base, timed_digital_cutoff_counts=counters(deadline_count=1))
+        late = dict(base, controller_uptime={**base["controller_uptime"], "first_s": 200, "last_s": 205})
+        for pair in ((early, late), (late, early)):
+            with self.assertRaisesRegex(ValueError, "between paused captures"):
+                compare_reports(*pair)
+        increased = dict(usage, OUT5_1=counters(on_ms=2000, starts=3))
+        compare_reports(early, dict(late, output_command_usage=increased), require_idle_counters=True)
+        compare_reports(early, dict(late, boot_session_id="b" * 16), require_idle_counters=True)
+
     def test_saturated_or_decreasing_usage_cannot_establish_idle_runs(self):
         baseline = capture()
         self.assertFalse(compare_reports(baseline, baseline)["runs"]["before"]["idle_counters"]["complete"])

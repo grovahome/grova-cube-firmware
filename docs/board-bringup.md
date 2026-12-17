@@ -1097,7 +1097,10 @@ duty. Missing, partial and saturated counters appear under
 `runs.before.idle_counters.unverified` or the corresponding `after`
 field and block strict acceptance. Counter increases between distinct
 windows are possible. Decreases on an ordered pair in one boot are
-inconsistent. These firmware counters cannot establish electrical OFF
+inconsistent. Where complete counts exist, timer expirations cannot
+exceed starts on the three digital ports combined. This bound also
+applies to the increases between two ordered paused windows in one boot.
+These firmware counters cannot establish electrical OFF
 or exclude activity before the first or after the last observed sample.
 
 ```sh

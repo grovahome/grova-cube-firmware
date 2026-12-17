@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and PERF-003 timer totals on 17 December
+
+[Paused comparisons](software-validation.md#digital-start-bounds-for-paused-comparisons)
+check total expirations against digital starts. No new bench run is claimed.
+
 ### OTA-001 and DIAG-001 transport on 17 December
 
 [Founder .499 and the offline checker](software-validation.md#connection-failures-before-ota-writes)

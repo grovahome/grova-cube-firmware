@@ -1,5 +1,16 @@
 # Software validation
 
+## Digital start bounds for paused comparisons
+
+On 17 December 2026 a fixture with three digital starts and four timer
+expirations passed the old comparison. The corrected check counts only
+the three outputs driven by the digital timer. Three comparison tests
+passed with equality, impossible totals, ordered windows in either
+direction, a different boot, incomplete observations, saturation and
+both CLI modes. A gap between windows can contain activity. Its observed
+expirations still require at least as many digital starts. No recorder
+or field data changed. Electrical timing remains open.
+
 ## Connection failures before OTA writes
 
 The installed ArduinoOTA implementation reports initial zero progress
