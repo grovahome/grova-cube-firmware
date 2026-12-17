@@ -11,10 +11,17 @@ import sqlite3
 import time
 from tempfile import TemporaryDirectory
 
+from record_soak import parse_controller_json
 from temperature_baseline import baseline, WINDOW
 
 
 REVIEW_DB_ID = 0x47525431
+
+
+def proposal_id(result):
+    unsigned = {k: v for k, v in result.items() if k != "id"}
+    canonical = json.dumps(unsigned, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def proposal(archive, cube, source, max_spread, now):
@@ -34,9 +41,34 @@ def proposal(archive, cube, source, max_spread, now):
             result["status"] = "conflicting_days"
         else:
             result.update(status="proposed", proposed_value_c=evidence["reference_c"])
-            canonical = json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False)
-            result["id"] = hashlib.sha256(canonical.encode()).hexdigest()
+            result["id"] = proposal_id(result)
     return result
+
+
+def read_review(raw, cube, source, block):
+    """Check the stored proposal independently of today's archive retention."""
+    if not isinstance(raw, str):
+        raise ValueError("Expected a temperature review receipt")
+    receipt = parse_controller_json(raw)
+    if not isinstance(receipt, dict) or set(receipt) != {"decision", "reviewed_epoch", "proposal"}:
+        raise ValueError("Invalid temperature review receipt")
+    reviewed = receipt["reviewed_epoch"]
+    if (receipt["decision"] not in ("accept", "reject") or type(block) is not int or block % WINDOW or
+            type(reviewed) is not int or not block <= reviewed < block + WINDOW):
+        raise ValueError("Invalid decision or review timestamp")
+    saved = receipt["proposal"]
+    if not isinstance(saved, dict) or not isinstance(saved.get("evidence"), dict):
+        raise ValueError("Missing reviewed temperature evidence")
+    evidence = saved["evidence"]
+    if (saved.get("status") != "proposed" or saved.get("version") != 1 or
+            saved.get("parameter") != "analysis_reference_c" or saved.get("valid_until_epoch") != block + WINDOW or
+            evidence.get("cube_id") != cube or evidence.get("source") != source or
+            evidence.get("utc_block_start_epoch") != block or evidence.get("evaluation_epoch") != block or
+            type(saved.get("proposed_value_c")) not in (int, float) or
+            saved["proposed_value_c"] != evidence.get("reference_c") or
+            saved.get("id") != proposal_id(saved)):
+        raise ValueError("Stored proposal differs from its journal row or reviewed evidence")
+    return receipt
 
 
 def history(path, cube, source, block=None):
@@ -45,12 +77,12 @@ def history(path, cube, source, block=None):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if db.execute("PRAGMA application_id").fetchone()[0] != REVIEW_DB_ID:
             raise ValueError("Expected a temperature review journal")
-        query = "SELECT receipt FROM reviews WHERE cube=? AND source=?"
+        query = "SELECT block,receipt FROM reviews WHERE cube=? AND source=?"
         args = (cube, source)
         if block is not None:
             query += " AND block=?"
             args += (block,)
-        return [json.loads(row[0]) for row in db.execute(query + " ORDER BY block", args)]
+        return [read_review(raw, cube, source, start) for start, raw in db.execute(query + " ORDER BY block", args)]
 
 
 def create_journal(path):
@@ -70,7 +102,7 @@ def create_journal(path):
 
 
 def decide(path, result, expected, decision, clock=time.time):
-    if result.get("id") != expected or result["status"] != "proposed":
+    if result.get("id") != expected or result["status"] != "proposed" or proposal_id(result) != expected:
         raise ValueError("Proposal expired, evidence changed or proposal unavailable")
     evidence = result["evidence"]
     key = (evidence["cube_id"], evidence["source"], evidence["utc_block_start_epoch"])
@@ -89,7 +121,7 @@ def decide(path, result, expected, decision, clock=time.time):
             raise ValueError("Expected a temperature review journal")
         previous = db.execute("SELECT receipt FROM reviews WHERE cube=? AND source=? AND block=?", key).fetchone()
         if previous:
-            receipt = json.loads(previous[0])
+            receipt = read_review(previous[0], *key)
             if receipt["decision"] == decision and receipt["proposal"]["id"] == expected:
                 return receipt
             raise ValueError("A different decision already exists for this Core, source and half-hour")

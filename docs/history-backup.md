@@ -1221,6 +1221,12 @@ matches the receipt. If new measurements change the proposal or retention
 removes its supporting days, `prior_review_differs` shows the current status
 and the earlier decision with its original value, time and ID.
 
+History, preview and repeated decisions check the stored proposal ID
+against its evidence. They also check the controller, source, UTC block,
+decision and review time. A mismatch stops the lookup and preserves
+the row. The digest checks proposal consistency. It does not authenticate
+the reviewer or protect against deliberate journal replacement.
+
 ```sh
 python tools/review_temperature_reference.py history --reviews reviews.sqlite --cube-id grova-core-001122334455 --source SHT4x@ch2/0x44
 ```

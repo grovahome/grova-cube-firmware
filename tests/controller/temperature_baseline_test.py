@@ -164,6 +164,38 @@ class TemperatureBaselineTest(unittest.TestCase):
         observed = baseline(self.path, CUBE, SOURCE, NOW + DAY, NOW + DAY)["prior_days"][-1]["mean_c"]
         self.assertEqual(observed - result["proposed_value_c"], .25)
 
+    def test_review_history_and_retry_reject_damaged_evidence(self):
+        for day in range(1, 8):
+            self.put(day, range(0, WINDOW, 30), 20)
+        result = proposal(self.path, CUBE, SOURCE, 1, NOW + 60)
+        reviews = self.path.with_name("reviews.sqlite")
+        def retry():
+            return decide(reviews, result, result["id"], "accept", lambda: NOW + 60)
+        with self.assertRaises(ValueError):
+            decide(reviews, dict(result, max_spread_c=2), result["id"], "accept", lambda: NOW + 60)
+        self.assertFalse(reviews.exists())
+        receipt = retry()
+        raw = json.dumps(receipt)
+        for change in (dict(decision="invalid"), dict(reviewed_epoch=NOW-1), dict(reviewed_epoch=NOW+WINDOW),
+                       dict(proposal=dict(result, proposed_value_c=21)),
+                       dict(proposal=dict(result, evidence=dict(result["evidence"], qualified_days=5))),
+                       dict(proposal=None)):
+            with self.subTest(fields=list(change)):
+                altered = json.dumps(dict(receipt, **change))
+                with closing(sqlite3.connect(reviews)) as db, db:
+                    db.execute("UPDATE reviews SET receipt=?", (altered,))
+                with self.assertRaises(ValueError):
+                    history(reviews, CUBE, SOURCE)
+                with self.assertRaises(ValueError):
+                    retry()
+                with closing(sqlite3.connect(reviews)) as db:
+                    self.assertEqual(db.execute("SELECT receipt FROM reviews").fetchone()[0], altered)
+        # A valid proposal digest still cannot identify a different journal row.
+        with closing(sqlite3.connect(reviews)) as db, db:
+            db.execute("UPDATE reviews SET receipt=?, cube=?", (raw, OTHER))
+        with self.assertRaises(ValueError):
+            history(reviews, OTHER, SOURCE)
+
     def test_review_cli_is_offline_replayable_and_scoped(self):
         for day in range(1, 8):
             self.put(day, range(0, WINDOW, 30), 19 + day / 4)

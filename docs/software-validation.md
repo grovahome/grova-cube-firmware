@@ -1,5 +1,15 @@
 # Software validation
 
+## Temperature review receipt consistency
+
+On 17 December 2026 history returned six damaged review receipts and
+a valid proposal attached to another controller row. The corrected
+reader rejects those cases without overwriting the records. A changed
+proposal also fails before journal creation. Four targeted tests passed
+including competing decisions, changed evidence, expiry and CLI replay.
+This establishes consistency of saved proposals, without proving reviewer
+identity or the suitability of the reference at an installation.
+
 ## Forecast target timing on Founder .490
 
 On 17 December 2026 the draft comparison accepted a measurement 5001 ms

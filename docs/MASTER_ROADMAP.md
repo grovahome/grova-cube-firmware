@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### AI-002 on 17 December
+
+[Temperature review records](software-validation.md#temperature-review-receipt-consistency)
+are checked before reuse. The review remains offline and cannot change
+controller behavior.
+
 ### AI-003 and INS-007 on Founder .490
 
 [Forecast timing](software-validation.md#forecast-target-timing-on-founder-490)
