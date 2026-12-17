@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### CFG-001 and CORE-003 restore planning on 17 December
+
+[Restore preview](software-validation.md#restore-planning-across-two-paused-reads)
+checks for changed usage or pump records before staging a file.
+
 ### HIST-004 and INS-001 analysis on Founder .503
 
 [Live summary validation](software-validation.md#live-history-response-checks-on-founder-503)

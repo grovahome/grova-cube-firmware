@@ -5,8 +5,9 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from check_ota import idle_counters, local_record_evidence
 from configuration_backup import DASHBOARD, EQUIPMENT, MANIFEST, VIRTUAL
-from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, exact_zero_readings, reported_analog_setpoints,
+from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, exact_zero_readings, output_ports, reported_analog_setpoints,
                          reports_all_outputs_off)
 
 
@@ -21,6 +22,14 @@ def require_paused_target(status):
     if (status.get("equipment_settings_ok") is not True or status["virtual_sensors"].get("settings_ok") is not True or
             not status.get("firmware_version") or not status.get("firmware_elf_sha256")):
         raise ValueError("Restore plan requires readable equipment, sensors and firmware identity")
+    # Older firmware may omit both groups. Once usage is reported, require
+    # all seven ports and the independent timer before staging any scope.
+    evidence = {}
+    if any("commanded_usage_since_boot" in row for row in output_ports(status).values()):
+        evidence["idle_counters"] = idle_counters(status, live=True)
+    if "pump_records" in status:
+        evidence["pump_records"] = local_record_evidence(status)["pump_records"]
+    return evidence
 
 
 def mqtt_sensor_requirements(sensors, climate_inputs):

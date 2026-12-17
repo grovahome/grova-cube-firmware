@@ -1,5 +1,15 @@
 # Software validation
 
+## Restore planning across two paused reads
+
+On 17 December 2026 a local fixture reproduced staging despite an
+additional pump start between two paused reads. Five planner tests
+passed after the change. The new case blocked seven changes or missing
+observations before publication. Matching evidence allowed one local
+step, and legacy reads omitted the corresponding confirmations.
+Requests were limited to the test endpoint's reads and validation
+route. No live configuration was requested or restored.
+
 ## Live history response checks on Founder 503
 
 On 17 December 2026 the browser displayed a temperature estimate in

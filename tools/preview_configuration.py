@@ -132,7 +132,7 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
     first_status = get_status(origin)
     initial = checkpoint(first_status, board_id)
     if restore_plan:
-        require_paused_target(first_status)
+        paused_evidence = require_paused_target(first_status)
     if "display_geometry" in manifest:
         geometry = read_display_geometry(first_status)
     if "history_limit" in manifest:
@@ -213,8 +213,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
     last_status = get_status(origin)
     if checkpoint(last_status, board_id) != initial:
         raise ValueError("Controller identity, boot or configuration changed during preview")
-    if restore_plan:
-        require_paused_target(last_status)
+    if restore_plan and require_paused_target(last_status) != paused_evidence:
+        raise ValueError("Output counters or pump records changed during restore preview")
     if "display_geometry" in manifest and read_display_geometry(last_status) != geometry:
         raise ValueError("Display geometry changed during preview")
     if "history_limit" in manifest and read_history_limit(last_status) != current_limit:
@@ -273,6 +273,7 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
         missing_definitions = {source for source, _ in virtual_requirements} - {row["source"] for row in sensors["items"]}
         bindings = archived_mqtt if archived_mqtt is not None else current_mqtt
         plan = plan_review(differences, missing_definitions, required_mqtt, bindings, result)
+        plan.update({key + "_unchanged": True for key in paused_evidence})
         report["restore_plan"] = plan
         if plan["status"] == "blocked":
             report["next_step"] = "Resolve the listed blockers and rerun the preview before restoring any scope."

@@ -730,6 +730,15 @@ end. It reads the installed exports and uses the same firmware preview
 routes as the ordinary check. It sends no control commands. An older build
 that lacks the required status fields can still use the ordinary preview.
 
+If either status includes output usage, the planner also requires complete
+unchanged counters for all seven ports and the digital timer. If pump
+records appear, their verified journal and budget pairs must agree on
+both reads. Missing or changed evidence blocks staging before a file is
+created. Look for `restore_plan.idle_counters_unchanged` and
+`restore_plan.pump_records_unchanged`. Older builds omitting a group on
+both reads receive no confirmation for it. These checks cover only the
+preview interval and cannot verify electrical levels.
+
 Read `restore_plan.status` before making any change.
 
 - `blocked` lists a required virtual definition missing from the archive

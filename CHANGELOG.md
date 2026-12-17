@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 / CORE-003. Compare reported usage, timer and pump records across the paused restore preview before creating the next local file.
+
 - HIST-004 / INS-001 / INS-006. Founder .503 verifies units, counts, requested thresholds and duration totals before displaying live history analysis.
 
 - TEST-003 / TEST-005. Align the layout and device wizard history fixtures with the live API and check that the layout suite loads every sample and series.

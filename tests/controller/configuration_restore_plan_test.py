@@ -249,6 +249,42 @@ class RestorePlanTest(unittest.TestCase):
             self.assertFalse(list(path.parent.glob(".grova-step-*")))
             self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
 
+    def test_staging_checks_for_activity_between_paused_reads(self):
+        self.save(mqtt_inputs=[self.binding])
+        path = self.archive.with_name("review.json")
+        before = deepcopy(self.status)
+        before["pump_records"] = dict(manual_events=[1, 123], scheduled_runs=[3, 4], pump_budget=[1, 8])
+        before["timed_digital_cutoff"] = dict(deadline_count=0, last_lag_us=0, max_lag_us=0)
+        for row in [*before["outputs"], before["fan1"], before["fan2"]]:
+            row["commanded_usage_since_boot"] = dict(starts=1, on_ms=100)
+
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            def plan(after):
+                with patch.object(preview, "get_status", side_effect=[before, after]):
+                    return preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=path)
+
+            started = deepcopy(before)
+            next(row for row in started["outputs"] if row["id"] == "OUT5_1")["commanded_usage_since_boot"]["starts"] += 1
+            missing = deepcopy(before)
+            del missing["fan1"]["commanded_usage_since_boot"]
+            expired = deepcopy(before)
+            timing = dict(deadline_count=1, last_lag_us=0, max_lag_us=0)
+            expired["timed_digital_cutoff"] = dict(timing, outputs={"OUT5_1": timing})
+            for other in (started, missing, expired, self.status, {k: v for k, v in before.items() if k != "pump_records"},
+                          dict(before, pump_records=dict(before["pump_records"], manual_events=[1, 124])),
+                          dict(before, pump_records=dict(before["pump_records"], pump_budget=None))):
+                with self.assertRaises(ValueError):
+                    plan(other)
+                self.assertFalse(path.exists())
+            report = plan(deepcopy(before))
+            self.assertTrue(path.is_file())
+            self.assertTrue(report["restore_plan"]["idle_counters_unchanged"])
+            self.assertTrue(report["restore_plan"]["pump_records_unchanged"])
+            legacy = preview.preview_configuration(self.archive, origin, restore_plan=True)
+            self.assertNotIn("idle_counters_unchanged", legacy["restore_plan"])
+            self.assertNotIn("pump_records_unchanged", legacy["restore_plan"])
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
+
     def test_pause_and_identity_required_on_both_reads(self):
         self.save(mqtt_inputs=[self.binding])
         variants = [{"rest_mode": {"enabled": False}}, {"schedule_resume_pending": True},
