@@ -1,5 +1,13 @@
 # Software validation
 
+## Forecast statistics from the same capture window
+
+On 17 December 2026 correct predictions still passed when seven
+accompanying statistics contradicted the measurements. Thirteen
+forecast cases passed after checking those fields when supplied,
+including 21 malformed or conflicting values and opposite rounding
+of the window endpoints. The comparison remains read-only.
+
 ## Timer diagnostics on Founder .508
 
 On 17 December 2026 the diagnostics browser fixture switched the

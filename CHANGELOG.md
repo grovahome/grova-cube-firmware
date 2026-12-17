@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AI-003 and INS-007. Compare supplied temperature summary statistics with the capture window used for forecast replay.
+
 - Founder .508, UI-011 and CORE-003. Translate cutoff timing and schedule restart blockers with boot diagnostics and clear stale rows.
 
 - Founder .507, INS-008 and OTA-001. Withhold impossible stored meter totals and check progress against its saved baseline.

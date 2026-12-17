@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### AI-003 and INS-007 summary evidence
+
+[Forecast replay](software-validation.md#forecast-statistics-from-the-same-capture-window)
+checks supplied statistics against the original readings.
+
 ### UI-011 and CORE-003 on Founder .508
 
 [Timer and restart diagnostics](software-validation.md#timer-diagnostics-on-founder-508)

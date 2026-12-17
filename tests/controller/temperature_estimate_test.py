@@ -112,6 +112,24 @@ class TemperatureEstimateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "coverage"):
             evaluate(summary, snapshot([-265000] + offsets[1:], values, [1000] * 10), later)
 
+    def test_supplied_summary_statistics_must_describe_the_fitted_samples(self):
+        offsets = list(range(-270000, 1, 30000))
+        values = [21 + t / 600000 for t in offsets]
+        original = snapshot(offsets, values, [1000] * 10)
+        later = snapshot([0, 300000], [21, 22], [1000, 0])
+        summary = dict(self.summary, samples_valid=10, samples_expected=10, complete_window=True,
+                       minimum=20.55, maximum=21, mean=20.775, median=20.775,
+                       standard_deviation=.143614, change=.45, rate_per_minute=.1)
+        evaluate(summary, original, later)
+        # Rounding the two endpoints in opposite directions affects both
+        # change and rate. It does not justify a different measurement series.
+        evaluate(dict(summary, minimum=20.5495, maximum=21.0005, change=.451,
+                      rate_per_minute=.451 / 4.5), original, later)
+        for field in ("minimum", "maximum", "mean", "median", "standard_deviation", "change", "rate_per_minute"):
+            for value in (None, False, summary[field] + .002):
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
+                    evaluate({**summary, field: value}, original, later)
+
     def test_firmware_fit_limits_are_checked_before_scoring(self):
         offsets = list(range(-270000, 1, 30000))
         later = snapshot([0, 300000], [21, 22], [1000, 0])

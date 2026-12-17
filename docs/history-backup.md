@@ -215,7 +215,10 @@ python tools/check_temperature_estimate.py summary.json original.json later.json
 The checker fits a line against the actual capture times and reports
 `replayed_estimate_c`. It allows for the three decimal places in each
 exported temperature when checking the forecast, trend and firmware
-limits. It also checks a supplied change span. The comparison to the
+limits. It also checks any reported minimum, maximum, mean, median,
+population standard deviation, change, span and rate over the same
+samples. The endpoint difference allows for rounding at both ends.
+The comparison to the
 later reading still scores the original prediction. Each additional
 `--also` triple uses the same checks. Without `--require-fit` older
 summaries with no coverage fields remain usable and report null for

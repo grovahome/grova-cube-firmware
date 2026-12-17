@@ -4,7 +4,7 @@ import argparse
 import json
 from math import fsum
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, median, pstdev
 
 from compare_actuation_history import (MAX_SAMPLE_VALUE, SAMPLE_INTERVAL_MS, check_capture_identity,
                                        observed_epoch, parse_history, read_history)
@@ -44,9 +44,23 @@ def replay_fit(summary, times, readings, predicted):
     projection, tolerance = linear(weights(minutes))
     if abs(predicted - projection) > tolerance:
         raise ValueError("Reported estimate disagrees with the captured temperature fit")
+    span_s = (times[-1] - times[0]) / 1000
+    change = readings[-1] - readings[0]
+    # Locations and population deviation move by at most the sample
+    # rounding bound. The endpoint difference includes two such errors.
+    single = SAMPLE_ROUNDING_C + 1e-6
+    endpoints = 2 * SAMPLE_ROUNDING_C + 1e-6
     for field, expected, error in (("trend_per_minute", trend, trend_error),
-                                   ("change_span_s", (times[-1] - times[0]) / 1000, 1e-6)):
+                                   ("change_span_s", span_s, 1e-6),
+                                   ("minimum", min(readings), single),
+                                   ("maximum", max(readings), single),
+                                   ("mean", fmean(readings), single),
+                                   ("median", median(readings), single),
+                                   ("standard_deviation", pstdev(readings), single),
+                                   ("change", change, endpoints),
+                                   ("rate_per_minute", change * 60 / span_s, endpoints * 60 / span_s)):
         if field in summary and (type(summary[field]) not in (int, float) or
+                                 (field == "standard_deviation" and summary[field] < 0) or
                                  not abs(summary[field] - expected) <= error):
             raise ValueError(f"Forecast summary disagrees with the original fit at {field}")
     return projection
