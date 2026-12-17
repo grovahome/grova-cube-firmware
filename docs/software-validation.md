@@ -305,7 +305,8 @@ configuration fingerprints at the same equipment revision. The 17 local
 comparison tests now pass, including different, incomplete, zero and
 changing observations, legacy revision-only data and the extra pin
 required for a strict same-image comparison. The recorder and physical
-captures were untouched. The pending workload needs its own final audit.
+captures were untouched. The [final Board 2 audit](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+records the separate 24-hour result and owner acceptance.
 
 ## Chart and overlay languages on Founder .496
 
@@ -1638,6 +1639,11 @@ the duration and freshness options. It checks both line endings,
 mixed modes, an incorrect start, a changed file, a missing age result,
 a route gap, failed status checks and both terminal states. Only the
 final audit reconciles the raw file with the server report and result.
+
+The [completed retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+finished on 16 December. The auditor returned FAIL for two status
+timeouts. The owner accepted the 24-hour milestone on 17 December
+and deferred the status recheck to “Action” testing.
 
 ## OTA progress on Founder .451
 

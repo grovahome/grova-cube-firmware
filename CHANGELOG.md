@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 and TEST-004. The owner accepted the [Board 2 24-hour retry](docs/board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+  on Founder .327 with two documented status timeouts. The auditor recorded FAIL.
+  The [72-hour, 7-day and 30-day runs](docs/MASTER_ROADMAP.md#action-after-development)
+  are planned for “Action” after development reaches 100%.
+
 - AI-003 and INS-007. Compare supplied temperature summary statistics with the capture window used for forecast replay.
 
 - Founder .508, UI-011 and CORE-003. Translate cutoff timing and schedule restart blockers with boot diagnostics and clear stale rows.

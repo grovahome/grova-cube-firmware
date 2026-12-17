@@ -8,7 +8,16 @@
 local layout checks at 320, 390, 820 and 1440 pixels. The live history
 fixture caused the timeout in PR build #1110. The correction in
 `53185e7` passed [PR build #1112](https://github.com/grovahome/grova-cube-firmware/actions/runs/50034330965).
-The work below leaves hardware acceptance unchanged.
+
+- [x] **PERF-003 · Board 2 · 24 h complete.** On 17 December the owner
+  accepted the [15–16 December retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+  as successful for Founder .327 in Pause. Two status timeouts caused
+  54 s gaps against a 45 s limit (auditor **FAIL**). All ten workload
+  routes met their limits. No repeat of this paused run is planned.
+  This acceptance covers only the tested build and setup.
+- **PERF-003 and TEST-004.** Schedule the 72-hour, 7-day and 30-day runs
+  only in [Action](#action-after-development), after development reaches
+  **100%**. All three are open and tracked separately from development.
 
 **Before bench testing**
 
@@ -23,9 +32,6 @@ The work below leaves hardware acceptance unchanged.
   The [bench worksheet](board-bringup.md#compare-saved-files-before-a-recovery-boot)
   still needs the sender log, observed output levels and recovery on the
   original slot. Production signing and device enforcement remain open.
-- PERF-003. The failed .327 workload result remains the last completed
-  Board 2 qualification. Neither the recorder nor the workload changed.
-  New comparisons alone cannot qualify the current build.
 
 | Scope | New evidence and remaining work |
 | --- | --- |
@@ -38,39 +44,59 @@ The work below leaves hardware acceptance unchanged.
 | CORE-003, CORE-006, CFG-001 | Explicit [command IDs](software-validation.md#explicit-command-identity-on-output-requests) and [demand types](software-validation.md#output-demand-types-before-reservation-on-founder-501) are checked before reservation. [Restore planning](software-validation.md#restore-planning-across-two-paused-reads) compares pump records and activity across paused reads. |
 | OTA-001, OTA-002, SEC-004 | Local files must have valid [load ranges and entry points](software-validation.md#offline-s3-load-ranges-and-entry-points) and [flash mapping](software-validation.md#founder-s3-flash-mapping-offsets). Saved evidence checks [release order](software-validation.md#release-order-in-saved-boot-evidence). A channel change still requires the physical USB choice. |
 | OTA-001, DIAG-001, TEST-004 | Verify [transfer and confirmation reports](software-validation.md#ota-progress-and-confirmation-in-the-local-panel), [connection failures](software-validation.md#connection-failures-before-ota-writes), [new-boot activity](software-validation.md#postflight-counters-since-restart) and [the seven-channel CSV digest](software-validation.md#file-identity-for-the-ota-off-state-trace). Physical interruption and rollback still need independent observations. |
-| PERF-003, TEST-004 | Workload comparisons check [observed equipment digests](software-validation.md#observed-configuration-identity-in-workload-runs), [digital start totals](software-validation.md#digital-start-bounds-for-paused-comparisons) and [declared encodings](software-validation.md#transport-evidence-in-completed-comparisons). No new terminal workload result is claimed. |
+| PERF-003, TEST-004 | Workload comparisons check [observed equipment digests](software-validation.md#observed-configuration-identity-in-workload-runs), [digital start totals](software-validation.md#digital-start-bounds-for-paused-comparisons) and [declared encodings](software-validation.md#transport-evidence-in-completed-comparisons). |
 | HIST-004, UI-008, SEC-003 | The browser checks [aggregate periods](software-validation.md#aggregate-history-evidence-on-founder-495), [live series and download scope](software-validation.md#live-history-integrity-on-founder-500) and [summary replies](software-validation.md#live-history-response-checks-on-founder-503). [The layout regression](software-validation.md#layout-fixture-regression-in-pr-build-1110) was reproduced and corrected locally. |
 | UI-011, INS-001 | The shared language choice covers [chart and overlays](software-validation.md#chart-and-overlay-languages-on-founder-496) and [live statistics, outliers and light readings](software-validation.md#live-analysis-languages-on-founder-502). |
 | CORE-003, CFG-001 | A pump keeps its [minute and cooldown across port or slot changes](software-validation.md#pump-slot-changes-on-founder-481). The controller blocks [contradictory run records](software-validation.md#scheduled-journal-state-checks-on-founder-488). A displaced port can require journal schema 3. Preserve that journal and use a compatible recovery application. |
 | CORE-003, CORE-006, MQTT-002 | The command path checks [mixed demands](software-validation.md#single-output-demand-validation-on-founder-486), [assignment revisions](software-validation.md#manual-device-revision-checks-on-founder-491) and [explicit deadlines](software-validation.md#explicit-command-deadlines-on-founder-494) before a start. [Timer diagnostics](software-validation.md#timer-counter-consistency-on-founder-492) reject conflicting counts. Measure the actual cutoff under load and qualify independent protective inputs. |
 | OTA-001, SEC-004 | Compare [pump records](software-validation.md#pump-evidence-in-paused-updates-on-founder-484) and inspect the [boot panel](software-validation.md#pump-record-diagnostics-on-founder-487). Verify the schema 3 reader [before activation](software-validation.md#pump-journal-reader-capability-on-founder-485), [before export](software-validation.md#required-pump-evidence-before-release-export) and [on a changed boot](software-validation.md#journal-reader-in-paired-boot-evidence). Production key custody and on-device publisher verification remain open. |
 | OTA-001, DIAG-001 | The verifier compares [boot confirmation](software-validation.md#ota-confirmation-within-one-boot), [runtime diagnostics](software-validation.md#runtime-diagnostics-in-saved-update-comparisons), [saved progress](software-validation.md#archived-diagnostics-and-paused-transfer-progress) and [candidate silicon compatibility](software-validation.md#candidate-silicon-range-after-an-interrupted-update). Match [paused counters](software-validation.md#idle-counters-in-paused-ota-captures) in [both captures](software-validation.md#required-idle-counters-for-archived-transfers). Sender and electrical traces, physical interruption, recovery and rollback still need supervised evidence. |
-| PERF-003, TEST-004 | Compare [source and image identity](software-validation.md#identity-guards-in-matching-workload-windows), [uptime and memory minima](software-validation.md#uptime-order-in-saved-workload-comparisons), [status encoding](software-validation.md#recorded-status-encoding-in-workload-windows) and [output counter continuity](software-validation.md#idle-counters-in-paused-workload-comparisons). The pending workload still needs its own final audit. |
+| PERF-003, TEST-004 | Compare [source and image identity](software-validation.md#identity-guards-in-matching-workload-windows), [uptime and memory minima](software-validation.md#uptime-order-in-saved-workload-comparisons), [status encoding](software-validation.md#recorded-status-encoding-in-workload-windows) and [output counter continuity](software-validation.md#idle-counters-in-paused-workload-comparisons). |
 | UI-011, UI-013 | Browser language choices cover [boot diagnostics](software-validation.md#boot-and-update-languages-on-founder-482), [period history](software-validation.md#history-by-period-on-founder-489) and [events and warnings](software-validation.md#warning-language-on-founder-493). Other web views and physical display checks remain open. |
 | INS-008, INS-009, TEST-005 | Reviews check [image identity](software-validation.md#digital-usage-windows-and-running-image-identity), [cumulative usage](software-validation.md#digital-usage-totals-over-multiple-windows) and [meter precision for each interval](software-validation.md#cumulative-meter-precision-in-variable-load-reviews). Physical calibration remains separate. |
 | AI-002, AI-003, INS-007 | Read-only evaluation covers [forecast rollback](software-validation.md#temperature-comparison-rollback-on-founder-483), [target timing](software-validation.md#forecast-target-timing-on-founder-490), [fit replay](software-validation.md#independent-temperature-fit-replay), [shared measurements](software-validation.md#shared-observations-across-forecast-windows) and [review records](software-validation.md#temperature-review-receipt-consistency). No predictive output control was enabled. |
 
 ### Status summary on 17 December 2026
 
-**107 of 117 items (91.5%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **116 of 117 items (99.1%)** have at least a partial
-implementation. Partial items can contain tested subsets with broader work
-or bench acceptance still open.
+**Development progress is 108 of 117 items (92.3%).** Each feature counts
+once when its software has been tested or its hardware validated. The
+tested PERF-003 recorder and auditor count toward development. The three
+physical long runs count only toward [Action](#action-after-development).
+**116 of 117 items (99.1%)** have at least a partial implementation.
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 6 | 5.1% |
-| Software tested | 101 | 86.3% |
-| Partially implemented | 9 | 7.7% |
+| Software tested | 102 | 87.2% |
+| Partially implemented | 8 | 6.8% |
 | Not started | 1 | 0.9% |
 
 **26 of 117 items (22.2%) have reached their final listed validation milestone.**
 These are the six hardware-validated items and twenty software-tested items with
-no separate bench check. The other 81 software-tested items carry the **H**
+no separate bench check. The other 82 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
-Of the 28 P0 items, one is hardware validated, 21 are software tested and
-6 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
+Of the 28 P0 items, one is hardware validated, 22 are software tested and
+5 are partially implemented. Board 2 has separate uptime and 24-hour
+workload acceptances. The [13 December run](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327)
+stopped at 80,406 s with zero valid sensors (BLOCKED). The owner accepted
+the [completed retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+with two status timeouts. Pump operation remains open.
+
+### Action after development
+
+**PERF-003 and TEST-004 · 0 of 3 long runs completed.** Start these runs
+only in “Action” after development reaches **100% (117 of 117 items)**.
+Keep each run open until its own results are recorded. Recheck status
+timeouts and route coverage under operating conditions.
+
+- [ ] 72-hour run
+- [ ] 7-day run
+- [ ] 30-day run
+
+The accepted [24-hour run in Pause](#board-2-workload-qualification)
+stands separately. Record the build, setup, measured duration, memory
+minima, faults, restarts and audit verdict for each Action run.
 
 ### UI-009 on Founder .480
 
@@ -339,8 +365,8 @@ must already be installed and connected before an update. Only the
 host fixtures exercised it. The [local recovery checks](software-validation.md#local-recovery-files-before-ota-export)
 and [restore plan](history-backup.md#review-a-restore-in-pause) can be used
 independently. Both leave control and installation to the operator.
-The [Board 2 retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327)
-still requires its own completed capture and two server result files.
+The [Board 2 retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+was still running at this checkpoint.
 The latest firmware work was tested offline. No physical milestones changed.
 
 ### Founder .450 handoff on 15 December
@@ -390,7 +416,7 @@ and [daily budgets](software-validation.md#daily-budget-history-on-founder-437).
 Five previously reproduced second-boot pump starts were prevented in
 the [63-pair test](software-validation.md#coordinated-restart-recovery-on-founder-438).
 Do not infer physical pulse behavior or durable recovery from host runs.
-The 24-hour recorder on Board 2 still needs its own final audit.
+The Board 2 recording was still open at this checkpoint.
 
 ### Founder .433 handoff on 15 December
 
@@ -425,10 +451,8 @@ No .427 image was installed.
 
 The [offline checkpoint](software-validation.md#founder-427-offline-checkpoint)
 includes the first-flash package, Beta selection, browser results and
-the Windows exclusion. For Board 2 use the [15 December retry directory
-and digest](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327).
-Wait for the three final files before judging the retry. Do not treat
-the earlier inventory stop as a successful 24-hour test.
+the Windows exclusion. The [15 December retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+has its own start digest and final audit, separate from the earlier inventory stop.
 
 ### Offline handoff on Founder .425
 
@@ -508,6 +532,13 @@ The .336 Founder host suite, 25 lifecycle scenarios, 17 Wi-Fi scenarios, 13 Chro
 
 ### Board 2 workload qualification
 
+**24-hour stage closed on 17 December 2026.** The owner accepted the
+[15–16 December .327 retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
+after 86,400.06 s with both sensors valid in all 3,199 samples and no
+restarts. Two status timeouts caused the auditor to return FAIL.
+All history and snapshot reads succeeded. The earlier runs below
+retain their original results.
+
 Board 2 completed the dashboard .310 PERF-003 run in 86,400.09 s.
 The three-artifact selected-series audit confirmed FAIL (exit 1). In the same
 24-hour comparison window .310 completed 2,861 of 2,880 status reads versus
@@ -537,7 +568,7 @@ The run does not isolate individual .327 changes.
 The short status body matched the retained body-write deadline byte count in
 a shared response window. Neither failed history read advanced its route's
 response or send-failure counter between the adjacent status samples.
-[Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
+[10 December evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
 
@@ -1584,6 +1615,12 @@ A broad row can remain partial even when those subsets are fully available.
 The tests column specifies what must pass to close the row. The hardware column
 uses — for work with no distinct bench gate beyond its dependencies.
 
+A row marked **Software tested · H** counts toward development while
+hardware validation remains open. The [Action long runs](#action-after-development)
+can remain open at 100% development. Report their results separately
+from development progress and retain the hardware flag until the
+required evidence is available.
+
 P0 = safety, stability, architecture; P1 = core customer value; P2 = maturity;
 P3 = long-term. Dependencies are sequencing prerequisites for the next slice,
 not a requirement to finish every long-term item in a parent feature first.
@@ -1618,6 +1655,8 @@ not a requirement to finish every long-term item in a parent feature first.
 9. **Adaptive systems (P3).** Validate read-only models and suggestions first.
    Any predictive or distributed actuation stays opt-in and bounded by the
    existing actuator and safety policies.
+10. **[Action](#action-after-development) after 100% development.** Run the
+    72-hour, 7-day and 30-day workload checks on a qualified setup.
 
 ## First P0 implementation slice
 
@@ -1991,11 +2030,11 @@ fallback build, configuration readable by both builds and disconnected loads.
 | DIAG-004 | P0 | Software tested · H | Boot validates storage, pauses equipment and reports readiness per subsystem. Status distinguishes optional MQTT, virtual sensor and preview settings. Corrupt climate sources and targets use defaults and identify the affected setting. The System view reports sensor readiness, I2C scan and transport faults, and missing or unsupported rule references. [Host and browser acceptance](software-validation.md#founder-startup-diagnostics-acceptance) covers optional and required failures, partial boot and repair. | CORE-004, CFG-001, DIAG-001 | report startup checks per subsystem and distinguish optional peripherals from blockers | Missing optional parts do not disable unrelated services; failed integrity blocks affected outputs | invalid NVS, bad registry/clock and partial boot | Missing sensor/OLED and physical reset cases |
 | PERF-001 | P0 | Software tested · H | Fixed bounds for slots, rules, events and history exist. Live history responses are limited to 384 KiB and aggregate responses to 192 KiB, with HTTP 503 and a program-memory error body on incomplete construction. Both status aliases return HTTP 503 on construction or write failure in any status section. The root JSON document is released before equipment and events are appended. Equipment status releases JSON storage between fan, catalog and equipment sections. Configured auxiliary equipment and named virtual sensor rows each reuse one temporary object. Compact virtual-sensor Signals and MQTT snapshots also reuse one row, with the existing 16 KiB cap. [Founder .333](software-validation.md#external-signal-rows-on-founder-333) serializes the four external MQTT inputs one row at a time in the Signals response. Event serialization reuses the JSON storage for one row. The events and signals routes verify their standalone snapshots, including final buffered writes. Equipment backups and profile import drafts build the portable configuration directly in their JSON document. Profile candidate construction reads typed measurement caches directly and stops at the 12 KiB response cap. Import builds the proposed configuration directly in its response. Both profile previews verify complete writes and return HTTP 503 on failure. Automation previews verify writes and use a 32 KiB response cap. The bench recorder summarizes PSRAM, internal-heap and loop-stack low-water marks. The 32 KiB MQTT packet buffer is deferred until a configured broker is needed. The representative four-device, five-rule fixture passed the memory and latency limits on Board 1 through .251. The [combined host Signals fixture](software-validation.md#combined-signal-capacity-on-founder-336) verified eight virtual and four external rows alongside full equipment and events. The [full inventory fixture](software-validation.md#combined-sensor-and-equipment-capacity-on-founder-427) adds 64 simulated sensors and 136 readings. [Founder .433 memory pressure](software-validation.md#founder-433-memory-pressure) covered contiguous block limits, receiver recovery and 32 overlapping status requests. [Founder .471](software-validation.md#founder-471-settings-capacity) separates response capacity from the smaller persistent storage limit. The full host fixture retained 20% or more of the response budgets. S3 maximum-configuration and fragmentation qualification remain open. | CORE-001 | baseline memory and allocation peaks; set limits before profiles and graphs | Maximum valid configuration fits budgets with guard margin | [History failures](software-validation.md#bounded-history-response-construction), [root status failures](software-validation.md#founder-root-status-memory-failure), [outputs write failures](software-validation.md#founder-outputs-status-memory-failure), [full equipment and events](software-validation.md#founder-full-equipment-status-capacity), profile cap, max graphs, fragmentation and OOM | Real low-water/stack sampling under load |
 | PERF-002 | P0 | Software tested · H | Cooperative loop, I²C timeout/mux isolation and independent timed digital cutoff exist. The timer reports expiry counts and firmware deadline lag. Status exposes loop timing plus separate build, send and size peaks for status, history, control, automation and profile previews, events, signals and both configuration downloads. Timings were verified on board for both status aliases on .91 and for live and monthly history on .88. The paused-bench recorder retains status timing with independent peaks, verified in a short .92 reference run. The status builder uses a bounded size estimate to reduce buffer growth, with a 15.10 ms median build observed on .92. Regular flush and runtime OLED initialization send at most two pages per pass, with a 13.25 ms `display_input` peak observed on .90. SCD41 setup releases the bus while awaiting a stop command. Readiness polling runs at most once per second with reprobe after a read failure. AHT20 releases the bus between reset, calibration and conversion polls. BME280 yields during reset, NVM-copy polling and measurement warm-up. VEML7700 configuration advances one operation per pass. The root scan probes one address per loop and commits only complete results. MQTT TCP and protocol read each use a one-second timeout, with connection, connected-session service and status publish timings reported separately. Broker IPv4 resolution runs in the lwIP thread and status reports its time separately. Failed lookups and failed connections each get a full retry interval. The connected MQTT receive path places at most 512 bytes per pass in a bounded frame buffer and closes incomplete packets after one second. Only complete validated frames enter the library. MQTT socket writes retry within one 100 ms budget and close on an incomplete write. TCP setup and the broker handshake share one short-lived FreeRTOS task, with separate timing and a stack low-water mark. Connected reads, publishes and command callbacks remain in the loop. Status and virtual-sensor periodic publications use separate passes. [Dashboard contention](software-validation.md#dashboard-downloads-during-a-timed-pulse) passed with a simulated timer. [Request framing](software-validation.md#bounded-founder-http-input) uses a single nonblocking receive per pass and an absolute timeout. [Founder .429](software-validation.md#founder-429-http-receive-diagnostics) reports receive outcomes and peak step and connection times separately. [Overload tests](software-validation.md#founder-431-overload-tests) cover stalled root and mux probes, DNS and broker delays, plus concurrent writes during all seven service tests. [Overload behavior](architecture.md#founder-overload-behavior) distinguishes independent digital timing from cooperative service. Hardware timing and electrical cutoff evidence remain open. | CORE-002, CORE-004 | instrument tick duration and stop latency, bound bus/network waits first | Slow drivers/clients cannot block safety deadlines; overload behavior documented | [Status timing](software-validation.md#founder-status-http-timing), [status buffer comparison](software-validation.md#founder-status-buffer-reservation), [history workload](software-validation.md#founder-bench-history-workload), [OLED page budget](software-validation.md#founder-oled-page-budget), stalled bus, slow client/DNS/broker, concurrent test/write | Logic analyzer for cutoffs, loop jitter and bus recovery |
-| PERF-003 | P0 | Partially implemented · H | The bench recorder samples a paused controller and requires each of the five auxiliary IDs once and numeric zero duty on all seven outputs. A missing or changed equipment revision aborts recording. Workload reads follow the status sampling cadence, with one rotating route after each eligible sample. The recorder detects changes in the ELF fingerprint when available and uses boot-session IDs and uptime to detect restarts. Optional MQTT connect, connected-service and status-publish timings are retained with separate peaks and observed status-publish failure deltas. The recorder bounds status, history and snapshot download bodies, rotates optional read-only workloads, rejects redirects and reports observed HTTP counter changes, including separate preview and snapshot download peaks and count deltas. Client-observed read peaks are tracked separately and can be capped per route with complete timing evidence. The recorder can require a selected controller ID and minimum equipment, automatic rule and valid sensor counts. It can pin the qualified ELF, OTA slot and equipment revision. The streaming report records client body sizes and can require memory floors a firmware deadline-lag ceiling and maximum status coverage gaps on both time bases, including the start and finish. It can independently enforce equipment, automatic rule and valid sensor floors in every status sample. Applying limits also requires coverage of every selected workload route and complete samples for each selected floor. An optional check requires observed HTTP response deltas without new 503s. An explicit firmware marker supplies a zero baseline for previously untouched routes. The report can independently enforce the completed soak duration. Recorder and report have simulated coverage. The report can qualify measured MQTT TCP and handshake peaks, connection worker stack margin, an observed session or a session in every sample, full status sends, clean publish counters and selected loop-stage peaks. Empty workload reads fail the recording and offline checks. Preflight requires typed health fields and the report requires one recording boundary per file. The first Board 2 capture ended at recorder-host shutdown. The 4 December capture also ended at recorder-host shutdown, and a 5 December retry ended with the command session. The owner accepted the 24-hour uptime test. Continuous workload evidence covers 15 h 51 min. Board 1 passed the representative populated memory checks on .190, .250 and .251 and the .248 broker workload check. Board 2 completed 24 hours on .248 (33 failed reads, 180 s maximum gap) and .279 (46 truncated status reads, 210 s maximum gap). The completed .310 audit confirmed FAIL (2,862 successful status reads, 19 failed, 60 s maximum gap). All ten routes exceeded 300 s, with live history at 689.97 s. Minimum loop-stack reserve was 540 bytes against a 1,024-byte floor. [Replay and observed failures](board-bringup.md#board-2-december-8-workload). The .327 pretest passed in 2,100.06 s. The [24-hour .327 audit](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026) confirmed FAIL on four reads and on the status and two history-route gap limits. Minimum loop-stack reserve passed at 2,588 bytes. The [13 December capture](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) stopped below the sensor floor. [Three simulated faults](board-bringup.md#distinguishing-sensor-loss-in-the-host-harness) produced zero valid sources on both .327 and .427. The [15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) passed a pinned interim check through 524 samples and awaits a final audit. Strict matching windows now check [source and image identity](software-validation.md#identity-guards-in-matching-workload-windows) and optional [idle counters](software-validation.md#idle-counters-in-paused-workload-comparisons). Offline replay distinguishes a missing commissioned source from a low count and retains validated bus and source diagnostics when recorded. | PERF-001, PERF-002, TEST-004 | repeatable telemetry and pass/fail thresholds; comparable hardware configs | Record achieved duration, min heap, faults and restart counts, not projected results | timed load/soak and trend analysis | 24 h → 72 h → 7 d → 30 d on qualified setup |
+| PERF-003 | P0 | Software tested · H | The bench recorder samples a paused controller and requires each of the five auxiliary IDs once and numeric zero duty on all seven outputs. A missing or changed equipment revision aborts recording. Workload reads follow the status sampling cadence, with one rotating route after each eligible sample. The recorder detects changes in the ELF fingerprint when available and uses boot-session IDs and uptime to detect restarts. Optional MQTT connect, connected-service and status-publish timings are retained with separate peaks and observed status-publish failure deltas. The recorder bounds status, history and snapshot download bodies, rotates optional read-only workloads, rejects redirects and reports observed HTTP counter changes, including separate preview and snapshot download peaks and count deltas. Client-observed read peaks are tracked separately and can be capped per route with complete timing evidence. The recorder can require a selected controller ID and minimum equipment, automatic rule and valid sensor counts. It can pin the qualified ELF, OTA slot and equipment revision. The streaming report records client body sizes and can require memory floors a firmware deadline-lag ceiling and maximum status coverage gaps on both time bases, including the start and finish. It can independently enforce equipment, automatic rule and valid sensor floors in every status sample. Applying limits also requires coverage of every selected workload route and complete samples for each selected floor. An optional check requires observed HTTP response deltas without new 503s. An explicit firmware marker supplies a zero baseline for previously untouched routes. The report can independently enforce the completed soak duration. Host tests covered the recorder and report. The [auditor tests](../tests/controller/soak_audit_test.py) check the duration and coverage limits for all three long stages. The report can qualify measured MQTT TCP and handshake peaks, connection worker stack margin, an observed session or a session in every sample, full status sends, clean publish counters and selected loop-stage peaks. Empty workload reads fail the recording and offline checks. Preflight requires typed health fields and the report requires one recording boundary per file. The first Board 2 capture ended at recorder-host shutdown. The 4 December capture also ended at recorder-host shutdown, and a 5 December retry ended with the command session. The owner accepted the 24-hour uptime test. The 4 December recording covered 15 h 51 min. Board 1 passed the representative populated memory checks on .190, .250 and .251 and the .248 broker workload check. Board 2 completed 24 hours on .248 (33 failed reads, 180 s maximum gap) and .279 (46 truncated status reads, 210 s maximum gap). The completed .310 audit confirmed FAIL (2,862 successful status reads, 19 failed, 60 s maximum gap). All ten routes exceeded 300 s, with live history at 689.97 s. Minimum loop-stack reserve was 540 bytes against a 1,024-byte floor. [Replay and observed failures](board-bringup.md#board-2-december-8-workload). The .327 pretest passed in 2,100.06 s. The [24-hour .327 audit](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026) confirmed FAIL on four reads and on the status and two history-route gap limits. Minimum loop-stack reserve passed at 2,588 bytes. The [13 December capture](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) stopped below the sensor floor. [Three simulated faults](board-bringup.md#distinguishing-sensor-loss-in-the-host-harness) produced zero valid sources on both .327 and .427. **24 h complete.** The owner accepted the [15–16 December retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026) with two status timeouts (54 s gaps against 45 s, auditor FAIL). Recheck during “Action” testing. Strict matching windows now check [source and image identity](software-validation.md#identity-guards-in-matching-workload-windows) and optional [idle counters](software-validation.md#idle-counters-in-paused-workload-comparisons). Offline replay distinguishes a missing commissioned source from a low count and retains validated bus and source diagnostics when recorded. | PERF-001, PERF-002, TEST-004 | repeatable telemetry and pass/fail thresholds; comparable hardware configs | Record achieved duration, min heap, faults and restart counts, not projected results | Recorder, replay and trend analysis in software | **24 h accepted** · [Action after 100% development](#action-after-development) · 72 h, 7 d and 30 d on a qualified setup |
 | TEST-001 | P0 | Software tested | The branch CI invokes the host runners for the implemented control policies, virtual climate math and bounded graphs, profile schema and history statistics. Reference vectors cover missing observations, numerical scale, variance and trend eligibility across uptime wrap. Extend the suites with each future feature. | SENS-001, CORE-006 | extend host tests incrementally with each feature and reference fixtures | Finite/invalid/boundary cases pinned, regressions run in CI | existing host suites plus feature-specific vectors | — |
 | TEST-002 | P0 | Software tested · H | Host app tests cover assignment, downtime, schedules, journaling, fallback and backups. A backward wall-clock step during a scheduled pump pulse preserves cutoff and no replay in the host harness. A [simulated blocked HTTP send](software-validation.md#founder-timed-cutoff-during-http-send) shows the timer callback cutting drive before the next control pass settles the ledger. A named drying sensor going stale is covered across the production analog output service, status, history and events HTTP routes. A separate scenario covers local schedule transitions through broker and station loss and reconnection. Selected on-board checks remain open. | TEST-001, VS-008, OTA-001 | keep actual application entry points under test and inject driver/storage failures | Outputs, API/history and event consequences agree on full scenario | source loss, time jump, restart, bad OTA and broker/router loss | Selected end-to-end checks on real S3 |
 | TEST-003 | P0 | Software tested · H | Thirteen Chromium suites cover responsive UI, wizards, automation, history, events, diagnostics and backup. Lost profile save coverage includes a status reply that began before the command. Invalid pump limits, dropped replies after commit, reload and exact command counts are covered. | UI-012, UI-013 | add feature/slow-link/localization/accessibility coverage to existing suite | Assertions prove safe offline/error states and no unintended writes | mocked UI and network scenarios by feature | Real mobile smoke and accessibility checks |
-| TEST-004 | P0 | Partially implemented · H | Bring-up log, hardware docs and some USB/OTA/sensor checkpoints exist. The [performance acceptance records](board-bringup.md#founder-performance-acceptance-records) specify evidence for physical memory, soak and cutoff results. Board 1 passed representative memory testing on .251 and the MQTT concurrency test on .248. The [13 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) was blocked at 22 h 20 min 6 s. The [completed .327 workload run](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026) failed the 24-hour limits. Physical load and recovery checks and the 72-hour, seven-day and 30-day workload stages remain open. | CORE-003, DIAG-002, PERF-002 | dated bench matrix with board ID, fitted components, instrumentation and limits | Real observations attached to version, separate from simulations | bench inspection, sensor/bus failures, reset, output and OTA under supervision | H2/U10, GPIO46, RTC retention, tacho, loads and long-run |
+| TEST-004 | P0 | Partially implemented · H | Bring-up log, hardware docs and some USB/OTA/sensor checkpoints exist. The [performance acceptance records](board-bringup.md#founder-performance-acceptance-records) specify evidence for physical memory, soak and cutoff results. Board 1 passed representative memory testing on .251 and the MQTT concurrency test on .248. The [13 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) was blocked at 22 h 20 min 6 s. The [10 December run](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026) failed the 24-hour limits. The owner closed the [15–16 December .327 retry](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026) with two documented status timeouts (auditor FAIL). Physical load and recovery checks remain open. Track the three long runs separately in [Action](#action-after-development) after development reaches 100%. | CORE-003, DIAG-002, PERF-002 | dated bench matrix with board ID, fitted components, instrumentation and limits | Real observations attached to version, separate from simulations | bench inspection, sensor/bus failures, reset, output and OTA under supervision | H2/U10, GPIO46, RTC retention, tacho and loads. Long runs in Action only. |
 | TEST-005 | P0 | Software tested | Branch CI builds all three targets, compiles legacy pump bench tests and runs host, browser, embedded JavaScript, route, soak, OTA, portable profile and package checks. The Founder build verifies the standalone application and assembles and checks a first-flash package. Firmware profile preview fixtures preserve Pause and stored configuration. [CI and local package evidence](software-validation.md#founder-ci-acceptance) passed. | TEST-001, CORE-006, HUB-001 | pin reproducibility where useful; add schema/profile/docs and defensive checks when artifacts exist | Changes verified automatically for supported variants; embedded compile labelled separately | CI workflow with success and failure fixtures | No board flashing by CI |
 
 ### Community and distributed systems

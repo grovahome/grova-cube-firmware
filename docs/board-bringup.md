@@ -79,7 +79,8 @@ BLOCKED without per-source diagnostics. The local run of 172 soak
 tests included inconsistent counts, malformed diagnostics, replacement
 sources and a disagreement with the server report. The 15 December
 recorder and its deployed audit scripts were left running unchanged.
-Use the current checkout for the final independent replay.
+The [final retry audit](#board-2-24-hour-retry-on-15-and-16-december-2026)
+used local copies of the completed recording and both result files.
 
 #### Distinguishing sensor loss in the host harness
 
@@ -100,17 +101,53 @@ valid readings after 15 seconds of normal simulated service. These are
 distinguishable examples for interpreting future evidence. They do not
 identify the cause on Board 2 or measure physical recovery time.
 
-**Retry started 15 December at 16:57:35 UTC.** The original 2,100 s
-pretest was reverified against the .327 image and the new first two
-records. Board 2 was healthy, accepted in ota_1, on boot
+#### Board 2 24-hour retry on 15 and 16 December 2026
+
+**PERF-003 · 24 hours complete.** On 17 December the owner accepted the
+run as successful with two documented status timeouts. This closes the
+24-hour milestone for Board 2 on `founder-dev.20261209.327` in Pause.
+No repeat of this paused run is planned. Recheck status continuity and
+route coverage during “Action” testing. This decision applies only to
+this build and setup. The longer stages remain open.
+
+**The auditor returned FAIL (exit 1).** The recording ended with `finished`
+at 16:57:35 UTC on 16 December after 86,400.06 s. The start digest
+matched and the raw replay agreed with both server results. Each timeout
+on `/api/v1/status` left a gap longer than 45 s between successful
+samples on both time bases.
+
+| Timeout logged (UTC) | Encoding | Read time | Elapsed gap | Wall-clock gap |
+| --- | --- | ---: | ---: | ---: |
+| 15 Dec 21:27:40.569 | identity | 5,006 ms | 54.00 s | 54.00 s |
+| 16 Dec 14:57:58.569 | identity | 5,006 ms | 54.00 s | 53.93 s |
+
+Neither timeout returned an HTTP status. The firmware status send-failure
+counter stayed at 2 throughout. The recorder logged attempts every 27 s.
+The evidence does not establish the cause of the timeouts.
+
+| Observation | Final result |
+| --- | --- |
+| Successful status reads | 3,199 of 3,201 (1,599 of 1,601 identity, 1,600 of 1,600 deflate) |
+| Sensors | Both `SCD41@ch2/0x62` and `SHT4x@ch3/0x44` valid in all 3,199 samples |
+| Continuity | One boot, no restarts or uptime discontinuities, uptime advanced 86,400 s |
+| History and snapshots | 1,920 of 1,920 and 1,278 of 1,278 successful |
+| Largest route gap | `snapshot/equipment_configuration` at 297.03 s (limit 300 s) |
+| Heap and PSRAM low water | 160,868 and 6,747,211 bytes (floors 131,072 and 4,194,304) |
+| Minimum largest free blocks, heap and PSRAM | 163,828 and 6,946,804 bytes (floors 98,304 and 4,194,304) |
+| Minimum free loop stack | 2,588 bytes (floor 1,024) |
+
+**Retry start and evidence.** The retry started on 15 December at
+16:57:35 UTC. The original 2,100 s pretest was reverified against the
+.327 image and the new first two records. Board 2 was healthy,
+accepted in ota_1, on boot
 `e9062396dbfea71c`, in Pause with all outputs off, zero analog setpoints,
 revision 0 and the same equipment digest. Both sensors were valid again.
 The detached measurement restarted without rebooting the board or
 changing the 27 s cadence, ten routes, alternate encodings or thresholds.
 
-On the GROVA server the new directory is
+The server directory was
 `/home/kai/.local/state/grova-bench/perf003-20261215t1658-retry/qualification`.
-While the run is open, use a separate, fresh copy of perf-003.jsonl.
+The interim check used a separate, fresh copy of `perf-003.jsonl`.
 
 ~~~sh
 python tools/audit_board2_soak.py snapshot.jsonl --interim-snapshot --expect-start-sha256 366520d60c28cbfb2de05051fb66d681e58072ac00d8bf1b1e245cd6652a6520
@@ -132,8 +169,14 @@ wall-clock gap was 27.06 s. The largest of the ten route gaps was
 270.06 s for the virtual sensor configuration. Minimum loop stack
 reserve was 2,588 bytes. The original boot and start pin matched.
 
-After completion copy perf-003.jsonl, report.json and result.json to a
-separate RUN folder and verify the pinned start. No verdict yet.
+For the final audit, all three SHA-256 digests matched on the server
+before and after copying and in the local `RUN` folder outside Git.
+
+| Final artifact | SHA-256 |
+| --- | --- |
+| `perf-003.jsonl` | `4a429f615f123767ef2004c1a9f12e70c897f8dc59d3071d7b5fd462e7675846` |
+| `report.json` | `c6489e2903091841cae50bde89955def204ebff783731c808d881f7abf260806` |
+| `result.json` | `e09fc2f8c5589e4a4b37f8a91ce61ddead3aecc4787b5e1b2026dba39760617d` |
 
 ```sh
 python tools/audit_board2_soak.py RUN --selected-series --explain-gaps --expect-start-sha256 366520d60c28cbfb2de05051fb66d681e58072ac00d8bf1b1e245cd6652a6520
