@@ -564,6 +564,18 @@ class CheckOtaTest(unittest.TestCase):
             if not code:
                 self.assertEqual(json.loads(out)["ota_last_failed_transfer"]["written_bytes"], written)
 
+    def test_connect_error_precedes_payload_writes(self):
+        status = {**STATUS, "ota_last_error": "CONNECT", "ota_failure_count": 1}
+        self.assertEqual(self.run_check(status)[0], 0)
+        for written in (0, 1, 1024):
+            status["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": 1024}
+            code, out, err = self.run_check(status)
+            self.assertEqual(code, 2 if written else 0, err)
+            if written:
+                self.assertEqual(out, "")
+            else:
+                self.assertEqual(json.loads(out)["ota_last_failed_transfer"]["written_bytes"], 0)
+
     def test_partial_transfer_size_matches_local_candidate(self):
         data = ota_image(elf=bytes.fromhex("ab" * 32))
         self.image.write_bytes(data)
@@ -577,7 +589,8 @@ class CheckOtaTest(unittest.TestCase):
         report = json.loads(out)
         self.assertEqual(report["size_matched_local_candidate"]["application_sha256"], hashlib.sha256(data).hexdigest())
         self.assertEqual(report["firmware_elf_sha256"], STATUS["firmware_elf_sha256"])
-        for override in ({"ota_failure_count": 4}, {"ota_last_failed_transfer": {**partial, "written_bytes": len(data)}},
+        for override in ({"ota_last_error": "CONNECT"}, {"ota_failure_count": 4},
+                         {"ota_last_failed_transfer": {**partial, "written_bytes": len(data)}},
                          {"ota_last_failed_transfer": {**partial, "total_bytes": len(data) + 1}}):
             self.assertEqual(self.run_check(dict(status, **override), *args)[0], 2)
         self.assertEqual(self.run_check(dict(status, ota_failure_count=2**32-1), *args[:-1], str(2**32-2))[0], 2)

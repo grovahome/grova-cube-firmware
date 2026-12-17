@@ -71,8 +71,12 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert.doesNotMatch(await evidence.innerText(),/Application accepted/);
   assert.match(await evidence.innerText(),/Cannot verify boot confirmation/);
   delete d.firmware_ota.sdk_only;
+  d.ota_last_error='CONNECT';
+  d.ota_last_failed_transfer.written_bytes=0;
+  await refresh(page);
+  assert.match(await evidence.innerText(),/0 of 1,024 bytes written/);
   d.ota_last_failed_transfer.written_bytes=123;
-  for(const phase of ['IMAGE','PAUSE','TARGET','AUTH','BEGIN','UNKNOWN','constructor']){
+  for(const phase of ['CONNECT','IMAGE','PAUSE','TARGET','AUTH','BEGIN','UNKNOWN','constructor']){
    d.ota_last_error=phase;
    await refresh(page);
    assert.match(await evidence.innerText(),/Cannot verify OTA failure details/);

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / DIAG-001. Reject positive write counts on a CONNECT error in OTA evidence and the Founder .499 System panel.
+
 - CORE-003 / CORE-006. Founder .498 rejects explicit null and empty command IDs before output reservation. Existing Stop and Pause rules are preserved.
 
 - OTA-001 / DIAG-001. Founder .497 flags contradictory OTA failure progress and uncertain slot confirmation in German and English.

@@ -4486,7 +4486,8 @@ function renderOtaFailure(panel,d,language,number){
     (Object.hasOwn(d,'ota_last_failed_transfer')&&(
      !counted||!['CONNECT','RECEIVE','END','IMAGE'].includes(phase)||
      !isUint32(progress?.written_bytes)||!isUint32(progress?.total_bytes)||!progress.total_bytes||
-     progress.written_bytes>progress.total_bytes||(phase==='IMAGE'&&progress.written_bytes!==progress.total_bytes)))){
+     progress.written_bytes>progress.total_bytes||(phase==='CONNECT'&&progress.written_bytes!==0)||
+     (phase==='IMAGE'&&progress.written_bytes!==progress.total_bytes)))){
   row(panel,t('failed'),t('failureUnknown'));
   return;
  }

@@ -149,6 +149,7 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
         written, total = progress.get("written_bytes"), progress.get("total_bytes")
         if (type(written) is not int or type(total) is not int or not 0 < total < 2**32 or not 0 <= written <= total
                 or error not in ("CONNECT", "RECEIVE", "END", "IMAGE")
+                or (error == "CONNECT" and written != 0)
                 or (error == "IMAGE" and written != total) or not valid_failures or failures == 0):
             raise ValueError("Inconsistent failed OTA transfer")
         report["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": total}

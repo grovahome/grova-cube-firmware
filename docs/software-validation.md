@@ -1,5 +1,17 @@
 # Software validation
 
+## Connection failures before OTA writes
+
+The installed ArduinoOTA implementation reports initial zero progress
+before opening the connection. Its CONNECT error precedes the write loop.
+On 17 December 2026 the new raw status and local candidate checks both
+reproduced acceptance of a positive count in that phase. After the fix,
+five offline cases passed across status, local candidate comparison,
+archived evidence and the IMAGE boundary. The .499 boot panel fixture,
+web checks, Founder S3 build and embedded version inspection passed.
+A CONNECT error may still have zero progress or omit it entirely.
+No payload was sent and an actual interrupted write remains open.
+
 ## Explicit command identity on output requests
 
 On 17 December 2026 the new pump case failed on .497 because a local

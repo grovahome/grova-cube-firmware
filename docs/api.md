@@ -1776,7 +1776,10 @@ reported byte progress for the latest failed transfer. `written_bytes` comes
 from the update writer and `total_bytes` is the announced size. Zero bytes
 distinguish a started transfer without a write, and a full count can precede
 an end-validation error. Authentication and begin errors clear previous byte
-evidence. The values are volatile. From .359, the local System panel shows these counts
+evidence. The ArduinoOTA connection attempt precedes all payload writes.
+The checker and the .499 System panel reject any positive byte count for
+`CONNECT`. Only `RECEIVE` and `END` can supply a partial write for a
+local candidate comparison. The values are volatile. From .359, the local System panel shows these counts
 for the latest failed transfer whenever both are available. For an approved interruption test,
 `check_ota.py --require-partial-ota-transfer` checks that the failed write
 advanced beyond zero and stopped short of its declared size. Combine with

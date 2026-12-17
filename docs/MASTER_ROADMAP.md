@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and DIAG-001 transport on 17 December
+
+[Founder .499 and the offline checker](software-validation.md#connection-failures-before-ota-writes)
+reject claimed payload bytes before a connection. No board was contacted.
+
 ### CORE-003 and CORE-006 command IDs on 17 December
 
 [Founder .498](software-validation.md#explicit-command-identity-on-output-requests)
