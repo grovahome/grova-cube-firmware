@@ -1,5 +1,17 @@
 # Software validation
 
+## Manual device revision checks on Founder .491
+
+On 17 December 2026 an old pump request carrying revision 1 was accepted
+after reassigning that slot at revision 2 in a host fixture. The new
+dispatch check rejected old, future and mistyped revisions before driver
+writes, event reservations or budget changes. The corrected MQTT request
+reused both IDs. An explicit stop succeeded with an old revision.
+Eight host cases, the schedule browser test and web checks passed.
+In Chromium an obsolete button sent nothing, and the new one sent the
+current revision and boot session. The local Founder S3 build passed and
+the image reported .491. No broker or physical pump was used.
+
 ## Temperature review receipt consistency
 
 On 17 December 2026 history returned six damaged review receipts and

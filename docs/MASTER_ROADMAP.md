@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003, CORE-006 and MQTT-002 on Founder .491
+
+[Assignment checks](software-validation.md#manual-device-revision-checks-on-founder-491)
+protect browser commands and revision-aware clients against a reassigned
+slot in the same boot. Existing clients should include the current
+equipment revision. The explicit stop path remains independent.
+
 ### AI-002 on 17 December
 
 [Temperature review records](software-validation.md#temperature-review-receipt-consistency)

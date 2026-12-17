@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .491 binds browser device starts and setpoints to the displayed boot and assignment. HTTP and MQTT reject stale equipment revisions when supplied.
+
 - Recheck local temperature review receipts against their proposal digest, journal identity and UTC decision interval before reuse.
 
 - Founder .490 checks the five-minute temperature comparison against capture time as well as physical measurement spacing. Offline scoring requires one unambiguous origin and target.

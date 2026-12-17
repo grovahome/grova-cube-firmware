@@ -4707,6 +4707,41 @@ int main(int argc, char** argv) {
     std::cout << "Founder manual clock checks Pause, remote policy and explicit verified hardware write\n";
     return 0;
   }
+  if (!strcmp(mode, "--command-assignment")) {
+    assert(run(rebootConfig));
+    JsonDocument changed;
+    assert(!deserializeJson(changed, rebootConfig));
+    changed["expected_revision"] = 1;
+    changed["equipment"][0]["output"] = "OUT12_2";
+    changed["equipment"][0]["voltage"] = 12;
+    changed["equipment"][0]["max_daily_runtime_ms"] = 500;
+    String body;
+    serializeJson(changed, body);
+    assert(run(body.c_str()) && founderEquipment::localRevision() == 2 && founderApp::setRest(false));
+    nowMs = 600000;
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    const std::string start = std::string(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"p1",)") +
+                              R"("cmd_id":"r1","expires_at_s":1800000010,"boot_session_id":")" +
+                              founderApp::bootSession() + R"(","expected_revision":)";
+    for (bool remote : {false, true}) {
+      for (const char* stale : {"1", "3", "null", "true", "\"2\""}) {
+        String response;
+        assert(!founderApp::command((start + stale + "}").c_str(), response, remote));
+        assert(std::string(response.c_str()).find("EQUIPMENT_REVISION") != std::string::npos);
+      }
+    }
+    assert(!run(R"({"cmd":"set_device","id":"dev2","percent":50,"expected_revision":1})"));
+    assert(outputDriverWrites == writes && testNvs::data == stored);
+    // The corrected MQTT command can still use its original command and event IDs.
+    assert(run((start + "2}").c_str(), true));
+    assert(!founderOutputs::applied(1) && founderOutputs::remainingMs(2) == 100);
+    assert(run(R"({"cmd":"stop_device","id":"dev1","expected_revision":1})"));
+    assert(!founderOutputs::applied(2));
+    assert(run(R"({"cmd":"set_device","id":"dev2","percent":50,"expected_revision":2})"));
+    assert(run(R"({"cmd":"stop_all"})") && restMode_isEnabled());
+    return 0;
+  }
   if (!strcmp(mode, "--command-output-shape")) {
     assert(run(rebootConfig) && founderApp::setRest(false));
     nowMs = 600000;

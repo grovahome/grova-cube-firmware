@@ -96,6 +96,11 @@ restores mapping and may resume enabled plans after readiness/time checks; manua
 ON requests are not replayed. Explicit Pause remains durable.
 Invalid stored mappings leave every channel unassigned and report a settings error.
 
+From .491 the browser binds manual start and setpoint commands to the
+displayed boot and equipment revision. A changed assignment invalidates
+the old control even if the slot ID still exists. Check the new assignment
+before retrying. Explicit device stops remain available across changes.
+
 Device commands are `set_device`, `run_device`, `stop_device`. Timed starts require
 `runtime_ms` and a unique `event_id`; they cannot be prolonged by sending a
 normal on/set command or another start while running. The last 16 accepted

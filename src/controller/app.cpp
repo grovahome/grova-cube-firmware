@@ -1544,9 +1544,12 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     if (bootField.isUnbound() || !dependency.is<uint32_t>() || dependency.as<uint32_t>() != current)
       return result(response, false, "Review both registries on this boot before restoring", "RESTORE_CONTEXT");
   }
-  if (releaseRequested && !expectedRevision.isUnbound() &&
+  const bool assignedDemand = timedOutput || !strcmp(cmd, "set_device");
+  if ((releaseRequested || assignedDemand) && !expectedRevision.isUnbound() &&
       (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {
-    return result(response, false, "Equipment configuration changed; review operation release again", "EQUIPMENT_REVISION");
+    return result(response, false, assignedDemand ? "Equipment configuration changed; review the assignment again"
+                                                  : "Equipment configuration changed; review operation release again",
+                  "EQUIPMENT_REVISION");
   }
   if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
     return result(response, false, "Invalid deadline", "COMMAND_DEADLINE");

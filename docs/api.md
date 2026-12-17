@@ -270,6 +270,17 @@ From .486 a [mixed output request](equipment.md#output-protection) is rejected
 with `COMMAND_VALIDATION` before command ID, pulse event or budget
 reservation. A timed request with an additional OFF field cannot start
 a pulse. A continuous request with a duration cannot silently outlive it.
+
+From .491, `run_device` and `set_device` also check an optional
+`expected_revision` against the equipment revision at dispatch. A
+missing field retains compatibility with earlier clients. A supplied
+value must be the current unsigned integer. Stale and malformed values
+return `EQUIPMENT_REVISION` before command or event reservation.
+The browser includes both the revision and boot session displayed when
+the control was created. MQTT clients should include the revision with
+their required boot session. Use `stop_device` for a revision-independent
+stop.
+
 Founder .456 [local action groups](equipment.md#local-action-groups) require
 the current boot and equipment revision even over HTTP. These requests use
 the same 16-entry output deadline window. MQTT cannot submit a group.
