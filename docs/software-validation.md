@@ -1,5 +1,14 @@
 # Software validation
 
+## Recorded status encoding in workload windows
+
+On 17 December 2026 strict comparison accepted six inconsistent fixtures,
+including identity responses in a declared deflate run and a missing size.
+The three targeted comparison tests now pass, including both fixed modes,
+legacy headers and error-bearing windows. Non-strict reporting retains
+the observed transport counts even when they differ from the request.
+Only synthetic files were used. The recorder was unchanged.
+
 ## Manual device revision checks on Founder .491
 
 On 17 December 2026 an old pump request carrying revision 1 was accepted

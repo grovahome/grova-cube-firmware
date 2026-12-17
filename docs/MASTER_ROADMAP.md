@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 and TEST-004 status encoding on 17 December
+
+[Fixed transport checks](software-validation.md#recorded-status-encoding-in-workload-windows)
+compare declared and observed status encoding in strict windows.
+The terminal workload audit remains separate.
+
 ### CORE-003, CORE-006 and MQTT-002 on Founder .491
 
 [Assignment checks](software-validation.md#manual-device-revision-checks-on-founder-491)

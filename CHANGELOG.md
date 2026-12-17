@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check observed status transport against a fixed encoding in strict offline workload comparisons and report the byte totals for each window.
+
 - Founder .491 binds browser device starts and setpoints to the displayed boot and assignment. HTTP and MQTT reject stale equipment revisions when supplied.
 
 - Recheck local temperature review receipts against their proposal digest, journal identity and UTC decision interval before reuse.

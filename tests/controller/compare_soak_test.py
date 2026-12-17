@@ -198,6 +198,37 @@ class CompareSoakTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "same verified equipment digest"):
                 compare_reports(before, other)
 
+    def test_fixed_transport_requires_matching_observations_in_strict_windows(self):
+        pin = "a1" * 32
+        start = dict(type="start", firmware="test", interval_s=1, duration_s=10, expected_equipment_sha256=pin,
+                     expected_elf_sha256="a"*64, snapshot_routes=["equipment_configuration"])
+        sample = dict(type="sample", healthy=True, paused=True, cube_id="board", firmware_elf_sha256="a"*64,
+                      equipment_revision=1, boot_session_id="ab"*8, output_duties=dict.fromkeys(FOUNDER_OUTPUT_IDS, 0),
+                      valid_sensor_count=1, valid_sensor_sources=["sensor"], configured_equipment_count=0,
+                      automatic_rule_count=0, bytes=30, decoded_bytes=30, content_encoding="identity")
+        read = dict(type="snapshot_request", route="equipment_configuration", status=200, bytes=42,
+                    elapsed_s=2, equipment_sha256=pin)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.jsonl"
+            def compare(requested, observed, strict=True, **changes):
+                first = dict(sample, content_encoding=observed)
+                rows = [dict(start, status_encoding=requested), dict(first, elapsed_s=0, uptime_s=10),
+                        dict(first, elapsed_s=1, uptime_s=11, **changes), read,
+                        dict(type="error", elapsed_s=5, reason="body_length")]
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                return compare_status_windows(path, path, 5, same_image_workload=strict)["runs"]["before"]
+            for requested, observed, changes in (("deflate", "identity", {}), ("identity", "deflate", {}),
+                                                 ("identity", "identity", {"decoded_bytes": 31}),
+                                                 ("deflate", "deflate", {"bytes": None}),
+                                                 ("deflate", "deflate", {"content_encoding": "identity"}),
+                                                 ("unknown", "identity", {})):
+                with self.subTest(mode=requested, change=changes), self.assertRaisesRegex(ValueError, "encoding"):
+                    compare(requested, observed, **changes)
+            for mode in ("identity", "deflate"):
+                self.assertEqual(compare(mode, mode)["status_transfer"]["samples_by_encoding"], {mode: 2})
+            self.assertEqual(compare("deflate", "identity", False)["status_transfer"]["samples_by_encoding"],
+                             {"identity": 2})
+
     def test_completed_comparison_applies_recorded_route_gap(self):
         before = capture()
         with self.assertRaisesRegex(ValueError, "recorded workload route gap"):

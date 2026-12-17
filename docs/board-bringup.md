@@ -1427,8 +1427,13 @@ are allowed. The pinned image and equipment, route order, encoding, selected
 series, inventory and capture guards must agree. `fixture.identity_guards`
 lists the identity fields checked in both recordings. A guard on only
 one side stops this strict comparison. Each boot pin must match its
-own samples, so two separately pinned boots are allowed. The complete pretest still
-needs its independent audit.
+own samples, so two separately pinned boots are allowed.
+For an explicitly fixed status encoding, strict comparison requires
+matching encoding and byte counts for every successful status sample.
+Identity wire and decoded totals must agree. Each window reports
+`status_transfer` so the counts can also be inspected without strict
+matching. Legacy files without a declared mode supply no such guarantee.
+The complete pretest still needs its independent audit.
 
 For a future completed long stage, run `python tools/audit_board2_soak.py RUN --long-stage 72h` (or `7d`, `30d`). Use the same ten-route plan and report limits above with a duration of 259,200, 604,800 or 2,592,000 seconds respectively. The auditor requires a single completed run for the requested stage. For the ten-route 24-hour qualification the auditor also checks the recorded 27 s interval, 300 s planned gap, pinned equipment digest, commissioned sensor requirements and zero analog setpoint guard. Pretest and 24-hour commands retain their separate meanings. Physical qualification and approval to start each run remain outstanding.
 

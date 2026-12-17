@@ -97,6 +97,18 @@ def verified_equipment_digest(report):
     return pin
 
 
+def check_status_encoding(report):
+    mode = report["requested_status_encoding"]
+    # Older files have no declared mode. Alternating captures already
+    # check each attempted request in order, including failures.
+    if mode is None or mode == "alternating":
+        return
+    transfer = report["status_transfer"]
+    if (mode not in ("identity", "deflate") or transfer["samples_by_encoding"] != {mode: report["samples"]} or
+            (mode == "identity" and transfer["wire_bytes"] != transfer["decoded_bytes"])):
+        raise ValueError("Missing or inconsistent status encoding evidence in workload window")
+
+
 def comparison(before, after):
     return {"before": before, "after": after,
             "delta": after - before if before is not None and after is not None else None}
@@ -195,6 +207,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         current["verified_equipment_sha256"] = verified_equipment_digest(report)
         current["valid_sensor_sources"] = sensors["first_sources"]
         if same_image_workload:
+            check_status_encoding(report)
             if (not current["verified_equipment_sha256"] or not report.get("expected_elf_sha256")
                     or report["expected_elf_sha256"].lower() != report["firmware_elf_sha256"].lower()):
                 raise ValueError("Recorder comparison requires verified equipment and pinned ELF digests")
@@ -216,7 +229,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         runs[label] = {key: report[key] for key in (
             "firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "controller_uptime", "samples", "errors",
             "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
-            "requested_status_encoding", "alternating_status", "status_poll_slots", "status_short_read_windows",
+            "requested_status_encoding", "status_transfer", "alternating_status", "status_poll_slots", "status_short_read_windows",
             "status_short_body_byte_comparison")}
         runs[label]["memory_minimums"] = {
             field: {"minimum_bytes": report[field], "samples": count}
