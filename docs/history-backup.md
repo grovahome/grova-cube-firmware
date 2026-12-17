@@ -48,6 +48,16 @@ channels. Invalid/missing measurements are null gaps, not zero values or lines
 bridging those gaps. Y axes use one unit per selection; 0..100% bounds apply to
 normal percentage series. Offline/failed refreshes are labelled last loaded.
 
+From Founder .500 the live chart accepts the 120-sample, 64-series
+response only when every sample has a forward uptime (including wrap),
+each source and signal pair is unique and every series has one finite
+reading or null per sample. Output readings must identify one of the
+seven ports and lie within 0–100%. Malformed refreshes retain the last
+valid view with a stale label. The normal response excludes controller
+identity. A separately requested identified download checks its response
+fields, controller and boot before writing the file. A selected sensor
+also needs the requested unit and aligned measurement ages.
+
 To compare two sensors, select the first under **Messreihe** and the second
 under **Vergleichsreihe**. The menu lists other sources with the same measurement
 and unit. The first line is solid and the comparison is dashed. Both use the

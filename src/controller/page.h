@@ -5249,6 +5249,36 @@ function showLiveHistory(){
  drawHistory();
  refreshHistorySummary();
 }
+function validLiveHistory(h,identified=false,single=false){
+ if(!onlyFields(h,'volatile','capacity','interval_s','max_series','omitted','samples','series',...(identified?['capture']:[]))||
+    h.volatile!==true||h.capacity!==120||h.interval_s!==30||h.max_series!==64||!isUint32(h.omitted)||
+    !Array.isArray(h.samples)||h.samples.length>h.capacity||!Array.isArray(h.series)||h.series.length>h.max_series||
+    (identified&&!onlyFields(h.capture,'cube_id','boot_session_id'))||(single&&h.series.length!==1))return false;
+ const seen=new Set();
+ let previous;
+ for(const sample of h.samples){
+  if(!onlyFields(sample,'uptime_ms','epoch_s')||!isUint32(sample.uptime_ms)||
+     (sample.epoch_s!==null&&(!isUint32(sample.epoch_s)||!sample.epoch_s)))return false;
+  const elapsed=(sample.uptime_ms-previous)>>>0;
+  if(previous!==undefined&&(!elapsed||elapsed>=0x80000000))return false;
+  previous=sample.uptime_ms;
+ }
+ const label=v=>typeof v==='string'&&v.trim().length>0&&!/[|\x00-\x1f\x7f]/.test(v);
+ for(const s of h.series){
+  if(!onlyFields(s,'kind','source','signal','unit','values',...(single?['sample_age_ms']:[]))||
+     ![s.source,s.signal,s.unit].every(label)||seen.has(seriesKey(s))||
+     !Array.isArray(s.values)||s.values.length!==h.samples.length||
+     !s.values.every(v=>v===null||(Number.isFinite(v)&&Math.abs(v)<=3.4028235e38)))return false;
+  seen.add(seriesKey(s));
+  if(s.kind==='output'){
+   if(single||!comparisonPorts.includes(s.source)||s.signal!=='actuation.percent'||s.unit!=='%'||
+      !s.values.every(v=>v===null||(v>=0&&v<=100)))return false;
+  }else if(s.kind!=='sensor'||s.signal==='actuation.percent')return false;
+  if(single&&(!Array.isArray(s.sample_age_ms)||s.sample_age_ms.length!==h.samples.length||
+     !s.sample_age_ms.every((age,i)=>age===null||(isUint32(age)&&age<10000&&s.values[i]!==null))))return false;
+ }
+ return true;
+}
 async function refreshHistory(){
  if(document.hidden||!['overview','history'].includes(currentView)||!el('trendHistory').open)return;
  if(!connected){chartStatusText('offline');return;}
@@ -5259,7 +5289,7 @@ async function refreshHistory(){
  try{
   const {response,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});
   if(session!==historySession)return;
-  if(!response.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');
+  if(!response.ok||!validLiveHistory(h))throw Error('Verlauf momentan nicht verfügbar.');
   historyData=h;historyReceivedAt=new Date();historyFetchedAt=performance.now();
   el('trendLiveJson').disabled=!h.samples.length||!h.series.length;
   syncClimateScore();
@@ -5948,15 +5978,12 @@ async function downloadLiveHistoryJson(single=false){
    if(single){query.set('sample_ages','1');query.set('source',sensor.source);query.set('signal',sensor.signal);}
    const {response,data}=await apiRequest('/api/v1/history?'+query,{cache:'no-store'});
    if(session!==historySession||!connected||cube!==state?.cube_id||boot!==state?.boot_session_id)return;
-   if(!response.ok||data?.capture?.cube_id!==cube||data.capture.boot_session_id!==boot||
-      !Array.isArray(data.samples)||!Array.isArray(data.series))throw Error();
+   if(!response.ok||!validLiveHistory(data,true,single)||
+      data.capture.cube_id!==cube||data.capture.boot_session_id!==boot)throw Error();
    if(single){
     if(key!==el('trendSeries').value||trendHistoryTier())return;
     const item=data.series[0];
-    if(data.series.length!==1||item?.kind!=='sensor'||seriesKey(item)!==key||
-       !Array.isArray(item.values)||item.values.length!==data.samples.length||
-       !Array.isArray(item.sample_age_ms)||item.sample_age_ms.length!==data.samples.length||
-       !item.sample_age_ms.every((age,i)=>age===null||(isUint32(age)&&age<10000&&Number.isFinite(item.values[i]))))throw Error();
+    if(seriesKey(item)!==key||item.unit!==sensor.unit)throw Error();
    }
    if(!identified)delete data.capture;
    snapshot=data;

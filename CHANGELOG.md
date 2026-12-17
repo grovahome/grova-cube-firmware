@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004 / UI-008 / SEC-003. Founder .500 validates the live timeline and series before display and checks the requested identity and export scope.
+
 - SEC-004 / OTA-001. Check S3 flash mapping boundaries and offsets within 64 KiB pages in standalone applications and first-flash packages.
 
 - CORE-003 / PERF-003. Reject more timed expirations than digital starts in paused comparisons, including across disjoint windows from one boot.

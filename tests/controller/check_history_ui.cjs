@@ -463,6 +463,31 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(historyRequests,requestsBeforeJson);
   assert.equal(savedHistory.capture,undefined);
   await page.locator('#trendIncludeIdentity').check();
+  // Neither a malformed export nor an unsolicited identity can displace
+  // or expand the anonymous last good snapshot.
+  assert(await page.evaluate(()=>{
+   const good=historyData;
+   for(const mutate of [
+    h=>h.capture={},h=>h.extra=true,h=>h.interval_s=0,h=>h.volatile=false,h=>h.capacity=121,h=>h.omitted=-1,
+    h=>h.samples[1].uptime_ms=h.samples[0].uptime_ms,h=>h.samples[2].uptime_ms=20000,
+    h=>h.samples[0].epoch_s=false,h=>h.samples[1].extra=true,h=>h.series.push(h.series[0]),
+    h=>h.series[0].values.pop(),h=>h.series[0].values[1]='24',h=>h.series[0].values[0]=1e39,
+    h=>h.series[0].source+='|',h=>h.series[1].extra=true,h=>h.series[2].kind='other',
+    h=>h.series[3].unit='C',h=>h.series[3].values[0]=101,h=>h.series[3].source='unknown'
+   ]){
+    const h=structuredClone(good);mutate(h);
+    if(validLiveHistory(h))return false;
+   }
+   return validLiveHistory(good);
+  }));
+  history.series.push(history.series[0]);
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await page.locator('#trendStatus').innerText(),/zuletzt geladen/);
+  assert.equal(await page.evaluate(()=>historyData.samples[0].uptime_ms),0xffffffff);
+  await page.evaluate(()=>downloadLiveHistoryJson());
+  assert.match(await page.locator('#trendStatus').innerText(),/Controllerkennung nicht verfügbar/);
+  history.series.pop();
+  await page.evaluate(()=>refreshHistory());
   const [identifiedFile]=await Promise.all([page.waitForEvent('download'),page.locator('#trendLiveJson').click()]);
   assert.deepEqual(JSON.parse(fs.readFileSync(await identifiedFile.path())).capture,
    {cube_id:d.cube_id,boot_session_id:d.boot_session_id});
@@ -833,10 +858,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refreshHistory());
   assert(await page.locator('#trendLiveJson').isEnabled());
   const ports=['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2','FAN1','FAN2'];
-  const ticks=Array.from({length:11},(_,i)=>({uptime_ms:(0xffff0000+i*30000)>>>0}));
+  const ticks=Array.from({length:11},(_,i)=>({uptime_ms:(0xffff0000+i*30000)>>>0,epoch_s:null}));
   const sensor={source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',
    values:[18,19,20,21,20,22,23,24,25,24,25]};
-  history={volatile:true,capacity:120,interval_s:30,samples:ticks,series:[sensor,...ports.map(source=>({
+  history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:ticks,series:[sensor,...ports.map(source=>({
    source,kind:'output',signal:'actuation.percent',unit:'%',values:ticks.map((_,i)=>source==='OUT12_1'&&i>=5?50:0)
   }))]};
   await page.evaluate(()=>refreshHistory());
@@ -861,7 +886,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await result.innerText(),/Keine passende Ausgangsänderung/);
   await page.locator('#actuationComparisonPort').selectOption('OUT12_1');
   const ticksBeforeGap=history.samples;
-  history.samples=ticks.map((tick,i)=>({uptime_ms:(tick.uptime_ms+(i>=4?31000:0))>>>0}));
+  history.samples=ticks.map((tick,i)=>({...tick,uptime_ms:(tick.uptime_ms+(i>=4?31000:0))>>>0}));
   await page.evaluate(()=>refreshHistory());
   assert.match(await result.innerText(),/Aufzeichnungslücke/);
   history.samples=ticksBeforeGap;

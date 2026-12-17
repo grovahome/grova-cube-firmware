@@ -1,5 +1,18 @@
 # Software validation
 
+## Live history integrity on Founder 500
+
+On 17 December 2026 Chromium rejected 20 malformed live snapshots
+covering metadata, unexpected fields, duplicate series, timeline order,
+invalid values and output identity. A duplicate response retained the
+last valid chart as stale and blocked the identified download. Valid
+wraparound samples, null gaps and selected-series age downloads passed.
+The history and overview browser suites used aligned response fixtures.
+Web syntax checks and the HTTP transfer check passed (470531 bytes
+uncompressed, 132516 bytes gzip with matching decoded content).
+The Founder S3 build and embedded version check passed. No device
+history or production identifiers were used.
+
 ## Founder S3 flash mapping offsets
 
 On 17 December 2026 the image reader accepted four incorrect DROM or

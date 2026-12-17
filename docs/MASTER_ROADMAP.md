@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### HIST-004, UI-008 and SEC-003 on Founder .500
+
+[Live history](software-validation.md#live-history-integrity-on-founder-500)
+checks timeline, series and export scope before using a response.
+
 ### SEC-004 and OTA-001 flash mapping on 17 December
 
 [Offline verification](software-validation.md#founder-s3-flash-mapping-offsets)

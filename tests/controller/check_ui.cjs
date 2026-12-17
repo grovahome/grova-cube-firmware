@@ -105,11 +105,12 @@ const {chromium}=require(args['--playwright']||'playwright');
     return route.fulfill({json:{ok:true,message:'Applied'}});
    }
    if(req.url().includes('/api/v1/history'))++historyRequests;
-   if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyPoints},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
+   if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,
+    samples:Array.from({length:historyPoints},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0),epoch_s:null})),series:[
     {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:historyPoints},(_,i)=>48-i/5)},
-    {kind:'sensor',source:'virtual/000000000000/1',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
-    {kind:'sensor',source:'virtual/000000000000/2',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
-    {kind:'sensor',source:'SHT4x@ch3/0x44',signal:'climate.temperature_c',values:[]},
+    {kind:'sensor',source:'virtual/000000000000/1',signal:'climate.air_vpd_kpa',unit:'kPa',values:Array(historyPoints).fill(null)},
+    {kind:'sensor',source:'virtual/000000000000/2',signal:'climate.air_vpd_kpa',unit:'kPa',values:Array(historyPoints).fill(null)},
+    {kind:'sensor',source:'SHT4x@ch3/0x44',signal:'climate.temperature_c',unit:'C',values:Array(historyPoints).fill(null)},
     {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:historyPoints},(_,i)=>historyGap&&i===5?null:22+i/10)}
    ]}});
    return route.fulfill({contentType:'text/html',body:html});
