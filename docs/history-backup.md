@@ -212,6 +212,14 @@ disables comparison for the rest of that replay. Starting another
 simulation evaluates the evidence again. The recorded temperature
 cannot show how a different fan demand would affect the plant.
 
+Founder .483 explains why a comparison stopped or never became available.
+For a missing or stale reading, check the selected source and wait for
+20 consecutive fresh samples. For a timing gap, check measurement spacing
+and the five-minute horizon. For a poor fit or a prediction that missed
+the measured temperature, keep the ordinary rule and review a later
+window. The browser rejects a result that resumes prediction after a gap
+or assigns the rollback to a different frame.
+
 ## PID preview
 
 Select a sensor and a live interval, then open **PID-Vorschau** to replay

@@ -3490,13 +3490,19 @@ int main(int argc, char** argv) {
       nowMs += 30000;
       founderHistory::loop();
     };
+    draft["temperature_preview"] = true;
+    assert(compare()["reason"] == "no_history");
     nowMs = UINT32_MAX - 300000;
-    for (unsigned i = 0; i < 20; ++i) capture(22 + i / 16.f);
+    for (unsigned i = 0; i < 19; ++i) capture(22 + i / 16.f);
+    assert(compare()["reason"] == "warmup");
+    capture(22 + 19 / 16.f);
+    draft.remove("temperature_preview");
     assert(compare().isNull());
     const JsonDocument ordinary = result;
     draft["temperature_preview"] = true;
     auto proposed = compare();
     assert(proposed["ahead_s"] == 300 && proposed["rollback_index"].isNull());
+    assert(proposed["reason"].isUnbound());
     assert(proposed["percent"].size() == 20 && proposed["percent"][18].isNull());
     assert(result["history_replay"]["frames"] == ordinary["history_replay"]["frames"]);
     assert(result["history_replay"]["frames"][19]["demand_percent"] == 24 && proposed["percent"][19] == 29);
@@ -3516,6 +3522,7 @@ int main(int argc, char** argv) {
     for (unsigned i = 0; i < 25; ++i) capture(22 + i / 16.f);
     proposed = compare();
     assert(proposed["percent"][19] == 29 && proposed["rollback_index"] == 20);
+    assert(proposed["reason"] == "input_quality");  // Later good readings cannot replace the first cause.
     assert(result["history_replay"]["frames"][20]["demand_percent"] == 17);
     assert(proposed["percent"][20].isNull() && proposed["percent"][45].isNull());
     draft["replay_minutes"] = 5;
@@ -3526,9 +3533,11 @@ int main(int argc, char** argv) {
     capture(18);
     proposed = compare();
     assert(proposed["rollback_index"] == 10 && proposed["percent"][10].isNull());
+    assert(proposed["reason"] == "prior_error");
     for (unsigned i = 0; i < 22; ++i) capture(19 + i / 2.f);
     proposed = compare();
     for (auto value : proposed["percent"].as<JsonArrayConst>()) assert(value.isNull());
+    assert(proposed["reason"] == "prior_fit");
     draft["replay_minutes"] = 60;
     for (unsigned i = 0; i < 125; ++i) capture(23);
     proposed = compare();
@@ -3542,6 +3551,14 @@ int main(int argc, char** argv) {
     capture(23, 10000);
     proposed = compare();
     assert(proposed["rollback_index"] == 119 && proposed["percent"][119].isNull());
+    assert(proposed["reason"] == "input_quality");
+    rule["source"] = "SHT4x@ch0/0x44";
+    nowMs += 6000;
+    capture(23);
+    proposed = compare();
+    assert(proposed["rollback_index"] == 119 && proposed["reason"] == "spacing");
+    rule["source"] = "SHT4x@ch2/0x44";
+    assert(compare()["reason"] == "no_source");
     rule["source"] = "SHT4x@ch0/0x44";
     draft["temperature_preview"] = false;
     assert(compare().isNull());

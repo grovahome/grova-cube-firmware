@@ -3801,16 +3801,42 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  if(configuration)parent.append(replay);
  return applyCondition;
 }
+const forecastReasons={
+ no_history:'Noch keine Messpunkte gespeichert.',no_source:'Für diese Quelle fehlen Messwerte.',
+ warmup:'Für den Vergleich werden 20 aufeinanderfolgende Messungen benötigt.',
+ input_quality:'Ein Messwert fehlt, ist zu alt oder liegt außerhalb des gültigen Bereichs.',
+ spacing:'Die Messabstände liegen außerhalb von 25 bis 35 Sekunden.',
+ horizon:'Der Vergleichszeitraum weicht um mehr als fünf Sekunden von fünf Minuten ab.',
+ prior_fit:'Der frühere Temperaturverlauf erlaubt keine verlässliche Prognose.',
+ prior_error:'Die vorige Prognose wich zu stark ab oder war ungenauer als der letzte Messwert.',
+ current_fit:'Der aktuelle Temperaturverlauf erlaubt keine verlässliche Prognose.',
+ range:'Die Prognose liegt außerhalb des gültigen Temperaturbereichs.'
+};
 function validTemperaturePreview(report){
  const trial=report.temperature_preview,values=trial?.percent,reset=trial?.rollback_index;
- if(trial?.ahead_s!==300||!Array.isArray(values)||values.length!==report.frames.length||
-    !(reset===null||(Number.isInteger(reset)&&reset>0&&reset<values.length&&values[reset-1]!==null)))return false;
- return values.every((value,i)=>{
-  if(value===null)return true;
-  const frame=report.frames[i],normal=frame.demand_percent;
-  return (reset===null||i<reset)&&!frame.missing_mask&&Number.isInteger(normal)&&normal>=0&&normal<=100&&
-   Number.isInteger(value)&&value>=normal&&value<=Math.min(100,normal?normal+5:0);
- });
+ if(trial?.ahead_s!==300||report.interval_s!==30||!Array.isArray(values)||values.length!==report.frames.length||
+    values.length>120)return false;
+ let qualified=false,firstLoss=null,span=0;
+ for(const [i,value] of values.entries()){
+  const frame=report.frames[i],normal=frame?.demand_percent;
+  if(!Number.isInteger(normal)||normal<0||normal>100||![0,1].includes(frame.missing_mask)||
+     !isUint32(frame.uptime_ms))return false;
+  if(i){
+   const elapsed=(frame.uptime_ms-report.frames[i-1].uptime_ms)>>>0;
+   span+=elapsed;
+   if(elapsed<30000||span>report.minutes*60000)return false;
+  }
+  if(value===null){
+   if(qualified&&firstLoss===null)firstLoss=i;
+   continue;
+  }
+  if(firstLoss!==null||frame.missing_mask||!Number.isInteger(value)||value<normal||
+     value>Math.min(100,normal?normal+5:0))return false;
+  qualified=true;
+ }
+ if(reset!==firstLoss)return false;
+ return !Object.hasOwn(trial,'reason')||((!qualified||firstLoss!==null)&&
+  typeof trial.reason==='string'&&Object.hasOwn(forecastReasons,trial.reason));
 }
 function renderAutomationReplay(container,report,profile,condition){
  const frames=report.frames;
@@ -3853,6 +3879,7 @@ function renderAutomationReplay(container,report,profile,condition){
  const covered=trial?.percent.filter(value=>value!==null).length;
  const comparison=trial?' Prognose für '+covered+(covered===1?' Messpunkt.':' Messpunkte.')+
   (trial.rollback_index===null?'':' Ab Messpunkt '+(trial.rollback_index+1)+' nur normale Regelung.')+
+  (trial.reason?' '+forecastReasons[trial.reason]:'')+
   ' Kein Eingriff in die Steuerung.':'';
  return frames.length+' Messpunkte · '+calls+' mit Anforderung · '+missing+
   ' mit fehlenden Eingängen'+(condition?' · '+unknown+' mit unbekannter Bedingung':'')+

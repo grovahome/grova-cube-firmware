@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AI-003. Founder .483 explains unavailable or stopped temperature
+  comparisons in the read-only history preview. The browser rejects
+  forecasts that resume after rollback or misstate its position.
+
 - UI-011 / OTA-001. Founder .482 adds German and English boot and update
   diagnostics with an independent browser preference. Contradictory phase
   data stays unverified and stale boot information clears on disconnect.

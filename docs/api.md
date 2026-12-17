@@ -602,6 +602,15 @@ The normal frames remain unchanged. The separate
 frame is available. The [forecast comparison](history-backup.md#forecast-comparison)
 has no actuator path or saved enable switch.
 
+From .483, `reason` reports the first failed check at rollback, or the
+last unavailable point if the comparison never qualified. It is absent
+when qualification lasts to the end. Before qualification, `no_history`,
+`no_source` and `warmup` identify missing history, an absent series and
+fewer than 20 captures. The remaining checks cover `input_quality`,
+`spacing`, `horizon`, `prior_fit`, `prior_error`, `current_fit` and
+`range`. Once qualified, the first null must coincide with
+`rollback_index` and all later comparison values must remain null.
+
 From .356 a replay may include `replay_rule_priority` (1 through 6) for one
 rule with an explicitly assigned source policy. The response's
 `history_replay.source_policy` identifies the priority, signal, ordered source

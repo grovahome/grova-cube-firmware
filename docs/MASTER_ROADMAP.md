@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### AI-003 on Founder .483
+
+[Read-only forecast rollback](software-validation.md#temperature-comparison-rollback-on-founder-483)
+now explains unavailable estimates and the first lost qualification.
+The browser rejects a comparison that resumes inside the same replay.
+Live control and supervised long-run validation remain open.
+
 ### UI-011 on Founder .482
 
 [Boot and update diagnostics](software-validation.md#boot-and-update-languages-on-founder-482)

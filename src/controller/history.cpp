@@ -468,32 +468,35 @@ MeasuredWindow measuredWindow(const char* source, const char* signal, uint32_t a
 
 // Score the previous five-minute fit at the current capture before
 // considering a new one. Neither fit can read beyond its own origin.
-static double qualifiedTemperature(const Series& series, unsigned end) {
+// Return the first failed check. Only a null reason authorizes a comparison.
+static const char* qualifyTemperature(const Series& series, unsigned end, double& projected) {
   constexpr unsigned steps = ShortEstimateMs / IntervalMs;
-  if (end < 2 * steps) return NAN;
+  if (end < 2 * steps) return "warmup";
   uint32_t previous = 0, origin = 0;
   for (unsigned n = end - 2 * steps; n < end; ++n) {
     const auto index = history.position(n);
     const auto age = history.age(series, index);
     const auto measured = history.stamps[index].uptime - age;
     if (age >= founderAutomation::InputMaxAgeMs ||
-        !(series.values[index] >= -40 && series.values[index] <= 85)) return NAN;
+        !(series.values[index] >= -40 && series.values[index] <= 85)) return "input_quality";
     if (n > end - 2 * steps && (measured - previous < IntervalMs - 5000 ||
-                                measured - previous > IntervalMs + 5000)) return NAN;
+                                measured - previous > IntervalMs + 5000)) return "spacing";
     if (n == end - 1 - steps) origin = measured;
     previous = measured;
   }
   const uint32_t horizon = previous - origin;
-  if (horizon < ShortEstimateMs - 5000 || horizon > ShortEstimateMs + 5000) return NAN;
+  if (horizon < ShortEstimateMs - 5000 || horizon > ShortEstimateMs + 5000) return "horizon";
   const auto fit = [&](unsigned until) {
     return history.temperatureEstimate(series, history.summarize(series, ShortEstimateMs, until), until);
   };
   const double actual = series.values[history.position(end - 1)];
   const double persisted = series.values[history.position(end - 1 - steps)];
   const double error = fabs(fit(end - steps) - actual);
-  if (!(error <= 0.25 && error <= fabs(persisted - actual))) return NAN;
-  const double projected = fit(end);
-  return projected >= -40 && projected <= 85 ? projected : NAN;
+  if (!isfinite(error)) return "prior_fit";
+  if (!(error <= 0.25 && error <= fabs(persisted - actual))) return "prior_error";
+  projected = fit(end);
+  if (!isfinite(projected)) return "current_fit";
+  return projected >= -40 && projected <= 85 ? nullptr : "range";
 }
 
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
@@ -515,13 +518,17 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
   JsonObject comparison;
   JsonArray compared;
   bool qualified = false, rolledBack = false;
+  const char* reason = "no_history";
   if (temperaturePreview) {
     comparison = output["temperature_preview"].to<JsonObject>();
     comparison["ahead_s"] = ShortEstimateMs / 1000;
     comparison["rollback_index"] = nullptr;
     compared = comparison["percent"].to<JsonArray>();
   }
-  if (!history.count) return;
+  if (!history.count) {
+    if (temperaturePreview) comparison["reason"] = reason;
+    return;
+  }
 
   struct InputSeries {
     uint8_t slot;
@@ -578,9 +585,10 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     frame["winning_rule"] = result.winner;
     frame["missing_mask"] = result.missingMask;
     if (temperaturePreview) {
-      const auto predicted = !rolledBack && count == 1
-          ? qualifiedTemperature(history.series[inputs[0].slot], n + 1) : NAN;
-      if (!isfinite(predicted)) {
+      double predicted = NAN;
+      if (!rolledBack) reason = count == 1
+          ? qualifyTemperature(history.series[inputs[0].slot], n + 1, predicted) : "no_source";
+      if (reason) {
         if (qualified && !rolledBack) {
           rolledBack = true;
           comparison["rollback_index"] = compared.size();
@@ -617,6 +625,7 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
       else frame["gated_demand_percent"] = truth == founderAutomation::ConditionResult::True ? result.percent : 0;
     }
   }
+  if (temperaturePreview && reason) comparison["reason"] = reason;
 }
 
 static const char* metricUnit(unsigned metric) {

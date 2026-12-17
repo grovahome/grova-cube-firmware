@@ -1,5 +1,21 @@
 # Software validation
 
+## Temperature comparison rollback on Founder .483
+
+On 17 December 2026 the browser accepted both a gap followed by a new
+forecast and a missing rollback index after qualification. The revised
+automation suite rejects both, along with an incorrect index, unknown
+cause, duplicate or reversed timestamps, an overlong span and a larger
+than allowed demand. Uptime rollover remains valid.
+
+The native temperature preview verified missing history, warmup, missing
+source, input quality, spacing, poor prior fit and prior forecast error.
+The first cause persisted after 25 further samples, ordinary frames were
+unchanged and the mock reported no storage or output writes. Two related
+replay cases, browser syntax and the Founder-S3 build passed. The embedded
+version was verified as `founder-dev.20261217.483`. No predictive control
+was enabled or assessed on hardware.
+
 ## Boot and update languages on Founder .482
 
 On 17 December 2026 Chromium checked both languages, reload persistence,
