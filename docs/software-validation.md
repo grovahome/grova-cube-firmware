@@ -1,5 +1,29 @@
 # Software validation
 
+## Offline validation on 17 December 2026
+
+The starting point was Founder .480 at `821e7cf` with
+[PR run 1078](https://github.com/grovahome/grova-cube-firmware/actions/runs/49782123035)
+green. Across the changes below, 58 distinct test methods passed
+locally. The selections covered 13 single-pulse tests, 18 OTA status
+and backup tests, 14 offline receipt tests, ten package and catalog
+tests and three history tests. Each method counts once. The firmware
+and recorder were unchanged.
+
+### CORE-003 and TEST-004 acceptance review
+
+The existing controller tests and their recorded results cover the
+following cases. Only the single-pulse analysis changed in this area.
+
+| Check | Existing software evidence | Remaining Board 1 evidence |
+| --- | --- | --- |
+| Pump start | [Clock and schedule changes](#founder-476-pump-occurrence-checks) and [stale sensor decisions](#founder-473-pump-inputs-after-storage) inhibited simulated starts after reservation. | Correlate the refused request and its reservation with the loaded output staying off. |
+| Timer | [Delayed timer ticks](#founder-timed-digital-deadline-lag) and [one isolated expiry](#timer-lag-for-one-board-1-pulse) distinguish interrupt lag from electrical pulse width. | Measure one pulse against agreed limits with overlapping HTTP and MQTT traffic. Keep the water-stop interval separate. |
+| Daily budget | [Cold starts](#pump-reservations-across-cold-starts) covered both write boundaries for manual, scheduled and sensor requests. [Slot changes](#remapped-pump-restart-and-daily-limit) preserved the spent port allowance. | Check first-use storage capacity, retained charge and absence of replay across physical power loss and reassignment. |
+
+Use the [Board 1 worksheet](board-bringup.md#board-1-worksheet-for-core-003-and-analog-outputs)
+for independent measurements. No board was contacted in this run.
+
 ## One partial transfer before recovery
 
 On 17 December 2026 the offline `--failed-transfer-image` comparison

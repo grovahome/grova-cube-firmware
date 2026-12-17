@@ -69,6 +69,10 @@ original slot remain open.
 
 ### CORE-003 and TEST-004 on 17 December
 
+The [acceptance review](software-validation.md#core-003-and-test-004-acceptance-review)
+maps the existing start, timer and budget tests to the remaining
+measurements. No hardware milestone changed.
+
 The [single-pulse analyzer](software-validation.md#uncertain-level-within-a-pump-pulse)
 leaves an interrupted sequence of confirmed levels inconclusive when
 the intervening samples cannot establish a second edge. Board 1 still
