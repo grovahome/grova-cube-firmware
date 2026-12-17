@@ -1,5 +1,18 @@
 # Software validation
 
+## Independent temperature fit replay
+
+On 17 December 2026 a complete sample count still allowed an impossible
+forecast, excessive extrapolation or a poor fit to enter the score.
+The offline checker now recomputes the least-squares estimate using
+capture times. It propagates the half-unit rounding uncertainty of each
+three-decimal history value through the linear weights. It checks
+residuals, projected change, the forecast and optional trend and span.
+Ten tests passed, including irregular spacing, uptime wrap, a changed
+prediction, fit limits, legacy coverage and strict multi-window CLI
+validation. The evidence uses local fixtures. The historical Board 1
+results were not rescored.
+
 ## Temperature comparison rollback on Founder .483
 
 On 17 December 2026 the browser accepted both a gap followed by a new

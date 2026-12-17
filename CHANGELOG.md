@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-007 / AI-003. Offline scoring recomputes five-minute forecasts
+  from timed samples when coverage is present. Use `--require-fit` to
+  require that evidence across every input window.
+
 - AI-003. Founder .483 explains unavailable or stopped temperature
   comparisons in the read-only history preview. The browser rejects
   forecasts that resume after rollback or misstate its position.

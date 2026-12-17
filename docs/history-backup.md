@@ -191,6 +191,28 @@ automation. Continuous archival remains a host operation.
 
 ## Forecast comparison
 
+### Check a saved forecast offline
+
+Use a five-minute temperature summary, the selected source history from
+the same capture, and that history again after the five-minute horizon.
+Include controller and boot identity on all three and sample ages on
+the histories. Keep those files local.
+
+```sh
+python tools/check_temperature_estimate.py summary.json original.json later.json --require-summary-identity --require-fit
+```
+
+The checker fits a line against the actual capture times and reports
+`replayed_estimate_c`. It allows for the three decimal places in each
+exported temperature when checking the forecast, trend and firmware
+limits. It also checks a supplied change span. The comparison to the
+later reading still scores the original prediction. Each additional
+`--also` triple uses the same checks. Without `--require-fit` older
+summaries with no coverage fields remain usable and report null for
+the replayed estimate.
+
+### Compare a draft in the browser
+
 In a fixed fan draft with one linear air-temperature rule, choose
 **Verlauf** and enable **Fünf-Minuten-Prognose vergleichen**. Leave
 conditions and source policies off. This opt-in comparison runs only

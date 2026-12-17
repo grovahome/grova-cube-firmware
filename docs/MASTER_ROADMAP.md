@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-007 and AI-003 on 17 December
+
+[Independent fit replay](software-validation.md#independent-temperature-fit-replay)
+checks the numerical estimate and its limits before scoring a covered
+window. Strict mode applies to every input triple. Physical forecast
+quality and long-run behavior remain open.
+
 ### AI-003 on Founder .483
 
 [Read-only forecast rollback](software-validation.md#temperature-comparison-rollback-on-founder-483)

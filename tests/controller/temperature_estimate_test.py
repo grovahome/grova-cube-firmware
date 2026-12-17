@@ -60,7 +60,8 @@ class TemperatureEstimateTest(unittest.TestCase):
             evaluate(self.summary, self.origin, snapshot(offsets, [21] * 6, [1000] * 6))
 
     def test_reported_fit_coverage_matches_the_original_window(self):
-        summary = {**self.summary, "samples_valid": 10, "samples_expected": 10, "complete_window": True}
+        summary = {**self.summary, "samples_valid": 10, "samples_expected": 10, "complete_window": True,
+                   "temperature_estimate": {"ahead_s": 300, "value": 21}}
         offsets = list(range(-300000, 1, 30000))
         original = snapshot(offsets, [None] + [21] * 10, [None] + [1000] * 10)
         later = snapshot([0, 300000], [21, 22], [1000, 0])
@@ -73,6 +74,59 @@ class TemperatureEstimateTest(unittest.TestCase):
                         snapshot(offsets[:3] + [-194999] + offsets[4:], [21] * 11, [1000] * 11)):
             with self.assertRaisesRegex(ValueError, "window coverage"):
                 evaluate(summary, invalid, later)
+
+    def test_estimate_must_follow_the_original_captures_with_rounding(self):
+        offsets = [-275000, -244000, -213000, -183000, -153000, -122000, -91000, -61000, -30000, 0]
+        values = [round(21 + t / 600000, 3) for t in offsets]
+        original = snapshot(offsets, values, [1000] * 10)
+        later = snapshot([0, 300000], [21, 22], [1000, 0])
+        summary = dict(self.summary, samples_valid=10, samples_expected=10, complete_window=True,
+                       trend_per_minute=.1, change_span_s=275)
+        result = evaluate(summary, original, later)
+        self.assertAlmostEqual(result["replayed_estimate_c"], 21.5, delta=.002)
+        for wrong in (dict(temperature_estimate=dict(ahead_s=300, value=21.51)),
+                      dict(trend_per_minute=.11), dict(change_span_s=270)):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                evaluate(dict(summary, **wrong), original, later)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            evaluate(summary, snapshot([-265000] + offsets[1:], values, [1000] * 10), later)
+
+    def test_firmware_fit_limits_are_checked_before_scoring(self):
+        offsets = list(range(-270000, 1, 30000))
+        later = snapshot([0, 300000], [21, 22], [1000, 0])
+        for values, predicted, reason in (([21 + t / 150000 for t in offsets], 23, "extrapolation"),
+                                           ([21] * 4 + [21.5] + [21] * 5, 21, "residual")):
+            original = snapshot(offsets, values, [1000] * 10)
+            summary = dict(self.summary, samples_valid=10, samples_expected=10, complete_window=True,
+                           temperature_estimate=dict(ahead_s=300, value=predicted))
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                evaluate(summary, original, later)
+
+    def test_require_fit_applies_to_each_cli_window(self):
+        command = [sys.executable, str(Path(__file__).resolve().parents[2] / "tools/check_temperature_estimate.py"),
+                   "--require-fit", "--require-summary-identity"]
+        with tempfile.TemporaryDirectory() as directory:
+            for offset in (0, 600000):
+                original = snapshot(list(range(offset - 270000, offset + 1, 30000)), [21] * 10, [1000] * 10)
+                later = snapshot([offset, offset + 300000], [21, 22], [1000, 0])
+                summary = dict(self.summary, latest_uptime_ms=original["samples"][-1]["uptime_ms"],
+                               capture=original["capture"], temperature_estimate=dict(ahead_s=300, value=21),
+                               complete_window=True, samples_valid=10, samples_expected=10)
+                if offset:
+                    command.append("--also")
+                for name, doc in (("summary", summary), ("origin", original), ("later", later)):
+                    path = Path(directory) / f"{name}-{offset}.json"
+                    path.write_text(json.dumps(doc), encoding="utf-8")
+                    command.append(str(path))
+            report = json.loads(subprocess.check_output(command))
+            self.assertEqual([round(row["replayed_estimate_c"], 3) for row in report["comparisons"]], [21, 21])
+            for key in ("complete_window", "samples_valid", "samples_expected"):
+                del summary[key]
+            Path(command[-3]).write_text(json.dumps(summary), encoding="utf-8")
+            rejected = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("coverage", rejected.stderr)
+            self.assertFalse(rejected.stdout)
 
     def test_shared_clock_evidence_survives_rollover_and_partial_overlap(self):
         origin = snapshot([-60000, -30000, 0], [19, 20, 21], [100, 250, 1000])
