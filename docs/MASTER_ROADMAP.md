@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 and CORE-005 on Founder .504
+
+[Output safety and release review](software-validation.md#output-status-and-review-languages-on-founder-504)
+use the warning language and expose a changed controller in the dialog.
+
 ### Software handover on 17 December 2026
 
 **Founder .503** built for S3 and passed local image inspection. The

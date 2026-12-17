@@ -930,6 +930,14 @@ From .496 the event language also applies to the history chart's event
 markers and list. The chart and period table share their own language
 preference. See [history exports](history-backup.md) for display details.
 
+From .504 this language choice also covers the connection and output
+status, Pause control, release review and changed-controller warning.
+Switching languages preserves the reviewed boot and revision. While
+checking a newly visible page, output state remains unknown until the
+status returns. A lost connection blocks confirmation. If the Core ID
+changes, both the header control and dialog confirmation stay disabled
+until a reload. Check the address and controller before reloading.
+
 ### Optional host event webhook
 
 On a gateway, set `GROVA_EVENT_WEBHOOK` to the intended receiver URL and run

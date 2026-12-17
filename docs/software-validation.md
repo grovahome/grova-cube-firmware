@@ -1,5 +1,17 @@
 # Software validation
 
+## Output status and review languages on Founder 504
+
+On 17 December 2026 the events fixture switched an open release
+dialog between English and German. Cancel retained focus and the
+reviewed boot and equipment revision stayed pinned. Lost connectivity
+and a changed Core blocked confirmation. No control request was sent.
+Six Chromium suites passed across events, accessibility, layout,
+diagnostics, the device wizard and general controls. Web syntax,
+dashboard transfer (481473 bytes plain and 136111 gzip), the Founder
+S3 build and embedded version inspection passed. This supplies no
+physical actuation or restart evidence.
+
 ## Restore planning across two paused reads
 
 On 17 December 2026 a local fixture reproduced staging despite an

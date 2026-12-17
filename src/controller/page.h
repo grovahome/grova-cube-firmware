@@ -201,7 +201,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
 <section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card" ontoggle="if(state)renderEvents(state)"><summary data-event-en="Events">Ereignisse</summary><p class="sub" data-event-en="The last 64 events since this restart. The log is held in RAM and starts again after every restart.">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button data-event-en="Download log" id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
-<label><span data-event-en="Language for events and warnings">Sprache für Ereignisse und Warnungen</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+<label><span data-event-en="Language for events, warnings and output safety">Sprache für Ereignisse, Warnungen und Ausgangssicherheit</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 <label><span data-event-en="Category">Bereich</span><select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option data-event-en="All categories" value="all">Alle Bereiche</option><option data-event-en="System" value="system">System</option><option data-event-en="Configuration" value="configuration">Konfiguration</option><option data-event-en="Operation" value="operation">Betrieb</option><option data-event-en="Automation" value="automation">Automatik</option></select></label>
 <label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> <span data-event-en="Warnings only">Nur Warnungen</span></label><div id="eventList"></div></details>
 <details id="trendHistory" class="card" open><summary data-chart-en="Reading history">Messwertverlauf</summary><label><span data-chart-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span><select id="trendLanguage" onchange="setPeriodLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label><span data-chart-en="Series">Messreihe</span><select id="trendSeries" onchange="changeTrendSeries()"></select></label><label><span data-chart-en="Comparison series">Vergleichsreihe</span><select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label><span data-chart-en="Chart range">Diagrammzeitraum</span><select id="trendRange" onchange="changeTrendRange()"><option value="60" data-chart-en="Last hour">Letzte Stunde</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="15" data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="daily" data-chart-en="Up to 24 hours">Bis zu 24 Stunden</option><option value="weekly" data-chart-en="Up to 7 days">Bis zu 7 Tage</option><option value="monthly" data-chart-en="Up to 30 days">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel"><span data-chart-en="Smooth readings">Messreihe glätten</span><select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0" data-chart-en="Off">Aus</option><option value="3" data-chart-en="Median of 3 readings">Median aus 3 Messpunkten</option><option value="5" data-chart-en="Median of 5 readings">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary data-chart-en="Readings before and after an output change">Messwerte vor und nach einer Ausgangsänderung</summary>
@@ -589,8 +589,8 @@ let controlCore=null,coreChanged=false;
 function blockChangedCore(current){
  coreChanged=true;
  el('coreChange').hidden=false;
- el('changedCoreIds').textContent='Bisher: '+controlCore+' · Antwort: '+(current||'abweichende Kennung');
- el('message').textContent='Core gewechselt. Prüfe die Adresse und lade die Seite neu.';
+ changedCoreId=current;showChangedCoreIds();
+ el('message').textContent=operationText('blocked');
 }
 let statusVisibilityEpoch=0;
 let backupDraft=null,equipmentBackupContext=null,backupLoadSerial=0,historyData=null,historyBusy=false,historyFetchedAt=null,historySession=0;
@@ -646,7 +646,7 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
   'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
- sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';renderOperationStatus('offline');showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
@@ -667,6 +667,82 @@ async function send(payload){lastCommandUncertain=false;
   if(payload.cmd==='stop_all'||payload.cmd==='set_ota_hostname'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
  }return false;}finally{busy=false;gateControls();}}
 
+const operationLabels={
+ safety:['Ausgangssicherheit','Output safety'],connecting:['Verbindung wird hergestellt …','Connecting …'],
+ loading:['Verbinden …','Connecting …'],pending:['Ausgangszustand wird geladen','Loading output state'],
+ checking:['Boardstatus wird geprüft …','Checking controller status …'],
+ unreachable:['Board nicht erreichbar','Controller unavailable'],unknown:['Ausgangszustand unbekannt','Output state unknown'],
+ last:['Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.','Showing the last readings. Check the connection.'],
+ direct:['Direkt verbunden','Direct connection'],wifi:['WLAN verbunden','Wi-Fi connected'],
+ disconnected:['WLAN nicht verbunden','Wi-Fi disconnected'],unhealthy:['Online · Board prüfen','Online · Check controller'],
+ retry:['Pause erneut speichern','Save pause again'],resume:['Betrieb fortsetzen','Resume operation'],pause:['Alles pausieren','Pause all'],
+ paused:['Ausgänge pausiert','Outputs paused'],restarting:['Ausgänge pausiert · Wiederanlauf ausstehend','Outputs paused · Restart pending'],
+ notReady:['Ausgangstreiber nicht bereit','Output drivers unavailable'],settings:['Einstellungen prüfen','Check settings'],
+ manualOnly:['Manuell freigegeben · Zeitpläne pausiert','Manual control enabled · Schedules paused'],
+ automatic:['Automatik freigegeben','Automation enabled'],manual:['Manuelle Bedienung freigegeben','Manual control enabled'],
+ failed:['Die Pause konnte nicht vollständig gespeichert werden.','Pause could not be fully saved.'],
+ title:['Betrieb fortsetzen?','Resume operation?'],cancel:['Abbrechen','Cancel'],confirm:['Betrieb freigeben','Enable operation'],
+ locked:['Gesperrt','Locked'],release:['Ausgänge freigeben','Enable outputs'],
+ autoInfo:['Diese Geräte können je nach Zeitplan oder Messwert anlaufen.','These devices may start in response to a schedule or sensor reading.'],
+ manualInfo:['Die Ausgänge werden für die manuelle Bedienung freigegeben.','Outputs will be available for manual control.'],
+ resave:['Schließe den Dialog und speichere die Pause erneut.','Close the dialog and save the pause again.'],
+ review:['Schließe den Dialog und prüfe den Betriebszustand erneut.','Close the dialog and check the operating state again.'],
+ reboot:['Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.','The Core restarted. Close the dialog and review the release again.'],
+ changed:['Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.','Assignments changed. Close the dialog and review the release again.'],
+ blocked:['Core gewechselt. Prüfe die Adresse und lade die Seite neu.','The Core changed. Check the address and reload the page.'],
+ mismatch:['Anderer Core unter dieser Adresse','Different Core at this address'],
+ idHelp:['Die Gerätekennung hat sich geändert. Steuerbefehle sind in diesem Fenster gesperrt. Prüfe die Adresse und die Kennung am Gerät. Beim Neuladen gehen offene Entwürfe verloren.',
+  'The controller ID changed. Commands are blocked in this window. Check the address and ID on the device. Reloading will discard unsaved drafts.'],
+ reload:['Seite neu laden','Reload page'],previous:['Bisher','Previous'],reply:['Antwort','Response'],different:['abweichende Kennung','different ID']
+};
+function operationText(key){
+ return operationLabels[Object.hasOwn(operationLabels,key)?key:'unknown'][eventLanguage==='en'?1:0];
+}
+let operationPhase='loading',resumeNote='',changedCoreId='';
+function setResumeNote(key){
+ resumeNote=key;
+ el('resumeDescription').textContent=operationText(key);
+}
+function translateOperation(){
+ const t=operationText;
+ for(const node of [document.querySelector('header'),el('resumeDialog'),el('coreChange')])node.lang=eventLanguage;
+ el('operationState').setAttribute('aria-label',t('safety'));
+ el('resumeTitle').textContent=t('title');
+ el('resumeDialog').querySelector('[value="cancel"]').textContent=t('cancel');
+ el('confirmResume').textContent=t('confirm');
+ if(resumeNote)setResumeNote(resumeNote);
+ el('coreChange').querySelector('h2').textContent=t('mismatch');
+ el('coreChange').querySelector('p').textContent=t('idHelp');
+ el('coreChange').querySelector('button').textContent=t('reload');
+ if(coreChanged)showChangedCoreIds();
+ renderOperationStatus(operationPhase);
+}
+function showChangedCoreIds(){
+ const t=operationText;
+ el('changedCoreIds').textContent=t('previous')+' · '+controlCore+' · '+t('reply')+' · '+(changedCoreId||t('different'));
+}
+function renderOperationStatus(phase){
+ operationPhase=phase;
+ const d=state,t=operationText;
+ if(phase!=='online'||!d){
+  el('connection').textContent=t(phase==='offline'?'unreachable':phase==='checking'?'checking':'connecting');
+  el('boardHealth').textContent=phase==='offline'?'Offline':t('loading');
+  el('lockState').textContent=t(phase==='loading'?'pending':'unknown');
+  el('lockHelp').textContent=phase==='offline'?t('last'):'';
+  el('rest').textContent=t(phase==='loading'?'release':'locked');
+  delete el('operationState').dataset.paused;
+  return;
+ }
+ el('connection').textContent=d.wifi_direct?t('direct')+' · '+d.ip:d.wifi_connected?t('wifi')+' · '+d.ip:t('disconnected');
+ el('boardHealth').textContent=d.healthy?'Online':t('unhealthy');
+ el('rest').textContent=t(d.pause_save_failed===true?'retry':confirmedPause(d)?'resume':'pause');
+ const automatic=[...d.equipment.filter(e=>e.enabled!==false),...(d.fan_ports||[]).filter(f=>f.enabled)].some(e=>e.mode==='automatic'||e.plan?.enabled);
+ el('lockState').textContent=t(d.rest_mode.enabled?(d.schedule_resume_pending?'restarting':'paused'):
+  !d.outputs_ready?'notReady':!d.settings_ok||!d.equipment_settings_ok?'settings':
+  d.schedule_run_enabled===false?'manualOnly':automatic?'automatic':'manual');
+ el('operationState').dataset.paused=String(d.rest_mode.enabled);
+ el('lockHelp').textContent=coreChanged?t('blocked'):d.pause_save_failed===true?t('failed'):'';
+}
 function confirmedPause(d){
  return d?.rest_mode?.enabled===true&&d.pause_save_failed!==true&&
   d.schedule_resume_pending!==true&&d.schedule_run_enabled!==true;
@@ -740,7 +816,7 @@ function updateResumeDialog(){
   list.dataset.signature=signature;list.replaceChildren();
   for(const e of devices){const item=document.createElement('li');item.textContent=e.name;list.append(item);}
  }
- el('resumeDescription').textContent=devices.length?'Diese Geräte können je nach Zeitplan oder Messwert anlaufen.':'Die Ausgänge werden für die manuelle Bedienung freigegeben.';
+ setResumeNote(devices.length?'autoInfo':'manualInfo');
 }
 function resumeOperation(){
  const dialog=el('resumeDialog');
@@ -2356,17 +2432,19 @@ function gateControls(){
  el('pumpBudgetRepairPanel').hidden=!repair;
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
- el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
+ el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
  gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
  const pauseSaveFailed=state?.pause_save_failed===true;
  el('confirmResume').disabled=el('rest').disabled||!confirmedPause(state)||resumeBootChanged||resumeChanged;
- if(pauseSaveFailed)el('resumeDescription').textContent='Schließe den Dialog und speichere die Pause erneut.';
- else if(resumeDialog.open&&!confirmedPause(state))el('resumeDescription').textContent='Schließe den Dialog und prüfe den Betriebszustand erneut.';
- else if(resumeBootChanged)el('resumeDescription').textContent='Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.';
- else if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
+ if(resumeDialog.open&&coreChanged)setResumeNote('blocked');
+ else if(resumeDialog.open&&!connected)setResumeNote('unknown');
+ else if(pauseSaveFailed)setResumeNote('resave');
+ else if(resumeDialog.open&&!confirmedPause(state))setResumeNote('review');
+ else if(resumeBootChanged)setResumeNote('reboot');
+ else if(resumeChanged)setResumeNote('changed');
  else if(resumeDialog.open&&connected)updateResumeDialog();
  document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!availablePorts().length);
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;
@@ -2454,14 +2532,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   profileSave(d);
  }
  el('controllerName').textContent=d.cube_id;
- el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Online':'Online · Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':confirmedPause(d)?'Betrieb fortsetzen':'Alles pausieren';
- const automatic=[...d.equipment.filter(e=>e.enabled!==false),...(d.fan_ports||[]).filter(f=>f.enabled)].some(e=>e.mode==='automatic'||e.plan?.enabled);
- el('lockState').textContent=d.rest_mode.enabled?(d.schedule_resume_pending?'Ausgänge pausiert · Wiederanlauf ausstehend':'Ausgänge pausiert'):
-  !d.outputs_ready?'Ausgangstreiber nicht bereit':!d.settings_ok||!d.equipment_settings_ok?'Einstellungen prüfen':
-  d.schedule_run_enabled===false?'Manuell freigegeben · Zeitpläne pausiert':
-  automatic?'Automatik freigegeben':'Manuelle Bedienung freigegeben';
- el('operationState').dataset.paused=String(d.rest_mode.enabled);
- el('lockHelp').textContent=d.pause_save_failed===true?'Die Pause konnte nicht vollständig gespeichert werden.':'';
+ renderOperationStatus('online');
 
  const resources=el('overviewResources');
  resources.replaceChildren();
@@ -2675,7 +2746,7 @@ document.addEventListener('visibilitychange',()=>{
  interruptRedundancy();connected=false;
  clearBootEvidence();
  clearPeriodHistory('loading');
- el('connection').textContent='Boardstatus wird geprüft …';
+ renderOperationStatus('checking');
  gateControls();
  pollStatus();
 });
@@ -6779,6 +6850,7 @@ const eventChartCaptions={
 function eventChartText(key){return eventChartCaptions[key][eventLanguage==='en'?1:0];}
 function setEventLanguage(language,save=false){
  eventLanguage=language==='en'?'en':'de';
+ translateOperation();
  const panel=el('eventHistory');
  panel.lang=eventLanguage;
  el('eventLanguage').value=eventLanguage;

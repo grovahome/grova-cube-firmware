@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-011 / CORE-005. Founder .504 translates output status and release review with the event language, marks unverified state as unknown and disables release controls after a Core change.
+
 - CFG-001 / CORE-003. Compare reported usage, timer and pump records across the paused restore preview before creating the next local file.
 
 - HIST-004 / INS-001 / INS-006. Founder .503 verifies units, counts, requested thresholds and duration totals before displaying live history analysis.
