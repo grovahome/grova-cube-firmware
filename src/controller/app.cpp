@@ -1551,10 +1551,12 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
                                                   : "Equipment configuration changed; review operation release again",
                   "EQUIPMENT_REVISION");
   }
-  if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
+  const JsonVariantConst deadline = j["expires_at_s"];
+  const uint32_t expiry = deadline | 0UL;
+  // Only omission opts a local command out of the deadline check.
+  if (!deadline.isUnbound() && (!deadline.is<uint32_t>() || !expiry)) {
     return result(response, false, "Invalid deadline", "COMMAND_DEADLINE");
   }
-  const uint32_t expiry = j["expires_at_s"] | 0UL;
   if (!validId) {
     return result(response, false, "Invalid command identity", "COMMAND_ID");
   }

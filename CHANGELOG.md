@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003, CORE-006 and MQTT-002. Founder .494 rejects explicit null and zero deadlines before reserving command and pulse IDs. Local calls may still omit an optional deadline.
+
 - AI-003 and INS-007. Adjacent forecast windows must agree on the value, measurement age and wall time of a shared capture.
 
 - OTA-001 and CORE-003. An archived boot change with a known schema 3 pump journal now requires reader evidence from the local binary or an identical recovery image even without a catalog.

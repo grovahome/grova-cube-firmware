@@ -4742,6 +4742,26 @@ int main(int argc, char** argv) {
     assert(run(R"({"cmd":"stop_all"})") && restMode_isEnabled());
     return 0;
   }
+  if (!strcmp(mode, "--command-deadline-shape")) {
+    assert(run(rebootConfig) && founderApp::setRest(false));
+    nowMs = 600000;
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    const std::string pulse =
+        R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"deadline","cmd_id":"checked")";
+    for (const auto* value : {"null", "0", "-1", "false", "1.5", "\"1800000010\"", "4294967296"}) {
+      String reply;
+      assert(!founderApp::command((pulse + ",\"expires_at_s\":" + value + "}").c_str(), reply, false));
+      assert(strstr(reply.c_str(), "COMMAND_DEADLINE"));
+      assert(outputDriverWrites == writes && testNvs::data == stored);
+    }
+    // Invalid fields consume neither the local command ID nor the pump event.
+    assert(run((pulse + R"(,"expires_at_s":1800000010})").c_str()));
+    assert(founderOutputs::remainingMs(1) == 100);
+    assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
+    assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"unstamped"})"));
+    return 0;
+  }
   if (!strcmp(mode, "--command-output-shape")) {
     assert(run(rebootConfig) && founderApp::setRest(false));
     nowMs = 600000;

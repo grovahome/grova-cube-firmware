@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003, CORE-006 and MQTT-002 on Founder .494
+
+[Explicit deadlines](software-validation.md#explicit-command-deadlines-on-founder-494)
+now fail closed for null and zero values. An optional local deadline
+may still be omitted. Physical cutoff timing remains open.
+
 ### AI-003 and INS-007 shared observations on 17 December
 
 [Forecast comparisons](software-validation.md#shared-observations-across-forecast-windows)

@@ -1,5 +1,16 @@
 # Software validation
 
+## Explicit command deadlines on Founder .494
+
+On 17 December 2026 the local host fixture accepted a timed pump request
+with a null deadline. The revised command parser rejected null, zero,
+a negative number, a Boolean, a fractional number, a numeric string and
+an out-of-range integer without touching the output driver or storage.
+The same command and event IDs remained usable with a valid deadline.
+An omitted local deadline and an unstamped stop still worked. All 15
+targeted host scenarios and the Founder S3 build passed. The local
+image identified as .494. Physical cutoff timing remains open.
+
 ## Shared observations across forecast windows
 
 On 17 December 2026 two adjacent windows previously scored even when the

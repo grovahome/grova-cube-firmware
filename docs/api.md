@@ -299,6 +299,12 @@ an unreadable or invalid Rest byte also raises this retry flag and
 sets `settings_checks.pause` to false. A missing key on a fresh board
 does not trigger this warning.
 
+From Founder .494 a supplied `expires_at_s` must be a positive 32-bit
+unsigned integer in epoch seconds. Explicit zero and null fail with
+`COMMAND_DEADLINE` before command or pump event reservation. Local
+commands that permit an unstamped request can still omit the field.
+An expired deadline or unavailable clock blocks a stamped command.
+
 For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
 or HTTP status for the same controller when reviewing an action.
 Publish a non-retained command with that boot ID, a unique `cmd_id`
