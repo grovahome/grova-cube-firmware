@@ -245,6 +245,8 @@ def main():
                         help="Verify a configuration ZIP against the same --installed-receipt before exporting")
     parser.add_argument("--allow-channel-switch", action="store_true")
     parser.add_argument("--require-embedded-version", action="store_true")
+    parser.add_argument("--require-pump-records", action="store_true",
+                        help="Require a verified pump journal and budget snapshot in --installed-receipt")
     parser.add_argument("--expect-application-sha256", metavar="HEX",
                         help="Require the selected channel to match an independently measured application digest")
     parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the release catalog")
@@ -253,6 +255,8 @@ def main():
     parser.add_argument("--export-application", type=Path, metavar="FILE.bin",
                         help="Copy the verified application to a new file after all selection checks")
     args = parser.parse_args()
+    if args.require_pump_records and not args.installed_receipt:
+        parser.error("--require-pump-records requires --installed-receipt")
     try:
         expected = parse_application_digest(args.expect_application_sha256) if args.expect_application_sha256 is not None else None
         observed = None
@@ -260,6 +264,8 @@ def main():
         version = args.installed_version
         if args.installed_receipt:
             observed = installed_from_receipt(args.installed_receipt, args.board_id, recovery_backup=args.recovery_backup)
+            if args.require_pump_records and "pump_records" not in observed:
+                raise ValueError("Missing pump records in the installed receipt")
             version = observed["firmware_version"]
             if "chip_revision" in observed:
                 if chip_revision is not None and chip_revision != observed["chip_revision"]:

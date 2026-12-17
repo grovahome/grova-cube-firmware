@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Allow OTA selection to require a verified snapshot of both pump journals and the daily budget before application export.
+
 - Founder .489 adds English to history by period, retains the CSV format and clears obsolete rows during loading and connection loss.
 
 - Check archived boot metrics before OTA export and require consistent saved progress across an interrupted transfer in the same paused boot.

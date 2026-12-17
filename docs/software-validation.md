@@ -1,5 +1,14 @@
 # Software validation
 
+## Required pump evidence before release export
+
+On 17 December 2026 ten local CLI cases covered both a release manifest
+and a distribution ZIP. In each format the strict selector rejected a
+typed version, absent records, an unreadable budget and a candidate
+without the required schema 3 reader. Each refusal left the output
+absent. A valid receipt with an unused scheduled journal allowed
+byte-identical export in both formats. No transfer was attempted.
+
 ## History by period on Founder .489
 
 On 17 December 2026 the Chromium history fixture passed in both languages.

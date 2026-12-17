@@ -220,6 +220,14 @@ still prints a report only. Export does not flash a controller or infer
 that an earlier preflight is still current. The manual packaging
 workflow compares this export with the input application before upload.
 
+For a pump installation, use `--require-pump-records` when capturing,
+selecting and comparing receipts. At selection this requires
+`--installed-receipt` and `--board-id`. The receipt must include the
+manual journal, scheduled journal and budget, including explicit unused
+states. A typed version alone cannot establish journal compatibility.
+Legacy receipts without these records remain selectable when the flag is
+omitted. Supplied records are checked in either mode.
+
 Two optional checks compare recovery files with the same installed
 receipt before the selector publishes an application. Use either or both.
 The selector reads `--installed-receipt` with the same parser as the

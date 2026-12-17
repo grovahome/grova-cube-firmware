@@ -904,6 +904,40 @@ class OtaReleaseManifestTest(unittest.TestCase):
         select(6, "v1.1.0", b"", True)
         select(7, "v1.1.0", b"", False, include_digest=False)
 
+    def test_strict_pump_selection_needs_the_installed_records(self):
+        folder = self.manifest_path.parent
+        installed, selected = folder / "installed.json", folder / "selected.bin"
+        current = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.1.0\x00")
+        receipt = dict(verify_ota_image_data(current, "current.bin"), boot_session_id="ab"*8,
+                       cube_id="grova-core-" + "01"*6, hardware_profile=package_firmware.ENV,
+                       ota_ready=True, paused=True, all_outputs_off=True)
+        candidate = folder / "next.bin"
+        candidate.write_bytes(application_image(9, FOUNDER_VERSION_PREFIX + b"v1.2.0\x00"))
+        records = dict(manual_events=[1, 5], scheduled_runs=[0, 0], pump_budget=[1, 6])
+        for bundle in (False, True):
+            source = folder / ("strict.zip" if bundle else "strict.json")
+            create_catalog(source, {"stable": candidate}, bundle=bundle)
+            cmd = [sys.executable, str(ROOT / "tools/select_ota_release.py"), str(source),
+                   "--require-pump-records", "--export-application", str(selected)]
+            if bundle:
+                cmd.append("--bundle")
+            use_receipt = ["--installed-receipt", str(installed), "--board-id", receipt["cube_id"]]
+            for args, extra, reason in ((["--installed-version", "v1.1.0"], {}, "--installed-receipt"),
+                                        (use_receipt, {}, "Missing pump records"),
+                                        (use_receipt, dict(pump_records=dict(records, pump_budget=None)), "pump_budget"),
+                                        (use_receipt, dict(pump_records=dict(records, scheduled_runs=[3, 7])), "schema 3")):
+                installed.write_text(json.dumps({**receipt, **extra}), encoding="utf-8")
+                result = subprocess.run(cmd + args, capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(selected.exists())
+            installed.write_text(json.dumps(dict(receipt, pump_records=records)), encoding="utf-8")
+            result = subprocess.run(cmd + use_receipt, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["installed_observation"]["pump_records"], records)
+            self.assertEqual(selected.read_bytes(), candidate.read_bytes())
+            selected.unlink()
+
     def test_recovery_material_checked_before_selected_application_export(self):
         folder = self.manifest_path.parent
         board = "grova-core-001122AABBCC"

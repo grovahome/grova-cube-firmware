@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and CORE-003 offline selection on 17 December
+
+[Strict selection](software-validation.md#required-pump-evidence-before-release-export)
+now accepts the same `--require-pump-records` option as capture and
+postflight comparison. It requires the installed receipt.
+
 ### UI-011 and UI-013 on Founder .489
 
 [History by period](software-validation.md#history-by-period-on-founder-489)
