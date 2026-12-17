@@ -39,6 +39,11 @@ still require bench measurements.
 
 ### OTA-001 and SEC-004 on 17 December
 
+The [offline interruption check](software-validation.md#one-partial-transfer-before-recovery)
+compares two receipts, the original ZIP and both local binaries.
+Follow the [bench worksheet](board-bringup.md#compare-saved-files-before-a-recovery-boot)
+for the independent sender, output and recovery evidence.
+
 [OTA receipts](software-validation.md#founder-build-target-in-ota-receipts)
 retain the checked build environment. An explicit conflict with the
 Founder S3 target stops release selection and offline comparison.

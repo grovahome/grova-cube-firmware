@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and SEC-004. The offline update checker can compare one
+  failed partial transfer with the original boot and both local files.
+
 - OTA-001 and SEC-004. OTA receipts retain the verified Founder build
   target and offline checks reject conflicting targets.
 

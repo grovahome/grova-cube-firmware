@@ -2124,6 +2124,31 @@ without partial progress, an unsaturated failure counter, matching
 file size within the slot and both file and ELF fingerprints. They
 cannot reconstruct the transferred bytes from the saved size.
 
+#### Compare saved files before a recovery boot
+
+Use the original configuration ZIP and its capture receipt. Keep
+the currently installed application separate from the sender's
+candidate. For both receipts include the original `--application`,
+`--require-valid-slot`, `--require-healthy` and
+`--require-zero-analog-setpoints`. Save all three configuration
+exports on both sides, using `--equipment --virtual-sensors
+--dashboard-layout` on the failure check. Keep the preflight ZIP
+unchanged. For builds reporting the running digest, require it on
+both captures and on the offline comparison.
+
+~~~sh
+python tools/verify_soak_update.py before.zip failed.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --failed-transfer-image candidate.bin --require-running-image
+~~~
+
+`partial_transfer_size_matched` requires one new unsaturated
+`RECEIVE` or `END` failure, a partial write and the same boot,
+slot, boot acceptance evidence, installed image and archived settings.
+The tool rechecks the candidate against the saved file metadata.
+Compare the reported phase to the expected error and retain the
+sender log, electrical trace and subsequent recovery result separately.
+
+#### Supervised interruption
+
 Once the local recovery path and disconnected loads have been verified:
 
 1. Establish a healthy paused baseline on a build that reports

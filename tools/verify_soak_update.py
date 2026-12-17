@@ -15,7 +15,7 @@ from configuration_backup import (
     validate_history_limit, validate_rtc_enabled,
 )
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
-                            running_image_evidence, verify_ota_image_data)
+                            running_image_evidence, verify_ota_image, verify_ota_image_data)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings
 from select_ota_release import (CHANNELS, check_recovery_application, check_reinstall, check_same_release,
                                 release_version, verify_release_bundle)
@@ -81,7 +81,7 @@ def verify_postflight_image(path, post, *, require_chip_revision=False, require_
     return image
 
 
-def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_new_boot, recovery):
+def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_new_boot, sdk_only):
     if not isinstance(post, dict) or manifest["cube_id"] != board or post.get("cube_id") != board:
         raise ValueError("Preflight and postflight must identify the commissioned board")
     check_founder_target(post, allow_missing_build=True)
@@ -94,9 +94,9 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
     ota = post.get("firmware_ota")
     if not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or ota.get("state") != "valid":
         raise ValueError("Postflight lacks the expected accepted OTA slot")
-    if recovery:
+    if sdk_only:
         if ota.get("sdk_only") is not True or "acceptance" in ota:
-            raise ValueError("Recovery requires the previous valid slot on a normal SDK-only boot")
+            raise ValueError("Expected the previous valid slot on a normal SDK-only boot")
     elif "sdk_only" in ota or ota.get("acceptance") != "accepted":
         raise ValueError("Postflight lacks the expected accepted OTA slot")
     for key in ("application_sha256", "firmware_elf_sha256", "firmware_version"):
@@ -162,14 +162,45 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
 
 def verify_update(manifest, post, image, board, slot, *, expected_reset=None, require_new_boot=False):
     return _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
-                        require_new_boot=require_new_boot, recovery=False)
+                        require_new_boot=require_new_boot, sdk_only=False)
+
+
+def verify_failed_transfer(manifest, receipt, post, image, board, slot, candidate_path, *,
+                           expected_reset=None, require_chip_revision=False, require_running_image=False):
+    """Check one partial write before any restart. The sender log must identify the transfer."""
+    match_capture(manifest, receipt)
+    prior_slot = receipt.get("firmware_ota")
+    if not isinstance(prior_slot, dict) or prior_slot.get("state") != "valid":
+        raise ValueError("Expected a valid preflight slot for the failed transfer")
+    result = _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
+                          require_new_boot=False, sdk_only=prior_slot.get("sdk_only") is True)
+    if result["boot_changed"]:
+        raise ValueError("Failed transfer comparison requires the preflight boot")
+    result.update(capture_evidence(receipt, result, require_chip_revision=require_chip_revision))
+    if not (result.get("preflight_health_checked") and result.get("preflight_analog_zero_checked")):
+        raise ValueError("Failed transfer comparison needs healthy preflight and zero analog setpoints")
+    if "application_sha256" not in receipt or (require_running_image and "firmware_image_sha256" not in receipt):
+        raise ValueError("Missing preflight application fingerprint for the failed transfer")
+    before = receipt.get("ota_failure_count")
+    if before is None or result.get("ota_failure_count") != before + 1 or before >= UINT32_MAX - 1:
+        raise ValueError("Expected exactly one new unsaturated OTA failure")
+    if result.get("ota_last_error") not in ("RECEIVE", "END"):
+        raise ValueError("Expected a receive or end failure during the transfer")
+    # failure_evidence has checked partial progress and the declared size.
+    candidate = verify_ota_image(candidate_path)
+    if post.get("size_matched_local_candidate") != candidate:
+        raise ValueError("Missing or mismatched local candidate in the failed transfer receipt")
+    result.pop("recording_args")
+    result.update(outcome="partial_transfer_size_matched", preflight_ota_failure_count=before,
+                  size_matched_local_candidate=candidate)
+    return result
 
 
 def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_reset=None, recovery=False):
     """Grade a first accepted boot or a return to the original slot. Never infer why a boot occurred."""
     match_capture(manifest, receipt)
     result = _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
-                          require_new_boot=True, recovery=recovery)
+                          require_new_boot=True, sdk_only=recovery)
     evidence = capture_evidence(receipt, result, require_slot_change=not recovery, require_chip_revision=True)
     if not (evidence.get("preflight_sdk_state_checked") or evidence.get("preflight_acceptance_checked")):
         raise ValueError("Handoff requires a valid preflight OTA slot")
@@ -260,6 +291,8 @@ if __name__ == "__main__":
                       help="Require both paused receipts, changed boot and slot, accepted image and verified running digest")
     mode.add_argument("--verify-recovery", action="store_true",
                       help="Verify a new normal boot with the original slot, application and configuration")
+    mode.add_argument("--failed-transfer-image", type=Path, metavar="CANDIDATE.bin",
+                      help="Compare one partial transfer on the original boot. The positional application stays current.")
     parser.add_argument("--release-bundle", type=Path, help="Recheck a signed OTA ZIP against the accepted application")
     parser.add_argument("--publisher-key", type=Path, help="Independently trusted OpenSSH Ed25519 public key")
     parser.add_argument("--channel", choices=CHANNELS, help="Intended channel in the signed bundle")
@@ -275,6 +308,8 @@ if __name__ == "__main__":
     if (any(release) or args.allow_channel_switch) and not (args.require_handoff and all(release)):
         parser.error("Signed release checks require --require-handoff, --release-bundle, --publisher-key and --channel")
     strict = args.require_handoff or args.verify_recovery
+    if args.failed_transfer_image and (not args.capture_receipt or args.require_new_boot or args.require_slot_change):
+        parser.error("--failed-transfer-image requires --capture-receipt and the same boot and slot")
     if args.recovery_application and not args.require_handoff:
         parser.error("--recovery-application requires --require-handoff")
     if args.require_all_backup_scopes and not strict:
@@ -292,7 +327,13 @@ if __name__ == "__main__":
         post = read_receipt(args.postflight)
         image = verify_postflight_image(args.application, post, require_chip_revision=strict or args.require_chip_revision,
                                         require_running_image=strict or args.require_running_image)
-        if strict:
+        if args.failed_transfer_image:
+            result = verify_failed_transfer(manifest, read_receipt(args.capture_receipt), post, image,
+                                            args.board_id, args.expect_slot, args.failed_transfer_image,
+                                            expected_reset=args.expect_reset_reason,
+                                            require_chip_revision=args.require_chip_revision,
+                                            require_running_image=args.require_running_image)
+        elif strict:
             before = read_receipt(args.capture_receipt)
             result = verify_handoff(manifest, before, post, image, args.board_id,
                                     args.expect_slot, expected_reset=args.expect_reset_reason, recovery=args.verify_recovery)
@@ -312,10 +353,10 @@ if __name__ == "__main__":
         else:
             result = verify_update(manifest, post, image, args.board_id, args.expect_slot,
                                    expected_reset=args.expect_reset_reason, require_new_boot=args.require_new_boot)
-        if args.capture_receipt and not strict:
-            receipt = check_receipt(manifest, args.capture_receipt)
-            result.update(capture_evidence(receipt, result, require_slot_change=args.require_slot_change,
-                                           require_chip_revision=args.require_chip_revision))
+            if args.capture_receipt:
+                receipt = check_receipt(manifest, args.capture_receipt)
+                result.update(capture_evidence(receipt, result, require_slot_change=args.require_slot_change,
+                                               require_chip_revision=args.require_chip_revision))
     except (ValueError, OSError, BadZipFile, RuntimeError, zlib.error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

@@ -558,6 +558,74 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate"):
             check_ota.preflight_evidence(receipt)
 
+    def test_offline_partial_transfer_matches_one_new_failure_and_the_local_candidate(self):
+        folder = self.image.parent
+        archive, before, after = folder / "backup.zip", folder / "before.json", folder / "after.json"
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\x00"))
+        candidate = folder / "candidate.bin"
+        candidate.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00"))
+        status = dict(STATUS, firmware_version="v1.0.0", boot_session_id="01"*8,
+                      firmware_image_sha256=self.image.read_bytes()[-32:].hex(),
+                      firmware_ota=dict(running_slot="ota_0", state="valid"),
+                      healthy=True, settings_ok=True, ota_failure_count=1, ota_last_error="RECEIVE",
+                      virtual_sensors=dict(settings_ok=True, revision=4),
+                      outputs=[dict(row, voltage_setpoint=0) for row in STATUS["outputs"]])
+        equipment = dict(format="grova-core-equipment", version=1, hardware_profile=STATUS["hardware_profile"],
+                         firmware_version=status["firmware_version"], configuration=dict(revision=0, equipment=[], fan_ports=[]))
+        virtual = dict(format="grova-virtual-climate", controller=BOARD.removeprefix("grova-core-"),
+                       version=1, next_id=1, items=[])
+        options = ("--require-valid-slot", "--require-healthy", "--require-zero-analog-setpoints",
+                   "--application", str(self.image), "--require-running-image")
+        exports = dict(equipment=equipment, virtual=virtual, dashboard=dict(version=1, revision=0, layout=None))
+        code, output, error = self.run_check(status, *options, "--configuration-backup", str(archive), **exports)
+        self.assertEqual(code, 0, error)
+        prior = json.loads(output)
+        local = verify_ota_image(candidate)
+        progress = dict(written_bytes=12, total_bytes=local["application_bytes"])
+        failed = dict(status, ota_failure_count=2, ota_last_failed_transfer=progress)
+        code, output, error = self.run_check(failed, *options, "--equipment", "--virtual-sensors", "--dashboard-layout",
+            "--failed-transfer-image", str(candidate), "--expect-boot-session", prior["boot_session_id"],
+            "--after-ota-failure-count", str(prior["ota_failure_count"]), **exports)
+        self.assertEqual(code, 0, error)
+        post = json.loads(output)
+        command = [sys.executable, Path(check_ota.__file__).with_name("verify_soak_update.py"), archive, after,
+                   self.image, "--board-id", BOARD, "--expect-slot", "ota_0", "--require-running-image",
+                   "--failed-transfer-image", candidate]
+
+        def run(first, last, *options):
+            before.write_text(json.dumps(first))
+            after.write_text(json.dumps(last))
+            return subprocess.run([*command, "--capture-receipt", before, *options], capture_output=True, text=True)
+
+        accepted = dict(running_slot="ota_0", state="valid", acceptance="accepted")
+        for slot, phase in ((prior["firmware_ota"], "RECEIVE"), (accepted, "END")):
+            result = run(dict(prior, firmware_ota=slot), dict(post, firmware_ota=slot, ota_last_error=phase))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["outcome"], "partial_transfer_size_matched")
+            self.assertEqual(report["size_matched_local_candidate"], local)
+            self.assertFalse(report["boot_changed"] or report["slot_changed"])
+            self.assertNotIn("recording_args", report)
+        for first, last in ((post, post), (prior, dict(post, ota_failure_count=3)),
+                            (prior, dict(post, boot_session_id="02"*8)), (prior, dict(post, firmware_ota=accepted)),
+                            (prior, dict(post, firmware_ota=dict(prior["firmware_ota"], running_slot="ota_1"))),
+                            (prior, dict(post, ota_last_error="CONNECT")), (prior, dict(post, equipment_revision=1)),
+                            (dict(prior, paused=False), post), (dict(prior, healthy=False), post),
+                            (dict(prior, application_sha256="ab"*32), post),
+                            ({k: v for k, v in prior.items() if k != "firmware_image_sha256"}, post),
+                            (prior, {k: v for k, v in post.items() if k != "size_matched_local_candidate"}),
+                            ({k: v for k, v in prior.items() if k != "ota_failure_count"}, post)):
+            result = run(first, last)
+            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        for flag in ("--require-new-boot", "--require-slot-change"):
+            self.assertEqual(run(prior, post, flag).returncode, 2)
+        candidate.write_bytes(self.image.read_bytes())
+        self.assertEqual(candidate.stat().st_size, progress["total_bytes"])
+        substituted = run(prior, post)
+        self.assertEqual((substituted.returncode, substituted.stdout), (1, ""))
+        self.assertIn("candidate", substituted.stderr)
+
     def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
         unset = {"version": 1, "revision": 0, "layout": None}
         result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)

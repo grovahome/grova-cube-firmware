@@ -1,5 +1,22 @@
 # Software validation
 
+## One partial transfer before recovery
+
+On 17 December 2026 the offline `--failed-transfer-image` comparison
+used a temporary configuration ZIP and two receipts generated from
+mocked status and configuration responses. A 12-byte partial write
+matched the local candidate for an SDK-only boot with a receive
+error and for an accepted boot with an end error. Neither report
+included recording arguments.
+
+The test rejected a stale failure, two new failures, changed boot or
+slot evidence, missing or conflicting file information, a different
+equipment revision and a same-size candidate substitution. The two
+options requiring a boot or slot change conflicted with this mode.
+Four selected OTA tests and two offline receipt tests passed. The
+sender log, physical interruption, output isolation and recovery
+boot remain open.
+
 ## Founder build target in OTA receipts
 
 On 17 December 2026 the status checker verified the build environment
