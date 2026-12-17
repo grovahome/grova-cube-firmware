@@ -113,6 +113,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(!(await measurements.filter({hasText:'Luftfeuchtigkeit'}).innerText()).includes('VPD Regal'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(await page.locator('#warningPanel').isVisible(),true);assert.equal(await page.locator('#warningList>div').count(),2);
+  assert(await page.evaluate(()=>{
+   const received=warningReceivedAt;
+   setEventLanguage('en');
+   const changed=structuredClone(state);
+   changed.fan_ports[0].automation_status.rules[0].observed_limit='NEW_LIMIT';
+   return received instanceof Date&&warningReceivedAt===received&&
+    warningEntries(changed)[0].text.includes('Unknown limit status (NEW_LIMIT)')&&
+    Object.keys(pumpBlockReasons).every(key=>warningBlocksEn[key])&&
+    Object.values(warningCaptions).every(pair=>pair.length===2&&pair.every(Boolean));
+  }));
+  assert.equal(await page.locator('#warningTitle').innerText(),'Warnings');
+  assert.match(await page.locator('#warningList').innerText(),/Temperature.*32 °C.*above maximum.*Limit action: 100 %/);
+  assert.match(await page.locator('#warningList').innerText(),/Relative humidity.*takes precedence/);
+  assert.equal(await page.locator('#warningList').getByRole('button',{name:'Open rule diagnostics'}).count(),2);
+  await page.evaluate(()=>setEventLanguage('de'));
   const ruleWarning=page.locator('#warningList').getByRole('button',{name:'Zur Regeldiagnose',exact:true}).first();
   assert.equal(await page.locator('#diagnosisContent_FAN1 > *').count(),0);
   await refreshFixture();
@@ -756,6 +771,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   assert.match(await page.locator('#system').textContent(),/Zuordnung ungültig/);
   assert.match(await page.locator('#warningList').innerText(),/manuelle Pumpenstarts und geplante Pumpenläufe/);
+  await page.evaluate(()=>setEventLanguage('en'));
+  assert.match(await page.locator('#warningList').innerText(),/Keep the controller paused.*manual pump starts and scheduled pump runs.*cannot restore/);
+  await page.evaluate(()=>setEventLanguage('de'));
   assert.deepEqual((await diagnosticSnapshot()).equipment_storage_checks,
    {storage:true,configuration:false,manual_events:false,scheduled_runs:false});
   d.warning='OK';
@@ -851,6 +869,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   // Offline data is labelled unknown; this page must not issue any control POST.
   statusOffline=true;
   await refreshFixture();
+  await page.evaluate(()=>setEventLanguage('en'));
+  assert.match(await page.locator('#warningStatus').innerText(),/Board offline.*warnings are unknown/);
+  assert.match(await page.locator('#warningCount').innerText(),/Status unknown/);
+  await page.evaluate(()=>setEventLanguage('de'));
   assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
   await page.evaluate(()=>showView('sensors'));
   assert.match(await page.locator('#sensorConnectionNotice').innerText(),/zuletzt empfangenen Stand/);

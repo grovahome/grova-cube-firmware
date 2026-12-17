@@ -56,6 +56,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    JSON.stringify(Object.keys(eventLanguages.de[table]).sort())===JSON.stringify(Object.keys(eventLanguages.en[table]).sort()))));
   await language.selectOption('en');
   assert.equal(await page.locator('#eventHistory').getAttribute('lang'),'en');
+  assert.equal(await page.locator('#warningPanel').getAttribute('lang'),'en');
   assert.equal(await page.locator('#downloadEvents').innerText(),'Download log');
   assert.equal(await page.locator('#eventCategory option:checked').innerText(),'All categories');
   assert.equal(await page.locator('#view-history h2').innerText(),'Verlauf');

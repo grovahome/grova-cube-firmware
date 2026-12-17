@@ -900,6 +900,11 @@ event log has its own German/English selector. It stores the choice in that
 browser and formats event values and dates in the selected locale using the
 Core's schedule timezone. Unknown event codes remain visible. The downloaded
 JSON retains the original machine-readable identifiers and numeric values.
+From `.493` the same selector also translates the central warning panel,
+including rule limits, pump blocks, recovery hints and links to diagnostics.
+An unrecognised limit remains unknown with its code. Switching language
+preserves the receipt time and any offline warning. Device names, source IDs
+and the rest of the control interface retain their own display settings.
 
 ### Optional host event webhook
 

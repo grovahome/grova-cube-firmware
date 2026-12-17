@@ -1,5 +1,15 @@
 # Software validation
 
+## Warning language on Founder .493
+
+On 17 December 2026 the diagnostics and event browser suites passed with
+the shared language preference. Checks covered two concurrent limit
+warnings, action priority, unknown limits, all existing pump block labels,
+journal recovery guidance and an offline language change without a new
+observation or control write. Web checks and the Founder S3 build passed.
+The local image identified as .493. Other web views and physical display
+checks remain open.
+
 ## Timer counter consistency on Founder .492
 
 On 17 December 2026 the existing browser fixture displayed a total

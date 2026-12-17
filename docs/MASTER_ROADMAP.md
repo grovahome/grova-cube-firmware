@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 on Founder .493
+
+[Central warnings](software-validation.md#warning-language-on-founder-493)
+follow the event language, preserving receipt time and offline state.
+Remaining web views and physical display checks stay open.
+
 ### CORE-003 and DIAG-001 on Founder .492
 
 [Timer diagnostics](software-validation.md#timer-counter-consistency-on-founder-492)

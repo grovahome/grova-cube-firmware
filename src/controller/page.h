@@ -144,7 +144,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 
 
 <dialog id="resumeDialog" aria-labelledby="resumeTitle" aria-describedby="resumeDescription resumeDevices"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>
-<section id="warningPanel" class="safety" aria-labelledby="warningHeading" hidden><h2 id="warningHeading">Warnungen <span id="warningCount"></span></h2><p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div></section>
+<section id="warningPanel" class="safety" aria-labelledby="warningHeading" hidden><h2 id="warningHeading"><span id="warningTitle">Warnungen</span> <span id="warningCount"></span></h2><p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div></section>
 <section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
 <h2 id="onboardingTitle">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
 <div class="actions">
@@ -201,7 +201,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
 <section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card" ontoggle="if(state)renderEvents(state)"><summary data-event-en="Events">Ereignisse</summary><p class="sub" data-event-en="The last 64 events since this restart. The log is held in RAM and starts again after every restart.">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button data-event-en="Download log" id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
-<label><span data-event-en="Event log language">Sprache des Ereignisprotokolls</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+<label><span data-event-en="Language for events and warnings">Sprache für Ereignisse und Warnungen</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 <label><span data-event-en="Category">Bereich</span><select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option data-event-en="All categories" value="all">Alle Bereiche</option><option data-event-en="System" value="system">System</option><option data-event-en="Configuration" value="configuration">Konfiguration</option><option data-event-en="Operation" value="operation">Betrieb</option><option data-event-en="Automation" value="automation">Automatik</option></select></label>
 <label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> <span data-event-en="Warnings only">Nur Warnungen</span></label><div id="eventList"></div></details>
 <details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary>Messwerte vor und nach einer Ausgangsänderung</summary>
@@ -646,7 +646,7 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
   'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
- sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent=eventLanguages[eventLanguage].offline;el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
@@ -2469,7 +2469,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(!resources.childElementCount)resources.textContent='Keine Speichermessung verfügbar.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
- renderFans(d);updateDeviceSummaries(d);renderWarnings(d);
+ renderFans(d);updateDeviceSummaries(d);renderWarnings(d,true);
  renderEvents(d);
  el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
  if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
@@ -3932,67 +3932,164 @@ function drawDiagnostics(content,e,p,applied){content.replaceChildren();const st
  const limit=d.observed_limit!=='NONE'?d.observed_limit:d.active_limit,action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
  row(box,'Grenzwertaktion',!limit||limit==='NONE'?'Keine aktiv':action===undefined?'Nur Warnung; normale Zielregelung':demandText(action,e,p));row(box,'Regelanforderung',demandText(d.requested_percent,e,p));row(box,'Entscheidung',(diagnosticLabels[d.decision]||d.decision||'Unbekannt')+(d.pending_ms?' · noch '+Math.ceil(d.pending_ms/1000)+' s':''));content.append(box);}
 }
-function equipmentStorageHints(d){
- const checks=d.equipment_storage_checks;
+const warningCaptions={
+ title:['Warnungen','Warnings'],status:['Aktueller Boardstand','Latest board status'],
+ unknown:['Stand unbekannt','Status unknown'],
+ offline:['Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.',
+          'Board offline. Current warnings are unknown. Showing the last received diagnostics.'],
+ system:['Zur Systemdiagnose','Open system diagnostics'],rule:['Zur Regeldiagnose','Open rule diagnostics'],
+ check:['Board prüfen','Check board'],settings:['Einstellungen oder Speicher prüfen','Check settings or storage'],
+ OUTPUT_INIT:['Ausgangstreiber nicht bereit','Output driver unavailable'],FAN_FAULT:['Drehzahlfehler','Fan speed fault'],
+ RESUME_FAILED:['Automatischer Wiederanlauf fehlgeschlagen','Automatic resume failed'],
+ PAUSE_SAVE_FAILED:['Pause konnte nicht vollständig gespeichert werden','Pause was not fully saved'],
+ OTA_BOOT:['Firmware-Start konnte nicht bestätigt werden','Firmware startup could not be confirmed'],
+ storage:['Speicher nicht verfügbar. Pause beibehalten und Speicher prüfen lassen.',
+          'Storage unavailable. Keep the controller paused and have storage checked.'],
+ mapping:['Zuordnung ungültig. In Pause die Gerätesicherung prüfen und wiederherstellen.',
+          'Invalid assignment. Check and restore the equipment backup while paused.'],
+ manual:['manuelle Pumpenstarts','manual pump starts'],scheduled:['geplante Pumpenläufe','scheduled pump runs'],
+ journal:['Pause beibehalten. Laufjournale für ','Keep the controller paused. Check the journals for '],
+ journalNote:[' prüfen lassen. Eine Gerätesicherung ersetzt sie nicht.','. An equipment backup cannot restore these records.'],
+ and:[' und ',' and '],
+ budget:['Pumpenbudget prüfen. Die Reparatur kann Schaltausgänge für den gesamten UTC-Tag reservieren.',
+         'Check the pump budget. Repair may reserve the switched outputs for the entire UTC day.'],
+ virtualWrite:['Virtuelle Sensoren erneut speichern, bevor der Betrieb freigegeben wird.',
+               'Save virtual sensors again before resuming operation.'],
+ virtualMissing:['Konfiguration virtueller Sensoren nicht verfügbar.','Virtual sensor configuration unavailable.'],
+ optional:['Optionale Einstellungen verwenden Standardwerte','Optional settings use defaults'],
+ references:['Regelquellen prüfen','Check rule sources'],virtual:[' fehlende virtuelle',' missing virtual'],
+ physical:[' nicht unterstützte physische',' unsupported physical'],
+ missing:['Messwert fehlt','Reading missing'],fallback:['Ersatzverhalten','Fallback'],
+ pulse:['Begrenzter Impuls','Timed pulse'],noPulse:['Kein Impuls','No pulse'],
+ below:['unter Minimum','below minimum'],above:['über Maximum','above maximum'],
+ latched:['Grenzwertwarnung bleibt durch Hysterese aktiv','Hysteresis keeps the limit warning active'],
+ unknownLimit:['Grenzwertstatus unbekannt','Unknown limit status'],
+ only:['Nur Warnung.','Warning only.'],action:['Grenzwertaktion','Limit action'],
+ precedence:['Ersatzverhalten wegen eines fehlenden Messwerts hat Vorrang.','Fallback for a missing reading takes priority.'],
+ pending:['Grenzwertaktion noch nicht aktiv','Limit action pending'],delay:['Verzögerung','Delay'],
+ priority:['Höhere Priorität oder Ersatzverhalten hat Vorrang.','A higher priority action or fallback takes precedence.']
+};
+const warningBlocksEn={
+ MANUAL_OVERRIDE:'Local manual override takes priority',REST:'Operation paused',SETUP:'Wi-Fi setup active',
+ OTA:'Firmware update active',STORAGE:'Check storage',OUTPUT_INIT:'Output driver unavailable',
+ WAIT_TIME:'Clock unavailable',STARTUP_LOCK:'Startup lock active',DISABLED:'Port disabled',
+ TACHO_FAULT:'Fan speed fault',WAIT_EVALUATION:'Awaiting evaluation',NORMAL_CONFLICT:'Conflicting rule demands',
+ PUMP_CLOCK_REVERSED:'Clock precedes the last pump record',PUMP_INPUT_CHANGED:'Reading stale or changed at startup. Pulse skipped',
+ PUMP_TIME_CHANGED:'Clock or budget day changed at startup. Pulse skipped',PUMP_COOLDOWN:'Pump cooldown active',
+ PUMP_MINUTE_USED:'This or a later local minute was already used',PUMP_DAILY_LIMIT:'Daily budget insufficient for this pulse',
+ PUMP_BUDGET_STORAGE:'Daily budget storage unavailable',PUMP_BUDGET_CLOCK:'Daily budget requires a valid UTC clock'
+};
+function warningText(key,lang=eventLanguage){
+ if(!Object.hasOwn(warningCaptions,key))return eventLanguages[lang].unknown+' ('+key+')';
+ return warningCaptions[key][lang==='en'?1:0];
+}
+function equipmentStorageHints(d,lang='de'){
+ const checks=d.equipment_storage_checks,t=key=>warningText(key,lang);
  if(!checks)return [];
- if(checks.storage===false)return ['Speicher nicht verfügbar. Pause beibehalten und Speicher prüfen lassen.'];
+ if(checks.storage===false)return [t('storage')];
  const hints=[];
- if(checks.configuration===false)hints.push('Zuordnung ungültig. In Pause die Gerätesicherung prüfen und wiederherstellen.');
+ if(checks.configuration===false)hints.push(t('mapping'));
  const journals=[];
- if(checks.manual_events===false)journals.push('manuelle Pumpenstarts');
- if(checks.scheduled_runs===false)journals.push('geplante Pumpenläufe');
- if(journals.length)hints.push('Pause beibehalten. Laufjournale für '+journals.join(' und ')+' prüfen lassen. Eine Gerätesicherung ersetzt sie nicht.');
- if(checks.pump_budget===false)hints.push('Pumpenbudget prüfen. Die Reparatur kann Schaltausgänge für den gesamten UTC-Tag reservieren.');
+ if(checks.manual_events===false)journals.push(t('manual'));
+ if(checks.scheduled_runs===false)journals.push(t('scheduled'));
+ if(journals.length)hints.push(t('journal')+journals.join(t('and'))+t('journalNote'));
+ if(checks.pump_budget===false)hints.push(t('budget'));
  return hints;
 }
-function failedSettingsLabels(d){
- return Object.entries(settingsCheckLabels)
-  .filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
+function failedSettingsLabels(d,lang='de'){
+ const labels=lang==='en'?{application:'Application',equipment:'Equipment',pause:'Pause',clock:'Clock',fan:'Fan',wifi:'Wi-Fi'}:settingsCheckLabels;
+ return Object.entries(labels).filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
 }
-function failedOptionalSettingsLabels(d){
- return Object.entries(optionalSettingsCheckLabels)
-  .filter(([key])=>d.optional_settings_checks?.[key]===false).map(([,label])=>label);
+function failedOptionalSettingsLabels(d,lang='de'){
+ const labels=lang==='en'?{climate_inputs:'Climate sources',targets:'Displayed targets'}:optionalSettingsCheckLabels;
+ return Object.entries(labels).filter(([key])=>d.optional_settings_checks?.[key]===false).map(([,label])=>label);
 }
-function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=>({e,id:e.id,p:d.device_catalog.find(p=>p.id===e.profile)})),...(d.fan_ports||[]).map((e,i)=>({e,id:'FAN'+(i+1),p:{connection:'pwm'}})).filter(x=>x.e.enabled)];for(const {e,id,p} of devices){if(e.mode!=='automatic')continue;const status=e.automation_status||{};for(const [n,r] of (status.rules||[]).entries()){const rule=e.automation?.rules?.[n]||{},label=e.name+' · '+(signalNames[r.signal]||r.signal)+' · '+(r.selected_source||r.source);
- if(r.input_state!=='OK'){entries.push({id,text:label+': '+(diagnosticLabels[r.input_state]||'Messwert fehlt')+'. Ersatzverhalten: '+demandText(e.automation?.fallback_percent??0,e,p)+(status.execution_block&&status.execution_block!=='NONE'?' · '+(diagnosticLabels[status.execution_block]||status.execution_block):'')+'.'});continue;}
- const observed=r.observed_limit&&r.observed_limit!=='NONE'?r.observed_limit:null,active=r.active_limit&&r.active_limit!=='NONE'?r.active_limit:null,limit=observed||active;if(!limit)continue;const low=limit==='BELOW_MINIMUM',action=low?rule.below_percent:rule.above_percent;const state=observed?(low?'unter Minimum':'über Maximum'):'Grenzwertwarnung bleibt durch Hysterese aktiv';
- let text=label+': '+measure(r.value,r.unit)+' · '+state+' ('+measure(low?rule.minimum:rule.maximum,r.unit)+'). '+(action===undefined?'Nur Warnung.':'Grenzwertaktion: '+demandText(action,e,p)+'.');if(status.execution_block&&status.execution_block!=='NONE')text+=' '+(diagnosticLabels[status.execution_block]||status.execution_block)+'.';else if(status.reason==='SENSOR_MISSING')text+=' Ersatzverhalten wegen eines fehlenden Messwerts hat Vorrang.';else if(!active)text+=' Grenzwertaktion noch nicht aktiv'+(r.pending_ms?' · Verzögerung '+Math.ceil(r.pending_ms/1000)+' s':'')+'.';else if(action!==undefined&&!r.selected)text+=' Höhere Priorität oder Ersatzverhalten hat Vorrang.';entries.push({id,text});}}
- const references=[];
- if(d.missing_virtual_rule_references>0)references.push(d.missing_virtual_rule_references+' fehlende virtuelle');
- if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+' nicht unterstützte physische');
- if(references.length)entries.push({text:'Regelquellen prüfen · '+references.join(', '),system:true});
- if(d.virtual_sensors?.settings_ok===false){
-  entries.push({text:d.virtual_sensors.write_unverified?'Virtuelle Sensoren erneut speichern, bevor der Betrieb freigegeben wird.':
-   'Konfiguration virtueller Sensoren nicht verfügbar.',system:true});
+function warningEntries(d){
+ const entries=[],language=eventLanguages[eventLanguage],t=warningText;
+ const blocks=eventLanguage==='en'?warningBlocksEn:diagnosticLabels;
+ const measured=(value,unit)=>Number.isFinite(value)?eventMeasure(value,unit,language):t('missing');
+ const devices=[...d.equipment.map(e=>({e,id:e.id,p:d.device_catalog.find(p=>p.id===e.profile)})),
+  ...(d.fan_ports||[]).map((e,i)=>({e,id:'FAN'+(i+1),p:{connection:'pwm'}})).filter(x=>x.e.enabled)];
+ for(const {e,id,p} of devices){
+  if(e.mode!=='automatic')continue;
+  const status=e.automation_status||{},code=status.execution_block;
+  const blocked=code&&code!=='NONE'?(Object.hasOwn(blocks,code)?blocks[code]:code):'';
+  const demand=value=>p?.timed?t(value?'pulse':'noPulse'):['pwm','0_10v'].includes(p?.connection)
+   ?measured(value,'%'):value?language.on:language.off;
+  for(const [n,r] of (status.rules||[]).entries()){
+   const rule=e.automation?.rules?.[n]||{};
+   const signal=Object.hasOwn(language.signals,r.signal)?language.signals[r.signal]:r.signal;
+   const label=e.name+' · '+signal+' · '+(r.selected_source||r.source);
+   if(r.input_state!=='OK'){
+    const reason=Object.hasOwn(language.quality,r.input_state)?language.quality[r.input_state]:t('missing');
+    entries.push({id,text:label+': '+reason+'. '+t('fallback')+': '+demand(e.automation?.fallback_percent??0)+
+     (blocked?' · '+blocked:'')+'.'});
+    continue;
+   }
+   const observed=r.observed_limit&&r.observed_limit!=='NONE'?r.observed_limit:null;
+   const active=r.active_limit&&r.active_limit!=='NONE'?r.active_limit:null,limit=observed||active;
+   if(!limit)continue;
+   if(!['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(limit)){
+    entries.push({id,text:label+' · '+t('unknownLimit')+' ('+limit+')'});
+    continue;
+   }
+   const low=limit==='BELOW_MINIMUM',action=low?rule.below_percent:rule.above_percent;
+   const state=t(observed?(low?'below':'above'):'latched');
+   let text=label+': '+measured(r.value,r.unit)+' · '+state+' ('+measured(low?rule.minimum:rule.maximum,r.unit)+'). '+
+    (action===undefined?t('only'):t('action')+': '+demand(action)+'.');
+   if(blocked)text+=' '+blocked+'.';
+   else if(status.reason==='SENSOR_MISSING')text+=' '+t('precedence');
+   else if(!active)text+=' '+t('pending')+(r.pending_ms?' · '+t('delay')+' '+Math.ceil(r.pending_ms/1000)+' s':'')+'.';
+   else if(action!==undefined&&!r.selected)text+=' '+t('priority');
+   entries.push({id,text});
+  }
  }
- const optionalFailures=failedOptionalSettingsLabels(d);
- if(optionalFailures.length)entries.push({
-  text:'Optionale Einstellungen verwenden Standardwerte · '+optionalFailures.join(', '),system:true
- });
- for(const text of equipmentStorageHints(d))entries.push({text,system:true});
+ const references=[];
+ if(d.missing_virtual_rule_references>0)references.push(d.missing_virtual_rule_references+t('virtual'));
+ if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+t('physical'));
+ if(references.length)entries.push({text:t('references')+' · '+references.join(', '),system:true});
+ if(d.virtual_sensors?.settings_ok===false){
+  entries.push({text:t(d.virtual_sensors.write_unverified?'virtualWrite':'virtualMissing'),system:true});
+ }
+ const optionalFailures=failedOptionalSettingsLabels(d,eventLanguage);
+ if(optionalFailures.length)entries.push({text:t('optional')+' · '+optionalFailures.join(', '),system:true});
+ for(const text of equipmentStorageHints(d,eventLanguage))entries.push({text,system:true});
  if(d.warning==='SETTINGS'){
-  const failed=failedSettingsLabels(d);
-  const details=failed.length?' · '+failed.join(', '):'';
-  entries.push({text:'Board prüfen · Einstellungen oder Speicher prüfen'+details,system:true});
+  const failed=failedSettingsLabels(d,eventLanguage);
+  entries.push({text:t('check')+' · '+t('settings')+(failed.length?' · '+failed.join(', '):''),system:true});
  }else if(d.warning&&d.warning!=='OK'){
-  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen',PAUSE_SAVE_FAILED:'Pause konnte nicht vollständig gespeichert werden',OTA_BOOT:'Firmware-Start konnte nicht bestätigt werden'}[d.warning];
-  entries.push({text:'Board prüfen · '+(warning||d.warning),system:d.warning==='PAUSE_SAVE_FAILED'});
+  const known=['OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','PAUSE_SAVE_FAILED','OTA_BOOT'];
+  entries.push({text:t('check')+' · '+(known.includes(d.warning)?t(d.warning):d.warning),system:d.warning==='PAUSE_SAVE_FAILED'});
  }
  return entries;
 }
-function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hidden=!entries.length;el('warningCount').textContent='('+entries.length+')';el('warningStatus').textContent='Aktueller Boardstand · '+new Date().toLocaleTimeString('de-DE');const list=el('warningList'),signature=JSON.stringify(entries);
+let warningReceivedAt;
+function showWarningStatus(count){
+ const panel=el('warningPanel'),t=warningText;
+ panel.lang=eventLanguage;
+ panel.hidden=connected&&!count;
+ el('warningTitle').textContent=t('title');
+ el('warningCount').textContent='('+(connected?count:t('unknown'))+')';
+ el('warningStatus').textContent=connected&&warningReceivedAt
+  ?t('status')+' · '+warningReceivedAt.toLocaleTimeString(eventLanguages[eventLanguage].locale):t('offline');
+}
+function renderWarnings(d,received=false){
+ if(received)warningReceivedAt=new Date();
+ const entries=warningEntries(d);
+ showWarningStatus(entries.length);
+ const list=el('warningList'),signature=JSON.stringify([eventLanguage,entries]);
 
  if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
  list.replaceChildren();
- for(const w of entries){const box=document.createElement('div'),text=document.createElement('p');text.textContent=w.text;box.append(text);if(w.system)button(box,'Zur Systemdiagnose',()=>{
+ for(const w of entries){const box=document.createElement('div'),text=document.createElement('p');text.textContent=w.text;box.append(text);if(w.system)button(box,warningText('system'),()=>{
  showView('settings');
  const system=el('system');
  for(let parent=system.parentElement;parent;parent=parent.parentElement){
   if(parent.tagName==='DETAILS')parent.open=true;
  }
  renderSystemDiagnostics();system.focus();
-});else if(w.id)button(box,'Zur Regeldiagnose',()=>{
+});else if(w.id)button(box,warningText('rule'),()=>{
  showView('overview');
  const target=el('diagnosis_'+w.id);
  if(!target)return;
@@ -6421,7 +6518,8 @@ function setEventLanguage(language,save=false){
   label.textContent=eventLanguage==='en'?label.dataset.eventEn:label.dataset.eventDe;
  }
  if(save){try{localStorage.setItem('grova.eventLanguage',eventLanguage);}catch{}}
- if(state)renderEvents(state);
+ if(state){renderEvents(state);renderWarnings(state);}
+ else if(!el('warningPanel').hidden)showWarningStatus(0);
 }
 function eventMeasure(value,unit,language){
  const label=unit==='C'?'°C':unit==='pp'?language.percentagePoints:unit;
