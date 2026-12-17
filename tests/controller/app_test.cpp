@@ -4742,6 +4742,37 @@ int main(int argc, char** argv) {
     assert(run(R"({"cmd":"stop_all"})") && restMode_isEnabled());
     return 0;
   }
+  if (!strcmp(mode, "--command-id-shape")) {
+    assert(run(rebootConfig) && founderApp::setRest(false));
+    nowMs = 600000;
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    const std::string pulse =
+        R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"checked-id")";
+    for (const auto* value : {"null", "\"\"", "\"   \"", "\"x\\ty\"", "1", "false", "\"x\\u0000y\""}) {
+      String reply;
+      assert(!founderApp::command((pulse + ",\"cmd_id\":" + value + "}").c_str(), reply, false));
+      assert(strstr(reply.c_str(), "COMMAND_ID"));
+      assert(outputDriverWrites == writes && testNvs::data == stored);
+    }
+    assert(!run(R"({"cmd":"set_device","id":"dev2","percent":50,"cmd_id":""})"));
+    assert(!run(R"({"cmd":"test_output","output":"OUT12_2","state":true,"cmd_id":null})"));
+    const std::string remote = pulse + R"(,"cmd_id":"   ","expires_at_s":1800000010,"boot_session_id":")" +
+                               founderApp::bootSession() + R"("})";
+    assert(!run(remote.c_str(), true));
+    assert(outputDriverWrites == writes && testNvs::data == stored);
+    const std::string command = pulse + R"(,"cmd_id":"checked-\u00e4"})";
+    assert(run(command.c_str()));
+    assert(founderOutputs::remainingMs(1) == 100);
+    assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
+    String reply;
+    assert(!founderApp::command(command.c_str(), reply, false));
+    assert(strstr(reply.c_str(), "COMMAND_DUPLICATE"));
+    assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"unnamed"})"));
+    assert(run(R"({"cmd":"stop_all","cmd_id":null})") && restMode_isEnabled());
+    assert(!run(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":null})") && restMode_isEnabled());
+    return 0;
+  }
   if (!strcmp(mode, "--command-deadline-shape")) {
     assert(run(rebootConfig) && founderApp::setRest(false));
     nowMs = 600000;

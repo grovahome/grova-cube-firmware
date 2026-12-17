@@ -1,5 +1,17 @@
 # Software validation
 
+## Explicit command identity on output requests
+
+On 17 December 2026 the new pump case failed on .497 because a local
+request with an explicit null ID started a pulse. Founder .498 rejected
+that input, empty and space-only IDs, control characters and wrong types.
+The host fixture checked unchanged driver write counts and storage, a
+valid retry with the same pump event, duplicate rejection, omission by
+an older local client and a dedicated Stop. Nine host scenarios passed
+across identity, deadline, JSON, target shape, equipment assignment, boot,
+MQTT replay, interlocks and action lists. The Founder S3 build and embedded
+version check passed. Physical switching and cutoff remain unmeasured.
+
 ## OTA progress and confirmation in the local panel
 
 Founder .497 passed the web syntax checks, both Chromium fixtures for

@@ -1438,6 +1438,15 @@ static bool singleDemand(JsonObjectConst request, bool raw, bool timed) {
   return state != percent && request["runtime_ms"].isUnbound() && request["event_id"].isUnbound();
 }
 
+static bool usableCommandId(const char* id) {
+  bool nonblank = false;
+  for (; *id; ++id) {
+    if (uint8_t(*id) < 32 || *id == 127) return false;
+    if (*id != ' ') nonblank = true;
+  }
+  return nonblank;
+}
+
 static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
                            bool operationChanged) {
   response = "";
@@ -1557,7 +1566,10 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   if (!deadline.isUnbound() && (!deadline.is<uint32_t>() || !expiry)) {
     return result(response, false, "Invalid deadline", "COMMAND_DEADLINE");
   }
-  if (!validId) {
+  // An explicitly supplied output ID must participate in replay detection.
+  // Keep the dedicated stop and Pause paths independent of this new check.
+  const bool needsUsableId = assignedDemand || rawOutput || releaseRequested || actionsRequested;
+  if (!validId || (needsUsableId && !idField.isUnbound() && !usableCommandId(request))) {
     return result(response, false, "Invalid command identity", "COMMAND_ID");
   }
   const uint32_t commandEpoch = expiry ? founderClock::epoch() : 0;

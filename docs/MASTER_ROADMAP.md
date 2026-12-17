@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and CORE-006 command IDs on 17 December
+
+[Founder .498](software-validation.md#explicit-command-identity-on-output-requests)
+closes a local command replay gap. The pump trace still needs a real load.
+
 ### OTA-001 and DIAG-001 display on 17 December
 
 [Founder .497 diagnostics](software-validation.md#ota-progress-and-confirmation-in-the-local-panel)

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / CORE-006. Founder .498 rejects explicit null and empty command IDs before output reservation. Existing Stop and Pause rules are preserved.
+
 - OTA-001 / DIAG-001. Founder .497 flags contradictory OTA failure progress and uncertain slot confirmation in German and English.
 
 - TEST-004 and OTA-001. The off-state trace CLI records the SHA-256 of the bytes it actually grades and can require an independent capture digest.

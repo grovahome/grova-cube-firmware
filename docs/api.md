@@ -305,6 +305,14 @@ unsigned integer in epoch seconds. Explicit zero and null fail with
 commands that permit an unstamped request can still omit the field.
 An expired deadline or unavailable clock blocks a stamped command.
 
+From Founder .498 an explicit `cmd_id` on `run_device`, `set_device`,
+`test_output`, `apply_actions` or a release from Pause must be a
+nonempty string of at most 47 bytes, with at least one byte other
+than space and no ASCII control characters. Null, empty and malformed
+values fail with `COMMAND_ID` before reservation. Local commands that
+already allow omission can still omit the field. Dedicated Stop and
+Pause requests retain their existing identity rules.
+
 For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
 or HTTP status for the same controller when reviewing an action.
 Publish a non-retained command with that boot ID, a unique `cmd_id`
