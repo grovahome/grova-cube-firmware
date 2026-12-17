@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 / TEST-004. Validate the recorded status encoding of each completed comparison, including alternating order, read times and identity byte totals.
+
 - CORE-006 / MQTT-002. Founder .501 validates pulse fields and continuous demand types before reserving an output command ID.
 
 - OTA-001 / CORE-003. Add optional offline --require-idle-since-boot to check all seven postflight usage totals and timer expirations after a restart.

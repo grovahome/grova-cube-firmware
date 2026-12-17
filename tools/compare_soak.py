@@ -113,6 +113,7 @@ def require_recorded_fixture(report):
 
 def require_comparable_run(report):
     require_recorded_fixture(report)
+    check_status_encoding(report)
     if not all(check["passed"] for check in workload_gap_checks(report).values()):
         raise ValueError("Capture exceeded a recorded workload route gap")
     samples = report["samples"]
@@ -146,14 +147,22 @@ def equipment_digests(report):
 
 def check_status_encoding(report):
     mode = report["requested_status_encoding"]
-    # Older files have no declared mode. Alternating captures already
-    # check each attempted request in order, including failures.
-    if mode is None or mode == "alternating":
+    # Older files have no declared mode. Each run must support its own
+    # declaration even if the two runs deliberately use different modes.
+    if mode is None:
+        return
+    if mode == "alternating":
+        evidence = report["alternating_status"]
+        if not evidence or not evidence["order_and_measurements_complete"]:
+            raise ValueError("Incomplete alternating status encoding evidence")
+        plain = evidence["modes"]["identity"]
+        if plain["wire_bytes"] != plain["decoded_bytes"]:
+            raise ValueError("Inconsistent identity bytes in alternating status encoding")
         return
     transfer = report["status_transfer"]
     if (mode not in ("identity", "deflate") or transfer["samples_by_encoding"] != {mode: report["samples"]} or
             (mode == "identity" and transfer["wire_bytes"] != transfer["decoded_bytes"])):
-        raise ValueError("Missing or inconsistent status encoding evidence in workload window")
+        raise ValueError("Missing or inconsistent status encoding evidence in workload")
 
 
 def comparison(before, after):

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 and TEST-004 completed workloads on 17 December
+
+[Completed comparisons](software-validation.md#transport-evidence-in-completed-comparisons)
+check each declared encoding. The real terminal workload is still open.
+
 ### CORE-006 and MQTT-002 on Founder .501
 
 [Output demand validation](software-validation.md#output-demand-types-before-reservation-on-founder-501)

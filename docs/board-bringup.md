@@ -1068,7 +1068,12 @@ within-run boot continuity. Each run's `history_series` gives the recorded
 source ID and signal, or null when the recorder did not specify a series.
 This distinguishes different measurements requested through the same route.
 The ordinary completed-run comparator retains its stricter workload
-and success requirements. Both comparison modes require a nonzero
+and success requirements. Each declared status encoding must agree
+with the observed modes and byte counts. Alternating runs also require
+the recorded request order and timings. Identity wire and decoded byte
+totals must agree. Two completed runs can use different encodings.
+Older captures without a declared mode remain comparable.
+Both comparison modes require a nonzero
 ELF fingerprint and a valid equipment revision. If the captures share
 a Core and boot ID, their firmware, ELF and running slot must agree.
 Older observations can omit the slot on both sides. A comparison of

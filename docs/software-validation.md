@@ -1,5 +1,15 @@
 # Software validation
 
+## Transport evidence in completed comparisons
+
+On 17 December 2026 six inconsistent declarations or measurements
+passed completed comparisons before the fix. Five comparison tests
+passed after the change. The extended transport case also rejects an
+identity byte-total mismatch in an alternating run. A deliberate
+comparison between valid compressed and uncompressed captures remains
+possible. These are aggregate checks of existing reports. No recorder
+or capture was changed, and no terminal workload result was obtained.
+
 ## Output demand types before reservation on Founder 501
 
 On 17 December 2026 a corrected MQTT pulse failed on the previous

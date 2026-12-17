@@ -14,7 +14,7 @@ from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
 
 
 def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly", size=90, peak=12,
-            second_sensor="SHT4x@ch3/0x44", second_sample=None, extra_reads=()):
+            second_sensor="SHT4x@ch3/0x44", second_sample=None, extra_reads=(), encoding=None):
     start = {"type": "start", "firmware": build, "duration_s": 5, "interval_s": 5,
              "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
     sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
@@ -23,6 +23,9 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
               "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "configured_equipment_count": 2,
               "automatic_rule_count": 3, "valid_sensor_count": 1, "valid_sensor_sources": ["SHT4x@ch3/0x44"],
               "free_heap": 4000, "bytes": size, "read_ms": peak}
+    if encoding:
+        start["status_encoding"] = encoding
+        sample.update(content_encoding="identity" if encoding == "alternating" else encoding, decoded_bytes=size)
     return summarize_rows(start, [
         {**sample, "uptime_s": 100, "elapsed_s": 0},
         {"type": "history_request", "elapsed_s": 1, "route": route, "status": 200, "bytes": 25, "read_ms": peak},
@@ -333,6 +336,21 @@ class CompareSoakTest(unittest.TestCase):
             del start["expected_equipment_sha256"]
             with self.assertRaisesRegex(ValueError, "verified equipment"):
                 compare("identity", "identity")
+
+    def test_completed_comparisons_honor_each_declared_transport(self):
+        plain = capture(encoding="identity")
+        compressed = capture(encoding="deflate", size=60, second_sample=dict(decoded_bytes=90))
+        alternating = capture(encoding="alternating", second_sample=dict(content_encoding="deflate", bytes=60))
+        for valid in (plain, compressed, alternating):
+            compare_reports(plain, valid)
+        alternating["alternating_status"]["modes"]["identity"]["decoded_bytes"] += 1
+        with self.assertRaisesRegex(ValueError, "identity bytes"):
+            compare_reports(alternating, plain)
+        for mode, change in (("deflate", dict(content_encoding="identity")), ("identity", dict(decoded_bytes=91)),
+                             ("identity", dict(bytes=None)), ("other", {}), ("alternating", {}),
+                             ("alternating", dict(content_encoding="deflate", read_ms=None))):
+            with self.subTest(mode=mode, change=change), self.assertRaisesRegex(ValueError, "encoding"):
+                compare_reports(plain, capture(encoding=mode, second_sample=change))
 
     def test_completed_comparison_applies_recorded_route_gap(self):
         before = capture()
