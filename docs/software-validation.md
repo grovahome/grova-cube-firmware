@@ -1,5 +1,20 @@
 # Software validation
 
+## Pump journal reader capability on Founder .485
+
+On 17 December 2026 the Founder-S3 build passed. Both the Python image
+reader and the native staged-image parser recognized the capability in
+the 2048000-byte application. The native test read only local bytes. It
+rejected a misplaced, altered, truncated or unreadable tag, including
+across 512-byte scan boundaries. Two host cases checked that the guard
+follows the extended journal across restart and clears again on schema 2.
+
+Eight CLI selections covered stable and beta, a channel change, a
+misplaced tag, an exact installed image, missing digest and schema 2.
+Rejected selections published no file. Five related image and catalog
+tests passed. No transport was started. Actual interrupted update,
+recovery and production signature enforcement remain open.
+
 ## Pump evidence in paused updates on Founder .484
 
 On 17 December 2026 the native application compared manual, scheduled

@@ -10257,6 +10257,7 @@ int main(int argc, char** argv) {
       assert(highWrites[founder::OUT5_1] == writes && founderOutputs::applied(1) == 0);
       assert(statusJson()["equipment"][1]["automation_status"]["cooldown_remaining_s"] == 60);
       checkPumpRecord("scheduled_runs", "plan-ledger", 3);
+      assert(founderApp::requiresExtendedPlanLedger());
       testEpoch += 60;
       ++minuteOfDay;
       demand();
@@ -10265,6 +10266,7 @@ int main(int argc, char** argv) {
       const auto& compact = testNvs::data.at("founder-devices/plan-ledger");
       assert(compact.size() == (6 + 5 * 17 + 1) * sizeof(uint32_t) && compact[0] == 2);
       checkPumpRecord("scheduled_runs", "plan-ledger", 2);
+      assert(!founderApp::requiresExtendedPlanLedger());
       return 0;
     }
     if (!strcmp(mode, "--auto-remap-save") || !strcmp(mode, "--auto-remap-load")) {

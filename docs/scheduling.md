@@ -225,6 +225,8 @@ cover all port guards. Older firmware cannot read schema 3 and will keep
 operation paused. Preserve the journal and use a compatible build for
 recovery. An upgrade can use only the port evidence still present in
 schema 2. Schema 1 has no port identity and retains its slot guard.
+See the [OTA reader check](architecture.md#compatibility-with-displaced-pump-guards)
+before changing firmware with a schema 3 journal.
 
 From Founder .415, a missing schedule or manual event journal prompts a
 second key lookup during startup. Conflicting results block release and

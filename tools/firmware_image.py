@@ -19,6 +19,7 @@ APP_DESCRIPTOR_SIZE = 256
 APP_DESCRIPTOR_ELF_OFFSET = 144
 SHA256_SIZE = hashlib.sha256().digest_size
 FOUNDER_VERSION_PREFIX = b"\x1eGROVA-FOUNDER-S3:"
+PLAN_LEDGER_TAG = b"GROVA-PLAN:3\x00"
 FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
 
 
@@ -202,6 +203,8 @@ def verify_ota_image_data(data, filename, *, chip_revision=None):
         if not match or embedded.find(FOUNDER_VERSION_PREFIX, start) != -1:
             raise ValueError("Invalid or duplicate Founder firmware version in OTA image")
         report["firmware_version"] = match.group()[:-1].decode("ascii")
+        if embedded.startswith(PLAN_LEDGER_TAG, match.end()):
+            report["supports_plan_ledger_v3"] = True
     return report
 
 

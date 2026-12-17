@@ -22,6 +22,7 @@
 #include "controller/devices.h"
 #include "controller/display.h"
 #include "controller/equipment.h"
+#include "controller/ota_identity.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/sensor_offsets.h"
@@ -281,6 +282,7 @@ enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyF
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
 static char runningImageSha256[65] = {};
 const char* runningImageDigest() { return runningImageSha256; }
+bool requiresExtendedPlanLedger() { return founderEquipment::requiresExtendedPlanLedger(); }
 static nvs_stats_t bootNvs{};
 
 static bool formatDigest(const uint8_t (&digest)[32], char (&out)[65]) {
@@ -818,8 +820,10 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["cube_id"] = identity;
   j["firmware_name"] = "GROVA";
   // Keep the version used by status inside the image identity record.
-  static constexpr char FirmwareImageIdentity[] = "\x1e" "GROVA-FOUNDER-S3:" GROVA_FIRMWARE_VERSION;
-  constexpr size_t VersionOffset = sizeof(FirmwareImageIdentity) - sizeof(GROVA_FIRMWARE_VERSION);
+  static constexpr char FirmwareImageIdentity[] =
+      "\x1e" "GROVA-FOUNDER-S3:" GROVA_FIRMWARE_VERSION "\0" GROVA_PLAN_LEDGER_TAG;
+  constexpr size_t VersionOffset =
+      sizeof(FirmwareImageIdentity) - sizeof(GROVA_FIRMWARE_VERSION) - sizeof(GROVA_PLAN_LEDGER_TAG);
   j["firmware_version"] = FirmwareImageIdentity + VersionOffset;
   static const uint16_t chipRevision = [] {
     esp_chip_info_t chip{};

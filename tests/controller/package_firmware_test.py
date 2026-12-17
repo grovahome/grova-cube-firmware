@@ -857,6 +857,53 @@ class OtaReleaseManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No stable release"):
             self.verify()
 
+    def test_pump_schema_three_needs_a_version_bound_reader_before_export(self):
+        folder = self.manifest_path.parent
+        installed = folder / "installed.json"
+        board = "grova-core-001122AABBCC"
+        candidate = folder / "candidate.bin"
+        old = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.1.0\x00")
+        receipt = dict(verify_ota_image_data(old, candidate.name), cube_id=board, boot_session_id="ab" * 8,
+                       hardware_profile="grova_founder_s3", ota_ready=True, paused=True, all_outputs_off=True)
+        def select(index, version, suffix, allowed, *, schema=3, bundle=False, include_digest=True):
+            mark = FOUNDER_VERSION_PREFIX + version.encode() + b"\x00"
+            candidate.write_bytes(application_image(9, mark + suffix))
+            channel = "stable" if version.startswith("v") else "beta"
+            source = folder / (f"releases-{index}.zip" if bundle else f"releases-{index}.json")
+            output = folder / f"selected-{index}.bin"
+            create_catalog(source, {channel: candidate}, bundle=bundle)
+            record = dict(receipt, pump_records=dict(manual_events=[0, 0], scheduled_runs=[schema, 5],
+                                                     pump_budget=[0, 0]))
+            if not include_digest:
+                del record["application_sha256"]
+            installed.write_text(json.dumps(record), encoding="utf-8")
+            cmd = [sys.executable, str(ROOT / "tools/select_ota_release.py"), str(source),
+                   "--installed-receipt", str(installed), "--board-id", board, "--export-application", str(output),
+                   "--allow-channel-switch", "--channel", channel]
+            if bundle:
+                cmd.append("--bundle")
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if allowed:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_bytes(), candidate.read_bytes())
+                if schema == 3 and version != "v1.1.0":
+                    self.assertIs(json.loads(result.stdout)["supports_plan_ledger_v3"], True)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("pump journal schema 3", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertFalse(output.exists())
+
+        tag = b"GROVA-PLAN:3\x00"
+        select(0, "v1.2.0", b"", False)
+        select(1, "v1.2.0", b"unrelated" + tag, False)
+        select(2, "v1.2.0", tag, True)
+        select(3, "v1.2.0", b"", True, schema=2)
+        select(4, "founder-dev.20261217.485", b"GROVA-PLAN:30\x00", False, bundle=True)
+        select(5, "founder-dev.20261217.485", tag, True, bundle=True)
+        select(6, "v1.1.0", b"", True)
+        select(7, "v1.1.0", b"", False, include_digest=False)
+
     def test_recovery_material_checked_before_selected_application_export(self):
         folder = self.manifest_path.parent
         board = "grova-core-001122AABBCC"

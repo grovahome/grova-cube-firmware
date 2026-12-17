@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001, CORE-003 and SEC-004 on Founder .485
+
+[Pump journal reader checks](software-validation.md#pump-journal-reader-capability-on-founder-485)
+now protect a loaded schema 3 journal during OTA selection and activation.
+Use an installed receipt with pump records for the host check. The tag
+is a compatibility statement. Signature and bench acceptance remain open.
+
 ### CORE-003 and OTA-001 on Founder .484
 
 [Pump record continuity](software-validation.md#pump-evidence-in-paused-updates-on-founder-484)

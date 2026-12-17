@@ -448,6 +448,7 @@ with build_directory('grova-founder-tests-') as temp:
     wifi_command+=['-std=c++17','-DGROVA_FOUNDER_APP=1','-Itests/host/wifi_include','-Itests/host/include','-Isrc','-Iinclude','tests/controller/wifi_identity_test.cpp','tests/controller/wifi_glue.cpp','src/modules/wifi_ota.cpp','src/modules/rest_mode.cpp','-o',str(wifi_binary)]
     wifi_command.append('-DGROVA_FIRMWARE_VERSION="founder-dev.20260101.0"')
     subprocess.run(wifi_command,cwd=root,check=True)
+    subprocess.run([str(wifi_binary), '--plan-capability'], cwd=root, check=True)
     subprocess.run([str(wifi_binary), '--channels'], cwd=root, check=True)
     subprocess.run([str(wifi_binary), '--reinstall', *a.ota_application], cwd=root, check=True)
     subprocess.run([str(wifi_binary), *a.ota_application], cwd=root, check=True)

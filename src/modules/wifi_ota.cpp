@@ -81,7 +81,8 @@ static bool stagedFounderImage(unsigned bytes) {
        slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)) return false;
   return founderOta::stagedRelease(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(slot, offset, out, count) == ESP_OK;
-  }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest());
+  }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest(),
+     founderApp::requiresExtendedPlanLedger());
 }
 
 static void updateTransferProgress(unsigned written, unsigned total) {

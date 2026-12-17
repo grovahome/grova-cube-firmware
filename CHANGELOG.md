@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / CORE-003 / SEC-004. Founder .485 declares schema 3 pump
+  journal support. A loaded extension now requires a compatible OTA
+  candidate. The host selector checks the installed receipt before export.
+
 - CORE-003 / OTA-001. Founder .484 reports local pump journal and daily
   budget checksums. Paired OTA receipts can require all three with
   `--require-pump-records`.

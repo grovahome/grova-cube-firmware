@@ -362,6 +362,27 @@ guarantee a specific new build. Verify the source, digest and independent
 [postflight evidence](board-bringup.md#board-1-ota-handoff-from-founder-451).
 Hardware rollback and production trust remain OTA-001 and SEC-004 work.
 
+### Compatibility with displaced pump guards
+
+From Founder .485 a running controller with a loaded
+[schema 3 journal](scheduling.md#pump-execution-and-interruption)
+checks the candidate for the NUL-terminated ASCII tag `GROVA-PLAN:3`
+immediately after the version's NUL in the first application segment.
+An absent, truncated or unreadable tag blocks OTA activation, including
+a selected channel switch. Unused and schema 2 journals do not require
+the tag. The check reads the staged bytes and adds no persistent setting.
+
+Use a current installed receipt containing `pump_records` for local
+selection. The selector requires the same capability for schema 3 before
+export. A byte-identical copy of the installed application verified by
+its application SHA-256 can still serve as the original recovery image.
+Builds .481 through .484 already read schema 3 but lack the tag. The
+selector therefore cannot verify a different build from that series
+for a schema 3 installation. A typed version or legacy receipt without
+journal evidence cannot establish the installed schema. Check it before
+choosing a recovery image. The tag describes compatibility only. It
+cannot authenticate the producer or guarantee a successful recovery.
+
 ## Founder OTA boot acceptance
 
 The pinned Arduino core calls the weak `verifyRollbackLater()` hook during

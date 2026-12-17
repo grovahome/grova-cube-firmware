@@ -7,4 +7,5 @@ bool stationChangeAllowed();
 bool prepareOtaTransfer();
 // The digest is verified and cached once at boot. Empty means unavailable.
 const char* runningImageDigest();
+bool requiresExtendedPlanLedger();
 }  // namespace founderApp

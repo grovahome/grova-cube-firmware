@@ -4,6 +4,10 @@
 #include <string.h>
 #include "controller/ota_channel.h"
 
+// NUL-terminated compatibility tag immediately after the terminated
+// version in the first segment. It is covered by the application digest.
+#define GROVA_PLAN_LEDGER_TAG "GROVA-PLAN:3"
+
 namespace founderOta {
 // Pinned S3 application layout, shared with tools/firmware_image.py.
 // Update keeps bytes 0..15 out of flash until end(). The SDK checks the
@@ -18,7 +22,7 @@ inline bool plausibleSize(size_t bytes) {
 }
 
 template<class Read>
-bool stagedIdentity(size_t bytes, Read read, char (&label)[32]) {
+bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlanV3 = false) {
   if (!plausibleSize(bytes)) return false;
   uint8_t block[512];
   if (!read(16, block, DescriptorEnd - 16)) return false;
@@ -45,6 +49,12 @@ bool stagedIdentity(size_t bytes, Read read, char (&label)[32]) {
       if (version) {
         if (!c) {
           if (!length) return false;
+          if (requirePlanV3) {
+            uint8_t capability[sizeof(GROVA_PLAN_LEDGER_TAG)];
+            const size_t next = offset + i + 1;
+            if (end - next < sizeof(capability) || !read(next, capability, sizeof(capability)) ||
+                memcmp(capability, GROVA_PLAN_LEDGER_TAG, sizeof(capability))) return false;
+          }
           found = true;
           version = false;
           continue;
@@ -75,9 +85,9 @@ bool stagedIdentity(size_t bytes, Read read, char (&label)[32]) {
 // verified running partition. The SDK still validates the actual image.
 template<class Read>
 bool stagedRelease(size_t bytes, Read read, const ChannelSelection& choice,
-                   const char* current, const char* runningDigest) {
+                   const char* current, const char* runningDigest, bool requirePlanV3 = false) {
   char label[32];
-  if (!stagedIdentity(bytes, read, label) || !choice.accepts(current, label)) return false;
+  if (!stagedIdentity(bytes, read, label, requirePlanV3) || !choice.accepts(current, label)) return false;
   if (strcmp(label, current)) return true;
   uint8_t trailer[DigestBytes];
   if (!runningDigest || strlen(runningDigest) != 2 * DigestBytes ||

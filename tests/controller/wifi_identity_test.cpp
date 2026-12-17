@@ -287,6 +287,49 @@ static void checkNameRecovery() {
   std::cout << "Founder LAN identity: two equal prefixes, independent recovery, stable Core IDs and addresses passed\n";
 }
 
+// Read a local byte array only. The capability must follow this exact
+// version record, even at the boundary between two scan blocks.
+static void checkPlanCapability(int argc, char** argv) {
+  founderOta::ChannelSelection choice;
+  auto& image = testOta::image;
+  bool failTagRead = false;
+  auto read = [&](size_t offset, uint8_t* out, size_t count) {
+    if (failTagRead && count == sizeof(GROVA_PLAN_LEDGER_TAG)) return false;
+    return esp_partition_read(&testOta::slot, offset, out, count) == ESP_OK;
+  };
+  const auto accepts = [&](bool required) {
+    return founderOta::stagedRelease(image.size(), read, choice, "v1.0.0", nullptr, required);
+  };
+  constexpr char identity[] = "\x1eGROVA-FOUNDER-S3:v1.1.0";
+  for (size_t next : {400U, 795U, 800U, 805U}) {
+    prepareStage(1024, next - sizeof(identity), "v1.1.0");
+    assert(accepts(false) && !accepts(true));
+    memcpy(image.data() + 870, GROVA_PLAN_LEDGER_TAG, sizeof(GROVA_PLAN_LEDGER_TAG));
+    assert(!accepts(true));
+    memcpy(image.data() + next, GROVA_PLAN_LEDGER_TAG, sizeof(GROVA_PLAN_LEDGER_TAG));
+    assert(accepts(true));
+    failTagRead = true;
+    assert(!accepts(true));
+    failTagRead = false;
+    for (size_t i = 0; i < sizeof(GROVA_PLAN_LEDGER_TAG); ++i) {
+      image[next + i] ^= 1;
+      assert(!accepts(true));
+      image[next + i] ^= 1;
+    }
+  }
+  prepareStage(1024, 947 - sizeof(identity), "v1.1.0");
+  memcpy(image.data() + 947, GROVA_PLAN_LEDGER_TAG, sizeof(GROVA_PLAN_LEDGER_TAG));
+  assert(!accepts(true));  // Would extend beyond the first segment.
+  for (int i = 2; i < argc; ++i) {
+    std::ifstream file(argv[i], std::ios::binary);
+    assert(file);
+    image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    char label[32];
+    assert(founderOta::stagedIdentity(image.size(), read, label, true));
+  }
+  std::cout << "Pump journal capability and segment bounds passed\n";
+}
+
 // Read only the candidate partition. This test does not invoke ArduinoOTA.
 static void checkReinstall(int argc, char** argv) {
   founderOta::ChannelSelection choice;
@@ -416,6 +459,10 @@ static void checkChannelSelection() {
 }
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && !strcmp(argv[1], "--plan-capability")) {
+    checkPlanCapability(argc, argv);
+    return 0;
+  }
   if (argc >= 2 && !strcmp(argv[1], "--reinstall")) {
     checkReinstall(argc, argv);
     return 0;

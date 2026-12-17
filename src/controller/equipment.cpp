@@ -1094,6 +1094,7 @@ void appendStorageChecks(JsonObject checks) {
   // Whether a missing budget is valid depends on a readable assignment.
   if (configOk) checks["pump_budget"] = budgetReady;
 }
+bool requiresExtendedPlanLedger() { return planLedger.schema == 3; }
 void appendPumpRecords(JsonObject records) {
   // Compare the last verified bytes without exposing names, events or
   // timestamps. Keep an unreadable journal distinct from an unused one.
