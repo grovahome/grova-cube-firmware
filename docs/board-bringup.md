@@ -1075,6 +1075,17 @@ memory observations. Ranges sharing a second or overlapping carry
 `overlap_or_shared_second`. They cannot establish two independent runs.
 A different boot starts independent low-water marks.
 
+For both complete runs and initial windows add `--require-idle-counters`
+to require usage totals for all seven outputs and the independent
+digital timer count in every successful sample. Any observed movement
+inside a paused run contradicts the comparison, even with zero sampled
+duty. Missing, partial and saturated counters appear under
+`runs.before.idle_counters.unverified` or the corresponding `after`
+field and block strict acceptance. Counter increases between distinct
+windows are possible. Decreases on an ordered pair in one boot are
+inconsistent. These firmware counters cannot establish electrical OFF
+or exclude activity before the first or after the last observed sample.
+
 ```sh
 python tools/compare_soak.py baseline.jsonl followup.jsonl --status-window-s 2100
 ```

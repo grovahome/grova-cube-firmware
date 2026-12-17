@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003, PERF-003 and TEST-004 on 17 December
+
+[Paused workload evidence](software-validation.md#idle-counters-in-paused-workload-comparisons)
+now checks for output activity between zero-duty samples. The optional
+strict mode covers seven outputs and timer expirations. Electrical
+measurements and terminal workload qualification remain open.
+
 ### PERF-003 and TEST-004 status encoding on 17 December
 
 [Fixed transport checks](software-validation.md#recorded-status-encoding-in-workload-windows)

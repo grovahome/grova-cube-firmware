@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import subprocess
 import tempfile
 import sys
 import unittest
@@ -33,6 +34,66 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
 
 
 class CompareSoakTest(unittest.TestCase):
+    def test_idle_counter_evidence_is_required_per_window_on_request(self):
+        usage = {port: dict(on_ms=2**32, starts=7) for port in FOUNDER_OUTPUT_IDS}
+        cutoff = dict(deadline_count=2, last_lag_us=50, max_lag_us=60)
+        start = dict(type="start", firmware="test", interval_s=1, duration_s=2)
+        sample = dict(type="sample", healthy=True, paused=True, cube_id="board", firmware_elf_sha256="a"*64,
+                      equipment_revision=1, boot_session_id="ab"*8, output_duties=dict.fromkeys(FOUNDER_OUTPUT_IDS, 0),
+                      valid_sensor_count=1, valid_sensor_sources=["sensor"], configured_equipment_count=0,
+                      automatic_rule_count=0, output_command_usage=usage, timed_digital_cutoff=cutoff)
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = (Path(directory) / name for name in ("before.jsonl", "after.jsonl"))
+            def write(path, **change):
+                rows = [start, dict(sample, elapsed_s=0, uptime_s=10),
+                        dict(sample, elapsed_s=1, uptime_s=11, **change),
+                        dict(sample, elapsed_s=2, uptime_s=12), dict(type="finished", elapsed_s=2)]
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            write(before)
+            for changes in (dict(timed_digital_cutoff=dict(cutoff, deadline_count=3)),
+                            dict(output_command_usage=dict(usage, OUT5_1=dict(on_ms=2**32, starts=8))),
+                            dict(output_command_usage=dict(usage, OUT12_1=dict(on_ms=2**32+1, starts=7))),
+                            dict(output_command_usage=dict(usage, FAN1=dict(on_ms=2**32, starts=6)))):
+                write(after, **changes)
+                with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "counter changed"):
+                    compare_status_windows(before, after, 2)
+            for changes in (dict(timed_digital_cutoff=None), dict(output_command_usage=dict(usage, OUT5_1=None))):
+                write(after, **changes)
+                report = compare_status_windows(before, after, 2)
+                self.assertFalse(report["runs"]["after"]["idle_counters"]["complete"])
+                with self.assertRaisesRegex(ValueError, "Incomplete"):
+                    compare_status_windows(before, after, 2, require_idle_counters=True)
+            script = Path(__file__).resolve().parents[2] / "tools/compare_soak.py"
+            cmd = [sys.executable, script, before, after, "--require-idle-counters"]
+            for options in ([], ["--status-window-s", "2"]):
+                write(after, output_command_usage={})
+                rejected = subprocess.run([*cmd, *options], capture_output=True)
+                self.assertEqual((rejected.returncode, rejected.stdout), (2, b""))
+                self.assertIn(b"Incomplete", rejected.stderr)
+                write(after)
+                result = json.loads(subprocess.check_output([*cmd, *options]))
+                for run in result["runs"].values():
+                    self.assertTrue(run["idle_counters"]["complete"])
+
+    def test_saturated_or_decreasing_usage_cannot_establish_idle_runs(self):
+        baseline = capture()
+        self.assertFalse(compare_reports(baseline, baseline)["runs"]["before"]["idle_counters"]["complete"])
+        current = dict(on_ms=42, starts=7)
+        def counters(values):
+            return dict(first=values, last=values, samples=2, decreased=False, delta=dict.fromkeys(values, 0))
+        usage = {port: counters(current) for port in FOUNDER_OUTPUT_IDS}
+        full = dict(baseline, output_command_usage=usage, timed_digital_cutoff_counts=counters(dict(deadline_count=5)))
+        later = dict(full, controller_uptime={**full["controller_uptime"], "first_s": 200, "last_s": 205})
+        for value in (dict(on_ms=41, starts=7), dict(on_ms=42, starts=6)):
+            changed = dict(later, output_command_usage=dict(usage, OUT5_1=counters(value)))
+            with self.assertRaisesRegex(ValueError, "decreased"):
+                compare_reports(changed, full)
+        active = dict(later, output_command_usage=dict(usage, OUT5_1=counters(dict(on_ms=50, starts=8))))
+        self.assertTrue(compare_reports(full, active, require_idle_counters=True)["runs"]["after"]["idle_counters"]["complete"])
+        saturated = dict(counters(dict(deadline_count=2**32-1)), delta=None)
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            compare_reports(full, dict(later, timed_digital_cutoff_counts=saturated), require_idle_counters=True)
+
     def test_identity_must_be_possible_across_completed_runs(self):
         before = capture()
         for changes in ({"firmware_elf_sha256": "0" * 64}, {"firmware_elf_sha256": "b" * 64},

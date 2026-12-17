@@ -1,5 +1,15 @@
 # Software validation
 
+## Idle counters in paused workload comparisons
+
+On 17 December 2026 four saved fixture pairs with zero sampled duty
+were comparable despite changes in recorded starts, commanded time or
+timer expirations. All four now fail. Six tests passed across the two
+comparison modes. The strict option rejected missing or saturated
+evidence. Separate idle windows can have different opening totals,
+provided they do not decrease in the same boot. The recorder and
+existing bench captures were untouched. No physical run was graded.
+
 ## Recorded status encoding in workload windows
 
 On 17 December 2026 strict comparison accepted six inconsistent fixtures,

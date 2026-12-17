@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 
 from firmware_image import valid_elf_fingerprint
-from record_soak import (BOOT_SESSION_HEX, INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
+from record_soak import (BOOT_SESSION_HEX, FOUNDER_OUTPUT_IDS, INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
                          UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks)
 
 
@@ -24,6 +24,25 @@ def require_identity(report):
         raise ValueError("Both captures need a nonzero ELF fingerprint")
     if slot is not None and slot not in OTA_SLOTS:
         raise ValueError("Invalid running slot in capture")
+
+
+def output_counters(report):
+    usage = report["output_command_usage"]
+    return {**{port: usage.get(port) for port in sorted(FOUNDER_OUTPUT_IDS)},
+            "timed_cutoffs": report["timed_digital_cutoff_counts"]}
+
+
+def idle_counters(report, required):
+    """Zero duty at sample time cannot rule out a pulse between samples."""
+    missing = []
+    for name, window in output_counters(report).items():
+        if window and (window["decreased"] or window["first"] != window["last"]):
+            raise ValueError(f"Output counter changed during paused capture at {name}")
+        if not window or window["samples"] != report["samples"] or window["delta"] is None:
+            missing.append(name)
+    if required and missing:
+        raise ValueError("Incomplete idle counter evidence for " + ", ".join(missing))
+    return {"complete": not missing, "unverified": missing}
 
 
 def check_shared_boot(before, after):
@@ -44,6 +63,13 @@ def check_shared_boot(before, after):
     for early, late, order in ((before, after, "before_then_after"), (after, before, "after_then_before")):
         if early["controller_uptime"]["last_s"] >= late["controller_uptime"]["first_s"]:
             continue
+        # Activity between separate windows is possible. A since-boot
+        # counter cannot decrease between two ordered observations.
+        following = output_counters(late)
+        for name, first in output_counters(early).items():
+            last = following[name]
+            if first and last and any(last["first"][k] < value for k, value in first["last"].items()):
+                raise ValueError(f"Output counter decreased within one boot at {name}")
         for pool in ("heap", "loop_stack", "psram"):
             field = f"{pool}_low_water_min_bytes"
             if early[field] is not None and late[field] is not None and late[field] > early[field]:
@@ -129,7 +155,7 @@ def client_http_comparison(previous, current, before, after, route, count_field)
                               first.get("reads", 0), last.get("reads", 0))
 
 
-def compare_reports(before, after, mqtt_state=None):
+def compare_reports(before, after, mqtt_state=None, *, require_idle_counters=False):
     for report in (before, after):
         require_comparable_run(report)
         if mqtt_state and report[f"mqtt_{mqtt_state}_samples"] != report["samples"]:
@@ -174,14 +200,16 @@ def compare_reports(before, after, mqtt_state=None):
     return {
         "uptime_relation": relation,
         "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors},
-        "runs": {name: {key: report[key] for key in run_fields}
+        "runs": {name: {**{key: report[key] for key in run_fields},
+                        "idle_counters": idle_counters(report, require_idle_counters)}
                  for name, report in (("before", before), ("after", after))},
         "metrics": metrics,
         "workloads": workloads,
     }
 
 
-def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route_gap_s=None, same_image_workload=False):
+def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route_gap_s=None, same_image_workload=False,
+                           require_idle_counters=False):
     if max_route_gap_s is not None and (type(max_route_gap_s) not in (int, float) or not 0 < max_route_gap_s < math.inf):
         raise ValueError("The workload route gap limit must be positive and finite")
     runs = {}
@@ -231,6 +259,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
             "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
             "requested_status_encoding", "status_transfer", "alternating_status", "status_poll_slots", "status_short_read_windows",
             "status_short_body_byte_comparison")}
+        runs[label]["idle_counters"] = idle_counters(report, require_idle_counters)
         runs[label]["memory_minimums"] = {
             field: {"minimum_bytes": report[field], "samples": count}
             for field, count in report["memory_metric_sample_counts"].items()
@@ -253,6 +282,8 @@ def main():
     parser.add_argument("after", type=Path, help="Follow-up recorder JSONL log")
     parser.add_argument("--mqtt-state", choices=("connected", "disconnected"),
                         help="Require the selected MQTT state in every sample of both captures")
+    parser.add_argument("--require-idle-counters", action="store_true",
+                        help="Require complete unchanged output usage and timer counts in both paused runs")
     parser.add_argument("--status-window-s", type=int, metavar="SECONDS",
                         help="Describe status results in equal initial elapsed windows, including failed reads")
     parser.add_argument("--max-workload-route-gap-s", type=float, metavar="SECONDS",
@@ -266,10 +297,12 @@ def main():
         parser.error("--max-workload-route-gap-s requires --status-window-s")
     try:
         if args.status_window_s is None:
-            report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
+            report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state,
+                                     require_idle_counters=args.require_idle_counters)
         else:
             report = compare_status_windows(args.before, args.after, args.status_window_s, args.mqtt_state,
-                                            max_route_gap_s=args.max_workload_route_gap_s, same_image_workload=args.same_image_workload)
+                                            max_route_gap_s=args.max_workload_route_gap_s, same_image_workload=args.same_image_workload,
+                                            require_idle_counters=args.require_idle_counters)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2, allow_nan=False))

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject observed output activity within a paused workload comparison and optionally require complete counters in both windows.
+
 - Check observed status transport against a fixed encoding in strict offline workload comparisons and report the byte totals for each window.
 
 - Founder .491 binds browser device starts and setpoints to the displayed boot and assignment. HTTP and MQTT reject stale equipment revisions when supplied.
