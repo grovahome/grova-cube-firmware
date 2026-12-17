@@ -135,6 +135,23 @@ class CompareSoakTest(unittest.TestCase):
                 write([{**baseline[0], **changes}, *baseline[1:]])
                 return compare_status_windows(pinned, path, 5, same_image_workload=True)
             self.assertEqual(strict({})["fixture"]["history_routes"], [])
+            for field in ("cube_id", "equipment_revision", "boot_session_id"):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "identity_guards"):
+                    strict({"expected_" + field: sample[field]})
+            # Both runs pin their own boot. Their IDs need not match.
+            def pin_boot(target, boot, slot=None):
+                data = [dict(baseline[0], expected_boot_session_id=boot, expected_slot=slot)]
+                data.extend(dict(row, boot_session_id=boot, running_slot="ota_0") if row["type"] == "sample" else row
+                            for row in baseline[1:])
+                target.write_text("".join(json.dumps(row) + "\n" for row in data), encoding="utf-8")
+            pin_boot(pinned, sample["boot_session_id"])
+            pin_boot(path, "e" * 16, "ota_0")
+            with self.assertRaisesRegex(ValueError, "identity_guards"):
+                compare_status_windows(pinned, path, 5, same_image_workload=True)
+            pin_boot(path, "e" * 16)
+            guards = compare_status_windows(pinned, path, 5, same_image_workload=True)["fixture"]["identity_guards"]
+            self.assertEqual(guards, ["boot_session_id", "firmware_elf_sha256"])
+            pinned.write_text("".join(json.dumps(row) + "\n" for row in baseline))
             for changes, reason in (({"firmware":"test2"}, "firmware"), ({"expected_elf_sha256":None}, "pinned ELF"),
                                     ({"history_routes":["weekly","live"]}, "history_routes"),
                                     ({"planned_route_gap_s":45}, "planned_route_gap_s")):

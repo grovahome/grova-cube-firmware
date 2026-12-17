@@ -1,5 +1,14 @@
 # Software validation
 
+## Identity guards in matching workload windows
+
+On 17 December 2026 the strict comparator accepted three synthetic
+pairs in which only one side pinned the controller, equipment revision
+or boot. Those cases and a one-sided slot pin now fail. Two different
+boots still compare when each matches its own pin. Three selected
+comparison tests passed using temporary files. No recording was read
+from a bench run.
+
 ## Offline validation on 17 December 2026
 
 The starting point was Founder .480 at `821e7cf` with

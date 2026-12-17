@@ -183,6 +183,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
                 "firmware", "planned_route_gap_s", "requested_status_encoding",
                 "require_zero_analog_setpoints", "min_valid_sensors", "min_configured_equipment", "min_automatic_rules")})
             current.update(firmware_elf_sha256=report["firmware_elf_sha256"].lower(),
+                           identity_guards=sorted(report["controller_identity_checks"]),
                            history_routes=report["history_workload"]["routes"],
                            history_series=report["history_workload"]["series"],
                            snapshot_routes=report["snapshot_workload"]["routes"],

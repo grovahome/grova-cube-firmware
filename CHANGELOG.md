@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 and TEST-004. Strict workload comparisons require the same
+  identity checks in both capture headers.
+
 - OTA-001 and SEC-004. The offline update checker can compare one
   failed partial transfer with the original boot and both local files.
 

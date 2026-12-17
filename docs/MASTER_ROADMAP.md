@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 and TEST-004 on 17 December
+
+[Strict workload comparison](software-validation.md#identity-guards-in-matching-workload-windows)
+now checks which identities were pinned on each side. The comparison
+remains diagnostic. Only the terminal audit can grade a workload run.
+
 ### Status summary on 16 December 2026
 
 **107 of 117 items (91.5%) have reached software testing or hardware validation in the feature matrix.**
