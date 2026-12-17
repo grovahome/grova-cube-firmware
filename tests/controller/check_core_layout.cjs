@@ -16,7 +16,7 @@ const engine = args['--engine'] || 'chromium';
     ['SCD41',2,98,'climate.co2_ppm','ppm',812],
     ['VEML7700',1,16,'light.lux','lx',8540],
   ];
-  const samples = Array.from({length:11},(_,i)=>({uptime_ms:i*30000}));
+  const samples = Array.from({length:11},(_,i)=>({uptime_ms:i*30000,epoch_s:null}));
   const series = [];
   status.signals = [];
   for(const [type,channel,address,id,unit,value] of sensors){
@@ -46,11 +46,16 @@ const engine = args['--engine'] || 'chromium';
       if(route.request().method()!=='GET'){writes.push(url.pathname);return route.abort();}
       if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
       if(url.pathname==='/api/v1/status')return route.fulfill({status:offline?503:200,json:status});
-      if(url.pathname==='/api/v1/history')return route.fulfill({json:{capacity:120,interval_s:30,samples,series}});
+      if(url.pathname==='/api/v1/history')return route.fulfill({json:{
+        volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples,series
+      }});
       return route.fulfill({status:404,json:{}});
     });
     await page.goto('http://grova.test/');
-    await page.waitForFunction(()=>connected&&historyData&&!historyBusy);
+    await page.waitForFunction(()=>connected&&!historyBusy&&
+      (historyData||(typeof chartStatus!=='undefined'&&chartStatus==='unavailable')));
+    assert.deepEqual(await page.evaluate(()=>historyData&&[historyData.samples.length,historyData.series.length]),
+      [samples.length,series.length],'Expected the full live history fixture before checking the layout');
     const capture=async name=>{
       if(args['--screenshots']){
         fs.mkdirSync(args['--screenshots'],{recursive:true});

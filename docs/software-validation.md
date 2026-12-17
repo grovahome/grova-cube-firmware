@@ -1,5 +1,19 @@
 # Software validation
 
+## Layout fixture regression in PR build 1110
+
+On 17 December 2026 the unmodified layout suite timed out at its
+initial history wait after 30 seconds against the page from da5e6af.
+The fixture lacked volatile, max_series, omitted and per-sample epoch_s
+fields required by the live API. The corrected fixture passed against
+that same page. The layout test now checks all eleven samples and four
+series explicitly. The device wizard uses the full empty response shape.
+
+On Founder .502 the layout suite passed at 320, 390, 820 and 1440 pixels.
+The device wizard and compiled HTTP dashboard transport tests passed
+with the locally generated blank status. Production validation was
+unchanged by the fixture correction. No physical device was contacted.
+
 ## Live analysis languages on Founder 502
 
 On 17 December 2026 the Chromium history suite switched a loaded

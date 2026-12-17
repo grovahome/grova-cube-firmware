@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### TEST-003 and TEST-005 layout regression on 17 December
+
+[PR build 1110](software-validation.md#layout-fixture-regression-in-pr-build-1110)
+failed on an outdated history fixture. The layout passed locally with
+the correction on the failing page and Founder .502.
+
 ### UI-011 and live analysis on Founder .502
 
 [Live analysis](software-validation.md#live-analysis-languages-on-founder-502)

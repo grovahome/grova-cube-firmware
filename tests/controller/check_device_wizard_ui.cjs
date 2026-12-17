@@ -22,7 +22,9 @@ const { chromium } = require(args['--playwright'] || 'playwright');
     await page.route('http://grova.test/**', async route => {
       const request=route.request(), path=new URL(request.url()).pathname;
       if (path==='/api/v1/status') return route.fulfill({json:d});
-      if (path==='/api/v1/history') return route.fulfill({json:{samples:[],series:[],capacity:120,interval_s:30}});
+      if (path==='/api/v1/history') return route.fulfill({json:{
+        volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[],series:[]
+      }});
       if (path==='/api/v1/control') {
         const command=request.postDataJSON();
         requests.push(command);
