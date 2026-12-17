@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / DIAG-001. Offline update checks retain the reset reason and
+  memory minima across saved diagnostics from the same boot and reject
+  conflicting boot or image identities.
+
 - CORE-003 / CFG-001. Founder .481 guards scheduled and sensor pulses
   across slot changes on the same switch port. If slot reuse displaces
   a port guard, older firmware will stay paused on the extended journal.

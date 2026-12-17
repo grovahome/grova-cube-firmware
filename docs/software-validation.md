@@ -1,5 +1,15 @@
 # Software validation
 
+## Runtime diagnostics in saved update comparisons
+
+On 17 December 2026 an archived comparison accepted a changed reset
+cause, rising heap and loop stack minima, inconsistent nested identities
+and missing follow-up diagnostics within one boot. The offline verifier
+now rejects those records even without an expected reset argument. Three
+focused tests passed, including decreasing minima, a changed task count
+and an independent reset cause on a different boot. No controller was
+involved. A reset reason alone cannot establish the cause of a rollback.
+
 ## Pump slot changes on Founder .481
 
 On 17 December 2026 the host application reproduced a second start

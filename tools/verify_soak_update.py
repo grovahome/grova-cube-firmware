@@ -21,6 +21,18 @@ from select_ota_release import (CHANNELS, check_recovery_application, check_rein
                                 release_version, verify_release_bundle)
 
 
+def saved_diagnostics(receipt, expected_reset=None):
+    metrics = receipt.get("runtime_diagnostics")
+    if not isinstance(metrics, dict) or metrics.get("reset_reason") not in RESET_REASONS:
+        raise ValueError("Missing or invalid archived runtime diagnostics")
+    # Older receipts keep these identities only at the top level. Never
+    # overwrite a conflicting identity supplied alongside the measurements.
+    identity = {key: receipt.get(key) for key in ("boot_session_id", "firmware_elf_sha256")}
+    if any(key in metrics and metrics[key] != value for key, value in identity.items()):
+        raise ValueError("Archived runtime diagnostics belong to another boot or image")
+    return runtime_diagnostics({**identity, **metrics}, expected_reset or metrics["reset_reason"])
+
+
 def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
     """Compare only evidence from a receipt already matched to the preflight ZIP."""
     _, evidence = preflight_evidence(receipt, require_slot=require_slot_change)
@@ -30,6 +42,14 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
     evidence["capture_receipt_matched"] = True
+    if "runtime_diagnostics" in receipt:
+        prior = saved_diagnostics(receipt)
+        if not result["boot_changed"]:
+            current = result.get("runtime_diagnostics")
+            if not current or current["reset_reason"] != prior["reset_reason"]:
+                raise ValueError("Missing or changed reset reason within one boot")
+            if any(current[k] > prior[k] for k in ("minimum_free_heap", "minimum_free_loop_stack")):
+                raise ValueError("Archived memory low-water mark increased within one boot")
     if "application_sha256" in receipt:
         previous_file = parse_application_digest(receipt["application_sha256"])
         if not result["boot_changed"] and previous_file != result["application_sha256"]:
@@ -151,12 +171,8 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
         result.update(running_image_evidence(post, expected=image["firmware_image_sha256"], required=True))
     if "checked_chip_revision" in image:
         result["checked_chip_revision"] = image["checked_chip_revision"]
-    if expected_reset is not None:
-        diagnostics = post.get("runtime_diagnostics")
-        if not isinstance(diagnostics, dict):
-            raise ValueError("Postflight lacks runtime diagnostics")
-        result["runtime_diagnostics"] = runtime_diagnostics(
-            {**diagnostics, "boot_session_id": boot, "firmware_elf_sha256": image["firmware_elf_sha256"]}, expected_reset)
+    if expected_reset is not None or "runtime_diagnostics" in post:
+        result["runtime_diagnostics"] = saved_diagnostics(post, expected_reset)
     return result
 
 

@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and DIAG-001 on 17 December
+
+[Saved runtime diagnostics](software-validation.md#runtime-diagnostics-in-saved-update-comparisons)
+now reject contradictory same-boot measurements. A physical interruption
+and independent proof of recovery remain open.
+
 ### CORE-003 and CFG-001 on Founder .481
 
 [Slot changes and port history](software-validation.md#pump-slot-changes-on-founder-481)

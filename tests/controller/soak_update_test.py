@@ -359,6 +359,28 @@ class SoakUpdateTest(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 checked({**self.after, "runtime_diagnostics": invalid})
 
+    def test_archived_runtime_evidence_stays_bound_to_one_boot(self):
+        metrics = dict(reset_reason="SOFTWARE", task_count=11, free_heap=183432, minimum_free_heap=174252,
+                       minimum_free_loop_stack=4388)
+        post = dict(self.after, runtime_diagnostics=metrics)
+        self.before = dict(self.after)
+        receipt = dict(post, runtime_diagnostics=dict(metrics, task_count=12, minimum_free_heap=175000))
+        capture_evidence(receipt, self.check(post))
+        for changed in (dict(reset_reason="POWER_ON"), dict(minimum_free_heap=175001),
+                        dict(minimum_free_loop_stack=4389), dict(boot_session_id="11" * 8),
+                        dict(firmware_elf_sha256="c" * 64), dict(reset_reason="invented")):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                capture_evidence(receipt, self.check(dict(post, runtime_diagnostics=dict(metrics, **changed))))
+        with self.assertRaises(ValueError):
+            capture_evidence(receipt, self.check(self.after))
+        with self.assertRaises(ValueError):
+            capture_evidence(dict(receipt, runtime_diagnostics=dict(metrics, boot_session_id="11" * 8)),
+                             self.check(post))
+        # A new boot has its own cause and low-water marks.
+        self.before["boot_session_id"] = "11" * 8
+        changed = dict(post, runtime_diagnostics=dict(metrics, reset_reason="POWER_ON", minimum_free_heap=180000))
+        capture_evidence(dict(receipt, boot_session_id="11" * 8), self.check(changed))
+
     def test_optional_climate_targets_must_survive_update(self):
         targets = {"temperature_c": 25, "humidity_pct": 0}
         self.before["climate_targets"] = targets

@@ -1953,6 +1953,10 @@ minimum free loop stack. `runtime_diagnostics` retains the measurements from
 the final status response. The heap minimum must not exceed the current
 free heap. Task count and available memory may change across an export
 within one boot. The heap and loop stack minima may only stay level or fall.
+The offline update verifier validates archived measurements whenever
+present. A comparison within the same boot must retain preflight diagnostics,
+the reset cause and nonincreasing minima. A new boot starts a new set of
+minima. An explicit expected reset cause still applies to the postflight.
 
 Before sending the standalone application, verify the file offline:
 
