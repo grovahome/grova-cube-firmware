@@ -918,6 +918,13 @@ seconds between the first and last recorded windows within each boot. A later
 import can fill a gap. Replaying a window keeps the totals unchanged.
 Both status captures must contain unique JSON fields and finite numbers.
 The estimator checks the files before opening the ledger.
+The ELF fingerprint must be nonzero. Both ends of a window must agree
+on any reported version, hardware profile, build environment, chip
+revision, running image and OTA slot. The ledger stores a digest of that
+context per boot. It rejects later windows with missing or changed
+evidence in that boot, including retries. For an older ledger this check
+starts at the first successful import per boot with the updated tool.
+Earlier windows cannot be checked retrospectively without their captures.
 The report cannot measure downtime between boots or periods before the first
 and after the last observation.
 

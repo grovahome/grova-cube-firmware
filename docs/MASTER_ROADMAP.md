@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-008 and TEST-005 on 17 December
+
+[Digital usage windows](software-validation.md#digital-usage-windows-and-running-image-identity)
+now compare the running firmware evidence within each boot. Existing
+ledgers acquire this check from their first verified import per boot.
+
 ### OTA-001 and DIAG-001 on 17 December
 
 [Saved runtime diagnostics](software-validation.md#runtime-diagnostics-in-saved-update-comparisons)

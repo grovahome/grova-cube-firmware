@@ -2,14 +2,17 @@
 
 import argparse
 from contextlib import closing
+import hashlib
 import json
 import math
 import re
 import sqlite3
 from pathlib import Path
 
+from bench_identity import fixture_identity
+from firmware_image import valid_elf_fingerprint
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
-                         SHA256_HEX, STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
+                         STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
 
 DIGITAL = sorted(FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS)
 
@@ -57,18 +60,30 @@ def validate_rates(port, watts, millilitres_per_second):
             raise ValueError("Fixed rates must be finite and positive")
 
 
+def boot_context(status):
+    context = fixture_identity(status)
+    if "firmware_version" in status:
+        version = status["firmware_version"]
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError("Invalid firmware version")
+        context["firmware_version"] = version
+    return context
+
+
 def observed_window(before, after, port):
     first_owner, first = observed_port(before, port)
     last_owner, last = observed_port(after, port)
-    for field, pattern in (("boot_session_id", BOOT_SESSION_HEX), ("firmware_elf_sha256", SHA256_HEX),
+    for field, pattern in (("boot_session_id", BOOT_SESSION_HEX),
                            ("cube_id", re.compile(r"grova-core-[0-9a-fA-F]{12}"))):
         value = before.get(field)
         if not isinstance(value, str) or not pattern.fullmatch(value) or value != after.get(field):
             raise ValueError(f"Missing or changed {field}")
-    revisions = [status.get("equipment_revision") for status in (before, after)]
-    if (any(type(value) is not int or not 0 <= value <= UINT32_MAX for value in revisions)
-            or revisions[0] != revisions[1] or first_owner != last_owner):
-        raise ValueError("Equipment revision or assignment changed")
+    elf = before.get("firmware_elf_sha256")
+    if not valid_elf_fingerprint(elf) or elf != after.get("firmware_elf_sha256"):
+        raise ValueError("Missing or changed firmware_elf_sha256")
+    if ("equipment_revision" not in before or boot_context(before) != boot_context(after)
+            or first_owner != last_owner):
+        raise ValueError("Equipment assignment, revision or running firmware context missing or changed")
     times = [status.get("uptime_s") for status in (before, after)]
     if any(type(value) is not int or not 0 <= value <= 2**63 // 1_000_000 for value in times) or times[1] <= times[0]:
         raise ValueError("Expected advancing boot uptime")
@@ -113,8 +128,15 @@ def record_window(path, before, port, owner, first, last, times, watts, flow):
             db.execute("""CREATE TABLE windows(boot TEXT, start_s INTEGER, end_s INTEGER,
                 first_ms INTEGER, first_starts INTEGER, last_ms INTEGER, last_starts INTEGER,
                 PRIMARY KEY(boot,start_s))""")
-        if db.execute("SELECT * FROM binding").fetchone() != binding:
+        if db.execute("SELECT * FROM binding").fetchmany(2) != [binding]:
             raise ValueError("The output assignment, controller, firmware or equipment revision differs")
+        # Old ledgers have no optional identity evidence. Pin it starting
+        # with the first validated pair per boot under this checker.
+        db.execute("CREATE TABLE IF NOT EXISTS boot_context(boot TEXT PRIMARY KEY, digest BLOB NOT NULL)")
+        digest = hashlib.sha256(json.dumps(boot_context(before), sort_keys=True, separators=(",", ":")).encode()).digest()
+        db.execute("INSERT OR IGNORE INTO boot_context VALUES(?,?)", (boot, digest))
+        if db.execute("SELECT digest FROM boot_context WHERE boot=?", (boot,)).fetchone() != (digest,):
+            raise ValueError("Inconsistent controller or running firmware evidence within one boot")
         prior = db.execute("""SELECT end_s,first_ms,first_starts,last_ms,last_starts FROM windows
             WHERE boot=? AND start_s=?""", (boot, start)).fetchone()
         if prior is not None and prior != values:

@@ -1,5 +1,16 @@
 # Software validation
 
+## Digital usage windows and running image identity
+
+On 17 December 2026 the estimator counted windows with a zero ELF and
+different running slots within one boot. Eleven focused host tests now
+pass. They include mismatched capture pairs, later windows from the
+same boot, a different slot after restart, concurrent imports and a
+legacy ledger upgraded without recounting a window. Conflicting pairs
+leave a new ledger unopened. Rejected later windows leave totals intact.
+The host estimate uses commanded time. Actual flow or energy still needs
+a meter.
+
 ## Runtime diagnostics in saved update comparisons
 
 On 17 December 2026 an archived comparison accepted a changed reset

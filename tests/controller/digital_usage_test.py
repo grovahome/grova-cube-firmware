@@ -306,6 +306,58 @@ class DigitalUsageTest(unittest.TestCase):
                     self.assertRegex(result.stderr, "Duplicate field|Non-finite number")
                     self.assertEqual(ledger.read_bytes(), previous)
 
+    def test_status_identity_must_agree_before_opening_the_ledger(self):
+        info = dict(firmware_ota={"running_slot": "ota_0"}, firmware_image_sha256="bc" * 32,
+                    chip_revision=1, firmware_version="test")
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            for left, right in ((dict(firmware_elf_sha256="0" * 64), dict(firmware_elf_sha256="0" * 64)),
+                                (info, dict(info, firmware_version="other")),
+                                (info, dict(info, firmware_ota={"running_slot": "ota_1"})),
+                                (info, dict(info, chip_revision=True)),
+                                (info, dict(info, firmware_image_sha256="de" * 32)),
+                                (info, {})):
+                with self.subTest(right=right), self.assertRaises(ValueError):
+                    estimate(dict(self.before, **left), dict(self.after, **right), self.port, 4, ledger=ledger)
+                self.assertFalse(ledger.exists())
+
+    def test_disjoint_windows_keep_one_image_and_slot_per_boot(self):
+        info = dict(firmware_ota={"running_slot": "ota_0"}, firmware_image_sha256="bc" * 32)
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            def record(left, right, context):
+                return estimate(dict(left, **context), dict(right, **context), self.port, 4,
+                                ledger=ledger)["recorded_windows"]
+            first = record(self.before, self.after, info)
+            later = dict(self.after, uptime_s=4000)
+            for changed in (dict(info, firmware_ota={"running_slot": "ota_1"}),
+                            dict(info, firmware_image_sha256="de" * 32), {}):
+                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                    record(self.after, later, changed)
+            self.assertEqual(record(self.before, self.after, info), first)
+            self.assertEqual(record(self.after, later, info)["windows"], 2)
+            other = dict(info, boot_session_id="1" * 16, firmware_ota={"running_slot": "ota_1"})
+            self.assertEqual(record(self.before, self.after, other)["observed_boots"], 2)
+
+    def test_legacy_usage_ledger_gains_a_boot_pin_without_recounting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            def replay(version):
+                return estimate(dict(self.before, firmware_version=version), dict(self.after, firmware_version=version),
+                                self.port, 4, ledger=ledger)["recorded_windows"]
+            first = replay("test")
+            with sqlite3.connect(ledger) as db:
+                db.execute("DROP TABLE boot_context")
+            db.close()
+            self.assertEqual(replay("test"), first)
+            with self.assertRaises(ValueError):
+                replay("other")
+            with sqlite3.connect(ledger) as db:
+                db.execute("INSERT INTO binding SELECT * FROM binding")
+            db.close()
+            with self.assertRaises(ValueError):
+                replay("test")
+
     def test_ledger_retry_restart_and_disjoint_windows(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = Path(directory) / "usage.sqlite"

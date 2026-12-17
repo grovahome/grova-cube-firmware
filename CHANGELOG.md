@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-008 / TEST-005. Digital usage windows reject an unavailable ELF,
+  conflicting image and slot evidence, or a second ledger binding.
+  Existing ledgers acquire a per-boot identity check on import.
+
 - OTA-001 / DIAG-001. Offline update checks retain the reset reason and
   memory minima across saved diagnostics from the same boot and reject
   conflicting boot or image identities.
