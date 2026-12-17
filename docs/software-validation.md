@@ -1,5 +1,14 @@
 # Software validation
 
+## Finite package metadata
+
+On 17 December 2026 the first-flash CLI verified two fixture packages
+with unchanged binaries despite `NaN` in `source_dirty` or `1e400` in
+nested component metadata. The shared manifest reader now rejects
+both inputs. Six selected package and OTA catalog tests passed,
+including the 16 KiB boundary and both signature namespaces.
+No package was installed.
+
 ## Partial transfer size in archived receipts
 
 On 17 December 2026 the offline preflight reader accepted nine

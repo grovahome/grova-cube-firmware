@@ -1,6 +1,6 @@
 """Build, package or verify the first-flash S3 image on the host."""
 from pathlib import Path
-import argparse, hashlib, json, os, shutil, struct, subprocess, sys
+import argparse, hashlib, json, math, os, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
@@ -199,6 +199,12 @@ def read_manifest_bytes(path):
 
 
 def parse_manifest(raw):
+    def finite_number(text):
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("Non-finite number in package manifest")
+        return value
+
     def unique_fields(pairs):
         fields = {}
         for name, value in pairs:
@@ -208,7 +214,8 @@ def parse_manifest(raw):
         return fields
 
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
+                          parse_constant=finite_number, parse_float=finite_number)
     except RecursionError as error:
         raise ValueError("Manifest nesting exceeds the JSON parser limit") from error
 

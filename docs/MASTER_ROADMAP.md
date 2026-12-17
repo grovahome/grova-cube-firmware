@@ -26,6 +26,10 @@ Of the 28 P0 items, one is hardware validated, 21 are software tested and
 
 ### OTA-001 and SEC-004 on 17 December
 
+The [package manifest reader](software-validation.md#finite-package-metadata)
+rejects non-finite metadata before checking the binaries. Publisher
+key custody and on-device enforcement remain open.
+
 [Same-boot receipt checks](software-validation.md#ota-failures-within-one-boot)
 reject a regressing failure count or changed transfer details without
 a new failure below saturation. An interrupted transfer still needs

@@ -311,6 +311,8 @@ class PackageFirmwareTest(unittest.TestCase):
             (valid.replace('{"environment":', '{"environment":"grova_core_v1","environment":', 1),
              "Duplicate manifest field: environment"),
             (valid.replace('"offset":', '"offset":"0x1000","offset":', 1), "Duplicate manifest field: offset"),
+            (valid.replace('{"environment":', '{"source_dirty":NaN,"environment":', 1), "Non-finite"),
+            (valid.replace('"offset":', '"metadata":{"size":1e400},"offset":', 1), "Non-finite"),
             (valid.ljust(16 * 1024 + 1), "Manifest exceeds 16 KiB"),
         )
         for raw, error in invalid:

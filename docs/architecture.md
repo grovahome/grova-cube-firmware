@@ -301,6 +301,9 @@ The signature covers the exact `manifest.json` bytes under the
 `founder-first-flash@grovahome` namespace. The verifier checks it before
 reading the image files. The manifest and each image must be regular
 files in the package directory.
+The first-flash manifest and OTA catalog share a 16 KiB JSON limit.
+Duplicate fields and non-finite numbers, including numeric overflow
+in nested metadata, invalidate the document.
 The packager reads build components from the Founder environment under `PLATFORMIO_BUILD_DIR` when it is set. A relative build root is resolved from the project directory. `--skip-build` uses the same location. A missing component in that directory stops packaging.
 
 Use `--verify PACKAGE --expect-application-sha256 DIGEST` to match the packaged application against the independent SHA-256 of the intended standalone build. This checks the exact bytes even when two packages independently pass their internal consistency checks.

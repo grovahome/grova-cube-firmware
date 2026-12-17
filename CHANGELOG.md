@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-004. First-flash and OTA manifest parsing rejects non-finite
+  numbers anywhere in the document.
+
 - OTA-001. Archived candidate size comparisons require consistent
   partial transfer progress and local image fingerprints.
 
