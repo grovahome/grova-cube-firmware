@@ -170,7 +170,13 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
     if image.get("supports_plan_ledger_v3") is True:
         result["supports_plan_ledger_v3"] = True
     if "idle_counters" in post:
-        result["idle_counters"] = idle_counters(post)
+        counters = idle_counters(post)
+        result["idle_counters"] = counters
+        if new_boot:
+            # Zero duty at reconnect cannot exclude an earlier short pulse.
+            result["new_boot_counters_zero"] = (
+                not counters["timed_digital_cutoff"]["deadline_count"] and
+                all(not row["starts"] and not row["on_ms"] for row in counters["output_command_usage"].values()))
     result.update(local_record_evidence(post))
     if "boot_nvs" in post:
         result["boot_nvs"] = boot_nvs(post)
@@ -329,6 +335,8 @@ if __name__ == "__main__":
                         help="Require unchanged pump journal and daily budget evidence in both receipts")
     parser.add_argument("--require-idle-counters", action="store_true",
                         help="Require paired unchanged output usage and timer counters within the original boot")
+    parser.add_argument("--require-idle-since-boot", action="store_true",
+                        help="Require a new boot with zero starts, on-time and timer expirations at postflight")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--require-handoff", action="store_true",
                       help="Require both paused receipts, changed boot and slot, accepted image and verified running digest")
@@ -371,6 +379,8 @@ if __name__ == "__main__":
         parser.error("--require-pump-records requires --capture-receipt")
     if args.require_idle_counters and (not args.capture_receipt or strict or args.require_new_boot or args.require_slot_change):
         parser.error("--require-idle-counters requires --capture-receipt and the same boot and slot")
+    if args.require_idle_since_boot and (args.require_idle_counters or args.failed_transfer_image):
+        parser.error("--require-idle-since-boot is incompatible with original-boot checks")
     try:
         manifest, *_ = read_verified_backup(args.backup)
         post = read_receipt(args.postflight)
@@ -411,6 +421,8 @@ if __name__ == "__main__":
             raise ValueError("Missing paired pump record evidence")
         if args.require_idle_counters and not result.get("idle_counters_unchanged"):
             raise ValueError("Missing paired idle counters within the original boot")
+        if args.require_idle_since_boot and not result.get("new_boot_counters_zero"):
+            raise ValueError("Expected a new boot with complete zero output counters")
     except (ValueError, OSError, BadZipFile, RuntimeError, zlib.error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

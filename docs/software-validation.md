@@ -1,5 +1,16 @@
 # Software validation
 
+## Postflight counters since restart
+
+On 17 December 2026 four host tests passed for the new-boot counter
+check and original-boot compatibility. The CLI fixture reused the
+original archive and application. A different boot with complete
+zero counters passed. A reused boot ID, missing evidence, a single start
+with zero whole milliseconds and nonzero on-time failed. Original-boot
+interruption checks are incompatible with this option. No update or
+recovery was performed. Measure physical OFF throughout the transition
+independently.
+
 ## Live history integrity on Founder 500
 
 On 17 December 2026 Chromium rejected 20 malformed live snapshots

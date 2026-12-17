@@ -691,6 +691,35 @@ class CheckOtaTest(unittest.TestCase):
 
         return run, prior, post, candidate
 
+    def test_idle_since_boot_uses_postflight_totals_and_requires_a_different_boot(self):
+        # Reuse the verified original archive and application without a transfer.
+        _, prior, _, _ = self.partial_transfer_files()
+        folder = self.image.parent
+        after = folder / "reconnect.json"
+        cmd = [sys.executable, Path(check_ota.__file__).with_name("verify_soak_update.py"), folder / "backup.zip",
+               after, self.image, "--board-id", BOARD, "--expect-slot", "ota_0", "--require-idle-since-boot"]
+        def check(post, *flags):
+            after.write_text(json.dumps(post))
+            return subprocess.run([*cmd, *flags], capture_output=True, text=True)
+
+        usage = {name: dict(starts=0, on_ms=0) for name in check_ota.FOUNDER_OUTPUT_IDS}
+        counters = dict(output_command_usage=usage,
+                        timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+        post = dict(prior, boot_session_id="03"*8, idle_counters=counters, ota_failure_count=0,
+                    firmware_ota=dict(running_slot="ota_0", state="valid", acceptance="accepted"))
+        del post["ota_last_error"]
+        result = check(post)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["new_boot_counters_zero"])
+        for bad in (dict(post, boot_session_id=prior["boot_session_id"]),
+                    {k: v for k, v in post.items() if k != "idle_counters"},
+                    dict(post, idle_counters=dict(counters, output_command_usage=dict(usage, OUT5_1=dict(starts=1, on_ms=0)))),
+                    dict(post, idle_counters=dict(counters, output_command_usage=dict(usage, FAN2=dict(starts=0, on_ms=1)))),
+                    dict(post, idle_counters=dict(counters, output_command_usage=dict(usage, OUT12_2=None)))):
+            result = check(bad)
+            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+        self.assertEqual(check(post, "--failed-transfer-image", self.image, "--capture-receipt", after).returncode, 2)
+
     def test_require_idle_counters_rejects_two_missing_snapshots(self):
         run, prior, post, _ = self.partial_transfer_files()
         flag = "--require-idle-counters"

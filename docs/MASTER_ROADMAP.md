@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and CORE-003 restart checks on 17 December
+
+[Postflight counters](software-validation.md#postflight-counters-since-restart)
+can now detect a command completed before the first status observation.
+
 ### HIST-004, UI-008 and SEC-003 on Founder .500
 
 [Live history](software-validation.md#live-history-integrity-on-founder-500)

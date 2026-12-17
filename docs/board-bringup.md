@@ -2104,6 +2104,15 @@ command for these targets.
 python tools/verify_soak_update.py before.zip after.json selected.bin --board-id BOARD_ID --expect-slot OTHER_SLOT --capture-receipt before.json --require-handoff
 ~~~
 
+For a supervised restart expected to remain idle, save the first
+postflight receipt with `check_ota.py --require-idle-counters`. Add
+`--require-idle-since-boot` to the offline `verify_soak_update.py`
+command for the new boot or recovery. It requires a different boot
+from the archive, zero starts and on-time at every port, and zero timer
+expirations. The result reports `new_boot_counters_zero` when the new
+boot has this evidence. These software counters cannot detect electrical
+transients or establish what happened during the old boot.
+
 Add `--recovery-application current.bin` to the offline handoff command
 to recheck the local original against the preflight receipt. This checks
 the available recovery file, independently of which image actually booted.
