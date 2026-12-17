@@ -1,5 +1,14 @@
 # Software validation
 
+## OTA progress and confirmation in the local panel
+
+Founder .497 passed the web syntax checks, both Chromium fixtures for
+diagnostics and boot evidence, the Founder S3 build and embedded version
+inspection on 17 December 2026. The fixtures cover complete and partial
+IMAGE reports, inconsistent counters, older phase-only data and uncertain
+confirmation. The display reads the existing status. This provides no
+physical interruption, rollback or boot confirmation evidence.
+
 ## File identity for the OTA off-state trace
 
 On 17 December 2026 five off-state tests passed. A 600-row synthetic

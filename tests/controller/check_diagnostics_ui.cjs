@@ -434,6 +434,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#otaWatchPanel > summary').click();
   const failedTransferLabel='Letzter fehlgeschlagener OTA-Transfer';
   assert(!(await system.textContent()).includes(failedTransferLabel));
+  delete d.ota_failure_count; // Legacy status reported the phase only.
   for(const [phase,label] of [['PAUSE','Pause oder Gerätespeicher nicht bestätigt'],['TARGET','Nur Anwendungsupdates zulässig'],
                              ['IMAGE','Founder-Firmware konnte nicht bestätigt werden']]){
    d.ota_last_error=phase;
@@ -441,17 +442,22 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert((await system.textContent()).includes('Letzter OTA-Abbruch'+label));
   }
   d.ota_last_error='RECEIVE';
+  d.ota_failure_count=3;
   for(const written of [0,700,1024]){
    d.ota_last_failed_transfer={written_bytes:written,total_bytes:1024};
    await refreshFixture();
-   assert(!(await system.textContent()).includes('Letzter OTA-Abbruch'));
-   assert((await system.textContent()).includes(failedTransferLabel+written+' von 1024 Bytes geschrieben'));
+   assert((await system.textContent()).includes('Letzter OTA-AbbruchEmpfang fehlgeschlagen'));
+   assert((await system.textContent()).includes(failedTransferLabel+written.toLocaleString('de-DE')+' von 1.024 Bytes geschrieben'));
   }
   for(const transfer of [{written_bytes:1025,total_bytes:1024},{total_bytes:1024},null]){
    d.ota_last_failed_transfer=transfer;
    await refreshFixture();
    assert(!(await system.textContent()).includes(failedTransferLabel));
+   assert.match(await system.textContent(),/Fehlerangaben zum Update nicht prüfbar/);
   }
+  delete d.ota_last_failed_transfer;
+  delete d.ota_last_error;
+  d.ota_failure_count=0;
   d.ota_hostname='rack-2-001122AABBCC';
   d.ota_hostname_prefix='rack-2';
   await refreshFixture();

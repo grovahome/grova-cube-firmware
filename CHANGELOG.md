@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / DIAG-001. Founder .497 flags contradictory OTA failure progress and uncertain slot confirmation in German and English.
+
 - TEST-004 and OTA-001. The off-state trace CLI records the SHA-256 of the bytes it actually grades and can require an independent capture digest.
 
 - OTA-001 and OTA-002. Strict postflight checks use the release selector's numeric version order even without a catalog. A channel switch needs the explicit option. Recovery keeps its own original-image check.

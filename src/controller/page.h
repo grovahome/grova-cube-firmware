@@ -4371,6 +4371,7 @@ const bootCaptions={
  fresh:['neu','new'],pending:['Prüfung offen','Verification pending'],absent:['ohne Eintrag','no entry'],
  check:['Startprüfung','Boot check'],accepted:['Anwendung akzeptiert','Application accepted'],
  unspecified:['Keine Angabe zur Annahme','Acceptance not reported'],
+ confirmationUnknown:['Startbestätigung nicht prüfbar','Cannot verify boot confirmation'],
  stateUnknown:['Status unbekannt','Status unknown'],safetyFailed:['Startprüfung fehlgeschlagen','Boot check failed'],
  confirmationFailed:['Bestätigung fehlgeschlagen','Confirmation failed'],
  elf:['Firmware-Fingerabdruck (ELF SHA-256)','Firmware fingerprint (ELF SHA-256)'],
@@ -4392,6 +4393,14 @@ const bootCaptions={
  pause:['Pause oder Gerätespeicher nicht bestätigt','Pause or device storage unconfirmed'],
  target:['Nur Anwendungsupdates zulässig','Only application updates are allowed'],
  rejected:['Founder-Firmware konnte nicht bestätigt werden','Could not verify Founder firmware'],
+ auth:['Authentifizierung fehlgeschlagen','Authentication failed'],
+ begin:['Update konnte nicht gestartet werden','Could not start update'],
+ connect:['Verbindung fehlgeschlagen','Connection failed'],
+ receive:['Empfang fehlgeschlagen','Receive failed'],
+ end:['Update-Abschluss fehlgeschlagen','Update finalization failed'],
+ otherError:['Unbekannter Fehler','Unknown error'],
+ failures:['OTA-Fehler seit Start','OTA failures since boot'],
+ failureUnknown:['Fehlerangaben zum Update nicht prüfbar','Cannot verify OTA failure details'],
  transfer:['Letzter fehlgeschlagener OTA-Transfer','Last failed OTA transfer'],
  written:[' Bytes geschrieben',' bytes written'],
  note:['Für die Update-Abnahme neuen Start, Image, Konfiguration und Pause separat vergleichen.',
@@ -4468,6 +4477,23 @@ function renderPumpRecords(panel,d){
  note.textContent=bootText(valid?'planReader':'pumpUnknown');
  panel.append(note);
 }
+function renderOtaFailure(panel,d,language,number){
+ const t=bootText,count=d.ota_failure_count,progress=d.ota_last_failed_transfer;
+ const phase=d.ota_last_error,known=new Map([['PAUSE','pause'],['TARGET','target'],['IMAGE','rejected'],
+  ['AUTH','auth'],['BEGIN','begin'],['CONNECT','connect'],['RECEIVE','receive'],['END','end'],['UNKNOWN','otherError']]);
+ const reported=Object.hasOwn(d,'ota_last_error'),counted=Object.hasOwn(d,'ota_failure_count');
+ if((reported&&!known.has(phase))||(counted&&(!isUint32(count)||(count>0)!==reported))||
+    (Object.hasOwn(d,'ota_last_failed_transfer')&&(
+     !counted||!['CONNECT','RECEIVE','END','IMAGE'].includes(phase)||
+     !isUint32(progress?.written_bytes)||!isUint32(progress?.total_bytes)||!progress.total_bytes||
+     progress.written_bytes>progress.total_bytes||(phase==='IMAGE'&&progress.written_bytes!==progress.total_bytes)))){
+  row(panel,t('failed'),t('failureUnknown'));
+  return;
+ }
+ if(counted&&count)row(panel,t('failures'),number(count));
+ if(reported)row(panel,t('failed'),t(known.get(phase)));
+ if(progress)row(panel,t('transfer'),number(progress.written_bytes)+language.of+number(progress.total_bytes)+t('written'));
+}
 function renderBootEvidence(d){
  const panel=document.createElement('div');
  panel.id='bootEvidence';
@@ -4482,8 +4508,13 @@ function renderBootEvidence(d){
  const acceptance=new Map([['pending','pending'],['state_unavailable','stateUnknown'],
   ['safety_failed','safetyFailed'],['confirmation_failed','confirmationFailed']]);
  row(panel,t('slot'),validSlot?slot+' · '+t(states.get(ota.state)):language.unknown);
- row(panel,t('check'),validSlot&&ota.state==='valid'&&ota.acceptance==='accepted'?t('accepted'):
-  t(acceptance.get(ota?.acceptance)||'unspecified'));
+ let confirmation='unspecified';
+ if(ota&&Object.hasOwn(ota,'sdk_only'))confirmation='confirmationUnknown';
+ else if(ota&&Object.hasOwn(ota,'acceptance')){
+  confirmation=validSlot&&ota.state==='valid'&&ota.acceptance==='accepted'?'accepted':
+   acceptance.get(ota.acceptance)||'confirmationUnknown';
+ }
+ row(panel,t('check'),t(confirmation));
  const elf=imageDigest(d.firmware_elf_sha256);
  if(elf)row(panel,t('elf'),elf);
  row(panel,t('image'),imageDigest(d.firmware_image_sha256)||t('unavailable'));
@@ -4500,13 +4531,7 @@ function renderBootEvidence(d){
  row(panel,t('phase'),localProgress(d.profile_phase,records[0],true));
  row(panel,t('meters'),localProgress(d.usage_meters,records[1],false));
  renderPumpRecords(panel,d);
- const failure=new Map([['PAUSE','pause'],['TARGET','target'],['IMAGE','rejected']]).get(d.ota_last_error);
- if(failure)row(panel,t('failed'),t(failure));
- const transfer=d.ota_last_failed_transfer;
- if(Number.isSafeInteger(transfer?.written_bytes)&&Number.isSafeInteger(transfer?.total_bytes)&&
-    transfer.total_bytes>0&&transfer.written_bytes>=0&&transfer.written_bytes<=transfer.total_bytes){
-  row(panel,t('transfer'),transfer.written_bytes+language.of+transfer.total_bytes+t('written'));
- }
+ renderOtaFailure(panel,d,language,number);
  const note=document.createElement('p');
  note.className='sub';
  note.textContent=t('note');

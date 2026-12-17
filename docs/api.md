@@ -1775,6 +1775,13 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
+From .497 the local panel checks failure count, phase and byte progress
+together. Inconsistent fields suppress the byte display and produce a
+diagnostic in the selected language. A legacy phase without a count
+can still be shown on its own. The current slot and boot confirmation
+are assessed separately. A receipt-only `sdk_only` marker in live status
+or a reported acceptance without a valid slot leaves confirmation unknown.
+
 **Founder OTA progress**
 
 From .451, select **System → Erweitert → OTA-Übertragung beobachten →

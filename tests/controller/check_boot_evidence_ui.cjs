@@ -49,7 +49,8 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   d.pump_records={manual_events:[1,345678901],scheduled_runs:[3,345678902],pump_budget:[0,0]};
   d.reset_reason='SOFTWARE';
   d.ota_last_error='IMAGE';
-  d.ota_last_failed_transfer={written_bytes:123,total_bytes:1024};
+  d.ota_failure_count=1;
+  d.ota_last_failed_transfer={written_bytes:1024,total_bytes:1024};
   await refresh(page);
   assert.match(await evidence.innerText(),/12\.345 gesamt/);
   assert.match(await evidence.innerText(),/Pumpenschutz.*Schema 3.*Wiederherstellung/s);
@@ -60,11 +61,33 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert.equal(await page.locator('#eventLanguage').inputValue(),'de');
   const translated=await evidence.innerText();
   for(const text of ['Boot slot (SDK)','ota_1 · valid','Software restart','Application accepted',
-                     '12,345 total','Could not verify Founder firmware','123 of 1024 bytes written',
+                     '12,345 total','Could not verify Founder firmware','1,024 of 1,024 bytes written',
                      'Running image (SHA-256)',d.firmware_image_sha256,'Pump protection','Schema 3',
                      'recovery image','Daily budget','Unused'])assert(translated.includes(text),text);
   assert.equal(await page.evaluate(()=>bootText('missingKey')),'Unknown');
   assert.equal(await page.evaluate(()=>localStorage.getItem('grova.bootLanguage')),'en');
+  d.firmware_ota.sdk_only=true;
+  await refresh(page);
+  assert.doesNotMatch(await evidence.innerText(),/Application accepted/);
+  assert.match(await evidence.innerText(),/Cannot verify boot confirmation/);
+  delete d.firmware_ota.sdk_only;
+  d.ota_last_failed_transfer.written_bytes=123;
+  for(const phase of ['IMAGE','PAUSE','TARGET','AUTH','BEGIN','UNKNOWN','constructor']){
+   d.ota_last_error=phase;
+   await refresh(page);
+   assert.match(await evidence.innerText(),/Cannot verify OTA failure details/);
+   assert.doesNotMatch(await evidence.innerText(),/bytes written/);
+  }
+  d.ota_last_error='RECEIVE';
+  for(const count of [0,null,true,2**32]){
+   d.ota_failure_count=count;
+   await refresh(page);
+   assert.match(await evidence.innerText(),/Cannot verify OTA failure details/);
+   assert.doesNotMatch(await evidence.innerText(),/bytes written/);
+  }
+  d.ota_failure_count=1;
+  await refresh(page);
+  assert.match(await evidence.innerText(),/Receive failed.*123 of 1,024 bytes written/s);
   d.firmware_ota.state='constructor';
   await refresh(page);
   assert.match(await evidence.innerText(),/ota_1 · Unknown/);
@@ -107,6 +130,7 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert.match(await evidence.innerText(),/Kein Plan/);
   d.boot_nvs.total_entries=630;
   delete d.ota_last_error;
+  delete d.ota_failure_count;
   delete d.ota_last_failed_transfer;
   const exported=await page.evaluate(()=>{
    const original=downloadJson;

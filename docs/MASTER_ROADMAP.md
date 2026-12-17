@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and DIAG-001 display on 17 December
+
+[Founder .497 diagnostics](software-validation.md#ota-progress-and-confirmation-in-the-local-panel)
+flag inconsistent byte progress and uncertain confirmation. Physical
+interruption and rollback remain open.
+
 ### TEST-004 and OTA-001 trace identity on 17 December
 
 [Off-state CSV identity](software-validation.md#file-identity-for-the-ota-off-state-trace)
