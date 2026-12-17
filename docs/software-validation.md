@@ -1,5 +1,14 @@
 # Software validation
 
+## Required idle counters for archived transfers
+
+On 17 December 2026 three targeted host tests passed. With
+`--require-idle-counters`, two absent snapshots, one absent snapshot and
+an extra start between otherwise matching observations produced no
+success report. Complete, unchanged snapshots passed. Older captures
+remain usable without the option. A reboot cannot prove continuity.
+The sender log and electrical trace remain separate requirements.
+
 ## OTA confirmation within one boot
 
 On 17 December 2026 two negative tests reproduced a silent promotion from

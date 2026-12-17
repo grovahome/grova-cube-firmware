@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and CORE-003. The offline verifier can require unchanged output and timer counters in the original boot even when both archived snapshots lack them.
+
 - OTA-001. Reject a receipt-only SDK marker in checked board status and contradictory boot confirmations in a single archived session.
 
 - UI-011. Founder .493 extends the event language preference to the warning panel, including storage recovery and pump blocks. Changing language preserves receipt time and offline state.

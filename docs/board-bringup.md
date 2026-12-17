@@ -2191,12 +2191,14 @@ retain the same progress and arming state. A match reports
 Add `--require-idle-counters` to both `check_ota.py` captures to check
 for output commands between samples. In one boot, if either file has
 these counters, the offline comparison requires matching evidence on
-both sides and reports `idle_counters_unchanged`. After a restart the
-counters are independent. Keep the external electrical trace and sender
+both sides and reports `idle_counters_unchanged`. Pass the same option to
+`verify_soak_update.py` to reject a pair that lacks both snapshots. This
+requires the original boot. After a restart the counters are independent.
+Keep the external electrical trace and sender
 log as separate evidence.
 
 ~~~sh
-python tools/verify_soak_update.py before.zip failed.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --failed-transfer-image candidate.bin --require-running-image
+python tools/verify_soak_update.py before.zip failed.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --failed-transfer-image candidate.bin --require-running-image --require-idle-counters
 ~~~
 
 `partial_transfer_size_matched` requires one new unsaturated

@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and CORE-003 archived counters on 17 December
+
+[Strict archive checks](software-validation.md#required-idle-counters-for-archived-transfers)
+can require both counter snapshots on the original boot. The physical
+interruption and recovery exercises remain open.
+
 ### OTA-001 boot confirmation on 17 December
 
 [Six targeted checks](software-validation.md#ota-confirmation-within-one-boot)

@@ -312,6 +312,8 @@ if __name__ == "__main__":
                         help="Require a new boot on the other OTA slot relative to --capture-receipt")
     parser.add_argument("--require-pump-records", action="store_true",
                         help="Require unchanged pump journal and daily budget evidence in both receipts")
+    parser.add_argument("--require-idle-counters", action="store_true",
+                        help="Require paired unchanged output usage and timer counters within the original boot")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--require-handoff", action="store_true",
                       help="Require both paused receipts, changed boot and slot, accepted image and verified running digest")
@@ -350,6 +352,8 @@ if __name__ == "__main__":
         parser.error("--require-slot-change requires --capture-receipt")
     if args.require_pump_records and not args.capture_receipt:
         parser.error("--require-pump-records requires --capture-receipt")
+    if args.require_idle_counters and (not args.capture_receipt or strict or args.require_new_boot or args.require_slot_change):
+        parser.error("--require-idle-counters requires --capture-receipt and the same boot and slot")
     try:
         manifest, *_ = read_verified_backup(args.backup)
         post = read_receipt(args.postflight)
@@ -387,6 +391,8 @@ if __name__ == "__main__":
                                                require_chip_revision=args.require_chip_revision))
         if args.require_pump_records and not result.get("pump_records_matched"):
             raise ValueError("Missing paired pump record evidence")
+        if args.require_idle_counters and not result.get("idle_counters_unchanged"):
+            raise ValueError("Missing paired idle counters within the original boot")
     except (ValueError, OSError, BadZipFile, RuntimeError, zlib.error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

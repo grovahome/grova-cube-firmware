@@ -608,7 +608,7 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate"):
             check_ota.preflight_evidence(receipt)
 
-    def test_offline_partial_transfer_matches_one_new_failure_and_the_local_candidate(self):
+    def partial_transfer_files(self):
         folder = self.image.parent
         archive, before, after = folder / "backup.zip", folder / "before.json", folder / "after.json"
         self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\x00"))
@@ -647,6 +647,29 @@ class CheckOtaTest(unittest.TestCase):
             after.write_text(json.dumps(last))
             return subprocess.run([*command, "--capture-receipt", before, *options], capture_output=True, text=True)
 
+        return run, prior, post, candidate
+
+    def test_require_idle_counters_rejects_two_missing_snapshots(self):
+        run, prior, post, _ = self.partial_transfer_files()
+        flag = "--require-idle-counters"
+        missing = run(prior, post, flag)
+        self.assertEqual((missing.returncode, missing.stdout), (1, ""))
+        self.assertIn("Missing paired idle counters", missing.stderr)
+        usage = {name: dict(starts=3, on_ms=25) for name in check_ota.FOUNDER_OUTPUT_IDS}
+        counters = dict(output_command_usage=usage,
+                        timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+        first, last = (dict(item, idle_counters=counters) for item in (prior, post))
+        ok = run(first, last, flag)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertTrue(json.loads(ok.stdout)["idle_counters_unchanged"])
+        changed = dict(counters, output_command_usage=dict(usage, OUT5_1=dict(starts=4, on_ms=25)))
+        for sample in (post, dict(post, idle_counters=changed)):
+            rejected = run(first, sample, flag)
+            self.assertEqual((rejected.returncode, rejected.stdout), (1, ""))
+
+    def test_offline_partial_transfer_matches_one_new_failure_and_the_local_candidate(self):
+        run, prior, post, candidate = self.partial_transfer_files()
+        local = verify_ota_image(candidate)
         accepted = dict(running_slot="ota_0", state="valid", acceptance="accepted")
         for slot, phase in ((prior["firmware_ota"], "RECEIVE"), (accepted, "END")):
             result = run(dict(prior, firmware_ota=slot), dict(post, firmware_ota=slot, ota_last_error=phase))
@@ -688,7 +711,7 @@ class CheckOtaTest(unittest.TestCase):
         for flag in ("--require-new-boot", "--require-slot-change"):
             self.assertEqual(run(prior, post, flag).returncode, 2)
         candidate.write_bytes(self.image.read_bytes())
-        self.assertEqual(candidate.stat().st_size, progress["total_bytes"])
+        self.assertEqual(candidate.stat().st_size, post["ota_last_failed_transfer"]["total_bytes"])
         substituted = run(prior, post)
         self.assertEqual((substituted.returncode, substituted.stdout), (1, ""))
         self.assertIn("candidate", substituted.stderr)
