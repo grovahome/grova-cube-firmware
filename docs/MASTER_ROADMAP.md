@@ -2,80 +2,39 @@
 
 ## Übergabe für den nächsten Chat
 
-### AI-003 and INS-007 summary evidence
-
-[Forecast replay](software-validation.md#forecast-statistics-from-the-same-capture-window)
-checks supplied statistics against the original readings.
-
-### UI-011 and CORE-003 on Founder .508
-
-[Timer and restart diagnostics](software-validation.md#timer-diagnostics-on-founder-508)
-switch languages and discard stale values offline.
-
-### INS-008 and OTA-001 on Founder .507
-
-[Saved meter progress](software-validation.md#saved-usage-windows-on-founder-507)
-rejects positive usage without starts even with a valid checksum.
-
-### PERF-003 and TEST-004 overlapping observations
-
-[Overlapping captures](software-validation.md#shared-counters-during-overlapping-paused-windows)
-must agree on complete idle counters. This does not add independent runtime.
-
-### INS-006 and HUB-006 history timing
-
-[Journal comparisons](software-validation.md#journal-matches-across-a-complete-measurement-window)
-withhold attribution when timestamps conflict. A monitored cycle is still needed.
-
-### SEC-004 and OTA-001 package verification
-
-[Checksum alignment](software-validation.md#founder-checksum-alignment-bytes)
-was checked in both images and the local .506 package. Publisher trust remains open.
-
-### UI-011 and CORE-005 on Founder .506
-
-[The next scheduled action](software-validation.md#next-scheduled-action-on-founder-506)
-uses the warning language and distinguishes an invalid preview from no action.
-
-### PERF-003 runtime between paused windows
-
-[Digital runtime](software-validation.md#digital-runtime-between-paused-windows)
-must agree with the observed starts and gap. Long-run qualification remains open.
-
-### CORE-003 and DIAG-001 on Founder .505
-
-[System and diagnostics](software-validation.md#digital-timer-and-usage-agreement-on-founder-505)
-compare expirations to available digital starts. Electrical timing remains open.
-
-### OTA-001 and SEC-004 partial-transfer metadata
-
-[Candidate tags](software-validation.md#versioned-reader-claims-in-partial-transfer-evidence)
-must match the image format. Interrupted transfers still need bench evidence.
-
-### INS-008 port assignment on 17 December
-
-[Fixed-rate attribution](software-validation.md#exclusive-ownership-of-fixed-rate-digital-loads)
-requires a unique direct switch and slot. Meter calibration remains open.
-
-### INS-008 and CORE-003 cumulative usage on 17 December
-
-[Counter checks](software-validation.md#commanded-time-and-start-totals)
-reject positive cumulative usage without any recorded start in the boot.
-
-### UI-011 and CORE-005 on Founder .504
-
-[Output safety and release review](software-validation.md#output-status-and-review-languages-on-founder-504)
-use the warning language and expose a changed controller in the dialog.
-
 ### Software handover on 17 December 2026
 
-**Founder .503** built for S3 and passed local image inspection. The
-software results below leave the matrix and hardware acceptance unchanged.
-PR build #1110 failed on an outdated browser fixture. The corrected
-layout test passed on the same page and .502 at all four viewport widths.
+**Founder .508** passed the S3 build, embedded image inspection and
+local layout checks at 320, 390, 820 and 1440 pixels. The live history
+fixture caused the timeout in PR build #1110. The correction in
+`53185e7` passed [PR build #1112](https://github.com/grovahome/grova-cube-firmware/actions/runs/50034330965).
+The work below leaves hardware acceptance unchanged.
+
+**Before bench testing**
+
+- CORE-003 and TEST-004. The [acceptance review](software-validation.md#core-003-and-test-004-acceptance-review)
+  maps the start, timer and budget tests. The [single-pulse analyzer](software-validation.md#uncertain-level-within-a-pump-pulse)
+  leaves ambiguous levels inconclusive. Board 1 still needs a loaded
+  trace, isolated timer expiry, concurrent HTTP and MQTT traffic and
+  independent water-stop evidence.
+- OTA-001 and SEC-004. Preserve any schema 3 pump journal and use a
+  compatible recovery application. The [interruption check](software-validation.md#one-partial-transfer-before-recovery)
+  compares both receipts, the original ZIP and both local binaries.
+  The [bench worksheet](board-bringup.md#compare-saved-files-before-a-recovery-boot)
+  still needs the sender log, observed output levels and recovery on the
+  original slot. Production signing and device enforcement remain open.
+- PERF-003. The failed .327 workload result remains the last completed
+  Board 2 qualification. Neither the recorder nor the workload changed.
+  New comparisons alone cannot qualify the current build.
 
 | Scope | New evidence and remaining work |
 | --- | --- |
+| CORE-003, INS-008 | [Total runtime](software-validation.md#commanded-time-and-start-totals) requires a start. [Load attribution](software-validation.md#exclusive-ownership-of-fixed-rate-digital-loads) and [saved progress](software-validation.md#saved-usage-windows-on-founder-507) must agree with the assignment and counters. |
+| UI-011, CORE-005, DIAG-001 | [Output safety and release review](software-validation.md#output-status-and-review-languages-on-founder-504), [scheduled actions](software-validation.md#next-scheduled-action-on-founder-506) and [timer diagnostics](software-validation.md#timer-diagnostics-on-founder-508) support German and English. [Usage and expirations](software-validation.md#digital-timer-and-usage-agreement-on-founder-505) are checked together. |
+| OTA-001, SEC-004 | Check the [build target](software-validation.md#founder-build-target-in-ota-receipts), [previous digest](software-validation.md#previous-application-digest-on-upgrade), [manifest](software-validation.md#finite-package-metadata), [checksum padding](software-validation.md#founder-checksum-alignment-bytes) and [saved progress](software-validation.md#saved-progress-before-ota-export) before release. |
+| OTA-001, TEST-004 | Archived interruptions must agree on [same-boot failures](software-validation.md#ota-failures-within-one-boot), [candidate size](software-validation.md#partial-transfer-size-in-archived-receipts) and [reader tags](software-validation.md#versioned-reader-claims-in-partial-transfer-evidence). |
+| PERF-001, PERF-003, DIAG-001 | Check [memory minima](software-validation.md#memory-minima-in-ota-diagnostics), [time between pauses](software-validation.md#digital-runtime-between-paused-windows) and [overlapping counter readings](software-validation.md#shared-counters-during-overlapping-paused-windows). On-target margins remain unmeasured. |
+| HIST-004, INS-006, HUB-006, AI-003 | Check [measured-age imports](software-validation.md#shared-capture-order-in-measured-age-pulls), [journal timing](software-validation.md#journal-matches-across-a-complete-measurement-window) and [forecast statistics](software-validation.md#forecast-statistics-from-the-same-capture-window) before interpreting saved readings. |
 | CORE-003, CORE-006, CFG-001 | Explicit [command IDs](software-validation.md#explicit-command-identity-on-output-requests) and [demand types](software-validation.md#output-demand-types-before-reservation-on-founder-501) are checked before reservation. [Restore planning](software-validation.md#restore-planning-across-two-paused-reads) compares pump records and activity across paused reads. |
 | OTA-001, OTA-002, SEC-004 | Local files must have valid [load ranges and entry points](software-validation.md#offline-s3-load-ranges-and-entry-points) and [flash mapping](software-validation.md#founder-s3-flash-mapping-offsets). Saved evidence checks [release order](software-validation.md#release-order-in-saved-boot-evidence). A channel change still requires the physical USB choice. |
 | OTA-001, DIAG-001, TEST-004 | Verify [transfer and confirmation reports](software-validation.md#ota-progress-and-confirmation-in-the-local-panel), [connection failures](software-validation.md#connection-failures-before-ota-writes), [new-boot activity](software-validation.md#postflight-counters-since-restart) and [the seven-channel CSV digest](software-validation.md#file-identity-for-the-ota-off-state-trace). Physical interruption and rollback still need independent observations. |
@@ -91,7 +50,7 @@ layout test passed on the same page and .502 at all four viewport widths.
 | INS-008, INS-009, TEST-005 | Reviews check [image identity](software-validation.md#digital-usage-windows-and-running-image-identity), [cumulative usage](software-validation.md#digital-usage-totals-over-multiple-windows) and [meter precision for each interval](software-validation.md#cumulative-meter-precision-in-variable-load-reviews). Physical calibration remains separate. |
 | AI-002, AI-003, INS-007 | Read-only evaluation covers [forecast rollback](software-validation.md#temperature-comparison-rollback-on-founder-483), [target timing](software-validation.md#forecast-target-timing-on-founder-490), [fit replay](software-validation.md#independent-temperature-fit-replay), [shared measurements](software-validation.md#shared-observations-across-forecast-windows) and [review records](software-validation.md#temperature-review-receipt-consistency). No predictive output control was enabled. |
 
-### Status summary on 16 December 2026
+### Status summary on 17 December 2026
 
 **107 of 117 items (91.5%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **116 of 117 items (99.1%)** have at least a partial
@@ -112,61 +71,6 @@ flag for outstanding hardware validation.
 
 Of the 28 P0 items, one is hardware validated, 21 are software tested and
 6 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The [13 December run and 15 December retry](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327) are separate. The former stopped at 80,406 s with zero valid sensors (BLOCKED). The retry started at 16:57:35 UTC on 15 December on the same boot. Await its own final audit. Pump operation and the longer workload stages remain open.
-
-### PERF-001, DIAG-001 and OTA-001 on 17 December
-
-[Optional runtime diagnostics](software-validation.md#memory-minima-in-ota-diagnostics)
-now reject impossible heap and loop stack minima during an export.
-Physical memory margins for the current build remain unmeasured.
-
-### HIST-004 on 17 December
-
-[Measured-age imports](software-validation.md#shared-capture-order-in-measured-age-pulls)
-now compare adjacent captures across overlapping sensor windows before
-writing to SQLite. Controller memory and latency under sustained load
-still require bench measurements.
-
-### OTA-001 and SEC-004 on 17 December
-
-The [offline interruption check](software-validation.md#one-partial-transfer-before-recovery)
-compares two receipts, the original ZIP and both local binaries.
-Follow the [bench worksheet](board-bringup.md#compare-saved-files-before-a-recovery-boot)
-for the independent sender, output and recovery evidence.
-
-[OTA receipts](software-validation.md#founder-build-target-in-ota-receipts)
-retain the checked build environment. An explicit conflict with the
-Founder S3 target stops release selection and offline comparison.
-
-[Previous application fingerprints](software-validation.md#previous-application-digest-on-upgrade)
-must be valid when present, even for a different release and boot.
-
-The [package manifest reader](software-validation.md#finite-package-metadata)
-rejects non-finite metadata before checking the binaries. Publisher
-key custody and on-device enforcement remain open.
-
-[Same-boot receipt checks](software-validation.md#ota-failures-within-one-boot)
-reject a regressing failure count or changed transfer details without
-a new failure below saturation. An interrupted transfer still needs
-the sender log and observations before any reboot.
-The [saved candidate size](software-validation.md#partial-transfer-size-in-archived-receipts)
-must agree with the declared transfer and leave a partial write.
-
-[Offline release selection](software-validation.md#saved-progress-before-ota-export)
-now checks optional startup counts and saved progress before export.
-Physical interruption, retention after restart and recovery on the
-original slot remain open.
-
-### CORE-003 and TEST-004 on 17 December
-
-The [acceptance review](software-validation.md#core-003-and-test-004-acceptance-review)
-maps the existing start, timer and budget tests to the remaining
-measurements. No hardware milestone changed.
-
-The [single-pulse analyzer](software-validation.md#uncertain-level-within-a-pump-pulse)
-leaves an interrupted sequence of confirmed levels inconclusive when
-the intervening samples cannot establish a second edge. Board 1 still
-needs a loaded trace, isolated timer expiry and independent water-stop
-observation during concurrent HTTP and MQTT traffic.
 
 ### UI-009 on Founder .480
 

@@ -163,6 +163,11 @@ The device wizard and compiled HTTP dashboard transport tests passed
 with the locally generated blank status. Production validation was
 unchanged by the fixture correction. No physical device was contacted.
 
+The fixture correction in `53185e7` passed
+[PR build #1112](https://github.com/grovahome/grova-cube-firmware/actions/runs/50034330965).
+The .508 layout check also passed locally at all four widths. These
+checks do not depend on a connected controller.
+
 ## Live analysis languages on Founder 502
 
 On 17 December 2026 the Chromium history suite switched a loaded
