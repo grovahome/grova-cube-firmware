@@ -207,34 +207,34 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <details id="trendHistory" class="card" open><summary data-chart-en="Reading history">Messwertverlauf</summary><label><span data-chart-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span><select id="trendLanguage" onchange="setPeriodLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label><span data-chart-en="Series">Messreihe</span><select id="trendSeries" onchange="changeTrendSeries()"></select></label><label><span data-chart-en="Comparison series">Vergleichsreihe</span><select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label><span data-chart-en="Chart range">Diagrammzeitraum</span><select id="trendRange" onchange="changeTrendRange()"><option value="60" data-chart-en="Last hour">Letzte Stunde</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="15" data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="daily" data-chart-en="Up to 24 hours">Bis zu 24 Stunden</option><option value="weekly" data-chart-en="Up to 7 days">Bis zu 7 Tage</option><option value="monthly" data-chart-en="Up to 30 days">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel"><span data-chart-en="Smooth readings">Messreihe glätten</span><select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0" data-chart-en="Off">Aus</option><option value="3" data-chart-en="Median of 3 readings">Median aus 3 Messpunkten</option><option value="5" data-chart-en="Median of 5 readings">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary data-chart-en="Readings before and after an output change">Messwerte vor und nach einer Ausgangsänderung</summary>
 <label><span data-chart-en="Output">Ausgang</span><select id="actuationComparisonPort" onchange="renderActuationComparison()"></select></label>
 <p class="sub" data-chart-en="The two minutes before and after the latest change of at least ten percentage points in the selected chart range.">Je zwei Minuten vor und nach der letzten Änderung um mindestens zehn Prozentpunkte im gewählten Diagrammzeitraum.</p>
-<p id="actuationComparisonResult" role="status"></p></details><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label><span data-chart-en="Reading">Messpunkt</span><input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity"><span data-chart-en="Include controller and boot IDs in JSON">Controller- und Neustartkennung ins JSON aufnehmen</span></label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled data-chart-en="Live history JSON">Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled data-chart-en="Sensor series with reading ages as JSON">Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
-<option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
-<option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
+<p id="actuationComparisonResult" role="status"></p></details><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label><span data-chart-en="Reading">Messpunkt</span><input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity"><span data-chart-en="Include controller and boot IDs in JSON">Controller- und Neustartkennung ins JSON aufnehmen</span></label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled data-chart-en="Live history JSON">Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled data-chart-en="Sensor series with reading ages as JSON">Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary data-chart-en="Analysis and target range">Auswertung und Zielbereich</summary><label><span data-chart-en="Analysis period">Auswertungszeitraum</span><select id="trendWindow" onchange="refreshHistorySummary()">
+<option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="15" data-chart-en="Last 15 minutes" selected>Letzte 15 Minuten</option>
+<option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="60" data-chart-en="Last hour">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
-<fieldset><legend>Zeit im Zielbereich <span id="trendTargetUnit"></span></legend>
-<p class="sub">Eigene Grenzen werden in diesem Browser gespeichert und haben Vorrang.</p>
+<fieldset><legend><span data-chart-en="Time in target range">Zeit im Zielbereich</span> <span id="trendTargetUnit"></span></legend>
+<p class="sub" data-chart-en="Custom limits take priority and are saved in this browser.">Eigene Grenzen werden in diesem Browser gespeichert und haben Vorrang.</p>
 <p id="trendTargetSource" class="sub" role="status" hidden></p>
-<div class="grid"><label>Untergrenze<input type="number" id="trendTargetLower" step="any"></label>
-<label>Obergrenze<input type="number" id="trendTargetUpper" step="any"></label></div>
-<button type="submit">Zielbereich auswerten</button> <button type="button" id="clearTrendTarget" onclick="clearHistoryTarget()" disabled>Analysebereich entfernen</button><p id="trendTargetError" class="sub" role="alert"></p>
+<div class="grid"><label><span data-chart-en="Lower limit">Untergrenze</span><input type="number" id="trendTargetLower" step="any"></label>
+<label><span data-chart-en="Upper limit">Obergrenze</span><input type="number" id="trendTargetUpper" step="any"></label></div>
+<button type="submit" data-chart-en="Check target range">Zielbereich auswerten</button> <button type="button" data-chart-en="Remove custom range" id="clearTrendTarget" onclick="clearHistoryTarget()" disabled>Analysebereich entfernen</button><p id="trendTargetError" class="sub" role="alert"></p>
 <p id="trendTargetSummary" class="sub" role="status"></p></fieldset></form></details>
-<details id="trendSpikes" hidden><summary>Auffällige Einzelwerte</summary>
+<details id="trendSpikes" hidden><summary data-chart-en="Isolated outliers">Auffällige Einzelwerte</summary>
 <form onsubmit="event.preventDefault();applyHistorySpikeDelta()">
-<label>Mindestabweichung <span id="trendSpikeUnit"></span><input id="trendSpikeDelta" type="number" step="any"></label>
-<button type="submit">Einzelwerte prüfen</button>
+<label><span data-chart-en="Minimum deviation">Mindestabweichung</span> <span id="trendSpikeUnit"></span><input id="trendSpikeDelta" type="number" step="any"></label>
+<button type="submit" data-chart-en="Check for outliers">Einzelwerte prüfen</button>
 <p id="trendSpikeResult" class="sub" role="status"></p></form>
-<div id="spikeReview" hidden><p id="spikeReviewText"></p><button type="button" onclick="acknowledgeSpikeReview()">Hinweis als gelesen markieren</button></div></details>
+<div id="spikeReview" hidden><p id="spikeReviewText"></p><button type="button" data-chart-en="Mark as read" onclick="acknowledgeSpikeReview()">Hinweis als gelesen markieren</button></div></details>
 <form id="lightThresholdForm" hidden onsubmit="event.preventDefault();applyLightThreshold()">
-<fieldset><legend>Zeit nach Helligkeit</legend>
-<label>Lichtschwelle (lx)<input type="number" id="lightThreshold" min="0" step="any"></label>
-<button type="submit">Lichtschwelle auswerten</button>
+<fieldset><legend data-chart-en="Time above and below a light threshold">Zeit nach Helligkeit</legend>
+<label><span data-chart-en="Light threshold (lx)">Lichtschwelle (lx)</span><input type="number" id="lightThreshold" min="0" step="any"></label>
+<button type="submit" data-chart-en="Check light threshold">Lichtschwelle auswerten</button>
 <p id="lightThresholdResult" class="sub" role="status"></p></fieldset></form>
 <form id="photonCalibrationForm" hidden onsubmit="event.preventDefault();savePhotonCalibration(false)">
-<fieldset><legend>Referenzmessung für diese Lichtquelle</legend>
-<label>Beleuchtungsstärke am Sensor (lx)<input id="photonLux" type="number" step="any" required></label>
-<label>Gleichzeitig gemessene PPFD (µmol/m²/s)<input id="photonPpfd" type="number" step="any" required></label>
-<button type="submit">Referenz im Browser speichern</button>
-<button type="button" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
+<fieldset><legend data-chart-en="Reference reading for this light source">Referenzmessung für diese Lichtquelle</legend>
+<label><span data-chart-en="Illuminance at the sensor (lx)">Beleuchtungsstärke am Sensor (lx)</span><input id="photonLux" type="number" step="any" required></label>
+<label><span data-chart-en="PPFD measured at the same time (µmol/m²/s)">Gleichzeitig gemessene PPFD (µmol/m²/s)</span><input id="photonPpfd" type="number" step="any" required></label>
+<button type="submit" data-chart-en="Save reference in this browser">Referenz im Browser speichern</button>
+<button type="button" data-chart-en="Remove reference" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
 <p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
 <details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary>Eigene Messgröße</summary>
 <form onsubmit="event.preventDefault();calculateHistoryRecipe()">
@@ -5550,12 +5550,12 @@ function clearHistoryTarget(){
 }
 function applyHistoryTarget(){
  const low=el('trendTargetLower').value,high=el('trendTargetUpper').value,error=el('trendTargetError');
- error.textContent='';
+ analysisNote(error);
  if(!low&&!high){
   historyTarget=null;
   historyTargets.delete(historyTargetKey);
  }else if(!low||!high||!Number.isFinite(Number(low))||!Number.isFinite(Number(high))||Number(low)>Number(high)){
-  error.textContent='Gib beide Grenzen ein. Die Obergrenze muss mindestens so hoch sein wie die Untergrenze.';
+  analysisNote(error,'badLimits');
   return;
  }else{
   historyTarget={lower:low,upper:high};
@@ -5591,19 +5591,19 @@ function showPhotonCalibration(series){
  const pair=photonReference(source);
  el('photonLux').value=pair?.[0]??'';el('photonPpfd').value=pair?.[1]??'';
  el('removePhotonCalibration').disabled=!pair;
- el('photonCalibrationResult').textContent='';
+ analysisNote(el('photonCalibrationResult'));
 }
 function savePhotonCalibration(clear){
  const key=activePhotonKey,source=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value&&s.signal==='light.lux')?.source;
  if(!key||key!==photonKey(source))return;
  const pair=clear?null:[Number(el('photonLux').value),Number(el('photonPpfd').value)];
  const result=el('photonCalibrationResult');
- if(!clear&&!validPhotonPair(pair)){result.textContent='Beide Referenzwerte müssen größer als null sein.';return;}
+ if(!clear&&!validPhotonPair(pair)){analysisNote(result,'badReference');return;}
  photonReferences.set(key,pair);
  try{
   if(clear)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(pair));
-  result.textContent=clear?'Referenz entfernt.':'Referenz für diese Lichtquelle gespeichert.';
- }catch(e){result.textContent='Änderung gilt für diese Sitzung.';}
+  analysisNote(result,clear?'referenceRemoved':'referenceSaved');
+ }catch(e){analysisNote(result,'referenceTemporary');}
  if(clear){el('photonLux').value='';el('photonPpfd').value='';}
  el('removePhotonCalibration').disabled=clear;
  refreshHistorySummary();
@@ -5630,7 +5630,7 @@ function applyHistorySpikeDelta(){
  const value=el('trendSpikeDelta').value;
  if(value&&(!Number.isFinite(Number(value))||Number(value)<=0)){
   historySpikeDelta=null;++historySummaryRequest;clearSpikeReview();
-  el('trendSpikeResult').textContent='Gib eine Mindestabweichung größer als null ein.';
+  analysisNote(el('trendSpikeResult'),'badSpike');
   return;
  }
  historySpikeDelta=value||null;
@@ -5665,23 +5665,109 @@ function showSpikeReview(series,data,threshold){
  lastSpikeKey=key;
  if(key===acknowledgedSpikeReview||now>=spikeExpiresAt)return;
  activeSpikeReview=key;
- el('spikeReviewText').textContent=series.source+' · Einzelwert mit einer Referenzmessung prüfen. Beobachtete Abweichung '+
-  measure(deviation,data.unit)+' bei einer Prüfschwelle von '+measure(threshold,data.unit)+'.';
  el('spikeReview').hidden=false;
  spikeReviewTimer=setTimeout(clearSpikeReview,spikeExpiresAt-now);
+}
+let historyAnalysis=null;
+function analysisNote(node,key=''){
+ node.dataset.analysisNote=key;
+ node.textContent=key?chartText(key):'';
+}
+function renderHistoryAnalysis(){
+ const view=historyAnalysis;
+ if(!view||trendHistoryTier())return;
+ const {series,target,range,conflict,query,data}=view;
+ const t=chartText,m=periodMeasure,locale=eventLanguages[periodLanguage];
+ const summary=el('trendWindowSummary'),targetSummary=el('trendTargetSummary');
+ const spikeResult=el('trendSpikeResult'),thresholdResult=el('lightThresholdResult');
+ const source=el('trendTargetSource');
+ source.textContent=view.custom?t('customRange'):conflict?t('conflictRange'):range
+  ?t('ruleRange')+m(range.lower,series.unit)+t('analysisTo')+m(range.upper,series.unit)+'.':'';
+ source.hidden=!source.textContent;
+ if(!query)return;
+ const unit=u=>u==='pp'?locale.percentagePoints:unitLabel(u);
+ const changeUnit=series.unit==='%'?'pp':series.unit;
+ el('trendTargetUnit').textContent='('+unit(series.unit)+')';
+ el('trendSpikeUnit').textContent='('+unit(changeUnit)+')';
+ const spikesRequested=query.has('spike_delta');
+ if(!data){
+  summary.textContent=t(view.failed?'analysisFailed':'analysisLoading');
+  targetSummary.textContent=target&&!view.failed?t('targetLoading'):'';
+  if(view.failed&&spikesRequested)spikeResult.textContent=t('spikeFailed');
+  return;
+ }
+ const duration=s=>s<60?m(s,'s'):Math.floor(s/60)+' min '+m(s%60,'s');
+ const since=tick=>t('ago').replace('{time}',duration(((data.latest_uptime_ms-tick)>>>0)/1000));
+ const signed=v=>(v>0?'+':'')+m(v,changeUnit);
+ if(data.target){
+  const r=data.target;
+  targetSummary.textContent=t('inRange')+duration(r.inside_s)+' · '+t('outRange')+duration(r.outside_s)+
+   ' · '+t('timeUnknown')+duration(r.unknown_s);
+ }
+ if(spikesRequested&&historySpikeDelta!==null){
+  const spikes=data.spikes;
+  if(!data.current||!spikes?.checked)spikeResult.textContent=t('needSpikes');
+  else{
+   const latest=spikes.latest;
+   spikeResult.textContent=spikes.count+t('outliers')+' · '+spikes.checked+t('checked');
+   if(latest)spikeResult.textContent+=' · '+t('lastSeen')+since(latest.uptime_ms)+
+    ' · '+m(latest.value,data.unit)+t('expectedValue')+m(latest.baseline,data.unit);
+   if(activeSpikeReview&&latest)el('spikeReviewText').textContent=series.source+' · '+t('spikeReview')+
+    m(Math.abs(latest.value-latest.baseline),changeUnit)+t('spikeThreshold')+m(Number(query.get('spike_delta')),changeUnit)+'.';
+  }
+ }
+ const coverage=[data.samples_valid+t('ofTotal')+data.samples_expected+t('validReadings')];
+ const filter=data.trailing_filter;
+ if(filter&&Number(query.get('filter_samples'))===filter.samples){
+  coverage.push(t('rawValue')+m(filter.raw,data.unit),t('medianLast')+filter.samples+
+   (Number.isFinite(filter.median)?t('pointCount')+m(filter.median,data.unit):t('readingsMissing')));
+ }
+ const exposure=data.light_exposure;
+ if(data.current&&series.signal==='light.lux'&&exposure){
+  const precise=v=>v.toLocaleString(locale.locale,{maximumSignificantDigits:4});
+  const ppfd=calibratedPpfd(series.source,exposure.latest_lux);
+  if(ppfd!==null)coverage.push(t('lightLast')+m(exposure.latest_lux,'lx'),t('lightPpfd')+precise(ppfd)+' µmol/m²/s');
+  if(Number.isFinite(exposure.threshold_lux)){
+   const parts=[t('atLeast')+m(exposure.threshold_lux,'lx')+' '+duration(exposure.at_or_above_s),
+    t('underLux')+duration(exposure.below_s),t('timeUnknown')+duration(exposure.unknown_s)];
+   const transitions=exposure.transitions,latest=transitions?.latest;
+   if(latest&&['rising','falling'].includes(latest.direction)){
+    parts.push(t('lastLight')+t(latest.direction==='rising'?'lightUp':'lightDown'),since(latest.uptime_ms),
+     m(latest.before_lux,'lx')+' → '+m(latest.after_lux,'lx'));
+   }else if(transitions?.checked>0)parts.push(t('noLightChange'));
+   thresholdResult.textContent=parts.join(' · ');
+  }
+  coverage.push(Number.isFinite(exposure.lux_hours)?m(exposure.lux_hours,'lx·h'):t('needLight'));
+  const photons=photonIntegral(series.source,exposure.lux_hours);
+  if(photons!==null)coverage.push(t('photonAmount')+precise(photons)+' mol/m²');
+  coverage.push(t('observedTime')+duration(exposure.observed_s),t('timeUnknown')+duration(exposure.unknown_s));
+ }
+ const stats=[];
+ if(!data.current)stats.push(t('oldReadings'));
+ else if(data.mean===null)stats.push(t('needReadings'));
+ else{
+  stats.push(t('analysisMean')+m(data.mean,data.unit),'Min '+m(data.minimum,data.unit),'Max '+m(data.maximum,data.unit));
+  if(Number.isFinite(data.median))stats.push('Median '+m(data.median,data.unit));
+  if(Number.isFinite(data.standard_deviation))stats.push(t('deviation')+m(data.standard_deviation,changeUnit));
+  stats.push(data.change===null?t('noChangeValue'):t('changeValue')+signed(data.change));
+  if(Number.isFinite(data.rate_per_minute))stats.push(signed(data.rate_per_minute)+t('overSpan')+duration(data.change_span_s));
+ }
+ stats.push(data.current&&Number.isFinite(data.trend_per_minute)?t('linearTrend')+signed(data.trend_per_minute)+'/min':t('noTrend'));
+ const estimate=data.temperature_estimate;
+ if(estimate)stats.push(data.current&&Number.isFinite(estimate.value)
+  ?t('forecast')+m(estimate.ahead_s/60,'min')+t('ahead')+m(estimate.value,data.unit):t('noForecast'));
+ summary.textContent=[...stats,...coverage].join(' · ');
 }
 async function refreshHistorySummary(){
  if(document.hidden)return;
  clearSpikeReview();
- const serial=++historySummaryRequest,summary=el('trendWindowSummary');
+ historyAnalysis=null;
+ const serial=++historySummaryRequest;
  if(trendHistoryTier())return;
  const selected=el('trendSeries').value;
  const series=historyData?.series.find(item=>seriesKey(item)===selected);
- const targetSummary=el('trendTargetSummary');
- const thresholdResult=el('lightThresholdResult');
- const spikeResult=el('trendSpikeResult');
- spikeResult.textContent='';
- thresholdResult.textContent='';
+ analysisNote(el('trendSpikeResult'));
+ el('lightThresholdResult').textContent='';
  if(selected!==historyTargetKey){
   historyTargetKey=selected;
   historyTarget=historyTargets.get(selected)||null;
@@ -5691,7 +5777,7 @@ async function refreshHistorySummary(){
   el('trendSpikeDelta').value='';
   el('trendTargetLower').value=historyTarget?.lower||'';
   el('trendTargetUpper').value=historyTarget?.upper||'';
-  el('trendTargetError').textContent='';
+  analysisNote(el('trendTargetError'));
  }
  el('trendTargetForm').hidden=!series;
  el('clearTrendTarget').disabled=!historyTarget;
@@ -5700,97 +5786,33 @@ async function refreshHistorySummary(){
  el('trendSpikes').hidden=series?.kind!=='sensor';
  const {range,conflict}=configuredHistoryRange(series);
  const target=historyTarget||range;
- const source=el('trendTargetSource');
- source.textContent=historyTarget?'Eigener Analysebereich.':conflict
-  ?'Die Automatikregeln verwenden unterschiedliche Warngrenzen. Gib einen eigenen Bereich ein.'
-  :range?'Warngrenzen aus der Automatik: '+measure(range.lower,series.unit)+' bis '+measure(range.upper,series.unit)+'.':'';
- source.hidden=!source.textContent;
+ const view=historyAnalysis={series,target,range,conflict,custom:!!historyTarget};
  if(!series||!connected||!['overview','history'].includes(currentView)||!el('trendHistory').open){
-  summary.textContent=targetSummary.textContent='';
+  el('trendWindowSummary').textContent=el('trendTargetSummary').textContent='';
+  renderHistoryAnalysis();
   return;
  }
- el('trendTargetUnit').textContent='('+(series.unit==='C'?'°C':series.unit==='pp'?'Prozentpunkte':series.unit)+')';
- el('trendSpikeUnit').textContent='('+unitLabel(series.unit)+')';
  const query=new URLSearchParams({source:series.source,signal:series.signal,minutes:el('trendWindow').value,
   ...(target||{}),
   ...(el('trendFilter').value!=='0'?{filter_samples:el('trendFilter').value}:{}),
   ...(series.kind==='sensor'&&historySpikeDelta!==null?{spike_delta:historySpikeDelta}:{}),
   ...(series.signal==='light.lux'&&lightThreshold!==null?{light_threshold_lux:lightThreshold}:{})});
- summary.textContent='Auswertung wird geladen …';
- targetSummary.textContent=target?'Zielbereich wird ausgewertet …':'';
+ view.query=query;
+ renderHistoryAnalysis();
  try{
   const {response,data}=await apiRequest('/api/v1/history/summary?'+query,{cache:'no-store'});
   if(serial!==historySummaryRequest||!connected)return;
   if(!response.ok||data.source!==series.source||data.signal!==series.signal||
-     data.window_min!==Number(query.get('minutes')))throw Error('Auswertung nicht verfügbar.');
-  if(data.target){
-   const t=data.target;
-   targetSummary.textContent='Im Zielbereich '+historyDuration(t.inside_s)
-    +' · außerhalb '+historyDuration(t.outside_s)+' · unbekannt '+historyDuration(t.unknown_s);
-  }
-  if(historySpikeDelta!==null){
-   const spikes=data.spikes;
-   if(!data.current||!spikes?.checked)spikeResult.textContent='Zu wenig aktuelle Messpunkte für die Einzelwertprüfung.';
-   else{
-    const latest=spikes.latest;
-    showSpikeReview(series,data,Number(historySpikeDelta));
-    spikeResult.textContent=spikes.count+' auffällige Einzelwerte · '+spikes.checked+' geprüft';
-    if(latest)spikeResult.textContent+=' · zuletzt vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
-     +' · '+measure(latest.value,data.unit)+' bei erwartetem Wert '+measure(latest.baseline,data.unit);
-   }
-  }
-  let coverage=data.samples_valid+' von '+data.samples_expected+' gültigen Messpunkten';
-  const filter=data.trailing_filter;
-  if(filter&&Number(query.get('filter_samples'))===filter.samples){
-   coverage+=' · letzter Rohwert '+measure(filter.raw,data.unit)+' · Median der letzten '+filter.samples+
-    (Number.isFinite(filter.median)?' Punkte '+measure(filter.median,data.unit):' Punkte nicht verfügbar');
-  }
-  const exposure=data.light_exposure;
-  if(data.current&&series.signal==='light.lux'&&exposure){
-   const ppfd=calibratedPpfd(series.source,exposure.latest_lux);
-   if(ppfd!==null)coverage+=' · letzter Lichtmesspunkt '+measure(exposure.latest_lux,'lx')+
-    ' · geschätzte PPFD '+ppfd.toLocaleString('de-DE',{maximumSignificantDigits:4})+' µmol/m²/s';
-   if(Number.isFinite(exposure.threshold_lux)){
-    thresholdResult.textContent='Ab '+measure(exposure.threshold_lux,'lx')+' '+historyDuration(exposure.at_or_above_s)
-     +' · darunter '+historyDuration(exposure.below_s)+' · unbekannt '+historyDuration(exposure.unknown_s);
-    const transitions=exposure.transitions,latest=transitions?.latest;
-    if(latest&&['rising','falling'].includes(latest.direction)){
-     thresholdResult.textContent+=' · Zuletzt erkannter Lichtwechsel '+(latest.direction==='rising'?'nach oben':'nach unten')
-      +' · vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
-      +' · '+measure(latest.before_lux,'lx')+' → '+measure(latest.after_lux,'lx');
-    }else if(transitions?.checked>0){
-     thresholdResult.textContent+=' · Kein anhaltender Lichtwechsel erkannt';
-    }
-   }
-   coverage+=' · '+(Number.isFinite(exposure.lux_hours)?measure(exposure.lux_hours,'lx·h')
-    :'Zu wenig Lichtmessungen für Luxstunden');
-   const photons=photonIntegral(series.source,exposure.lux_hours);
-   if(photons!==null)coverage+=' · geschätzte Photonenmenge '+photons.toLocaleString('de-DE',{maximumSignificantDigits:4})+' mol/m²';
-   coverage+=' · beobachtet '+historyDuration(exposure.observed_s)
-    +' · unbekannt '+historyDuration(exposure.unknown_s);
-  }
-  const estimate=data.temperature_estimate;
-  const projection=estimate?(data.current&&Number.isFinite(estimate.value)
-   ?' · Schätzung '+measure(estimate.ahead_s/60,'min')+' nach letztem Messpunkt: '+measure(estimate.value,data.unit)
-   :' · Schätzung nicht verfügbar'):'';
-  const trend=Number.isFinite(data.trend_per_minute)
-   ?'Linearer Trend '+(data.trend_per_minute>0?'+':'')+measure(data.trend_per_minute,data.unit)+'/min'
-   :'Trend nicht verfügbar';
-  if(!data.current){summary.textContent='Die letzten Messpunkte sind zu alt. · Trend nicht verfügbar'+projection+' · '+coverage;return;}
-  if(data.mean===null){summary.textContent='Für diesen Zeitraum fehlen noch Messpunkte. · '+trend+projection+' · '+coverage;return;}
-  summary.textContent='Mittel '+measure(data.mean,data.unit)+' · Min '+measure(data.minimum,data.unit)
-   +' · Max '+measure(data.maximum,data.unit)
-   +(Number.isFinite(data.median)?' · Median '+measure(data.median,data.unit):'')
-   +(Number.isFinite(data.standard_deviation)?' · Standardabweichung '+measure(data.standard_deviation,data.unit):'')
-   +(data.change===null?' · Änderung nicht bestimmbar':' · Änderung '+(data.change>0?'+':'')+measure(data.change,data.unit))
-   +(Number.isFinite(data.rate_per_minute)?' · '+(data.rate_per_minute>0?'+':'')
-     +measure(data.rate_per_minute,data.unit)+'/min über '+historyDuration(data.change_span_s):'')
-   +' · '+trend+projection+' · '+coverage;
- }catch(error){if(serial===historySummaryRequest){
-  summary.textContent='Auswertung nicht verfügbar.';
-  targetSummary.textContent='';
-  if(historySpikeDelta!==null)spikeResult.textContent='Einzelwertprüfung nicht verfügbar.';
- }}
+     data.window_min!==Number(query.get('minutes')))throw Error();
+  view.data=data;
+  if(query.has('spike_delta'))showSpikeReview(series,data,Number(query.get('spike_delta')));
+  renderHistoryAnalysis();
+ }catch(error){
+  if(serial!==historySummaryRequest)return;
+  clearSpikeReview();
+  view.data=null;view.failed=true;
+  renderHistoryAnalysis();
+ }
 }
 const trendTiers={
  daily:{capacity:288,seconds:300},
@@ -6320,6 +6342,60 @@ function downloadCsv(rows,filename){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 const chartCaptions={
+ customRange:['Eigener Analysebereich.','Custom range.'],
+ conflictRange:['Die Automatikregeln verwenden unterschiedliche Warngrenzen. Gib einen eigenen Bereich ein.','Automation rules use different warning limits. Enter a custom range.'],
+ ruleRange:['Warngrenzen aus der Automatik: ','Automation warning limits '],
+ badLimits:['Gib beide Grenzen ein. Die Obergrenze muss mindestens so hoch sein wie die Untergrenze.','Enter both limits. The upper limit must be at least as high as the lower one.'],
+ badReference:['Beide Referenzwerte müssen größer als null sein.','Both reference values must be positive.'],
+ referenceSaved:['Referenz für diese Lichtquelle gespeichert.','Reference saved for this light source.'],
+ referenceRemoved:['Referenz entfernt.','Reference removed.'],
+ referenceTemporary:['Änderung gilt für diese Sitzung.','Change applies to this session only.'],
+ badSpike:['Gib eine Mindestabweichung größer als null ein.','Enter a positive minimum deviation.'],
+ spikeReview:['Einzelwert mit einer Referenzmessung prüfen. Beobachtete Abweichung ','Check this outlier against a reference reading. Observed deviation '],
+ spikeThreshold:[' bei einer Prüfschwelle von ',' at a threshold of '],
+ analysisLoading:['Auswertung wird geladen …','Loading analysis …'],
+ targetLoading:['Zielbereich wird ausgewertet …','Checking target range …'],
+ analysisFailed:['Auswertung nicht verfügbar.','Analysis unavailable.'],
+ spikeFailed:['Einzelwertprüfung nicht verfügbar.','Outlier check unavailable.'],
+ inRange:['Im Zielbereich ','In range '],
+ outRange:['außerhalb ','outside '],
+ timeUnknown:['unbekannt ','unknown '],
+ needSpikes:['Zu wenig aktuelle Messpunkte für die Einzelwertprüfung.','Too few recent readings to check for outliers.'],
+ outliers:[' auffällige Einzelwerte',' outliers'],
+ checked:[' geprüft',' checked'],
+ lastSeen:['zuletzt ','last seen '],
+ ago:['vor {time}','{time} ago'],
+ expectedValue:[' bei erwartetem Wert ',' against an expected '],
+ validReadings:[' gültigen Messpunkten',' valid readings'],
+ ofTotal:[' von ',' of '],
+ rawValue:['letzter Rohwert ','last raw value '],
+ medianLast:['Median der letzten ','median of the last '],
+ readingsMissing:[' Punkte nicht verfügbar',' readings unavailable'],
+ pointCount:[' Punkte ',' readings '],
+ lightLast:['letzter Lichtmesspunkt ','last light reading '],
+ lightPpfd:['geschätzte PPFD ','estimated PPFD '],
+ atLeast:['Ab ','At or above '],
+ underLux:['darunter ','below '],
+ lastLight:['Zuletzt erkannter Lichtwechsel ','Last sustained light change '],
+ lightUp:['nach oben','upward'],
+ lightDown:['nach unten','downward'],
+ noLightChange:['Kein anhaltender Lichtwechsel erkannt','No sustained light change detected'],
+ needLight:['Zu wenig Lichtmessungen für Luxstunden','Too few light readings for lux hours'],
+ photonAmount:['geschätzte Photonenmenge ','estimated photon exposure '],
+ observedTime:['beobachtet ','observed '],
+ forecast:['Schätzung ','Estimate '],
+ ahead:[' nach letztem Messpunkt: ',' after the last reading · '],
+ noForecast:['Schätzung nicht verfügbar','Estimate unavailable'],
+ linearTrend:['Linearer Trend ','Linear trend '],
+ noTrend:['Trend nicht verfügbar','Trend unavailable'],
+ oldReadings:['Die letzten Messpunkte sind zu alt.','The latest readings are too old.'],
+ needReadings:['Für diesen Zeitraum fehlen noch Messpunkte.','Too few readings for this period.'],
+ analysisMean:['Mittel ','Mean '],
+ deviation:['Standardabweichung ','Standard deviation '],
+ noChangeValue:['Änderung nicht bestimmbar','Change unavailable'],
+ changeValue:['Änderung ','Change '],
+ overSpan:['/min über ','/min over '],
+ analysisTo:[' bis ',' to '],
  missingRows:['Für diesen Vergleich fehlen vollständige Messreihen.','This comparison needs complete series.'],
  noChange:['Keine passende Ausgangsänderung aufgezeichnet.','No matching output change recorded.'],
  short:['Vorher- oder Nachherzeitraum ist unvollständig.','Incomplete time range before or after the change.'],
@@ -6383,6 +6459,10 @@ function chartRangeText(){
 }
 function translateChart(){
  const panel=el('trendHistory');
+ for(const node of panel.querySelectorAll('[data-analysis-note]')){
+  if(node.dataset.analysisNote)analysisNote(node,node.dataset.analysisNote);
+ }
+ renderHistoryAnalysis();
  for(const label of panel.querySelectorAll('[data-chart-en]')){
   label.dataset.chartDe??=label.textContent;
   label.textContent=periodLanguage==='en'?label.dataset.chartEn:label.dataset.chartDe;

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 and live analysis on Founder .502
+
+[Live analysis](software-validation.md#live-analysis-languages-on-founder-502)
+switches languages without fetching data or extending a review.
+
 ### PERF-003 and TEST-004 completed workloads on 17 December
 
 [Completed comparisons](software-validation.md#transport-evidence-in-completed-comparisons)

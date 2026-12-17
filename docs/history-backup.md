@@ -318,8 +318,15 @@ series, active point, load time and any offline notice. Axis numbers,
 range labels and the point slider use the selected locale. The comparison
 around an output change expresses the difference between two percentages
 in percentage points. The chart's event overlay uses the event log
-language independently. Analysis and configuration forms keep their
-existing labels.
+language independently.
+
+From .502 the same preference covers the live statistical summary,
+temperature estimate, target range, outlier review, light threshold
+and light reference. Switching languages reuses the current analysis
+and keeps edited limits. It preserves the expiry and acknowledgment
+of a reference-check hint. Percentage changes, slopes and deviations
+use percentage points. Custom calculations and the configuration
+editors retain their existing labels.
 
 Above the table, the selected series shows coverage, mean, minimum and maximum
 for the latest completed sliding window. The daily, weekly and monthly views

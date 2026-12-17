@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-011 / INS-001 / INS-004 / INS-006. Founder .502 extends German and English chart labels to live statistics, range analysis, outlier review and light reference readings.
+
 - PERF-003 / TEST-004. Validate the recorded status encoding of each completed comparison, including alternating order, read times and identity byte totals.
 
 - CORE-006 / MQTT-002. Founder .501 validates pulse fields and continuous demand types before reserving an output command ID.

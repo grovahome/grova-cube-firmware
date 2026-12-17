@@ -1,5 +1,17 @@
 # Software validation
 
+## Live analysis languages on Founder 502
+
+On 17 December 2026 the Chromium history suite switched a loaded
+analysis between German and English. The request counter, selected
+period, threshold, review key and expiration time stayed unchanged.
+A dismissed outlier hint stayed hidden. The suite also checked decimal
+formatting for the forecast, light reference and target limits.
+Web checks and dashboard transfer passed (475349 bytes plain and
+134256 bytes gzip with identical decoded content). Founder S3 build
+and embedded version inspection passed. The remaining web forms and
+physical glyph checks stay open.
+
 ## Transport evidence in completed comparisons
 
 On 17 December 2026 six inconsistent declarations or measurements
