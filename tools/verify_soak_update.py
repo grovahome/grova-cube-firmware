@@ -6,8 +6,8 @@ from pathlib import Path
 from zipfile import BadZipFile
 import zlib
 
-from check_ota import (RESET_REASONS, boot_nvs, failure_evidence, local_record_evidence, preflight_evidence,
-                       runtime_diagnostics, saved_progress)
+from check_ota import (RESET_REASONS, boot_nvs, checked_progress, failure_evidence, local_record_evidence,
+                       preflight_evidence, runtime_diagnostics)
 from configuration_backup import (
     DIGEST_FIELDS, OPTIONAL_SCOPES, SCOPE_FIELDS, check_receipt, match_capture, read_receipt, read_verified_backup,
     validate_climate_inputs,
@@ -154,13 +154,6 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
 def verify_update(manifest, post, image, board, slot, *, expected_reset=None, require_new_boot=False):
     return _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
                         require_new_boot=require_new_boot, recovery=False)
-
-
-def checked_progress(receipt):
-    progress = receipt.get("local_progress")
-    if not isinstance(progress, dict) or set(progress) != {"profile_phase", "usage_meters"}:
-        raise ValueError("Missing local progress evidence")
-    return saved_progress({**progress, "local_records": receipt.get("local_records")})
 
 
 def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_reset=None, recovery=False):

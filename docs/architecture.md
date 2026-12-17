@@ -226,6 +226,11 @@ The selector reads `--installed-receipt` with the same parser as the
 [offline transition check](history-backup.md#check-an-ota-transition-offline).
 The 16 KiB limit includes any UTF-8 byte order mark. Duplicate keys and
 non-finite numbers anywhere in the receipt prevent export.
+If the receipt includes `boot_nvs` or `local_progress`, the selector
+also validates the startup counts and checks saved phase and meter
+values against their record revisions before export. Both observations
+remain optional. They describe the capture and cannot establish that
+progress survived a later restart.
 
 ~~~sh
 python tools/select_ota_release.py channels.zip --bundle --channel beta --board-id BOARD_ID --installed-receipt before.json --recovery-application current.bin --recovery-backup before.zip --export-application selected.bin

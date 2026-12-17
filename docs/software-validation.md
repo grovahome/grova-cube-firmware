@@ -1,5 +1,17 @@
 # Software validation
 
+## Saved progress before OTA export
+
+On 17 December 2026 the offline selector exported a candidate with
+matching recovery files even when the installed receipt reported
+631 used and free entries in a 630-entry partition. A changed meter
+record revision or one millisecond of unsaved operation also passed.
+The selector now rejects all three cases and an empty progress object
+before creating the destination. A valid 16 KiB receipt with both
+observations passed with the manifest and ZIP. Both selected release
+tests and two related offline receipt tests passed. No transfer or
+reboot was performed.
+
 ## Uncertain level within a pump pulse
 
 On 17 December 2026 the existing five-millisecond fixture still gave

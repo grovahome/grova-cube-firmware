@@ -884,18 +884,25 @@ class OtaReleaseManifestTest(unittest.TestCase):
         config = ["--recovery-backup", str(archive)]
         cli = [sys.executable, str(ROOT / "tools/select_ota_release.py")]
 
-        def reject(options, record=receipt, *, raw=None):
+        def reject(options, record=receipt, *, raw=None, destination=output):
             installed.write_bytes(json.dumps(record).encode() if raw is None else raw)
             result = subprocess.run([*cli, str(self.manifest_path), "--board-id", board,
-                                     "--installed-receipt", str(installed), *options, "--export-application", str(output)],
+                                     "--installed-receipt", str(installed), *options, "--export-application", str(destination)],
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("Traceback", result.stderr)
             self.assertEqual(result.stdout, "")
-            self.assertFalse(output.exists())
+            self.assertFalse(destination.exists())
             return result.stderr
 
-        padded = json.dumps(receipt).encode("utf-8-sig").ljust(16 * 1024, b" ")
+        counters = dict(used_entries=400, free_entries=230, total_entries=630, namespace_count=10)
+        records = dict(profile_phase=[0, 0], usage_meters=[1, 7], sensor_offsets=[0, 0])
+        phase = dict(settings_ok=True, revision=0, count=0)
+        meters = dict(settings_ok=True, revision=1, items=[
+            dict(output="OUT5_1", state="saved", starts=1, saved_starts=1, on_ms=180, saved_on_ms=180)])
+        progress = dict(profile_phase=phase, usage_meters=meters)
+        extended = dict(receipt, boot_nvs=counters, local_records=records, local_progress=progress)
+        padded = json.dumps(extended).encode("utf-8-sig").ljust(16 * 1024, b" ")
         for bundle in (False, True):
             source = self.manifest_path.with_suffix(".zip") if bundle else self.manifest_path
             create_catalog(source, {"stable": candidate}, bundle=bundle)
@@ -920,6 +927,14 @@ class OtaReleaseManifestTest(unittest.TestCase):
             self.assertEqual(old.read_bytes(), blob)
             self.assertEqual(archive.read_bytes(), original)
         self.assertIn("16 KiB", reject(recovery + config, raw=padded + b" "))
+        unsaved = dict(meters, items=[dict(meters["items"][0], on_ms=181)])
+        for change, error in ((dict(boot_nvs=dict(counters, free_entries=231)), "NVS"),
+                              (dict(local_records=dict(records, usage_meters=[2, 7])), "progress"),
+                              (dict(local_progress=dict(progress, usage_meters=unsaved)), "unsaved"),
+                              (dict(local_progress={}), "Missing local progress")):
+            with self.subTest(change=change):
+                self.assertIn(error, reject(recovery + config, {**extended, **change},
+                                            destination=folder / f"rejected-{error}.bin"))
         for wrong in (None, "0" * 64, "bad", observed["application_sha256"], candidate.read_bytes()[-32:].hex()):
             self.assertIn("running image", reject(recovery, dict(receipt, firmware_image_sha256=wrong)))
         # A current release can also be checked without a recovery application.

@@ -218,6 +218,13 @@ def saved_progress(status):
                              "items": [ports[port] for port in sorted(ports)]}}
 
 
+def checked_progress(receipt):
+    progress = receipt.get("local_progress")
+    if not isinstance(progress, dict) or set(progress) != {"profile_phase", "usage_meters"}:
+        raise ValueError("Missing local progress evidence")
+    return saved_progress({**progress, "local_records": receipt.get("local_records")})
+
+
 def preflight_evidence(receipt, *, require_slot=False):
     """Validate the optional safety observations shared by both offline consumers."""
     if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
