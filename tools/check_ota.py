@@ -282,6 +282,7 @@ def saved_progress(status):
             saved = item.get("saved_" + field)
             if type(current) is not int or type(saved) is not int or not 0 <= current < limit or current != saved:
                 raise ValueError("Meter totals are unsaved or unavailable")
+        check_usage_totals(starts=item["starts"], on_ms=item["on_ms"])
         ports[port] = {key: item[key] for key in ("output", "state", "on_ms", "saved_on_ms", "starts", "saved_starts")}
     return {"profile_phase": {key: phase[key] for key in phase_fields},
             "usage_meters": {"revision": meters["revision"], "settings_ok": True,

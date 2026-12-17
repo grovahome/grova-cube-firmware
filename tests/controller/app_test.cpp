@@ -7296,6 +7296,27 @@ int main(int argc, char** argv) {
     };
     if (!strcmp(mode, "--usage-meter-load")) {
       assert(meters()["items"][0]["state"] == "saved");
+      // The second 32-byte meter is OUT5_1. Its 100 ms cannot
+      // originate from an empty start count, even with a valid checksum.
+      {
+        Preferences storage;
+        assert(storage.begin("founder-app", false));
+        auto& record = testNvs::data.at(key);
+        const auto original = record;
+        assert(record.size() == 112 && record[32] == 100 && record[40] == 1);
+        record[40] = 0;
+        const size_t end = record.size() - sizeof(uint32_t);
+        const auto sum = founderStorage::bytesChecksum(record.data(), end);
+        memcpy(record.data() + end, &sum, sizeof(sum));
+        const auto attempts = testNvs::writeAttempts;
+        founderUsage::begin(storage, true);
+        assert(meters()["settings_ok"] == false && meters()["items"].isUnbound());
+        assert(statusJson()["local_records"]["usage_meters"].isNull());
+        assert(testNvs::writeAttempts == attempts);
+        record = original;
+        founderUsage::begin(storage, true);
+        assert(meters()["items"][0]["starts"] == 1);
+      }
       pulse(80);  // Before resume. Exclude from this and all future windows.
       assert(meters()["items"][0]["on_ms"] == 100);
       assert(!sendMeter(request("save")));

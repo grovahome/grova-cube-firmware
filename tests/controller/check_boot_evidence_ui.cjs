@@ -181,6 +181,14 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   meter.on_ms=0;
   meter.starts=0;
   assert.doesNotMatch(await current(),/Ungespeicherte Änderungen/);
+  meter.on_ms=meter.saved_on_ms=1;
+  assert.match(await current(),/Stand nicht prüfbar/);
+  assert.deepEqual(await page.evaluate(item=>{
+   const saved={...item,starts:1,saved_starts:1};
+   return [{on_ms:0},{starts:0},{on_ms:2},{starts:2},{starts:2,on_ms:2},
+    {state:'saved',starts:2},{starts:0xffffffff}].map(change=>validMeterWindow({...saved,...change}));
+  },meter),[false,false,false,true,true,false,false]);
+  meter.on_ms=meter.saved_on_ms=0;
   meter.state='assignment_changed';
   d.profile_phase.revision=4;
   assert.equal((await current()).split('Stand nicht prüfbar').length-1,2);

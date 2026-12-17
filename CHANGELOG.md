@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .507, INS-008 and OTA-001. Withhold impossible stored meter totals and check progress against its saved baseline.
+
 - PERF-003 and TEST-004. Reject conflicting complete counters across overlapping paused windows on the same boot.
 
 - INS-006 and HUB-006. Require one consistent clock offset across a history event before matching a journal observation.

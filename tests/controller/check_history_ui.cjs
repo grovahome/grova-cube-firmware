@@ -1038,6 +1038,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(packets.at(-1),{cmd:'usage_meter',action:'save',output:'OUT5_1',
    expected_revision:1,expected_equipment_revision:d.equipment_revision,boot_session_id:d.boot_session_id,confirm:true});
   meter.state='saved';await refreshFixture();
+  assert.match(await meterStatus.innerText(),/Schätzung gesperrt/);
+  assert(await page.locator('#meterResume').isDisabled());
+  meter.saved_on_ms=meter.on_ms;meter.saved_starts=meter.starts=0;await refreshFixture();
+  assert.match(await meterStatus.innerText(),/Schätzung gesperrt/);
+  assert(await page.locator('#meterResume').isDisabled());
+  meter.saved_starts=meter.starts=1;await refreshFixture();
   assert(await page.locator('#meterResume').isEnabled()&&await store.isHidden());
   meter.state='assignment_changed';await refreshFixture();
   assert.match(await meterStatus.innerText(),/Schätzung gesperrt/);

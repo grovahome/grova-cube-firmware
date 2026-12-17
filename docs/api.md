@@ -3034,6 +3034,13 @@ reports `settings_ok`, `revision` and up to three `items`. Each entry
 pins a primary digital load to its equipment revision and configuration
 fingerprint. An auxiliary supply for a variable load is ineligible.
 
+Each window begins with the output off. From .507 a stored positive
+duration without a start invalidates the meter table even if its checksum
+matches. The controller reports the table as unavailable and leaves the
+record untouched. The browser withholds estimates and save or resume
+actions when reported totals contradict a saved baseline. An additional
+start can contribute less than a millisecond.
+
 The local `usage_meter` command requires `action`, `output`, the current
 `boot_session_id`, `expected_revision` for the meter table,
 `expected_equipment_revision` and `confirm: true`. Save Pause and stop

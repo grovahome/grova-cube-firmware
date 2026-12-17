@@ -2040,6 +2040,7 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual(check(profile_phase={**phase, **change})[:2], (2, ""))
         item = meters["items"][0]
         for change in ({"starts": 2}, {"on_ms": 181}, {"saved_starts": True}, {"state": "counter_invalid"},
+                       {"starts": 0, "saved_starts": 0},
                        {"state": "assignment_changed"}, {"output": "unknown"}):
             with self.subTest(meter=change):
                 self.assertEqual(check(usage_meters=dict(meters, items=[{**item, **change}]))[:2], (2, ""))

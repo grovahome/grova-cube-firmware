@@ -1,5 +1,17 @@
 # Software validation
 
+## Saved usage windows on Founder .507
+
+On 17 December 2026 a checksum-valid record with 100 ms and zero starts
+was accepted on restart. This meter always starts and advances its
+baseline while the port is off. The host restart test now rejects the
+record without a write and reads the original correctly after restoring
+the test data. The paused progress check and boot fixture reproduced
+the same problem before correction. Tests passed for saved progress,
+browser history, boot evidence, layout, web syntax, the exact dashboard
+transfer (484356 bytes or 136974 gzip), Founder S3 and the .507 image.
+No storage on a controller was read or changed.
+
 ## Shared counters during overlapping paused windows
 
 On 17 December 2026 conflicting steady values of the same counter

@@ -39,7 +39,8 @@ bool valid(const Table& table) {
       const Meter empty{};
       if (memcmp(&port, &empty, sizeof(port))) return false;
     } else if ((port.unit != Unit::Energy && port.unit != Unit::Volume) || !port.rate || !port.threshold ||
-               port.onMs >= (uint64_t(1) << 53) || port.starts == UINT32_MAX) return false;
+               port.onMs >= (uint64_t(1) << 53) || port.starts == UINT32_MAX ||
+               (port.onMs && !port.starts)) return false;
   }
   return true;
 }

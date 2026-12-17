@@ -4527,6 +4527,14 @@ function setBootLanguage(value,save=false){
  if(save){try{localStorage.setItem('grova.bootLanguage',bootLanguage);}catch{}}
  if(connected&&state&&el('bootEvidence'))renderBootEvidence(state);
 }
+function validMeterWindow(item){
+ if(!validCommandUsage(item)||item.starts===0xffffffff||
+    !validCommandUsage({starts:item.saved_starts,on_ms:item.saved_on_ms})||
+    item.on_ms<item.saved_on_ms||item.starts<item.saved_starts)return false;
+ // A new window always starts with the digital output off.
+ if(item.state==='saved')return item.on_ms===item.saved_on_ms&&item.starts===item.saved_starts;
+ return item.state==='counting'&&(item.on_ms===item.saved_on_ms||item.starts>item.saved_starts);
+}
 function localProgress(section,record,phase){
  const unknown=bootText('unchecked'),changed=bootText('dirty'),saved=bootText('saved');
  if(!record||section?.settings_ok!==true||section.revision!==record[0])return unknown;
@@ -4545,9 +4553,7 @@ function localProgress(section,record,phase){
  const available=new Set(['OUT12_1','OUT5_1','OUT12_2']);
  let dirty=false;
  for(const item of meters){
-  if(!section.revision||!available.delete(item?.output)||!['counting','saved'].includes(item.state)||
-     ![item.on_ms,item.saved_on_ms].every(n=>Number.isSafeInteger(n)&&n>=0)||
-     ![item.starts,item.saved_starts].every(n=>isUint32(n)&&n<0xffffffff))return unknown;
+  if(!section.revision||!available.delete(item?.output)||!validMeterWindow(item))return unknown;
   if(item.on_ms!==item.saved_on_ms||item.starts!==item.saved_starts)dirty=true;
  }
  return dirty?changed:saved;
@@ -6398,7 +6404,7 @@ function gateUsageMeters(){
  el('meterLimitLabel').textContent=flow?'Hinweis ab ml':'Hinweis ab Wh';
  const ok=available&&!!port&&connected&&!coreChanged&&!busy&&confirmedPause(state)&&!!state.boot_session_id&&
   isUint32(m.revision)&&isUint32(state.equipment_revision);
- const estimate=Number.isFinite(row?.estimated)&&row.estimated>=0&&['Wh','mL'].includes(row.unit)&&
+ const estimate=validMeterWindow(row)&&Number.isFinite(row.estimated)&&row.estimated>=0&&['Wh','mL'].includes(row.unit)&&
   [row.rate_milli,row.threshold_milli].every(n=>isUint32(n)&&n>0);
  const counting=estimate&&row.state==='counting',saved=estimate&&row.state==='saved';
  el('meterSetup').hidden=!!row||!load;

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-008 and OTA-001 on Founder .507
+
+[Saved meter progress](software-validation.md#saved-usage-windows-on-founder-507)
+rejects positive usage without starts even with a valid checksum.
+
 ### PERF-003 and TEST-004 overlapping observations
 
 [Overlapping captures](software-validation.md#shared-counters-during-overlapping-paused-windows)

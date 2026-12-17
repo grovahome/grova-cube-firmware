@@ -2170,7 +2170,9 @@ images also add `--require-local-settings` to the offline handoff or
 recovery command. This requires both results and an unchanged OLED
 language. Inspect phase, corrections, totals and language on the
 device after restart. Older captures cannot prove retention of missing
-fields. The configuration ZIP does not restore these records.
+fields. The configuration ZIP does not restore these records. A saved
+meter with positive on-time and zero starts fails the progress check
+even when the reported and saved values agree.
 
 For a signed release add `--release-bundle channels.zip --channel beta
 --publisher-key trusted-publisher.pub` to the offline handoff command,
