@@ -2004,7 +2004,11 @@ The verifier checks the unsigned ESP32-S3 application format, the Founder
 OTA slot size, segment bounds, application descriptor, checksum and image
 SHA-256. It reports the file hash, ELF fingerprint and the embedded version
 from Founder `.236` onward. Use `--require-embedded-version` when the
-preflight expects a recent image.
+preflight expects a recent image. Offline application and first-flash
+bootloader checks reject overlapping or wrapping load ranges. The entry
+point must fall in a loaded segment within a Founder S3 instruction
+region. Zero-address alignment segments must be zero-filled. These
+structural checks cannot establish that the program will boot.
 
 After reconnect, repeat the board check with the same revision and add
 `--application .pio/build/grova_founder_s3/firmware.bin`. It verifies the

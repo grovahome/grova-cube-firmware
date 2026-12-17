@@ -1,5 +1,16 @@
 # Software validation
 
+## Offline S3 load ranges and entry points
+
+On 17 December 2026 seven malformed applications with updated digests
+passed the previous parser. Fourteen focused host tests now cover the
+invalid ranges and entry points, adjacent segments, multiple padding
+segments, bootloader checks and existing integrity and selection gates.
+The locally built .494 application and bootloader passed first-flash
+packaging and package verification against the standalone application
+digest. No flash operation took place. Startup and rollback remain
+physical acceptance items.
+
 ## Explicit command deadlines on Founder .494
 
 On 17 December 2026 the local host fixture accepted a timed pump request

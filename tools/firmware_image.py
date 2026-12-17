@@ -10,6 +10,8 @@ import struct
 
 
 ESP32S3_IMAGE_CHIP_ID = 9
+# Pinned esptool ESP32S3ROM instruction regions for Founder binaries.
+S3_CODE_RANGES = ((0x40370000, 0x403E0000), (0x42000000, 0x44000000), (0x600FE000, 0x60100000))
 IMAGE_HEADER_SIZE = 24
 SEGMENT_HEADER = struct.Struct("<II")
 # Both application slots in the pinned default_16MB.csv have this size.
@@ -143,11 +145,13 @@ def verify_image_segments(data, footer_limit, label):
         raise ValueError(f"Invalid {label} segment count")
     cursor = IMAGE_HEADER_SIZE
     checksum = 0xef
+    entry = int.from_bytes(data[4:8], "little")
+    loaded = []
     for index in range(data[1]):
         start = cursor + SEGMENT_HEADER.size
         if start >= footer_limit:
             raise ValueError(f"Truncated {label} segment header")
-        _, size = SEGMENT_HEADER.unpack_from(data, cursor)
+        address, size = SEGMENT_HEADER.unpack_from(data, cursor)
         cursor = start + size
         if cursor >= footer_limit:
             raise ValueError(f"{label} segment extends beyond the image data")
@@ -155,6 +159,17 @@ def verify_image_segments(data, footer_limit, label):
         if size % 4:
             raise ValueError(f"Invalid {label} segment length at index {index}: expected a multiple of four")
         segment = memoryview(data)[start:cursor]
+        if not address:
+            # esptool may insert multiple zero-address alignment segments.
+            if any(segment):
+                raise ValueError(f"Nonzero {label} padding segment at index {index}")
+        elif size:
+            end = address + size
+            if end > 2**32:
+                raise ValueError(f"Invalid {label} load range at index {index}")
+            if any(address < right and left < end for left, right in loaded):
+                raise ValueError(f"{label} load ranges overlap at index {index}")
+            loaded.append((address, end))
         if index == 0:
             first_segment = segment
         for byte in segment:
@@ -165,6 +180,8 @@ def verify_image_segments(data, footer_limit, label):
         raise ValueError(f"Unexpected {label} image footer length")
     if data[checksum_offset] != checksum:
         raise ValueError(f"Invalid {label} image checksum")
+    if not any(low <= start <= entry < end <= high for start, end in loaded for low, high in S3_CODE_RANGES):
+        raise ValueError(f"Invalid {label} entry point outside loaded ESP32-S3 code")
     return first_segment
 
 

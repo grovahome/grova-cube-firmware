@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### SEC-004 and OTA-001 image structure on 17 December
+
+[Segment and entry checks](software-validation.md#offline-s3-load-ranges-and-entry-points)
+passed on the locally packaged .494 image. Successful startup and
+rollback still require physical observation.
+
 ### Software handover on 17 December 2026
 
 **Founder .494** built for S3. The changes below were checked offline.

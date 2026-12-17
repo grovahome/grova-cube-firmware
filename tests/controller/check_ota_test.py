@@ -51,6 +51,7 @@ STATUS = {
 def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA256), identity=b""):
     header = bytearray(24)
     header[0:2] = b"\xe9\x02"
+    struct.pack_into("<I", header, 4, 0x40378000)
     header[12:14] = chip_id.to_bytes(2, "little")
     header[23] = 1
     descriptor = bytearray(256)
@@ -904,6 +905,38 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual(result, 2)
                 self.assertEqual(stdout, "")
                 self.assertIn(error, stderr)
+
+    def test_image_requires_disjoint_segments_and_a_loaded_code_entry(self):
+        def check(address, entry, first=0x3c000020):
+            image = bytearray(ota_image())
+            struct.pack_into("<I", image, 4, entry)
+            struct.pack_into("<I", image, 24, first)
+            struct.pack_into("<I", image, 24 + 8 + 256, address)
+            image[-32:] = hashlib.sha256(image[:-32]).digest()
+            self.image.write_bytes(image)
+            return verify_ota_image(self.image)
+
+        check(0x40378000, 0x40378000)
+        check(0x40378100, 0x40378100, first=0x40378000)
+        for address, entry, error in (
+                (0x3c00011c, 0x3c00011c, "overlap"),
+                (0xfffffffe, 0x40378000, "range"),
+                (0, 0x40378000, "padding"),
+                (0x40378000, 0x40378004, "entry"),
+                (0x40378000, 0x3c000020, "entry"),
+                (0x40378000, 0, "entry"),
+                (0x40378000, 0x40377ffc, "entry")):
+            with self.subTest(address=address, entry=entry), self.assertRaisesRegex(ValueError, error):
+                check(address, entry)
+
+    def test_alignment_segments_do_not_occupy_load_addresses(self):
+        raw = ota_image()
+        data = bytearray(raw[:24 + 8 + 256 + 8 + 4])
+        data[1] += 2
+        data.extend((struct.pack("<II", 0, 4) + bytes(4)) * 2)
+        data = data.ljust(len(data) | 15, b"\x00") + raw[-33:-32]
+        self.image.write_bytes(data + hashlib.sha256(data).digest())
+        self.assertEqual(verify_ota_image(self.image)["firmware_elf_sha256"], ELF_SHA256)
 
     def test_rejects_unaligned_second_segment_even_with_correct_checksum_and_digest(self):
         data = bytearray(ota_image()[:-32])
