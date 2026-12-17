@@ -36,11 +36,14 @@ def output_counters(report):
             "timed_cutoffs": report["timed_digital_cutoff_counts"]}
 
 
+def complete_counter(report, window):
+    return bool(window and window["samples"] == report["samples"] and window["delta"] is not None)
+
+
 def digital_totals(report, edge):
     usage = [report["output_command_usage"].get(port) for port in DIGITAL_PORTS]
     cutoffs = report["timed_digital_cutoff_counts"]
-    if any(not window or window["samples"] != report["samples"] or window["delta"] is None
-           for window in [cutoffs, *usage]):
+    if not all(complete_counter(report, window) for window in [cutoffs, *usage]):
         return None
     return cutoffs[edge]["deadline_count"], sum(window[edge]["starts"] for window in usage)
 
@@ -53,7 +56,7 @@ def idle_counters(report, required):
             raise ValueError(f"Output counter changed during paused capture at {name}")
         if window and name in FOUNDER_OUTPUT_IDS:
             check_usage_totals(**window["last"])
-        if not window or window["samples"] != report["samples"] or window["delta"] is None:
+        if not complete_counter(report, window):
             missing.append(name)
     if required and missing:
         raise ValueError("Incomplete idle counter evidence for " + ", ".join(missing))
@@ -108,7 +111,16 @@ def check_shared_boot(before, after):
             if early[field] is not None and late[field] is not None and late[field] > early[field]:
                 raise ValueError(f"Recorded {pool} low-water minimum increased within one boot")
         return order
-    # Whole-second uptime cannot order observations sharing a boundary.
+    # Distinct first and last seconds inside the intersection prove
+    # overlap. A shared boundary second alone cannot establish it.
+    left, right = before["controller_uptime"], after["controller_uptime"]
+    if max(left["first_s"], right["first_s"]) < min(left["last_s"], right["last_s"]):
+        following = output_counters(after)
+        for name, first in output_counters(before).items():
+            last = following[name]
+            if (complete_counter(before, first) and complete_counter(after, last)
+                    and first["first"] != last["first"]):
+                raise ValueError(f"Counter mismatch in overlapping paused captures at {name}")
     return "overlap_or_shared_second"
 
 
@@ -201,8 +213,10 @@ def client_http_comparison(previous, current, before, after, route, count_field)
 
 
 def compare_reports(before, after, mqtt_state=None, *, require_idle_counters=False):
-    for report in (before, after):
+    idle = {}
+    for name, report in (("before", before), ("after", after)):
         require_comparable_run(report)
+        idle[name] = idle_counters(report, require_idle_counters)
         if mqtt_state and report[f"mqtt_{mqtt_state}_samples"] != report["samples"]:
             raise ValueError(f"Both captures need MQTT {mqtt_state} in every recorded sample")
     fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
@@ -247,7 +261,7 @@ def compare_reports(before, after, mqtt_state=None, *, require_idle_counters=Fal
         "uptime_relation": relation,
         "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors, **digests},
         "runs": {name: {**{key: report[key] for key in run_fields},
-                        "idle_counters": idle_counters(report, require_idle_counters)}
+                        "idle_counters": idle[name]}
                  for name, report in (("before", before), ("after", after))},
         "metrics": metrics,
         "workloads": workloads,

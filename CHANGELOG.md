@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 and TEST-004. Reject conflicting complete counters across overlapping paused windows on the same boot.
+
 - INS-006 and HUB-006. Require one consistent clock offset across a history event before matching a journal observation.
 
 - SEC-004 and OTA-001. Check alignment bytes before the checksum in Founder application and bootloader files.

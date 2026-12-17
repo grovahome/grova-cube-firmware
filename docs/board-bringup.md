@@ -1092,6 +1092,9 @@ The heap, main loop stack and PSRAM low-water marks cannot increase in
 that order. A fully sampled heap or PSRAM minimum must also fit the free
 memory observations. Ranges sharing a second or overlapping carry
 `overlap_or_shared_second`. They cannot establish two independent runs.
+When the uptime ranges overlap beyond a shared boundary second,
+complete idle counters must agree throughout both windows. The same
+test applies to usage totals and the digital timer count.
 A different boot starts independent low-water marks.
 
 For both complete runs and initial windows add `--require-idle-counters`

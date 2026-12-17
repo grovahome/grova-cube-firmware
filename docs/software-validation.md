@@ -1,5 +1,14 @@
 # Software validation
 
+## Shared counters during overlapping paused windows
+
+On 17 December 2026 conflicting steady values of the same counter
+survived a comparison of overlapping windows. All 21 host cases passed
+after checking digital timer and usage counts whenever both sides have
+complete coverage of the counter. A single shared whole second does
+not establish overlap. A missing usage series cannot excuse conflicting
+complete timer counts. No physical workload was run.
+
 ## Journal matches across a complete measurement window
 
 On 17 December 2026 a watering observation matched despite conflicting

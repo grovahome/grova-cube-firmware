@@ -91,7 +91,11 @@ class CompareSoakTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digital starts"):
                 compare_reports(base, impossible, require_idle_counters=required)
         missing = dict(impossible, output_command_usage={k: v for k, v in usage.items() if k != "OUT5_1"})
-        self.assertFalse(compare_reports(base, missing)["runs"]["after"]["idle_counters"]["complete"])
+        # Missing usage prevents the sum check. It cannot explain a
+        # conflicting, fully observed timer count over the same interval.
+        with self.assertRaisesRegex(ValueError, "overlapping paused captures at timed_cutoffs"):
+            compare_reports(base, missing)
+        self.assertFalse(compare_reports(missing, missing)["runs"]["after"]["idle_counters"]["complete"])
         early = dict(base, timed_digital_cutoff_counts=counters(deadline_count=1))
         late = dict(base, controller_uptime={**base["controller_uptime"], "first_s": 200, "last_s": 205})
         for pair in ((early, late), (late, early)):
@@ -146,6 +150,28 @@ class CompareSoakTest(unittest.TestCase):
         compare_reports(first, later(totals(500, 4)))
         compare_reports(first, dict(invalid, boot_session_id="b" * 16))
         compare_reports(first, later(totals(3501, 4, samples=1)))
+
+    def test_overlapping_idle_windows_share_the_same_counter_values(self):
+        def interval(first, starts=2, expiries=1, samples=2):
+            def fixed(**edge):
+                return dict(first=edge, last=edge, samples=samples, decreased=False, delta=dict.fromkeys(edge, 0))
+            report = capture()
+            report["controller_uptime"].update(first_s=first, last_s=first + 5)
+            report["output_command_usage"] = {"OUT5_1": fixed(on_ms=20, starts=starts)}
+            report["timed_digital_cutoff_counts"] = fixed(deadline_count=expiries)
+            return report
+
+        first = interval(100)
+        for changed in (interval(104, starts=3), interval(100, expiries=2)):
+            for pair in ((first, changed), (changed, first)):
+                with self.assertRaisesRegex(ValueError, "overlapping paused"):
+                    compare_reports(*pair)
+        # A single shared second, a missing boundary or a different boot
+        # cannot establish that both observations covered the same time.
+        compare_reports(first, interval(105, starts=3))
+        compare_reports(first, interval(104, starts=3, samples=1))
+        compare_reports(first, dict(interval(100, starts=3), boot_session_id="b" * 16))
+        compare_reports(first, interval(104))
 
     def test_identity_must_be_possible_across_completed_runs(self):
         before = capture()

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 and TEST-004 overlapping observations
+
+[Overlapping captures](software-validation.md#shared-counters-during-overlapping-paused-windows)
+must agree on complete idle counters. This does not add independent runtime.
+
 ### INS-006 and HUB-006 history timing
 
 [Journal comparisons](software-validation.md#journal-matches-across-a-complete-measurement-window)
