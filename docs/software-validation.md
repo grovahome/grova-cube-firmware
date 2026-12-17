@@ -1,5 +1,15 @@
 # Software validation
 
+## Idle counters in paused OTA captures
+
+On 17 December 2026 five targeted tests passed with mocked status reads
+and saved fixture records. The new option takes two samples even without
+exports. It rejects missing ports, changed starts or durations, saturation,
+inconsistent timer counts and one-sided same-boot evidence. A separate
+boot does not inherit the previous totals. The local .491 host status
+supplied all seven ports to the parser. No hardware, sender or recorder
+was used.
+
 ## Idle counters in paused workload comparisons
 
 On 17 December 2026 four saved fixture pairs with zero sampled duty

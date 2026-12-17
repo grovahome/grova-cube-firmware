@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001, CORE-003 and TEST-004 on 17 December
+
+[OTA idle counter checks](software-validation.md#idle-counters-in-paused-ota-captures)
+can now bracket exports and compare the saved observations during an
+interrupted transfer. Real output and recovery evidence is still required.
+
 ### CORE-003, PERF-003 and TEST-004 on 17 December
 
 [Paused workload evidence](software-validation.md#idle-counters-in-paused-workload-comparisons)

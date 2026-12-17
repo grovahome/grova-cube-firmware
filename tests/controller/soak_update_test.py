@@ -176,6 +176,24 @@ class SoakUpdateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pump record"):
                 self.check(dict(post, pump_records=dict(records, manual_events=None)))
 
+    def test_idle_counter_evidence_compares_only_within_the_observed_boot(self):
+        usage = {port: dict(starts=7, on_ms=600) for port in
+                 ("OUT5_1", "OUT12_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2", "FAN1", "FAN2")}
+        counters = dict(output_command_usage=usage,
+                        timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+        prior = dict(self.after, idle_counters=counters)
+        changed = dict(counters, output_command_usage=dict(usage, OUT5_1=dict(starts=8, on_ms=600)))
+        post = dict(self.after, idle_counters=changed)
+        older = dict(prior, **self.before)
+        self.assertNotIn("idle_counters_unchanged", capture_evidence(older, self.check(post)))
+        self.before = dict(prior)
+        self.assertTrue(capture_evidence(prior, self.check(prior))["idle_counters_unchanged"])
+        for first, last in ((prior, post), (prior, self.after), (self.after, post)):
+            with self.assertRaisesRegex(ValueError, "counters"):
+                capture_evidence(first, self.check(last))
+        with self.assertRaisesRegex(ValueError, "counters"):
+            self.check(dict(prior, idle_counters=dict(counters, output_command_usage=dict(usage, FAN2=None))))
+
     def test_boot_nvs_snapshots_are_independent_across_boots(self):
         full = dict(used_entries=630, free_entries=0, total_entries=630, namespace_count=10)
         before = dict(self.after, boot_nvs=full)

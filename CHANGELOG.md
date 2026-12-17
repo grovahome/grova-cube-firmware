@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Optionally compare seven usage counters and independent timer totals around OTA exports and within a paused boot.
+
 - Reject observed output activity within a paused workload comparison and optionally require complete counters in both windows.
 
 - Check observed status transport against a fixed encoding in strict offline workload comparisons and report the byte totals for each window.

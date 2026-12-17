@@ -2555,6 +2555,14 @@ an available, unsaturated peak at or below the requested limit.
 `--require-no-timed-cutoffs` requires valid counter values in every sample
 and zero new expirations over the recording.
 
+For OTA evidence, `check_ota.py --require-idle-counters` compares two
+paused status reads, enclosing the requested exports if any. It records
+the seven commanded-usage pairs and the verified global and per-port
+timer totals in `idle_counters`. Missing, inconsistent, saturated or
+changing counters prevent a receipt. Use a build with local port
+breakdowns if any digital deadlines have elapsed. These snapshots
+describe software activity only.
+
 `history_capture_timing` appears after the first history capture.
 It reports `capture_count`, `last_capture_us` and
 `max_capture_us` since boot. The measurement covers live ring pruning,

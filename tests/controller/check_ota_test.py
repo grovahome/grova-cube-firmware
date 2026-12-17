@@ -156,7 +156,7 @@ class CheckOtaTest(unittest.TestCase):
                 backup_response.headers = {"Content-Length": str(backup_response.getbuffer().nbytes)}
                 responses.append(backup_response)
                 paths.append(path)
-            if len(paths) > 1 and expect_followup:
+            if (len(paths) > 1 or "--require-idle-counters" in options) and expect_followup:
                 last_status = status if after_status is None else after_status
                 last_response = io.BytesIO(json.dumps(last_status).encode("utf-8"))
                 last_response.status = 200
@@ -296,6 +296,36 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual(check(boot_nvs=snapshot)[:2], (2, ""))
         self.assertEqual(self.run_check(dict(STATUS, boot_nvs=nvs), "--require-boot-nvs")[:2], (2, ""))
         self.assertNotIn("boot_nvs", json.loads(self.run_check(status)[1]))
+
+    def test_idle_counters_cover_two_observations_with_or_without_exports(self):
+        usage = dict(starts=4, on_ms=2**32)
+        fan = dict(current_pct=0, commanded_usage_since_boot=usage)
+        cutoff = dict(deadline_count=2, last_lag_us=10, max_lag_us=20)
+        status = dict(STATUS, boot_session_id="ab"*8, fan1=fan, fan2=fan,
+                      outputs=[dict(row, commanded_usage_since_boot=usage) for row in STATUS["outputs"]],
+                      timed_digital_cutoff=dict(cutoff, outputs={"OUT5_1": cutoff}))
+        flag = "--require-idle-counters"
+        code, output, error = self.run_check(status, flag)
+        self.assertEqual(code, 0, error)
+        observed = json.loads(output)["idle_counters"]
+        self.assertEqual(observed["timed_digital_cutoff"], status["timed_digital_cutoff"])
+        self.assertEqual(len(observed["output_command_usage"]), 7)
+        self.assertNotIn("idle_counters", json.loads(self.run_check(status)[1]))
+        layout = dict(version=1, revision=0, layout=None)
+        for change in (dict(fan1=dict(fan, commanded_usage_since_boot=dict(usage, starts=5))),
+                       dict(fan2=dict(fan, commanded_usage_since_boot=dict(usage, on_ms=2**32+1))),
+                       dict(fan1=dict(fan, commanded_usage_since_boot=dict(usage, starts=2**32-1))),
+                       dict(fan2=STATUS["fan2"]), dict(outputs=STATUS["outputs"]),
+                       dict(timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0)),
+                       dict(timed_digital_cutoff=cutoff), dict(timed_digital_cutoff=None)):
+            with self.subTest(change=change):
+                code, output, error = self.run_check(status, flag, "--dashboard-layout", dashboard=layout,
+                                                    after_status=dict(status, **change))
+                self.assertEqual((code, output), (2, ""), error)
+        too_many = dict(cutoff, deadline_count=5)
+        inconsistent = dict(status, timed_digital_cutoff=dict(too_many, outputs={"OUT5_1": too_many}))
+        self.assertIn("exceed", self.run_check(inconsistent, flag, expect_followup=False)[2])
+        self.assertIn("boot session", self.run_check(STATUS, flag, expect_followup=False)[2])
 
     def test_runtime_diagnostics_receipt_checks_both_status_samples(self):
         runtime = dict(reset_reason="SOFTWARE", task_count=16, free_heap=100000,

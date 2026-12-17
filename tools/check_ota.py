@@ -11,6 +11,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
+from analyze_pump_trace import port_counters
 from configuration_backup import (
     DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_climate_inputs, read_climate_targets,
     read_display_geometry, read_history_limit, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
@@ -20,9 +21,10 @@ from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, check_image_rev
                             pause_evidence, read_ota_image, running_image_evidence,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH, UINT32_MAX,
-                         FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
-                         equipment_digest, exact_zero_readings, json_digest,
-                         parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
+                         FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError,
+                         bounded_chunks, command_usage, cutoff_timing, equipment_digest, exact_zero_readings,
+                         json_digest, parse_controller_json, reported_analog_setpoints, reported_output_usage,
+                         reports_all_outputs_off)
 
 
 EQUIPMENT_PATH = "/api/v1/configuration"
@@ -167,6 +169,32 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
     return report
 
 
+def idle_counters(record, *, live=False):
+    """Normalize one paused snapshot. Only equal counters within one boot establish continuity."""
+    if (not isinstance(record.get("boot_session_id"), str) or not BOOT_SESSION_HEX.fullmatch(record["boot_session_id"])
+            or not valid_elf_fingerprint(record.get("firmware_elf_sha256"))):
+        raise ValueError("Idle counters require a boot session and ELF fingerprint")
+    data = record if live else record.get("idle_counters")
+    if not isinstance(data, dict):
+        raise ValueError("Missing idle counters")
+    usage = reported_output_usage(data) if live else data.get("output_command_usage")
+    if not isinstance(usage, dict) or set(usage) != FOUNDER_OUTPUT_IDS:
+        raise ValueError("Idle counters require all seven output ports")
+    normalized = {}
+    for port, entry in usage.items():
+        values = command_usage(entry)
+        if not values or values["starts"] == UINT32_MAX:
+            raise ValueError(f"Invalid or saturated usage counters at {port}")
+        normalized[port] = values
+    ports = port_counters(data)
+    timing = cutoff_timing(data["timed_digital_cutoff"])
+    if ports:
+        if any(row["deadline_count"] > normalized[name]["starts"] for name, row in ports.items()):
+            raise ValueError("Timed expirations exceed recorded starts")
+        timing["outputs"] = ports
+    return {"output_command_usage": normalized, "timed_digital_cutoff": timing}
+
+
 def local_record_evidence(record):
     """Keep optional storage checks separate from restorable backup scopes."""
     evidence = {}
@@ -271,6 +299,8 @@ def preflight_evidence(receipt, *, require_slot=False):
     flags = pause_evidence(receipt, require_healthy="healthy" in receipt or "settings_ok" in receipt)
     running_image_evidence(receipt)
     failure_evidence(receipt)
+    if "idle_counters" in receipt:
+        idle_counters(receipt)
     evidence = local_record_evidence(receipt)
     # check_ota emits the health pair together and analog evidence separately.
     # Neither optional check can be inferred from the seven duty readings.
@@ -475,6 +505,8 @@ def main():
                         help="Require the aggregate NVS snapshot taken at startup")
     parser.add_argument("--require-pump-records", action="store_true",
                         help="Require verified schemas and checksums for both pump journals and the daily budget")
+    parser.add_argument("--require-idle-counters", action="store_true",
+                        help="Compare output usage and timer counters across two paused status reads")
     parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
                         help="Verify the reset cause and record task count, heap and loop stack for this boot")
     parser.add_argument("--require-valid-slot", action="store_true",
@@ -604,6 +636,8 @@ def main():
                 status["checked_chip_revision"] = status["chip_revision"]
             if args.require_saved_progress:
                 status["local_progress"] = saved_progress(snapshot)
+            if args.require_idle_counters:
+                status["idle_counters"] = idle_counters(snapshot, live=True)
             if args.require_pump_records and "pump_records" not in status:
                 raise ValueError("Missing pump records")
             if args.require_boot_nvs:
@@ -659,9 +693,11 @@ def main():
             if expected_dashboard and digest != expected_dashboard:
                 raise ValueError("Dashboard layout SHA-256 does not match")
             digests.update(dashboard_layout_revision=layout["revision"], dashboard_layout_sha256=digest)
-        if digests:
+        if digests or args.require_idle_counters:
             initial_metrics = metrics
             final, metrics = checkpoint()
+            if final.get("idle_counters") != report.get("idle_counters"):
+                raise ValueError("Output usage or timer counters changed between paused checks")
             if final != report:
                 raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
             if initial_metrics is not None and any(metrics[key] > initial_metrics[key]

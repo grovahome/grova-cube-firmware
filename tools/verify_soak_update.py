@@ -7,7 +7,7 @@ from zipfile import BadZipFile
 import zlib
 
 from check_ota import (RESET_REASONS, boot_nvs, check_founder_target, checked_progress, failure_evidence,
-                       local_record_evidence, preflight_evidence, saved_diagnostics)
+                       idle_counters, local_record_evidence, preflight_evidence, saved_diagnostics)
 from configuration_backup import (
     DIGEST_FIELDS, OPTIONAL_SCOPES, SCOPE_FIELDS, check_receipt, match_capture, read_receipt, read_verified_backup,
     validate_climate_inputs,
@@ -30,6 +30,10 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
     evidence["capture_receipt_matched"] = True
+    if not result["boot_changed"] and ("idle_counters" in receipt or "idle_counters" in result):
+        if idle_counters(receipt) != result.get("idle_counters"):
+            raise ValueError("Missing or changed output counters during the paused boot")
+        evidence["idle_counters_unchanged"] = True
     if "runtime_diagnostics" in receipt:
         prior = saved_diagnostics(receipt)
         if not result["boot_changed"]:
@@ -154,6 +158,8 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
                                "--expect-equipment-revision", str(post["equipment_revision"]),
                                "--expect-equipment-sha256", post["equipment_sha256"], "--require-zero-analog-setpoints"]}
     result.update(failures)
+    if "idle_counters" in post:
+        result["idle_counters"] = idle_counters(post)
     result.update(local_record_evidence(post))
     if "boot_nvs" in post:
         result["boot_nvs"] = boot_nvs(post)
