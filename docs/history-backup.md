@@ -285,6 +285,13 @@ and valid values per capture. The current interval is labelled **Läuft**.
 
 Choose **Bis zu 30 Tage** for 720 hourly intervals.
 
+From .489 the **History by period** panel has its own German or English
+language setting in this browser. Switching languages reuses the current
+series. Dates follow the controller's configured time zone. CSV headers,
+numeric values and timestamps keep their original format. During a new
+selection or connection loss, the table and its download are unavailable
+until a series loads successfully.
+
 Above the table, the selected series shows coverage, mean, minimum and maximum
 for the latest completed sliding window. The daily, weekly and monthly views
 use 6 hours, 24 hours and 7 days respectively. While the window fills, a counter

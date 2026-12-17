@@ -1,5 +1,16 @@
 # Software validation
 
+## History by period on Founder .489
+
+On 17 December 2026 the Chromium history fixture passed in both languages.
+Changing the period language reused the data without another history read.
+It covered clock loss, partial days, a light integral, monthly retention,
+a reload, unchanged CSV contents and an offline panel with no stale rows.
+Web checks and the Founder S3 build passed. The host application delivered
+453007 bytes of HTML or 126736 bytes in gzip form. Decompression matched
+the uncompressed response. The local firmware image reported .489. No
+physical controller or live history was used.
+
 ## Archived diagnostics and paused transfer progress
 
 On 17 December 2026 the release selector exported a candidate for four

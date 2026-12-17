@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 and UI-013 on Founder .489
+
+[History by period](software-validation.md#history-by-period-on-founder-489)
+now supports German and English including incomplete periods and missing
+measurements. Other browser views and physical display checks remain open.
+
 ### OTA-001 and DIAG-001 on 17 December
 
 [Local file checks](software-validation.md#archived-diagnostics-and-paused-transfer-progress)

@@ -299,22 +299,26 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button type="button" id="meterSave" onclick="meterCommand('save')" disabled>Zählerstand speichern</button>
 <button type="button" id="meterClear" onclick="meterCommand('clear')" disabled>Zähler entfernen</button>
 </details>
-<details class="card" id="dailyHistory"><summary>Verlauf nach Zeitraum</summary>
-<label>Zeitraum<select id="historyTier" onchange="refreshDailyHistory()">
-<option value="daily">Bis zu 24 Stunden · 5 Minuten</option>
-<option value="weekly">Bis zu 7 Tage · 30 Minuten</option>
-<option value="monthly">Bis zu 30 Tage · 1 Stunde</option>
-</select></label><p class="sub">Messhistorie seit dem letzten Neustart</p>
-<label>Messreihe<select id="dailySeries" onchange="loadDailySeries()"></select></label>
+<details class="card" id="dailyHistory"><summary data-period-en="History by period">Verlauf nach Zeitraum</summary>
+<label><span data-period-en="Language for history by period">Sprache für den Verlauf nach Zeitraum</span>
+<select id="periodLanguage" onchange="setPeriodLanguage(this.value,true)">
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option>
+</select></label>
+<label><span data-period-en="Period">Zeitraum</span><select id="historyTier" onchange="refreshDailyHistory()">
+<option value="daily" data-period-en="Up to 24 hours · 5 minutes">Bis zu 24 Stunden · 5 Minuten</option>
+<option value="weekly" data-period-en="Up to 7 days · 30 minutes">Bis zu 7 Tage · 30 Minuten</option>
+<option value="monthly" data-period-en="Up to 30 days · 1 hour">Bis zu 30 Tage · 1 Stunde</option>
+</select></label><p class="sub" data-period-en="Readings since the last restart">Messhistorie seit dem letzten Neustart</p>
+<label><span data-period-en="Series">Messreihe</span><select id="dailySeries" onchange="loadDailySeries()"></select></label>
 <p class="sub" id="dailyHistoryStatus" role="status"></p>
 <p class="sub" id="bucketSummary" role="status"></p>
 <p class="sub" id="calendarYesterday" role="status"></p>
 <p class="sub" id="calendarComparison" role="status"></p>
 <p class="sub" id="calendarWeek" role="status"></p>
 <p class="sub" id="calendarMonth" role="status"></p>
-<button type="button" id="historyCsv" hidden>Messreihe als CSV herunterladen</button>
+<button type="button" id="historyCsv" data-period-en="Download series as CSV" hidden>Messreihe als CSV herunterladen</button>
 <div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
-<caption id="dailyHistoryCaption"></caption><thead><tr><th>Zeit</th><th>Mittel</th><th>Min</th><th>Max</th><th>Gültig</th></tr></thead>
+<caption id="dailyHistoryCaption"></caption><thead><tr><th data-period-en="Time">Zeit</th><th data-period-en="Mean">Mittel</th><th>Min</th><th>Max</th><th data-period-en="Valid">Gültig</th></tr></thead>
 <tbody id="dailyBuckets"></tbody></table></div></details>
 </section>
 <section id="view-manage" aria-label="Geräte" hidden>
@@ -633,6 +637,7 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  el('overviewAlert').replaceChildren();
  updateWidgetVisibility();
  if(wasConnected)interruptRedundancy();
+ if(periodStatus!=='offline')clearPeriodHistory('offline',true);
  trendAggregateAt=-Infinity;
  if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
  if(wasConnected&&el('historyRecipe').open)clearHistoryRecipe('Board nicht erreichbar.');
@@ -2416,6 +2421,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
   ++historySession;
+  clearPeriodHistory('',true);
   openDiagnoses.clear();
   clearHistoryRecipe();
   historyData=null;historyFetchedAt=null;historyPointUptime=null;
@@ -2666,6 +2672,7 @@ document.addEventListener('visibilitychange',()=>{
  ++statusVisibilityEpoch;
  interruptRedundancy();connected=false;
  clearBootEvidence();
+ clearPeriodHistory('loading');
  el('connection').textContent='Boardstatus wird geprüft …';
  gateControls();
  pollStatus();
@@ -2779,7 +2786,9 @@ for(const node of document.querySelectorAll('#controllerMap [data-connector]')){
 
 const protectionNames={current_monitoring:'Stromüberwachung',overtemperature_monitoring:'Übertemperaturüberwachung',dry_run_detection:'Trockenlauferkennung',flow_monitoring:'Durchflussmessung',water_level_detection:'Wasserstandserkennung',tacho_feedback:'Drehzahlrückmeldung'};
 function protectionSummary(p){if(!p)return 'Gerätetyp auswählen, um Schutzfunktionen und Grenzen zu sehen.';let text='Vorhanden: Ausgangssperre, Setup-/Update-Sperre und exklusive Belegung.';if(p.timed)text+=' Zeitabschaltung, höchstens '+p.max_runtime_ms/1000+' s pro Impuls; letzte 16 Ereignisse gegen Wiederholung gespeichert.';if(p.startup_lock_ms)text+=' Startsperre nach Neustart: '+p.startup_lock_ms/60000+' min.';text+=' Nicht vorhanden: '+(p.missing_protections||['current_monitoring','overtemperature_monitoring']).map(v=>protectionNames[v]||v).join(', ')+'.';return text+' Physische Abnahme offen.';}
-function portLabel(c){return c.kind==='dc_switch'?c.supply_voltage+' V · Ausgang '+(c.id.endsWith('_2')?'2':'1'):'0–10 V · Ausgang '+(c.id.endsWith('_2')?'2':'1');}
+function portLabel(c,output='Ausgang'){
+ return (c.kind==='dc_switch'?c.supply_voltage:'0–10')+' V · '+output+' '+(c.id.endsWith('_2')?'2':'1');
+}
 function orderedPorts(d){return ['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2'].map(id=>d.output_capabilities.find(c=>c.id===id)).filter(Boolean);}
 function markEquipmentDirty(){equipmentDirty=true;el('resetEquipment').disabled=true;el('assignmentHelp').textContent='Änderungen noch nicht gespeichert. Mit „Speichern“ übernehmen.';}
 function portShell(id,title,subtitle,active){const card=document.createElement('article');card.className='port';card.dataset.port=id;const heading=document.createElement('label');heading.className='port-toggle';const toggle=document.createElement('input');toggle.id='port_'+id+'_active';toggle.type='checkbox';toggle.checked=active;const text=document.createElement('span');text.textContent=title;heading.append(toggle,text);const info=document.createElement('p');info.className='sub';info.textContent=subtitle;const linked=document.createElement('p');linked.id='port_'+id+'_linked';linked.className='sub';linked.hidden=true;const fields=document.createElement('div');fields.id='port_'+id+'_fields';fields.hidden=!active;card.append(heading,info,linked,fields);el('equipmentEditor').append(card);return {toggle,fields};}
@@ -6090,23 +6099,14 @@ function gateHistoryRetention(){
    changeTrendRange();
   }
   const tiers=el('historyTier');
-  ++dailyRequest;
-  dailyCatalog=[];
-  el('dailySeries').replaceChildren();
-  el('dailyBuckets').replaceChildren();
-  el('dailyHistoryTable').hidden=true;
-  el('historyCsv').hidden=true;
-  el('historyCsv').onclick=null;
-  for(const id of ['bucketSummary','calendarYesterday','calendarComparison','calendarWeek','calendarMonth']){
-   el(id).textContent='';
-  }
+  clearPeriodHistory('',true);
   const first=[...tiers.options].find(opt=>!opt.disabled);
   el('dailyHistory').hidden=!first;
   if(first&&policy[tiers.value]!==true)tiers.value=first.value;
   if(first&&el('dailyHistory').open)refreshDailyHistory();
  }
  const saved=[...picker.options].find(option=>option.value===policy.limit);
- const available=[...el('historyTier').options].filter(option=>!option.disabled).map(option=>option.textContent.split(' · ')[0]);
+ const available=[...el('historyTier').options].filter(option=>!option.disabled).map(option=>option.dataset.periodDe.split(' · ')[0]);
  status.textContent=!connected?'Core nicht erreichbar.':!saved||!policy.settings_ok?
   'Einstellung unbestätigt. Obergrenze in Pause neu wählen.':
   'Gespeichert: '+saved.textContent+'. Zusätzliche Verläufe im RAM: '+(available.join(', ')||'keine')+'.';
@@ -6142,98 +6142,174 @@ function downloadCsv(rows,filename){
  link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function bucketSummaryText(summary,unit){
- if(!summary)return '';
- const period=summary.window_hours===168?'7 Tage':summary.window_hours+' Stunden';
- if(!summary.complete_window){
-  return 'Auswertung für '+period+' sammelt Daten · '+summary.buckets_available+' / '+summary.buckets_expected+' abgeschlossene Abschnitte';
- }
- const coverage=summary.valid+' / '+summary.captures+' gültige Messungen';
- if(!summary.valid)return period+' · Keine gültigen Messwerte · '+coverage;
- if(summary.valid<summary.samples_required){
-  return period+' · Zu wenige Messwerte für die Auswertung · '+summary.valid+' / '+summary.samples_required+' benötigt';
- }
- return period+' · Mittel '+measure(summary.mean,unit)+' · Min '+measure(summary.minimum,unit)
-  +' · Max '+measure(summary.maximum,unit)+' · '+coverage;
+const periodCaptions={
+ loading:['Verlauf wird geladen …','Loading history …'],
+ unavailable:['Verlauf nicht verfügbar.','History unavailable.'],
+ empty:['Noch keine Messwerte im Verlauf.','No readings yet.'],
+ offline:['Board nicht erreichbar.','Board offline.'],
+ loadingSeries:['Messreihe wird geladen …','Loading series …'],
+ failed:['Messreihe nicht verfügbar.','Series unavailable.'],
+ missing:['Kein gültiger Messwert','No valid reading'],
+ mean:['Mittel','Mean'],week:['7 Tage','7 days'],hours:['Stunden','hours'],
+ collecting:['Daten werden gesammelt','Collecting data'],
+ complete:['abgeschlossene Abschnitte','complete intervals'],
+ valid:['gültige Messungen','valid readings'],none:['Keine gültigen Messwerte','No valid readings'],
+ insufficient:['Zu wenige Messwerte für die Auswertung','Too few readings for analysis'],
+ required:['benötigt','required'],until:[' bis ',' to '],points:['gültigen Messpunkten','valid samples'],
+ tooFew:['Zu wenig Daten für ','Not enough data for '],
+ dayStats:['Tageswerte','daily statistics'],weekStats:['Wochenwerte','weekly statistics'],
+ monthStats:['Monatswerte','monthly statistics'],exposure:['Belichtung aus Messpunkten','Sampled light exposure'],
+ lightMissing:['Zu wenig Daten für die Belichtung','Not enough data for light exposure'],
+ integral:['geschätztes Tageslichtintegral','estimated daily light integral'],
+ photons:['geschätzte Photonenmenge der Messpunkte','estimated photon exposure for sampled periods'],
+ latest:['Jüngster Abschnitt','Latest interval'],running:['Läuft','In progress'],
+ clock:['Steuerungsuhr nicht bestätigt','Controller clock unconfirmed'],
+ days:['Noch zu wenige Vergleichstage','Too few days for comparison'],
+ reference:['Referenz für die laufende halbe Stunde','Reference for the current half hour'],
+ prior:['Vortagen','previous days'],yesterday:['Gestern','Yesterday'],previous:['Vorgestern','Day before yesterday'],
+ delta:['Mittelwertänderung gestern','Change in mean yesterday'],
+ comparison:['Vergleich nicht verfügbar','Comparison unavailable'],
+ lastWeek:['Letzte Kalenderwoche','Last calendar week'],lastMonth:['Letzter Kalendermonat','Last calendar month'],
+ noClock:['Steuerungsuhr nicht verfügbar','Controller clock unavailable'],
+ retained:['vollständigen Stundenintervallen im Verlauf','complete hourly intervals retained'],
+ usable:['auswertbar','usable'],total:['Abschnitte · gültige Werte / Aufnahmen','intervals · valid readings / captures'],
+ limit:['Speichergrenze erreicht','Storage limit reached']
+};
+let periodLanguage='de',periodStatus='',periodResult=null;
+function periodText(key){
+ const pair=periodCaptions[key];
+ return pair?.[periodLanguage==='en'?1:0]||pair?.[0]||eventLanguages[periodLanguage].unknown;
 }
-async function refreshDailyHistory(){
- if(document.hidden||!connected||!['overview','history'].includes(currentView)||el('dailyHistory').hidden||!el('dailyHistory').open)return;
- const serial=++dailyRequest,status=el('dailyHistoryStatus');
- el('bucketSummary').textContent='';
- el('calendarYesterday').textContent='';
- el('calendarComparison').textContent='';
- el('calendarWeek').textContent='';
- el('calendarMonth').textContent='';
+function periodMeasure(value,unit){
+ const locale=eventLanguages[periodLanguage];
+ if(!Number.isFinite(value))return periodText('missing');
+ return value.toLocaleString(locale.locale,{maximumFractionDigits:2})+
+  (unit?' '+(unit==='pp'?locale.percentagePoints:unitLabel(unit)):'');
+}
+function periodLabel(series){
+ if(periodLanguage==='de')return seriesLabel(series);
+ const {source,signal}=series;
+ if(series.kind==='sensor')return (Object.hasOwn(eventEnglish.signals,signal)?eventEnglish.signals[signal]:signal)+' · '+displaySignalSource(source);
+ const port=state?.output_capabilities?.find(c=>c.id===source);
+ const label=port?portLabel(port,'Output'):/^FAN[12]$/.test(source)?'PWM fan '+source.at(-1):source;
+ return label+' · Commanded output';
+}
+function setPeriodLanguage(value,save=false){
+ periodLanguage=value==='en'?'en':'de';
+ const panel=el('dailyHistory');
+ panel.lang=periodLanguage;
+ el('periodLanguage').value=periodLanguage;
+ for(const label of panel.querySelectorAll('[data-period-en]')){
+  label.dataset.periodDe??=label.textContent;
+  label.textContent=periodLanguage==='en'?label.dataset.periodEn:label.dataset.periodDe;
+ }
+ if(save){try{localStorage.setItem('grova.periodLanguage',periodLanguage);}catch{}}
+ for(const [i,series] of dailyCatalog.entries())el('dailySeries').options[i].textContent=periodLabel(series);
+ if(periodResult)renderPeriodHistory(periodResult.series,periodResult.data);
+ else setPeriodStatus(periodStatus);
+}
+function setPeriodStatus(key){
+ periodStatus=key;
+ el('dailyHistoryStatus').textContent=key?periodText(key):'';
+}
+function clearPeriodHistory(message,resetCatalog=false){
+ ++dailyRequest;
+ periodResult=null;
+ if(resetCatalog){
+  dailyCatalog=[];
+  el('dailySeries').replaceChildren();
+ }
+ el('dailyHistoryTable').hidden=true;
+ el('dailyBuckets').replaceChildren();
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
- status.textContent='Verlauf wird geladen …';
+ for(const id of ['dailyHistoryCaption','bucketSummary','calendarYesterday','calendarComparison','calendarWeek','calendarMonth']){
+  el(id).textContent='';
+ }
+ setPeriodStatus(message);
+}
+function periodStats(stats,unit){
+ return periodText('mean')+' '+periodMeasure(stats.mean,unit)+' · Min '+periodMeasure(stats.minimum,unit)
+  +' · Max '+periodMeasure(stats.maximum,unit);
+}
+function bucketSummaryText(summary,unit){
+ if(!summary)return '';
+ const t=periodText,period=summary.window_hours===168?t('week'):summary.window_hours+' '+t('hours');
+ if(!summary.complete_window){
+  return period+' · '+t('collecting')+' · '+summary.buckets_available+' / '+summary.buckets_expected+' '+t('complete');
+ }
+ const coverage=summary.valid+' / '+summary.captures+' '+t('valid');
+ if(!summary.valid)return period+' · '+t('none')+' · '+coverage;
+ if(summary.valid<summary.samples_required){
+  return period+' · '+t('insufficient')+' · '+summary.valid+' / '+summary.samples_required+' '+t('required');
+ }
+ return period+' · '+periodStats(summary,unit)+' · '+coverage;
+}
+async function refreshDailyHistory(){
+ if(document.hidden||!['overview','history'].includes(currentView)||el('dailyHistory').hidden||!el('dailyHistory').open)return;
+ const picker=el('dailySeries'),previous=picker.value;
+ clearPeriodHistory(connected?'loading':'offline',true);
+ if(!connected)return;
+ const serial=dailyRequest;
  try{
   const {response,data}=await apiRequest(bucketHistoryPath(),{cache:'no-store'});
   if(serial!==dailyRequest||document.hidden)return;
-  if(!response.ok||!Array.isArray(data.series))throw Error('Verlauf nicht verfügbar.');
-  const picker=el('dailySeries'),previous=picker.value;
+  if(!response.ok||!Array.isArray(data.series))throw Error();
+  if(!data.available||!data.series.length)return setPeriodStatus(data.available?'empty':'unavailable');
   dailyCatalog=data.series.sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1));
-  picker.replaceChildren(...dailyCatalog.map(series=>new Option(seriesLabel(series),seriesKey(series))));
+  picker.replaceChildren(...dailyCatalog.map(series=>new Option(periodLabel(series),seriesKey(series))));
   if(dailyCatalog.some(series=>seriesKey(series)===previous))picker.value=previous;
-  if(!data.available||!dailyCatalog.length){
-   status.textContent=data.available?'Noch keine Messwerte im Verlauf.':'Verlauf nicht verfügbar.';
-   el('dailyHistoryTable').hidden=true;
-   return;
-  }
   await loadDailySeries();
  }catch(error){
-  if(serial===dailyRequest){status.textContent='Verlauf nicht verfügbar.';el('dailyHistoryTable').hidden=true;}
+  if(serial===dailyRequest)clearPeriodHistory('unavailable',true);
  }
 }
 function calendarPeriodText(label,period,unit,rangeValues='',lightSource=''){
- const date=epoch=>new Date(epoch*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
- const dates=date(period.start_epoch_s)+(rangeValues?' bis '+date(period.end_epoch_s-1):'');
- let text=label+' ('+dates+') · '+period.samples_valid+' von '+period.samples_expected+' gültigen Messpunkten';
- text+=Number.isFinite(period.mean)?' · Mittel '+measure(period.mean,unit)+' · Min '+measure(period.minimum,unit)
-  +' · Max '+measure(period.maximum,unit):' · Zu wenig Daten für '+(rangeValues||'Tageswerte');
+ const t=periodText,language=eventLanguages[periodLanguage];
+ const date=epoch=>new Date(epoch*1000).toLocaleDateString(language.locale,{timeZone:state?.schedule_timezone||'Europe/Berlin'});
+ const dates=date(period.start_epoch_s)+(rangeValues?t('until')+date(period.end_epoch_s-1):'');
+ let text=label+' ('+dates+') · '+period.samples_valid+language.of+period.samples_expected+' '+t('points');
+ text+=' · '+(Number.isFinite(period.mean)?periodStats(period,unit):t('tooFew')+(rangeValues||t('dayStats')));
  if(unit==='lx'&&Object.hasOwn(period,'light_sampled_lux_hours')){
-  text+=Number.isFinite(period.light_sampled_lux_hours)
-   ?' · Belichtung aus Messpunkten '+measure(period.light_sampled_lux_hours,'lx·h')
-   :' · Zu wenig Daten für die Belichtung';
+  text+=' · '+(Number.isFinite(period.light_sampled_lux_hours)
+   ?t('exposure')+' '+periodMeasure(period.light_sampled_lux_hours,'lx·h'):t('lightMissing'));
   const photons=photonIntegral(lightSource,period.light_sampled_lux_hours);
   if(photons!==null){
-   const label=period.samples_expected>0&&period.samples_valid===period.samples_expected?'geschätztes Tageslichtintegral':'geschätzte Photonenmenge der Messpunkte';
-   text+=' · '+label+' '+photons.toLocaleString('de-DE',{maximumSignificantDigits:4})+' mol/m²';
+   const full=period.samples_expected>0&&period.samples_valid===period.samples_expected;
+   text+=' · '+t(full?'integral':'photons')+' '+photons.toLocaleString(language.locale,{maximumSignificantDigits:4})+' mol/m²';
   }
  }
  return text;
 }
 async function loadDailySeries(){
  if(document.hidden)return;
- const serial=++dailyRequest,status=el('dailyHistoryStatus'),table=el('dailyHistoryTable');
  const series=dailyCatalog.find(item=>seriesKey(item)===el('dailySeries').value);
- table.hidden=true;
- el('bucketSummary').textContent='';
- el('calendarYesterday').textContent='';
- el('calendarComparison').textContent='';
- el('calendarWeek').textContent='';
- el('calendarMonth').textContent='';
- el('historyCsv').hidden=true;
- el('historyCsv').onclick=null;
- if(!series||!connected)return;
- status.textContent='Messreihe wird geladen …';
+ clearPeriodHistory(connected?'loadingSeries':'offline');
+ if(!connected)return;
+ if(!series)return setPeriodStatus('failed');
+ const serial=dailyRequest;
  try{
   const query=new URLSearchParams({source:series.source,signal:series.signal});
   const {response,data}=await apiRequest(bucketHistoryPath()+'?'+query,{cache:'no-store'});
   if(serial!==dailyRequest)return;
-  if(!response.ok||data.source!==series.source||data.signal!==series.signal||!Array.isArray(data.buckets)){
-   throw Error('Messreihe nicht verfügbar.');
-  }
+  if(!response.ok||data.source!==series.source||data.signal!==series.signal||!Array.isArray(data.buckets))throw Error();
+  renderPeriodHistory(series,data);
+  periodResult={series,data};
+ }catch(error){if(serial===dailyRequest)clearPeriodHistory('failed');}
+}
+function renderPeriodHistory(series,data){
+  const t=periodText,language=eventLanguages[periodLanguage];
+  const table=el('dailyHistoryTable'),status=el('dailyHistoryStatus');
   const body=el('dailyBuckets'),rows=document.createDocumentFragment();
   const latest=data.buckets.at(-1);
   for(const [i,bucket] of [...data.buckets].reverse().entries()){
    const row=document.createElement('tr');
    const age=((latest.uptime_ms-bucket.uptime_ms)>>>0)/60000;
-   const time=bucket.epoch_s?new Date(bucket.epoch_s*1000).toLocaleString('de-DE',
+   const time=bucket.epoch_s?new Date(bucket.epoch_s*1000).toLocaleString(language.locale,
       {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'})
-      :i?'−'+measure(age,'min'):'Jüngster Abschnitt';
-   for(const value of [time+(i===0?' · Läuft':''),measure(bucket.mean,series.unit),measure(bucket.minimum,series.unit),
-     measure(bucket.maximum,series.unit),bucket.valid+' / '+bucket.captures]){
+      :i?'−'+periodMeasure(age,'min'):t('latest');
+   for(const value of [time+(i===0?' · '+t('running'):''),periodMeasure(bucket.mean,series.unit),
+     periodMeasure(bucket.minimum,series.unit),periodMeasure(bucket.maximum,series.unit),bucket.valid+' / '+bucket.captures]){
     const cell=document.createElement('td');cell.textContent=value;row.append(cell);
    }
    rows.append(row);
@@ -6242,45 +6318,41 @@ async function loadDailySeries(){
   let summaryText=bucketSummaryText(data.summary,series.unit);
   const reference=data.temperature_reference;
   if(reference&&el('historyTier').value==='weekly'){
-   const value=Number.isFinite(reference.reference_c)?measure(reference.reference_c,'C'):
-    reference.reason==='clock_unavailable'?'Steuerungsuhr nicht bestätigt':'Noch zu wenige Vergleichstage';
-   summaryText+=' · Referenz für die laufende halbe Stunde: '+value+' ('+
-    reference.qualified_days+' von '+reference.days_expected+' Vortagen)';
+   const value=Number.isFinite(reference.reference_c)?periodMeasure(reference.reference_c,'C'):
+    t(reference.reason==='clock_unavailable'?'clock':'days');
+   summaryText+=' · '+t('reference')+': '+value+' ('+reference.qualified_days+language.of+reference.days_expected+' '+t('prior')+')';
   }
   el('bucketSummary').textContent=summaryText;
   if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
    const day=data.calendar_yesterday;
-   el('calendarYesterday').textContent=day?calendarPeriodText('Gestern',day,series.unit,'',series.source)
-    :'Gestern · Steuerungsuhr nicht verfügbar';
+   el('calendarYesterday').textContent=day?calendarPeriodText(t('yesterday'),day,series.unit,'',series.source)
+    :t('yesterday')+' · '+t('noClock');
    if(day?.previous_day){
     const delta=day.mean_delta;
-    const deltaUnit=series.unit==='%'?'Prozentpunkte':series.unit;
-    el('calendarComparison').textContent=calendarPeriodText('Vorgestern',day.previous_day,series.unit,'',series.source)
-     +(Number.isFinite(delta)?' · Mittelwertänderung gestern: '+(delta>0?'+':'')+measure(delta,deltaUnit)
-      :' · Vergleich nicht verfügbar');
+    el('calendarComparison').textContent=calendarPeriodText(t('previous'),day.previous_day,series.unit,'',series.source)
+     +' · '+(Number.isFinite(delta)?t('delta')+': '+(delta>0?'+':'')+periodMeasure(delta,series.unit==='%'?'pp':series.unit)
+      :t('comparison'));
    }
   }
   if(el('historyTier').value==='monthly'&&data.calendar_last_week!==undefined){
    const week=data.calendar_last_week;
-   el('calendarWeek').textContent=week?calendarPeriodText('Letzte Kalenderwoche',week,series.unit,'Wochenwerte')
-    :'Letzte Kalenderwoche · Steuerungsuhr nicht verfügbar';
+   el('calendarWeek').textContent=week?calendarPeriodText(t('lastWeek'),week,series.unit,t('weekStats'))
+    :t('lastWeek')+' · '+t('noClock');
   }
   if(el('historyTier').value==='monthly'&&data.calendar_last_month!==undefined){
    const month=data.calendar_last_month;
    el('calendarMonth').textContent=month
-    ?calendarPeriodText('Letzter Kalendermonat',month,series.unit,'Monatswerte')
-     +' · '+month.buckets_retained+' von '+month.buckets_expected+' vollständigen Stundenintervallen im Verlauf'
-     +' · '+month.buckets_used+' auswertbar'
-    :'Letzter Kalendermonat · Steuerungsuhr nicht verfügbar';
+    ?calendarPeriodText(t('lastMonth'),month,series.unit,t('monthStats'))
+     +' · '+month.buckets_retained+language.of+month.buckets_expected+' '+t('retained')
+     +' · '+month.buckets_used+' '+t('usable')
+    :t('lastMonth')+' · '+t('noClock');
   }
-  el('dailyHistoryCaption').textContent=seriesLabel(series);
+  el('dailyHistoryCaption').textContent=periodLabel(series);
   table.hidden=!data.buckets.length;
   const csv=el('historyCsv');
   csv.hidden=!data.buckets.length;
   csv.onclick=csv.hidden?null:()=>downloadHistoryCsv(data.buckets);
-  status.textContent=data.buckets.length+' Abschnitte · gültige Werte / Aufnahmen'
-   +(data.omitted_samples?' · Speichergrenze erreicht':'');
- }catch(error){if(serial===dailyRequest)status.textContent='Messreihe nicht verfügbar.';}
+  status.textContent=data.buckets.length+' '+t('total')+(data.omitted_samples?' · '+t('limit'):'');
 }
 el('dailyHistory').addEventListener('toggle',()=>{if(el('dailyHistory').open)refreshDailyHistory();});
 setInterval(()=>{if(!document.hidden)refreshDailyHistory();},300000);
@@ -6444,6 +6516,9 @@ setEventLanguage(savedEventLanguage);
 let savedBootLanguage;
 try{savedBootLanguage=localStorage.getItem('grova.bootLanguage');}catch{}
 setBootLanguage(savedBootLanguage);
+let savedPeriodLanguage;
+try{savedPeriodLanguage=localStorage.getItem('grova.periodLanguage');}catch{}
+setPeriodLanguage(savedPeriodLanguage);
 pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";
