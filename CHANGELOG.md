@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / OTA-001. Founder .484 reports local pump journal and daily
+  budget checksums. Paired OTA receipts can require all three with
+  `--require-pump-records`.
+
 - INS-007 / AI-003. Offline scoring recomputes five-minute forecasts
   from timed samples when coverage is present. Use `--require-fit` to
   require that evidence across every input window.

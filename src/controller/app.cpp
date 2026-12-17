@@ -1006,6 +1006,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     founderUsage::appendRecord(records);
     const auto& offsets = founderOffsets::registry();
     founderStorage::appendRecord(records, "sensor_offsets", offsets.ready, offsets.table);
+    founderEquipment::appendPumpRecords(j["pump_records"].to<JsonObject>());
   }
   j["oled_present"] = founderDisplay::present();
   j["display"]["controller"] = founderDisplay::controller();

@@ -158,6 +158,24 @@ class SoakUpdateTest(unittest.TestCase):
                         capture_evidence(bad, result)
         self.check(dict(self.after, equipment_storage_checks={"pump_budget": False}))
 
+    def test_pump_records_must_survive_restart_and_same_boot_comparison(self):
+        records = dict(manual_events=[1, 12], scheduled_runs=[3, 17], pump_budget=[1, 4294967295])
+        post = dict(self.after, pump_records=records)
+        for boot in (self.before["boot_session_id"], post["boot_session_id"]):
+            prior = dict(post, boot_session_id=boot)
+            self.before = dict(prior)
+            result = self.check(post)
+            self.assertTrue(capture_evidence(prior, result)["pump_records_matched"])
+            self.assertNotIn("pump_records_matched", capture_evidence(self.after, result))
+            for changed in (dict(records, manual_events=[0, 0]), dict(records, scheduled_runs=[2, 17]),
+                            dict(records, scheduled_runs=[3, 18]), dict(records, pump_budget=[1, 7])):
+                with self.subTest(boot=boot, changed=changed), self.assertRaisesRegex(ValueError, "Pump journals"):
+                    capture_evidence(prior, self.check(dict(post, pump_records=changed)))
+            with self.assertRaisesRegex(ValueError, "Pump journals"):
+                capture_evidence(prior, self.check(self.after))
+            with self.assertRaisesRegex(ValueError, "pump record"):
+                self.check(dict(post, pump_records=dict(records, manual_events=None)))
+
     def test_boot_nvs_snapshots_are_independent_across_boots(self):
         full = dict(used_entries=630, free_entries=0, total_entries=630, namespace_count=10)
         before = dict(self.after, boot_nvs=full)

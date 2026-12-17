@@ -1,5 +1,22 @@
 # Software validation
 
+## Pump evidence in paused updates on Founder .484
+
+On 17 December 2026 the native application compared manual, scheduled
+and budget checksums to the host storage bytes, including the extended
+schema 3 tail and the return to schema 2. Unused entries were zero pairs
+and unverified entries were null. The repeated local reads left storage
+unchanged. MQTT omitted the object. Across 22 host cases the three
+capacity profiles passed, including a peak of 87743 local bytes with
+43329 bytes available under the limit.
+
+Three focused Python tests covered status capture, same-boot and
+new-boot comparisons and offline CLI behavior. They rejected incomplete
+pairs, schema changes, contradictory storage flags, a changed checksum
+and absent required evidence. The Founder-S3 build and embedded version
+check passed. The next physical interruption test still needs the actual
+paused receipts, independent timing and the recovery boot.
+
 ## Independent temperature fit replay
 
 On 17 December 2026 a complete sample count still allowed an impossible

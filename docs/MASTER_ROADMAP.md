@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and OTA-001 on Founder .484
+
+[Pump record continuity](software-validation.md#pump-evidence-in-paused-updates-on-founder-484)
+can now be checked across two paused captures. The optional strict flag
+requires both journals and the daily budget. This is local software
+evidence. No interruption or power-cycle acceptance was performed.
+
 ### INS-007 and AI-003 on 17 December
 
 [Independent fit replay](software-validation.md#independent-temperature-fit-replay)

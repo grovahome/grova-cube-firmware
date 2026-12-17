@@ -1958,6 +1958,18 @@ present. A comparison within the same boot must retain preflight diagnostics,
 the reset cause and nonincreasing minima. A new boot starts a new set of
 minima. An explicit expected reset cause still applies to the postflight.
 
+For a paused comparison starting on Founder .484 or later use
+`--require-pump-records` on each `check_ota.py` capture and on
+`verify_soak_update.py` with `--capture-receipt`. Stop all requests
+and let any journal update finish before the first observation.
+Require `pump_records_matched` in the result. The flag refuses older
+captures without this evidence. Any supplied preflight pairs must match
+even without the flag. A changed schema, checksum or missing record
+requires investigation before release. Preserve the original journals.
+For schema 3 use a [compatible recovery build](scheduling.md#pump-execution-and-interruption).
+Equal pairs show continuity of the cached records only. They cannot
+prove media integrity after a later power cut or physical pump behavior.
+
 Before sending the standalone application, verify the file offline:
 
 ```sh

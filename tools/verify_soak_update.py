@@ -75,6 +75,10 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
         if evidence.pop("local_records") != result.get("local_records"):
             raise ValueError("Saved local records changed or are unavailable after boot")
         evidence["local_records_matched"] = True
+    if "pump_records" in evidence:
+        if evidence.pop("pump_records") != result.get("pump_records"):
+            raise ValueError("Pump journals or daily budget changed or are unavailable")
+        evidence["pump_records_matched"] = True
     if "firmware_image_sha256" in receipt:
         previous_digest = running_image_evidence(receipt)["firmware_image_sha256"]
         if not result["boot_changed"] and result.get("firmware_image_sha256") != previous_digest:
@@ -302,6 +306,8 @@ if __name__ == "__main__":
                         help="Match the original check_ota.py receipt to the backup and compare boot evidence")
     parser.add_argument("--require-slot-change", action="store_true",
                         help="Require a new boot on the other OTA slot relative to --capture-receipt")
+    parser.add_argument("--require-pump-records", action="store_true",
+                        help="Require unchanged pump journal and daily budget evidence in both receipts")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--require-handoff", action="store_true",
                       help="Require both paused receipts, changed boot and slot, accepted image and verified running digest")
@@ -338,6 +344,8 @@ if __name__ == "__main__":
         parser.error("--verify-recovery conflicts with --require-slot-change")
     if args.require_slot_change and not args.capture_receipt:
         parser.error("--require-slot-change requires --capture-receipt")
+    if args.require_pump_records and not args.capture_receipt:
+        parser.error("--require-pump-records requires --capture-receipt")
     try:
         manifest, *_ = read_verified_backup(args.backup)
         post = read_receipt(args.postflight)
@@ -373,6 +381,8 @@ if __name__ == "__main__":
                 receipt = check_receipt(manifest, args.capture_receipt)
                 result.update(capture_evidence(receipt, result, require_slot_change=args.require_slot_change,
                                                require_chip_revision=args.require_chip_revision))
+        if args.require_pump_records and not result.get("pump_records_matched"):
+            raise ValueError("Missing paired pump record evidence")
     except (ValueError, OSError, BadZipFile, RuntimeError, zlib.error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

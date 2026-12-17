@@ -1637,6 +1637,16 @@ since the last save, live meter deltas and armed states are excluded.
 These checksums detect storage changes. They provide no authentication
 and cannot reconstruct a record.
 
+Founder .484 adds `pump_records` to local status only. The entries
+`manual_events`, `scheduled_runs` and `pump_budget` each contain a
+schema and the unsigned 32-bit checksum of the last verified record.
+Manual starts and budgets use schema 1, scheduled runs use 2 or 3.
+Schema 3 reports the checksum covering the displaced port guards as
+well as the slot records. An unused journal is `[0,0]` and an unavailable
+one is null. The status reads cached evidence without an extra storage
+access. The pairs omit names, timestamps and event IDs. They cannot
+restore the protections and are excluded from the configuration ZIP.
+
 `check_ota.py --require-saved-progress` compares live and saved
 phase time and meter totals under Pause, including the phase's
 subsecond `unsaved` flag. It requires readable matching revisions and

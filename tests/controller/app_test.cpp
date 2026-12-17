@@ -493,6 +493,17 @@ static JsonDocument statusJson() {
   return j;
 }
 
+static void checkPumpRecord(const char* field, const char* key, unsigned schema) {
+  const auto before = testNvs::data;
+  const auto status = statusJson();
+  const auto pair = status["pump_records"][field];
+  assert(pair.size() == 2 && pair[0] == schema);
+  const auto& bytes = before.at(std::string("founder-devices/") + key);
+  assert(bytes.size() > sizeof(uint32_t));
+  assert(pair[1] == founderStorage::bytesChecksum(bytes.data(), bytes.size() - sizeof(uint32_t)));
+  assert(before == testNvs::data);
+}
+
 static void checkScheduledClockChange(unsigned index, bool limited, const std::string& change) {
   const auto before = highWrites[founder::OUTPUTS[1].pin];
   testEpoch += 15;  // A one-second correction stays in the same UTC minute.
@@ -2981,6 +2992,9 @@ int main(int argc, char** argv) {
     assert(testNvs::data.count(key));
     if (event) assert(!founderEquipment::settingsReady());
     else assert(founderEquipment::pumpBudgetRepairNeeded());
+    const auto failed = statusJson();
+    const auto record = failed["pump_records"][event ? "manual_events" : "pump_budget"];
+    assert(!record.isUnbound() && record.isNull());
     assert(!run(pulse));
     assert(highWrites[pin] == before && founderOutputs::applied(1) == 0);
     return 0;
@@ -3155,6 +3169,8 @@ int main(int argc, char** argv) {
       assert(!highWrites[founder::OUTPUTS[1].pin]);
       assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
       assert(testNvs::data.at("founder-devices/pump-budget") == used);
+      checkPumpRecord("pump_budget", "pump-budget", 1);
+      checkPumpRecord("manual_events", "events", 1);
       return 0;
     }
     for (const char* invalid : {"null", "false", "0", "-1", "0.5", "86400001"}) {
@@ -3212,6 +3228,8 @@ int main(int argc, char** argv) {
     stop();
     if (historySave) {
       assert(founderApp::setRest(true));
+      checkPumpRecord("manual_events", "events", 1);
+      checkPumpRecord("pump_budget", "pump-budget", 1);
       pump.remove("max_daily_runtime_ms");
       config["expected_revision"] = 1;
       assert(save());
@@ -4704,12 +4722,17 @@ int main(int argc, char** argv) {
     for (unsigned n = 0; n < 5; ++n) {
       const auto status = statusJson();
       const auto counters = status["boot_nvs"];
+      const auto records = status["pump_records"];
+      assert(records.size() == 3);
+      for (const auto* key : {"manual_events", "scheduled_runs", "pump_budget"})
+        assert(records[key].size() == 2 && records[key][0] == 0 && records[key][1] == 0);
       assert(counters.size() == 4 && counters["used_entries"] == 300 && counters["total_entries"] == 630 &&
              counters["free_entries"] == 330 && counters["namespace_count"] == 12);
     }
     JsonDocument telemetry;
     assert(!deserializeJson(telemetry, founderApp::status(founderApp::StatusView::Mqtt)));
     assert(telemetry["boot_nvs"].isUnbound() && testBootStatsCalls == 1 && data == testNvs::data);
+    assert(telemetry["pump_records"].isUnbound());
     founderApp::bootSafetyBegin("POWER_ON");
     assert(testBootStatsCalls == 2 && statusJson()["boot_nvs"]["free_entries"] == 0);
     for (auto stats : {nvs_stats_t{}, nvs_stats_t{631, 0, 630, 1}, nvs_stats_t{1, 630, 630, 1},
@@ -10172,6 +10195,9 @@ int main(int argc, char** argv) {
     }
     if (!strcmp(mode, "--auto-reuse-damaged")) {
       assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      const auto damaged = statusJson();
+      const auto record = damaged["pump_records"]["scheduled_runs"];
+      assert(!record.isUnbound() && record.isNull());
       assert(!founderApp::setRest(false) && !highWrites[founder::OUT5_1]);
       return 0;
     }
@@ -10230,6 +10256,7 @@ int main(int argc, char** argv) {
       assert(!restMode_isEnabled());
       assert(highWrites[founder::OUT5_1] == writes && founderOutputs::applied(1) == 0);
       assert(statusJson()["equipment"][1]["automation_status"]["cooldown_remaining_s"] == 60);
+      checkPumpRecord("scheduled_runs", "plan-ledger", 3);
       testEpoch += 60;
       ++minuteOfDay;
       demand();
@@ -10237,6 +10264,7 @@ int main(int argc, char** argv) {
       // Both outputs now have their own last_run again.
       const auto& compact = testNvs::data.at("founder-devices/plan-ledger");
       assert(compact.size() == (6 + 5 * 17 + 1) * sizeof(uint32_t) && compact[0] == 2);
+      checkPumpRecord("scheduled_runs", "plan-ledger", 2);
       return 0;
     }
     if (!strcmp(mode, "--auto-remap-save") || !strcmp(mode, "--auto-remap-load")) {

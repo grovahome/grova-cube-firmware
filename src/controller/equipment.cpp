@@ -1094,6 +1094,23 @@ void appendStorageChecks(JsonObject checks) {
   // Whether a missing budget is valid depends on a readable assignment.
   if (configOk) checks["pump_budget"] = budgetReady;
 }
+void appendPumpRecords(JsonObject records) {
+  // Compare the last verified bytes without exposing names, events or
+  // timestamps. Keep an unreadable journal distinct from an unused one.
+  const auto add = [&](const char* key, bool ready, bool present, uint32_t schema, uint32_t checksum) {
+    if (!storage || !ready) {
+      records[key] = nullptr;
+      return;
+    }
+    auto pair = records[key].to<JsonArray>();
+    pair.add(present ? schema : 0U);
+    pair.add(present ? checksum : 0U);
+  };
+  add("manual_events", eventsOk, manualPresence.marked, ledger.schema, ledger.checksum);
+  add("scheduled_runs", plansOk, schedulePresence.marked, planLedger.schema,
+      planLedger.schema == 3 ? planLedger.extendedChecksum : planLedger.checksum);
+  add("pump_budget", configOk && budgetReady, budgetPresent, pumpBudget.version, pumpBudget.checksum);
+}
 static void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                 uint32_t version, JsonObject root) {
   unsigned schema = 1;

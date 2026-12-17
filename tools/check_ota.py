@@ -170,6 +170,22 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
 def local_record_evidence(record):
     """Keep optional storage checks separate from restorable backup scopes."""
     evidence = {}
+    if "pump_records" in record:
+        records = record["pump_records"]
+        schemas = {"manual_events": (0, 1), "scheduled_runs": (0, 2, 3), "pump_budget": (0, 1)}
+        checks = record.get("equipment_storage_checks", {})
+        if (not isinstance(records, dict) or records.keys() != schemas.keys() or not isinstance(checks, dict)
+                or not isinstance(record.get("boot_session_id"), str)
+                or not BOOT_SESSION_HEX.fullmatch(record["boot_session_id"])
+                or not valid_elf_fingerprint(record.get("firmware_elf_sha256"))):
+            raise ValueError("Incomplete pump record or boot identity evidence")
+        for name, allowed in schemas.items():
+            pair = records[name]
+            if (not isinstance(pair, list) or len(pair) != 2 or type(pair[0]) is not int or pair[0] not in allowed
+                    or type(pair[1]) is not int or not 0 <= pair[1] <= UINT32_MAX or (not pair[0] and pair[1])
+                    or checks.get(name, True) is not True or checks.get("storage", True) is not True):
+                raise ValueError(f"Unverified pump record at {name}")
+        evidence["pump_records"] = records
     if "oled_language" in record:
         if record["oled_language"] not in ("de", "en"):
             raise ValueError("Invalid OLED language")
@@ -445,6 +461,8 @@ def main():
                         help="Require saved phase time and meter totals and capture their current arming states")
     parser.add_argument("--require-boot-nvs", action="store_true",
                         help="Require the aggregate NVS snapshot taken at startup")
+    parser.add_argument("--require-pump-records", action="store_true",
+                        help="Require verified schemas and checksums for both pump journals and the daily budget")
     parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
                         help="Verify the reset cause and record task count, heap and loop stack for this boot")
     parser.add_argument("--require-valid-slot", action="store_true",
@@ -574,6 +592,8 @@ def main():
                 status["checked_chip_revision"] = status["chip_revision"]
             if args.require_saved_progress:
                 status["local_progress"] = saved_progress(snapshot)
+            if args.require_pump_records and "pump_records" not in status:
+                raise ValueError("Missing pump records")
             if args.require_boot_nvs:
                 if not status.get("boot_session_id") or not status.get("firmware_elf_sha256"):
                     raise ValueError("NVS boot counters require a boot session and ELF fingerprint")

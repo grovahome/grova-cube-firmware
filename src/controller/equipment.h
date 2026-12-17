@@ -31,6 +31,7 @@ NextAction nextAction(const founderClock::CalendarTime& calendar);
 void begin();
 bool settingsReady();
 void appendStorageChecks(JsonObject checks);
+void appendPumpRecords(JsonObject records);
 bool hasAssignments();
 bool fanEnabled(unsigned fan);
 bool usesVirtualSource(const char* source, int signal = -1);

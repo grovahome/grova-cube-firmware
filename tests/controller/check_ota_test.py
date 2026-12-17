@@ -333,6 +333,26 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual((result, output), (2, ""))
         self.assertIn("Running firmware version does not match the OTA image", error)
 
+    def test_pump_records_require_verified_journals_and_consistent_export(self):
+        records = dict(manual_events=[1, 0], scheduled_runs=[3, 14], pump_budget=[0, 0])
+        status = dict(STATUS, boot_session_id="ab" * 8, pump_records=records)
+        layout = {"version": 1, "revision": 0, "layout": None}
+        def capture(after):
+            return self.run_check(status, "--require-pump-records", "--dashboard-layout",
+                                  dashboard=layout, after_status=after)
+        code, output, error = capture(status)
+        self.assertEqual((code, error), (0, ""))
+        self.assertEqual(json.loads(output)["pump_records"], records)
+        for bad in (None, {}, dict(records, manual_events=[False, 0]), dict(records, manual_events=[1, True]),
+                    dict(records, scheduled_runs=[1, 14]), dict(records, pump_budget=[0, 1]),
+                    dict(records, pump_budget=None), dict(records, scheduled_runs=[3, 2**32]),
+                    dict(records, scheduled_runs=[2, 14]), dict(records, extra=[0, 0])):
+            with self.subTest(bad=bad):
+                self.assertEqual(capture(dict(status, pump_records=bad))[:2], (2, ""))
+        self.assertEqual(self.run_check(dict(STATUS, pump_records=records))[:2], (2, ""))
+        self.assertEqual(self.run_check(dict(status, equipment_storage_checks={"pump_budget": False}))[:2], (2, ""))
+        self.assertEqual(self.run_check(STATUS, "--require-pump-records")[:2], (2, ""))
+
     def test_saved_local_records_are_checked_and_retained(self):
         for language in ("de", "en"):
             result, output, error = self.run_check(dict(STATUS, oled_language=language))
@@ -2000,12 +2020,12 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertIn(error, failed.stderr)
                 self.assertNotIn("Traceback", failed.stderr)
 
-    def test_update_verifier_pins_capture_before_reporting_slot_change(self):
+    def comparison_files(self, **evidence):
         archive = self.image.with_suffix(".zip")
         before = self.image.with_name("before.json")
         after = self.image.with_name("after.json")
         status = {**STATUS, "boot_session_id": "01" * 8, "chip_revision": 0,
-                  "firmware_ota": {"running_slot": "ota_0"},
+                  "firmware_ota": {"running_slot": "ota_0"}, **evidence,
                   "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
                     "next_id": 1, "items": []}
@@ -2024,6 +2044,29 @@ class CheckOtaTest(unittest.TestCase):
         after.write_text(json.dumps(post))
         command = [sys.executable, str(Path(check_ota.__file__).with_name("verify_soak_update.py")), str(archive), str(after),
                    str(self.image), "--board-id", BOARD, "--expect-slot", "ota_1", "--require-chip-revision"]
+        return command, before, after, original, post
+
+    def test_require_pump_records_on_paired_files(self):
+        records = dict(manual_events=[1, 9], scheduled_runs=[3, 11], pump_budget=[1, 7])
+        command, before, after, original, post = self.comparison_files(pump_records=records)
+        before.write_text(json.dumps(original))
+        options = [*command, "--require-pump-records", "--capture-receipt", str(before)]
+        ok = subprocess.run(options, text=True, capture_output=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertTrue(json.loads(ok.stdout)["pump_records_matched"])
+        after.write_text(json.dumps(dict(post, pump_records=dict(records, scheduled_runs=[2, 11]))))
+        for args in (options, [*command, "--capture-receipt", str(before)]):
+            rejected = subprocess.run(args, text=True, capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(rejected.stdout, "")
+        del original["pump_records"]
+        before.write_text(json.dumps(original))
+        rejected = subprocess.run(options, text=True, capture_output=True)
+        self.assertIn("Missing paired pump record", rejected.stderr)
+        self.assertEqual(rejected.stdout, "")
+
+    def test_update_verifier_pins_capture_before_reporting_slot_change(self):
+        command, before, after, original, post = self.comparison_files()
         def run(changes, *options):
             before.write_text(json.dumps({**original, **changes}), encoding="utf-8-sig")
             return subprocess.run([*command, "--capture-receipt", str(before), *options], text=True, capture_output=True)
