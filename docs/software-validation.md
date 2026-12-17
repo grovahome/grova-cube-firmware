@@ -1,5 +1,16 @@
 # Software validation
 
+## Aggregate history evidence on Founder .495
+
+On 17 December 2026 the period table and CSV ignored a false clock
+consistency flag that the diagram already respected. The history browser
+test passed with the original clock discrepancy, a valid uptime rollover,
+16 malformed report variants and a wrong-unit response that cleared the
+previous table and download. Web checks passed. The dashboard transfer
+test decompressed 129,417 bytes to the identical 460,532-byte HTML body.
+The Founder S3 build passed and the local application identified as .495.
+Calendar accuracy on a physical controller remains a separate check.
+
 ## Offline S3 load ranges and entry points
 
 On 17 December 2026 seven malformed applications with updated digests

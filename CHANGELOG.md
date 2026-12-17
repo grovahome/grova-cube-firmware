@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-007, UI-008 and UI-013. Founder .495 checks aggregate history before displaying or exporting it and withholds inconsistent calendar timestamps in both CSV views.
+
 - SEC-004 and OTA-001. Verify segment load ranges, alignment data and entry point coverage in local application and first-flash bootloader images.
 
 - CORE-003, CORE-006 and MQTT-002. Founder .494 rejects explicit null and zero deadlines before reserving command and pulse IDs. Local calls may still omit an optional deadline.

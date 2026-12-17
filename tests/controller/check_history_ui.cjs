@@ -615,6 +615,23 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   await page.locator('#historyTier').selectOption('weekly');
   await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('54 / 60')&&!el('dailyHistoryTable').hidden);
+  assert.match(await page.locator('#dailyBuckets').innerText(),/−30 min/);
+  const [untrustedTime]=await Promise.all([page.waitForEvent('download'),page.locator('#historyCsv').click()]);
+  assert.match(fs.readFileSync(await untrustedTime.path(),'utf8'),/\r\n0,,60,54,21,23,22\r\n/);
+  assert(await page.evaluate(()=>{
+   const {series,data}=periodResult,first=data.buckets[0],second=data.buckets[1];
+   const rollover={...first,uptime_ms:0xfffffff0};
+   const valid=(buckets,changes={})=>validBucketReport({...data,buckets,...changes},series,'weekly');
+   if(!valid([rollover,{...second,uptime_ms:(rollover.uptime_ms+1800000)>>>0}]))return false;
+   for(const changes of [{unit:'F'},{kind:'output'},{interval_s:300},{capacity:720},{available:false}]){
+    if(valid([first],changes))return false;
+   }
+   for(const changes of [{uptime_ms:0},{uptime_ms:1800001},{uptime_ms:-1},{valid:3},{captures:61},
+                         {valid:true},{mean:1},{time_consistent:1},{epoch_s:-1}]){
+    if(valid([first,{...second,...changes}]))return false;
+   }
+   return !valid([{...first,mean:99}])&&!valid([{...first,maximum:null}]);
+  }));
   assert.match(await page.locator('#bucketSummary').innerText(),/21\.5 °C \(3 of 6 previous days\)/);
   assert.match(await page.locator('#calendarYesterday').innerText(),/Yesterday.*\d+\/\d+\/\d+.*1700 of 2880.*Mean 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Day before yesterday.*Change in mean yesterday.*\+2 °C/);
@@ -623,6 +640,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#bucketSummary').innerText(),/21,5 °C \(3 von 6 Vortagen\)/);
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
+  await page.route('**/api/v1/history/weekly?*',route=>route.fulfill({json:{
+   source:primary,signal:temperature,unit:'F',buckets:[]
+  }}),{times:1});
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#dailyHistoryStatus').innerText(),/Messreihe nicht verfügbar/);
+  assert(await page.evaluate(()=>!periodResult&&el('dailyHistoryTable').hidden&&!el('historyCsv').onclick));
+  await page.evaluate(()=>loadDailySeries());
   assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch2/0x10',1.5)),null);
   // Hold the last response from the other board across the fixture switch.
   const priorStatus=JSON.stringify(d);

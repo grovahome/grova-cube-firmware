@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-007, UI-008 and UI-013 on Founder .495
+
+[Aggregate history](software-validation.md#aggregate-history-evidence-on-founder-495)
+uses consistent bucket times and checks units and counts in both history
+views. Physical clock validation remains open.
+
 ### SEC-004 and OTA-001 image structure on 17 December
 
 [Segment and entry checks](software-validation.md#offline-s3-load-ranges-and-entry-points)

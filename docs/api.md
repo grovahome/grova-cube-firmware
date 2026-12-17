@@ -1421,6 +1421,12 @@ of RTC changes. `time_consistent` is true for a bucket with at least one
 capture when every capture had valid controller time and its inferred bucket
 start agrees with the first capture to within one second. An empty bucket,
 late clock synchronization or a clock step within a bucket yields false.
+From Founder .495 the table, chart and both CSV downloads use a bucket's
+UTC timestamp only with explicit clock consistency. Uptime remains usable.
+The browser checks returned units, tier, ordering, count limits and statistics
+before displaying a new series. Duplicate bucket starts and values outside
+the recorded minimum and maximum invalidate the response. A failed refresh
+can retain the last chart with a warning. The period table clears its download.
 Use the flag together with the UTC and uptime sequence when assigning
 buckets to calendar periods. All tiers reset on reboot. The aggregate tiers each
 limit stored series to 64, with cumulative dropped observations in

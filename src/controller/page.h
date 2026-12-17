@@ -5741,10 +5741,32 @@ async function refreshHistorySummary(){
  }}
 }
 const trendTiers={
- daily:{step:'5 Minuten',capacity:288},
- weekly:{step:'30 Minuten',capacity:336},
- monthly:{step:'1 Stunde',capacity:720}
+ daily:{step:'5 Minuten',capacity:288,seconds:300},
+ weekly:{step:'30 Minuten',capacity:336,seconds:1800},
+ monthly:{step:'1 Stunde',capacity:720,seconds:3600}
 };
+function validBucketReport(data,series,tier){
+ const spec=trendTiers[tier];
+ if(!spec||!data||data.available===false||data.source!==series.source||data.signal!==series.signal||
+    data.unit!==series.unit||('kind' in data&&data.kind!==series.kind)||
+    ('interval_s' in data&&data.interval_s!==spec.seconds)||('capacity' in data&&data.capacity!==spec.capacity)||
+    !Array.isArray(data.buckets)||data.buckets.length>spec.capacity)return false;
+ const first=data.buckets[0]?.uptime_ms,step=spec.seconds*1000;
+ let previous=-1;
+ for(const b of data.buckets){
+  if(!isUint32(b?.uptime_ms)||!isUint32(b.captures)||b.captures>spec.seconds/30||
+     !isUint32(b.valid)||b.valid>b.captures)return false;
+  // The retained range is shorter than one full uptime wrap.
+  const offset=(b.uptime_ms-first)>>>0;
+  if(offset<=previous||offset%step||offset>=step*spec.capacity)return false;
+  previous=offset;
+  if(b.epoch_s!=null&&(!isUint32(b.epoch_s)||!b.epoch_s))return false;
+  if('time_consistent' in b&&typeof b.time_consistent!=='boolean')return false;
+  const stats=[b.minimum,b.mean,b.maximum];
+  if(b.valid===0?stats.some(v=>v!==null):!stats.every(Number.isFinite)||b.minimum>b.mean||b.mean>b.maximum)return false;
+ }
+ return true;
+}
 let trendAggregate=null,trendAggregateCatalog=null,trendAggregateRequest=0;
 let trendAggregateAt=-Infinity,trendAggregateBusy=false;
 function trendHistoryTier(){
@@ -5814,13 +5836,12 @@ async function loadTrendAggregate(reloadCatalog=true){
    const query=new URLSearchParams({source:series.source,signal:series.signal});
    const {response,data}=await apiRequest(path+'?'+query,{cache:'no-store'});
    if(!current())return;
-   if(!response.ok||data.source!==series.source||data.signal!==series.signal||
-      !Array.isArray(data.buckets)||data.buckets.length>trendTiers[tier].capacity){
+   if(!response.ok||!validBucketReport(data,series,tier)){
     throw Error('Messreihe für diesen Zeitraum nicht verfügbar.');
    }
    reports.push(data);
   }
-  const samples=reports[0]?.buckets||[];
+  const samples=(reports[0]?.buckets||[]).map(bucket=>bucket.time_consistent===true?bucket:{...bucket,epoch_s:null});
   trendAggregate={samples,series:choices.map((series,index)=>{
    const byUptime=new Map(reports[index].buckets.map(bucket=>[bucket.uptime_ms,bucket]));
    return {...series,values:samples.map(({uptime_ms})=>{
@@ -6236,7 +6257,7 @@ function bucketHistoryPath(tier=el('historyTier').value){
 function downloadHistoryCsv(buckets){
  const rows=[['uptime_ms','epoch_s','captures','valid','minimum','maximum','mean']];
  for(const bucket of buckets){
-  rows.push(rows[0].map(key=>Number.isFinite(bucket[key])?bucket[key]:''));
+  rows.push(rows[0].map(key=>key==='epoch_s'&&bucket.time_consistent!==true?'':Number.isFinite(bucket[key])?bucket[key]:''));
  }
  downloadCsv(rows,'grova-verlauf-'+el('historyTier').value+'.csv');
 }
@@ -6402,7 +6423,7 @@ async function loadDailySeries(){
   const query=new URLSearchParams({source:series.source,signal:series.signal});
   const {response,data}=await apiRequest(bucketHistoryPath()+'?'+query,{cache:'no-store'});
   if(serial!==dailyRequest)return;
-  if(!response.ok||data.source!==series.source||data.signal!==series.signal||!Array.isArray(data.buckets))throw Error();
+  if(!response.ok||!validBucketReport(data,series,el('historyTier').value))throw Error();
   renderPeriodHistory(series,data);
   periodResult={series,data};
  }catch(error){if(serial===dailyRequest)clearPeriodHistory('failed');}
@@ -6415,7 +6436,7 @@ function renderPeriodHistory(series,data){
   for(const [i,bucket] of [...data.buckets].reverse().entries()){
    const row=document.createElement('tr');
    const age=((latest.uptime_ms-bucket.uptime_ms)>>>0)/60000;
-   const time=bucket.epoch_s?new Date(bucket.epoch_s*1000).toLocaleString(language.locale,
+   const time=bucket.epoch_s&&bucket.time_consistent===true?new Date(bucket.epoch_s*1000).toLocaleString(language.locale,
       {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'})
       :i?'−'+periodMeasure(age,'min'):t('latest');
    for(const value of [time+(i===0?' · '+t('running'):''),periodMeasure(bucket.mean,series.unit),
