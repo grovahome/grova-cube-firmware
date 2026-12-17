@@ -1,5 +1,16 @@
 # Software validation
 
+## Next scheduled action on Founder .506
+
+On 17 December 2026 a null percentage was displayed as ON. The
+German and English preview now checks the day, minute, device name
+and demand and clears an older prediction while refreshing or offline.
+Seven invalid cases, escaped names and valid day changes passed in the
+event fixture. Core layout, schedule and general controls also passed.
+Web checks, the byte-for-byte transfer (484009 bytes or 136876 gzip),
+Founder S3 and the embedded .506 version check passed. These results
+cover display only.
+
 ## Digital runtime between paused windows
 
 On 17 December 2026 two ordered paused windows accepted a one-millisecond

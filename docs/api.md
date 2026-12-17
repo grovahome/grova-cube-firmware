@@ -938,6 +938,13 @@ status returns. A lost connection blocks confirmation. If the Core ID
 changes, both the header control and dialog confirmation stay disabled
 until a reload. Check the address and controller before reloading.
 
+From .506 the next scheduled action uses the same language. The card
+shows connection status while waiting for fresh data. A missing action
+on a synchronized, enabled schedule means there is no change in the next
+24 hours. An invalid time, day, name or demand instead makes the action
+unverifiable. The device name stays as configured. The preview neither
+issues commands nor confirms execution.
+
 ### Optional host event webhook
 
 On a gateway, set `GROVA_EVENT_WEBHOOK` to the intended receiver URL and run

@@ -52,6 +52,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(selection[0],/Zu wenige gültige Quellen.*Messzeitpunkt unbekannt/);
   assert.match(selection[1],/Too few valid sources.*Unknown sample time/);
   const language=page.locator('#eventLanguage');
+  const preview=page.locator('#nextAction');
+  const next={name:'<Pumpe>',minute:65,tomorrow:false,days_ahead:0,pulse:true,variable:false,percent:100};
+  const showNext=entry=>page.evaluate(next_action=>{
+   renderNextAction({rest_mode:{enabled:false},schedule_run_enabled:true,time_synced:true,next_action});
+   return el('nextAction').textContent;
+  },entry);
+  for(const bad of [{pulse:false,percent:null},{minute:1440},{pulse:true,percent:0},{tomorrow:true},
+    {variable:true},{days_ahead:-1},{name:42}])
+   assert.equal(await showNext({...next,...bad}),'Nächste Aktion nicht prüfbar.');
+  assert.equal(await showNext(next),'Heute 01:05 · <Pumpe> · Impuls');
+  await refreshFixture();
   assert(await page.evaluate(()=>['types','signals','resets'].every(table=>
    JSON.stringify(Object.keys(eventLanguages.de[table]).sort())===JSON.stringify(Object.keys(eventLanguages.en[table]).sort()))));
   await language.selectOption('en');
@@ -59,6 +70,16 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#warningPanel').getAttribute('lang'),'en');
   assert.equal(await page.locator('header').getAttribute('lang'),'en');
   assert.equal(await page.locator('#lockState').innerText(),'Outputs paused');
+  assert.equal(await preview.textContent(),'Schedules paused.');
+  assert.equal(await preview.locator('..').getAttribute('aria-label'),'Next scheduled action');
+  assert.equal(await showNext({...next,tomorrow:true,days_ahead:1}),'Tomorrow 01:05 · <Pumpe> · Pulse');
+  assert.equal(await showNext({...next,pulse:false,days_ahead:2,variable:true,percent:40}),
+   'Day after tomorrow 01:05 · <Pumpe> · 40 %');
+  assert.equal(await showNext({...next,pulse:false,percent:0}),'Today 01:05 · <Pumpe> · Off');
+  assert.equal(await preview.locator('*').count(),0);
+  await page.evaluate(()=>renderOperationStatus('checking'));
+  assert.equal(await preview.textContent(),'Checking controller status …');
+  await refreshFixture();
   assert.equal(await page.locator('#rest').innerText(),'Resume operation');
   assert(await page.evaluate(()=>Object.values(operationLabels).every(pair=>pair.length===2&&pair.every(Boolean))));
   await page.locator('#rest').click();
@@ -142,6 +163,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>showOffline());assert((await page.locator('#eventMeta').innerText()).includes('Letzter empfangener'));assert.equal(packets.length,0);
   await language.selectOption('en');
   assert.match(await page.locator('#eventMeta').innerText(),/Board offline/);
+  assert.equal(await preview.textContent(),'Controller unavailable.');
   assert.equal(await page.locator('#lockState').innerText(),'Output state unknown');
   assert(await page.locator('#rest').isDisabled());
   await refreshFixture();

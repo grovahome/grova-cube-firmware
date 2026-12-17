@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .506, UI-011 and CORE-005. Localize the next scheduled action and suppress malformed or stale previews.
+
 - PERF-003. Check per-port digital starts and the uptime gap between two paused windows in the same boot.
 
 - Founder .505, DIAG-001 and CORE-003. Withhold contradictory usage and timer evidence in System and the diagnostics download.

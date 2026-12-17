@@ -646,7 +646,7 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
   'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
- sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';renderOperationStatus('offline');showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
@@ -668,6 +668,13 @@ async function send(payload){lastCommandUncertain=false;
  }return false;}finally{busy=false;gateControls();}}
 
 const operationLabels={
+ nextTitle:['Nächste Aktion','Next action'],nextLabel:['Nächste geplante Aktion','Next scheduled action'],
+ noSchedule:['Keine geplante Aktion in den nächsten 24 Stunden.','No scheduled action in the next 24 hours.'],
+ invalidNext:['Nächste Aktion nicht prüfbar.','Cannot verify the next action.'],
+ scheduleWait:['Wiederanlauf ausstehend','Restart pending'],schedulesPaused:['Zeitpläne pausiert.','Schedules paused.'],
+ clockWait:['Warte auf gültige Uhrzeit.','Waiting for a valid clock.'],
+ today:['Heute','Today'],tomorrow:['Morgen','Tomorrow'],afterTomorrow:['Übermorgen','Day after tomorrow'],
+ pulse:['Impuls','Pulse'],on:['Ein','On'],off:['Aus','Off'],
  safety:['Ausgangssicherheit','Output safety'],connecting:['Verbindung wird hergestellt …','Connecting …'],
  loading:['Verbinden …','Connecting …'],pending:['Ausgangszustand wird geladen','Loading output state'],
  checking:['Boardstatus wird geprüft …','Checking controller status …'],
@@ -705,6 +712,10 @@ function setResumeNote(key){
 }
 function translateOperation(){
  const t=operationText;
+ const preview=el('nextAction').parentElement;
+ preview.lang=eventLanguage;
+ preview.setAttribute('aria-label',t('nextLabel'));
+ preview.querySelector('h3').textContent=t('nextTitle');
  for(const node of [document.querySelector('header'),el('resumeDialog'),el('coreChange')])node.lang=eventLanguage;
  el('operationState').setAttribute('aria-label',t('safety'));
  el('resumeTitle').textContent=t('title');
@@ -724,6 +735,7 @@ function showChangedCoreIds(){
 function renderOperationStatus(phase){
  operationPhase=phase;
  const d=state,t=operationText;
+ renderNextAction(phase==='online'?d:null);
  if(phase!=='online'||!d){
   el('connection').textContent=t(phase==='offline'?'unreachable':phase==='checking'?'checking':'connecting');
   el('boardHealth').textContent=phase==='offline'?'Offline':t('loading');
@@ -997,9 +1009,29 @@ function buildControls(d){
  el('mqttTls').checked=d.mqtt.tls===true;mqttTlsChanged(false);
 }
 function renderNextAction(d){
+ const t=operationText,out=el('nextAction');
+ if(!d){
+  out.textContent=operationPhase==='offline'?t('unreachable')+'.':t(operationPhase==='checking'?'checking':'connecting');
+  return;
+ }
+ out.textContent=d.schedule_resume_pending?t('scheduleWait'):
+  d.rest_mode.enabled||d.schedule_run_enabled===false?t('schedulesPaused'):
+  !d.time_synced?t('clockWait'):nextActionText(d);
+}
+function nextActionText(d){
+ const t=operationText;
+ if(!Object.hasOwn(d,'next_action'))return t('noSchedule');
  const next=d.next_action;
- el('nextAction').textContent=d.schedule_resume_pending?'Wiederanlauf ausstehend':d.rest_mode.enabled||d.schedule_run_enabled===false?'Zeitpläne pausiert.':!d.time_synced?'Warte auf gültige Uhrzeit.':!next?'Keine geplante Aktion in den nächsten 24 Stunden.':
-   (next.days_ahead===2?'Übermorgen ':next.tomorrow?'Morgen ':'Heute ')+timeText(next.minute)+' · '+next.name+' · '+(next.pulse?'Impuls':next.percent===0?'Aus':next.variable?next.percent+' %':'Ein');
+ if(typeof next?.name!=='string'||!next.name.trim()||typeof next.tomorrow!=='boolean'||
+    !Number.isInteger(next.minute)||next.minute<0||next.minute>=1440||
+    typeof next.pulse!=='boolean'||typeof next.variable!=='boolean'||
+    !Number.isInteger(next.percent)||next.percent<0||next.percent>100||
+    (next.pulse&&(next.variable||next.percent!==100))||
+    (!next.variable&&next.percent!==0&&next.percent!==100))return t('invalidNext');
+ const days=Object.hasOwn(next,'days_ahead')?next.days_ahead:Number(next.tomorrow);
+ if(![0,1,2].includes(days)||next.tomorrow!==(days===1))return t('invalidNext');
+ const demand=next.pulse?t('pulse'):next.percent===0?t('off'):next.variable?next.percent+' %':t('on');
+ return t(['today','tomorrow','afterTomorrow'][days])+' '+timeText(next.minute)+' · '+next.name+' · '+demand;
 }
 function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(seconds/60)+' min';}
 const seenOverviewSignals=new Set(),hiddenOverviewSignals=new Set(),wideOverviewSignals=new Set();
@@ -2538,7 +2570,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  resources.replaceChildren();
  renderFreeMemory(resources,d);
  if(!resources.childElementCount)resources.textContent='Keine Speichermessung verfügbar.';
- renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
+ renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
  renderFans(d);updateDeviceSummaries(d);renderWarnings(d,true);
  renderEvents(d);

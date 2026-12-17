@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 and CORE-005 on Founder .506
+
+[The next scheduled action](software-validation.md#next-scheduled-action-on-founder-506)
+uses the warning language and distinguishes an invalid preview from no action.
+
 ### PERF-003 runtime between paused windows
 
 [Digital runtime](software-validation.md#digital-runtime-between-paused-windows)
