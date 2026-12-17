@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .488 keeps Pause when a scheduled run names an analog port or its timing contradicts the persisted run state.
+
 - Founder .487 shows the pump journal schemas and flags schema 3 recovery requirements in both boot diagnostic languages.
 
 - CORE-006 / CORE-003 / MQTT-002. Founder .486 rejects contradictory

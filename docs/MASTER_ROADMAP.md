@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and CFG-001 on Founder .488
+
+[Scheduled journal checks](software-validation.md#scheduled-journal-state-checks-on-founder-488)
+block release on impossible port or timing data even with a valid checksum.
+Preserve a rejected journal for inspection. Physical interruption testing
+remains open.
+
 ### CORE-003, OTA-001 and UI-011 on Founder .487
 
 [Boot diagnostics](software-validation.md#pump-record-diagnostics-on-founder-487)

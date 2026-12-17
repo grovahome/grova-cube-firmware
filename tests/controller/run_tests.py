@@ -396,6 +396,8 @@ with build_directory('grova-founder-tests-') as temp:
     ota_snapshot = Path(temp) / 'ota-nvs.bin'
     subprocess.run([str(api_binary), '--plan-save', str(ota_snapshot)], cwd=root, check=True)
     for fault in ('empty-with-run', 'probe', 'empty-with-time', 'legacy-with-run',
+                  'analog-port', 'started-elapsed', 'unknown-elapsed', 'interrupted-no-start',
+                  'reserved-start', 'failed-start', 'skipped-start',
                   'zero-token', 'bad-day', 'bad-century', 'legacy-day', 'zero-duration', 'missing-start'):
         subprocess.run([str(api_binary), '--plan-invalid-journal', str(ota_snapshot), fault], cwd=root, check=True)
     for path, journal in ((event_snapshot, 'manual'), (ota_snapshot, 'scheduled')):

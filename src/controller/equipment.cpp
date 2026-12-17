@@ -321,7 +321,7 @@ static bool validPlanToken(uint32_t token) {
 }
 static bool validRunRecord(const RunRecord& r, uint32_t token) {
   if (r.state > unsigned(RunState::Interrupted) || r.token != token || r.name[39] != 0 ||
-      r.output >= 5 || r.requestedMs > 10000 || r.elapsedMs > r.requestedMs) return false;
+      r.output >= 3 || r.requestedMs > 10000 || r.elapsedMs > r.requestedMs) return false;
   const auto state = static_cast<RunState>(r.state);
   if (state == RunState::None || state == RunState::LegacyUnknown) {
     // An unused slot is empty. Migration adds only the schema 1 token and state.
@@ -333,8 +333,24 @@ static bool validRunRecord(const RunRecord& r, uint32_t token) {
   // A real reservation always records the calendar epoch. Zero would bypass sensor cooldown.
   // The writer only advances recordedAt, including after a backward clock correction.
   if (!r.requestedMs || !r.recordedAt || r.recordedAt < r.commandStartedAt) return false;
-  if ((state == RunState::Started || state == RunState::Completed) && !r.commandStartedAt) return false;
-  return state != RunState::Completed || r.elapsedMs == r.requestedMs;
+  // Only finishRun records a duration. Recovery can observe a reservation
+  // either before or after the start was persisted, never a partial duration.
+  switch (state) {
+    case RunState::Reserved:
+    case RunState::Skipped:
+    case RunState::StartFailed:
+      return !r.commandStartedAt && !r.elapsedMs;
+    case RunState::Started:
+      return r.commandStartedAt && !r.elapsedMs;
+    case RunState::InterruptedUnknown:
+      return !r.elapsedMs;
+    case RunState::Interrupted:
+      return r.commandStartedAt != 0;
+    case RunState::Completed:
+      return r.commandStartedAt && r.elapsedMs == r.requestedMs;
+    default:
+      return false;
+  }
 }
 static uint32_t planChecksum(const PlanLedger& l) {
   return founderStorage::bytesChecksum(&l, offsetof(PlanLedger, checksum));

@@ -1955,6 +1955,14 @@ blocks release. An invalid marker also blocks release. Neither condition
 is repaired by importing an assignment. If both records have disappeared
 there is no durable evidence that this journal was previously in use.
 
+From .488 a scheduled run must identify a switched port. A reservation,
+skipped run or failed start cannot carry a start time or duration. A
+started run requires a start time, and only completed or interrupted
+commands can report elapsed time. Recovery after a power loss may find
+either a reservation or a started command. Both become
+`INTERRUPTED_UNKNOWN` with no measured duration. A contradiction blocks
+release and leaves the original journal available for inspection.
+
 On .437 a separate `budget-used` marker records use of the pump
 budget. A marker with no remaining reservation data still requires
 repair when daily limits are temporarily disabled. In Pause, a

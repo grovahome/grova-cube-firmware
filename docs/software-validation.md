@@ -1,5 +1,17 @@
 # Software validation
 
+## Scheduled journal state checks on Founder .488
+
+On 17 December 2026 seven checksum-correct mutations of a saved start
+bypassed the existing boot interlock. One selected an analog port.
+The others paired a reservation, failed or skipped run with a start,
+reported elapsed time before a finish or omitted the start of an
+interruption. The corrected reader preserved the bytes, rejected release
+and left the output off for all seven. The 33 host cases covered 17
+faults, ten restart and history scenarios and six extended journal cases.
+The Founder S3 build passed with .488 and the reader tag in the image.
+These checks do not measure physical OFF timing or power-loss behavior.
+
 ## Pump record diagnostics on Founder .487
 
 On 17 December 2026 the local browser fixture covered legacy omission,

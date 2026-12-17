@@ -2550,6 +2550,17 @@ int main(int argc, char** argv) {
       else if (fault == "bad-century") words[token] = words[record] = founderSchedule::token(2100365, 480);
       else if (fault == "zero-duration") words[record + 2] = 0;
       else if (fault == "missing-start") words[record + 4] = 0;
+      else if (fault == "analog-port") words[record + 6] = 3;
+      else if (fault == "started-elapsed") words[record + 3] = 1;
+      else if (fault == "unknown-elapsed") {
+        words[record + 1] = 4;
+        words[record + 3] = 1;
+      } else if (fault == "interrupted-no-start") {
+        words[record + 1] = 8;
+        words[record + 4] = 0;
+      } else if (fault == "reserved-start") words[record + 1] = 1;
+      else if (fault == "failed-start") words[record + 1] = 5;
+      else if (fault == "skipped-start") words[record + 1] = 6;
       else assert(false);
       words[checksum] = founderStorage::bytesChecksum(words, checksum * sizeof(uint32_t));
       memcpy(bytes.data(), words, sizeof(words));
