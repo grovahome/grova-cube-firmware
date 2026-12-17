@@ -1,5 +1,15 @@
 # Software validation
 
+## Timer counter consistency on Founder .492
+
+On 17 December 2026 the existing browser fixture displayed a total
+alongside a filtered subset of contradictory port data. The new check
+withholds the inconsistent snapshot. Chromium covered 11 invalid
+combinations, an unused timer, legacy totals and a matching two-port
+breakdown. System and boot diagnostic tests, web checks and the Founder
+S3 build passed. The firmware image identified as .492. This establishes
+consistency of reported counters only.
+
 ## Idle counters in paused OTA captures
 
 On 17 December 2026 five targeted tests passed with mocked status reads

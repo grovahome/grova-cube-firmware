@@ -2596,11 +2596,13 @@ function renderSystemDiagnostics(){
  const timedCutoff=timedCutoffDiagnostics(d.timed_digital_cutoff);
  if(timedCutoff){
   row(el('system'),'Digitale Zeitabschaltungen',timedCutoff.deadline_count);
-  row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
+  if(timedCutoff.deadline_count)row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
    measure(timedCutoff.last_lag_us,'µs')+' / '+measure(timedCutoff.max_lag_us,'µs'));
   for(const [id,port] of Object.entries(timedCutoff.outputs||{}))
    row(el('system'),id+' · Abschaltungen / letzte Timerverzögerung',
     port.deadline_count+' / '+measure(port.last_lag_us,'µs'));
+ }else if(Object.hasOwn(d,'timed_digital_cutoff')){
+  row(el('system'),'Digitale Zeitabschaltungen','Nicht prüfbar');
  }
  if(connected)renderBootEvidence(d);
  const counts=sensorCounts(d);
@@ -4457,18 +4459,29 @@ function httpRouteSendDiagnostics(status){
 }
 function cutoffCounters(cutoff){
  const count=cutoff?.deadline_count,last=cutoff?.last_lag_us,max=cutoff?.max_lag_us;
- if(!isUint32(count)||count===0||!isUint32(last)||!isUint32(max)||max<last)return null;
+ if(!isUint32(count)||count===0xffffffff||!isUint32(last)||!isUint32(max)||max<last||
+    (!count&&max)||(count===1&&last!==max))return null;
  return {deadline_count:count,last_lag_us:last,max_lag_us:max};
 }
 function timedCutoffDiagnostics(cutoff){
  const total=cutoffCounters(cutoff);
  if(!total)return null;
- for(const id of ['OUT12_1','OUT5_1','OUT12_2']){
-  const port=cutoffCounters(cutoff.outputs?.[id]);
-  if(port&&port.deadline_count<=total.deadline_count&&port.max_lag_us<=total.max_lag_us){
-   (total.outputs??={})[id]=port;
-  }
+ // Earlier builds report only the aggregate. A supplied breakdown
+ // must explain the whole snapshot before it can be shown or exported.
+ if(!Object.hasOwn(cutoff,'outputs'))return total;
+ const ports=cutoff.outputs;
+ if(!ports||typeof ports!=='object'||Array.isArray(ports))return null;
+ let count=0,peak=0,latest=total.deadline_count===0;
+ for(const [id,raw] of Object.entries(ports)){
+  if(!['OUT12_1','OUT5_1','OUT12_2'].includes(id))return null;
+  const port=cutoffCounters(raw);
+  if(!port?.deadline_count)return null;
+  count+=port.deadline_count;
+  peak=Math.max(peak,port.max_lag_us);
+  if(port.last_lag_us===total.last_lag_us)latest=true;
+  (total.outputs??={})[id]=port;
  }
+ if(count!==total.deadline_count||peak!==total.max_lag_us||!latest)return null;
  return total;
 }
 function mqttTransportDiagnostics(mqtt){

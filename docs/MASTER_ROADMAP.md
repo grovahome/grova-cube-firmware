@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and DIAG-001 on Founder .492
+
+[Timer diagnostics](software-validation.md#timer-counter-consistency-on-founder-492)
+now distinguish an unused timer from contradictory observations.
+Electrical timing still requires the bench trace.
+
 ### OTA-001, CORE-003 and TEST-004 on 17 December
 
 [OTA idle counter checks](software-validation.md#idle-counters-in-paused-ota-captures)

@@ -2552,6 +2552,14 @@ the expiration count and firmware timer lag when available.
 The soak recorder retains these fields and reports the observed peak and
 count delta. An offline `--report` with `--max-cutoff-lag-us` requires
 an available, unsaturated peak at or below the requested limit.
+
+From .492 the local system view distinguishes zero expirations from
+unverifiable timing. If a port breakdown is present, all entries must
+be valid, the counts must sum to the total, and the reported latest and
+peak lag must be accounted for. The support download omits inconsistent
+or count-saturated timing instead of exporting a partial breakdown.
+Older aggregate-only snapshots can still supply the total.
+
 `--require-no-timed-cutoffs` requires valid counter values in every sample
 and zero new expirations over the recording.
 

@@ -685,6 +685,29 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.evaluate(()=>scheduleResumeBlockerLabel({
    schedule_resume_pending:true,schedule_resume_blocker:'OUTPUT_TEST'
   })),'Ausgangstest aktiv');
+  assert.match(await system.textContent(),/Digitale ZeitabschaltungenNicht prüfbar/);
+  assert.doesNotMatch(await system.textContent(),/Timerverzögerung/);
+  const [rejectedCutoff]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  assert(!Object.hasOwn(JSON.parse(fs.readFileSync(await rejectedCutoff.path(),'utf8')),'timed_digital_cutoff'));
+  const total={deadline_count:2,last_lag_us:0,max_lag_us:42};
+  const first={deadline_count:1,last_lag_us:42,max_lag_us:42,extra:'private-text'};
+  const second={deadline_count:1,last_lag_us:0,max_lag_us:0};
+  const validTimer={...total,outputs:{OUT5_1:first,OUT12_1:second}};
+  for(const invalid of [
+   {...total,outputs:null},{...total,outputs:{}},{...total,outputs:{OUT5_1:first}},
+   {...total,outputs:{...validTimer.outputs,unknown:first}},
+   {...total,outputs:{...validTimer.outputs,OUT12_1:{...second,deadline_count:2}}},
+   {...total,outputs:{...validTimer.outputs,OUT12_1:{...second,max_lag_us:3}}},
+   {...validTimer,last_lag_us:7},{...validTimer,max_lag_us:43},
+   {...total,deadline_count:0},{...total,deadline_count:1},{...total,deadline_count:4294967295}
+  ])assert.equal(await page.evaluate(x=>timedCutoffDiagnostics(x),invalid),null);
+  assert.deepEqual(await page.evaluate(x=>timedCutoffDiagnostics(x),total),total);
+  const unused={deadline_count:0,last_lag_us:0,max_lag_us:0};
+  assert.deepEqual(await page.evaluate(x=>timedCutoffDiagnostics(x),unused),unused);
+  d.timed_digital_cutoff=validTimer;
+  await refreshFixture();
   assert.match(await system.textContent(),/Digitale Zeitabschaltungen2/);
   assert.match(await system.textContent(),/Firmware-Timerverzögerung \(zuletzt \/ Maximum\)0 µs \/ 42 µs/);
   const [resumeDiagnostics]=await Promise.all([
@@ -693,7 +716,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const resumeAndCutoff=JSON.parse(fs.readFileSync(await resumeDiagnostics.path(),'utf8'));
   assert.equal(resumeAndCutoff.schedule_resume_blocker,'WAIT_TIME');
   assert.deepEqual(resumeAndCutoff.timed_digital_cutoff,{deadline_count:2,last_lag_us:0,max_lag_us:42,
-   outputs:{OUT5_1:{deadline_count:1,last_lag_us:0,max_lag_us:42}}});
+   outputs:{OUT5_1:{deadline_count:1,last_lag_us:42,max_lag_us:42},OUT12_1:second}});
   d.schedule_resume_pending=false;
   delete d.timed_digital_cutoff;
   await refreshFixture();

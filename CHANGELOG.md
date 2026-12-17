@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .492 labels inconsistent timer evidence as unverifiable and withholds incomplete per-port breakdowns from diagnostic exports.
+
 - Optionally compare seven usage counters and independent timer totals around OTA exports and within a paused boot.
 
 - Reject observed output activity within a paused workload comparison and optionally require complete counters in both windows.
