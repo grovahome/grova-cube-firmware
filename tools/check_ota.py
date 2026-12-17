@@ -419,6 +419,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
             raise ValueError(f"Running OTA slot does not match: expected {expected_slot}, got {slot}")
         boot = {"running_slot": slot}
         if require_accepted or require_valid_slot:
+            if "sdk_only" in ota:
+                raise ValueError("sdk_only belongs to the saved receipt, not the board status")
             if (require_accepted or "acceptance" in ota) and ota.get("acceptance") != "accepted":
                 raise ValueError("Running application has not reported OTA acceptance")
             if ota.get("state") != "valid":

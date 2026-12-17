@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 boot confirmation on 17 December
+
+[Six targeted checks](software-validation.md#ota-confirmation-within-one-boot)
+distinguish an SDK-only observation from application acceptance within
+a single boot. Physical recovery remains open.
+
 ### UI-011 on Founder .493
 
 [Central warnings](software-validation.md#warning-language-on-founder-493)

@@ -270,6 +270,15 @@ class SoakUpdateTest(unittest.TestCase):
         changed = self.check(dict(saturated, ota_last_error="END"))
         self.assertTrue(capture_evidence(saturated, changed)["capture_receipt_matched"])
 
+    def test_confirmed_boot_cannot_replace_sdk_only_within_one_session(self):
+        self.before.update(self.image)
+        self.after["boot_session_id"] = self.before["boot_session_id"]
+        result = self.check(self.after)
+        prior = dict(self.after, firmware_ota=dict(running_slot="ota_1", state="valid", sdk_only=True))
+        with self.assertRaisesRegex(ValueError, "confirmation"):
+            capture_evidence(prior, result)
+        self.assertTrue(capture_evidence(self.after, result)["preflight_acceptance_checked"])
+
     def test_sdk_only_is_explicit_and_preflight_only(self):
         result = self.check(self.after)
         ota = dict(running_slot="ota_1", state="valid", sdk_only=True)

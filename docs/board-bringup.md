@@ -2024,7 +2024,11 @@ fields. A routine later reboot can omit application acceptance, so use
 `--require-valid-slot` with the slot and fingerprint checks for those
 boots. Any explicit acceptance must still be `accepted`. If the field
 is absent, the SDK-only receipt is usable for preflight. It cannot
-satisfy postflight in `verify_soak_update.py`. The update procedure
+satisfy first-boot acceptance in `verify_soak_update.py`. Only the checker
+can add `sdk_only` to a receipt. Both slot checks reject this field in the
+board status. When two receipts identify the same boot, explicit SDK-only
+and accepted observations must agree with the reported `boot_confirmation`.
+The update procedure
 requires a trusted image source and separate electrical output validation.
 
 ### Board 1 OTA handoff from Founder .451

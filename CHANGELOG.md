@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Reject a receipt-only SDK marker in checked board status and contradictory boot confirmations in a single archived session.
+
 - UI-011. Founder .493 extends the event language preference to the warning panel, including storage recovery and pump blocks. Changing language preserves receipt time and offline state.
 
 - Founder .492 labels inconsistent timer evidence as unverifiable and withholds incomplete per-port breakdowns from diagnostic exports.

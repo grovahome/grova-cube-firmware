@@ -2524,6 +2524,16 @@ class CheckOtaTest(unittest.TestCase):
         code, out, _ = self.run_check(status, "--require-accepted", "--require-valid-slot")
         self.assertEqual((code, out), (2, ""))
 
+    def test_live_slot_cannot_supply_receipt_only_marker(self):
+        ota = {"running_slot": "ota_0", "state": "valid", "sdk_only": True}
+        for flag in ("--require-accepted", "--require-valid-slot"):
+            status = dict(STATUS, firmware_ota=dict(ota, acceptance="accepted"))
+            code, out, error = self.run_check(status, flag)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("sdk_only", error)
+        code, out, _ = self.run_check(dict(STATUS, firmware_ota=ota), "--require-valid-slot")
+        self.assertEqual((code, out), (2, ""))
+
     def test_sdk_slot_evidence_must_survive_equipment_read(self):
         ota = {"running_slot": "ota_0", "state": "valid"}
         status = dict(STATUS, firmware_ota=ota)

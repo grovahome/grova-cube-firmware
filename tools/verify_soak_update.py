@@ -30,6 +30,11 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
     evidence["capture_receipt_matched"] = True
+    if not result["boot_changed"]:
+        # A normal valid SDK boot never enters the pending acceptance path.
+        if ((evidence.get("preflight_sdk_state_checked") and result["boot_confirmation"] != "sdk_only") or
+                (evidence.get("preflight_acceptance_checked") and result["boot_confirmation"] != "accepted")):
+            raise ValueError("OTA confirmation changed within one boot")
     if not result["boot_changed"] and ("idle_counters" in receipt or "idle_counters" in result):
         if idle_counters(receipt) != result.get("idle_counters"):
             raise ValueError("Missing or changed output counters during the paused boot")
@@ -151,6 +156,7 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
         if type(post.get(key)) is not type(manifest[key]) or post[key] != manifest[key]:
             raise ValueError(f"Configuration changed across the update at {key}")
     result = {"cube_id": board, "boot_session_id": boot, "running_slot": slot,
+              "boot_confirmation": "sdk_only" if sdk_only else "accepted",
               "preflight_boot_session_id": manifest["boot_session_id"], "boot_changed": new_boot,
             "firmware_version": image["firmware_version"], "application_sha256": image["application_sha256"],
             "recording_args": ["--version", image["firmware_version"], "--cube-id", board, "--expect-slot", slot,

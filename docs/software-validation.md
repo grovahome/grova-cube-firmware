@@ -1,5 +1,14 @@
 # Software validation
 
+## OTA confirmation within one boot
+
+On 17 December 2026 two negative tests reproduced a silent promotion from
+SDK-only to accepted, once with both indicators in a mocked response and
+once in paired local observations of one boot. Both now fail closed.
+Four status tests and two offline comparison tests passed, retaining
+SDK-only preflight across a genuine session change. No board was queried.
+Physical rollback and interrupted transfer checks remain open.
+
 ## Warning language on Founder .493
 
 On 17 December 2026 the diagnostics and event browser suites passed with
