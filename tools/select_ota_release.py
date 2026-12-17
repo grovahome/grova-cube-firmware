@@ -86,6 +86,22 @@ def check_channel_artifacts(entries):
         raise ValueError("Release channels require distinct filenames and application digests")
 
 
+def release_transition(installed, candidate, allow_switch=False):
+    channel, target = release_version(candidate)
+    if installed is None:
+        return "uncompared"
+    previous_channel, current = release_version(installed)
+    if previous_channel != channel:
+        if not allow_switch:
+            raise ValueError("Selecting a different installed channel requires --allow-channel-switch")
+        return "channel_switch"
+    if target < current:
+        raise ValueError("Selected release is older than the installed firmware")
+    if target == current and candidate != installed:
+        raise ValueError("Same release number with a different version label")
+    return "current" if target == current else "upgrade"
+
+
 def select_entry(raw, channel, installed, allow_switch):
     manifest = parse_manifest(raw)
     if (not isinstance(manifest, dict) or set(manifest) != {"format", "version", "target", "channels"} or
@@ -95,38 +111,21 @@ def select_entry(raw, channel, installed, allow_switch):
     entries = manifest["channels"]
     if not isinstance(entries, dict) or not entries or entries.keys() - set(CHANNELS):
         raise ValueError("Manifest requires stable or beta channel entries")
-    versions = {}
     for name, entry in entries.items():
         if not isinstance(entry, dict) or set(entry) != {"version", "file", "sha256"}:
             raise ValueError(f"Invalid {name} release entry")
-        version_channel, version_key = release_version(entry["version"])
+        version_channel, _ = release_version(entry["version"])
         if version_channel != name:
             raise ValueError(f"Release version does not belong to the {name} channel")
         filename, digest = entry["file"], entry["sha256"]
         if (not isinstance(filename, str) or not RELEASE_FILENAME.fullmatch(filename) or
                 not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
             raise ValueError(f"Invalid {name} artifact filename or SHA-256")
-        versions[name] = version_key
     check_channel_artifacts(entries)
     if channel not in entries:
         raise ValueError(f"No {channel} release in the manifest")
 
-    entry = entries[channel]
-    transition = "uncompared"
-    if installed is not None:
-        installed_channel, installed_key = release_version(installed)
-        if installed_channel != channel and not allow_switch:
-            raise ValueError("Selecting a different installed channel requires --allow-channel-switch")
-        if installed_channel != channel:
-            transition = "channel_switch"
-        elif versions[channel] < installed_key:
-            raise ValueError("Selected release is older than the installed firmware")
-        elif versions[channel] == installed_key and entry["version"] != installed:
-            raise ValueError("Same release number with a different version label")
-        else:
-            transition = "current" if versions[channel] == installed_key else "upgrade"
-
-    return entries, transition
+    return entries, release_transition(installed, entries[channel]["version"], allow_switch)
 
 
 def release_report(image, channel, entry, transition, verified, require_embedded_version):

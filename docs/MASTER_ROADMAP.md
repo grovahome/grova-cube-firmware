@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and OTA-002 release order on 17 December
+
+[Archived release comparisons](software-validation.md#release-order-in-saved-boot-evidence)
+check downgrades and explicit channel changes. Legacy labels can remain
+uncompared. Physical rollback still needs a supervised test.
+
 ### PERF-003 and TEST-004 equipment observations on 17 December
 
 [Observed configuration identity](software-validation.md#observed-configuration-identity-in-workload-runs)

@@ -110,6 +110,32 @@ class SoakUpdateTest(unittest.TestCase):
         self.assertTrue(verify_handoff(manifest_from_receipt(legacy), legacy, current, image,
                                        self.board, "ota_1")["same_release"])
 
+    def test_archived_release_order_without_catalog(self):
+        image = dict(self.image, firmware_image_sha256="34"*32, checked_chip_revision=1)
+        current = dict(self.after, **image, chip_revision=1, schedule_resume_pending=False,
+                       schedule_run_enabled=False, pause_save_failed=False)
+        previous = dict(current, **self.before, application_sha256="ae"*32, firmware_image_sha256="ab"*32,
+                        firmware_ota=dict(running_slot="ota_0", state="valid", sdk_only=True))
+        def compare(old, new, **options):
+            before = dict(previous, firmware_version=old)
+            return verify_handoff(manifest_from_receipt(before), before, dict(current, firmware_version=new),
+                                  dict(image, firmware_version=new), self.board, "ota_1", **options)
+
+        beta = "founder-dev.20261217.496"
+        for old, new in (("v1.10.0", "v1.9.9"), (beta, "founder-dev.20261217.97"),
+                         ("founder-dev.20261216.999", "founder-dev.20261215.9999")):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "older"):
+                compare(old, new)
+        self.assertEqual(compare("v1.9.9", "v1.10.0")["transition"], "upgrade")
+        with self.assertRaisesRegex(ValueError, "allow-channel-switch"):
+            compare(beta, "v1.10.0")
+        self.assertEqual(compare(beta, "v1.10.0", allow_switch=True)["transition"], "channel_switch")
+        with self.assertRaises(ValueError):
+            compare(beta, "founder-dev.20260229.1")
+        with self.assertRaises(ValueError):
+            compare("founder-dev.20260229.1", beta)
+        self.assertEqual(compare(".317", ".318")["transition"], "uncompared")
+
     def test_new_boot_does_not_hide_an_invalid_previous_application_digest(self):
         before = dict(self.after, **self.before)
         result = self.check(self.after)

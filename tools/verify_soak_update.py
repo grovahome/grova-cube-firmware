@@ -18,7 +18,7 @@ from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidenc
                             running_image_evidence, verify_ota_image, verify_ota_image_data)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings
 from select_ota_release import (CHANNELS, check_plan_reader, check_recovery_application, check_reinstall, check_same_release,
-                                release_version, verify_release_bundle)
+                                release_transition, release_version, verify_release_bundle)
 
 
 def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
@@ -228,7 +228,8 @@ def verify_failed_transfer(manifest, receipt, post, image, board, slot, candidat
     return result
 
 
-def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_reset=None, recovery=False):
+def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_reset=None, recovery=False,
+                   allow_switch=False):
     """Grade a first accepted boot or a return to the original slot. Never infer why a boot occurred."""
     match_capture(manifest, receipt)
     result = _verify_boot(manifest, post, image, board, slot, expected_reset=expected_reset,
@@ -272,15 +273,21 @@ def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_rese
         result.pop("recording_args")
         result["outcome"] = "previous_image_running"
     else:
-        # Equal channel/version numbers must identify one build, even
-        # without a signed catalog. Legacy labels support literal equality.
+        # A pre-channel label establishes literal equality only. Once the
+        # source has a channel, enforce the selector's numeric order.
         before, after = receipt["firmware_version"], image["firmware_version"]
         try:
-            same = release_version(before) == release_version(after)
+            release_version(before)
         except ValueError:
-            same = before == after
+            if before.startswith(("founder-dev.", "v")):
+                raise
+            transition = "current" if before == after else "uncompared"
+        else:
+            transition = release_transition(before, after, allow_switch)
+        same = transition == "current"
         if same:
             check_same_release(image, receipt, image["firmware_image_sha256"])
+        result["transition"] = transition
         result["same_release"] = same
         result["outcome"] = "new_boot_accepted"
     return result
@@ -332,7 +339,7 @@ if __name__ == "__main__":
     parser.add_argument("--release-bundle", type=Path, help="Recheck a signed OTA ZIP against the accepted application")
     parser.add_argument("--publisher-key", type=Path, help="Independently trusted OpenSSH Ed25519 public key")
     parser.add_argument("--channel", choices=CHANNELS, help="Intended channel in the signed bundle")
-    parser.add_argument("--allow-channel-switch", action="store_true", help="Permit a deliberate signed channel change")
+    parser.add_argument("--allow-channel-switch", action="store_true", help="Permit a deliberate channel change on handoff")
     parser.add_argument("--require-local-settings", action="store_true",
                         help="Require matching records, saved progress, disarmed restart and OLED language on both boots")
     parser.add_argument("--require-all-backup-scopes", action="store_true",
@@ -341,7 +348,9 @@ if __name__ == "__main__":
                         help="Recheck the original local binary against the preflight receipt on a handoff")
     args = parser.parse_args()
     release = (args.release_bundle, args.publisher_key, args.channel)
-    if (any(release) or args.allow_channel_switch) and not (args.require_handoff and all(release)):
+    if args.allow_channel_switch and not args.require_handoff:
+        parser.error("Channel changes require --require-handoff")
+    if any(release) and not (args.require_handoff and all(release)):
         parser.error("Signed release checks require --require-handoff, --release-bundle, --publisher-key and --channel")
     strict = args.require_handoff or args.verify_recovery
     if args.failed_transfer_image and (not args.capture_receipt or args.require_new_boot or args.require_slot_change):
@@ -376,7 +385,8 @@ if __name__ == "__main__":
         elif strict:
             before = read_receipt(args.capture_receipt)
             result = verify_handoff(manifest, before, post, image, args.board_id,
-                                    args.expect_slot, expected_reset=args.expect_reset_reason, recovery=args.verify_recovery)
+                                    args.expect_slot, expected_reset=args.expect_reset_reason, recovery=args.verify_recovery,
+                                    allow_switch=args.allow_channel_switch)
             omitted = result["backup_scopes"]["omitted"]
             if args.require_all_backup_scopes and omitted:
                 raise ValueError("Missing backup scopes: " + ", ".join(omitted))

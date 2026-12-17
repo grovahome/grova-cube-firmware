@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and OTA-002. Strict postflight checks use the release selector's numeric version order even without a catalog. A channel switch needs the explicit option. Recovery keeps its own original-image check.
+
 - PERF-003 and TEST-004. Saved workload comparisons check observed configuration fingerprints even without a predeclared digest and report the two forms of evidence separately.
 
 - UI-011 and UI-008. Founder .496 shares the period language with the chart and the event language with its overlay. Output comparisons now show changes between percentages in percentage points.

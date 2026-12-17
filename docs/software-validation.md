@@ -1,5 +1,15 @@
 # Software validation
 
+## Release order in saved boot evidence
+
+On 17 December 2026 three synthetic stable and beta downgrades previously
+passed strict offline grading without a catalog. The selector and verifier
+now share the transition policy. Five targeted host tests covered numeric
+ordering, invalid dates, explicit channel switches, reinstalls, legacy
+labels and catalog selection. Four conflicting or incomplete CLI options
+were rejected before file access. A host flag cannot prove console consent
+or signing. No board transfer or recovery exercise was performed.
+
 ## Observed configuration identity in workload runs
 
 On 17 December 2026 an unpinned workload comparison accepted two different

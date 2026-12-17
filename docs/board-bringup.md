@@ -2099,6 +2099,14 @@ For a reinstall, `same_release` requires the same literal version, ELF,
 file and any previously observed running digest. A changed release must
 still match the selected binary. Keep the original in a separate file.
 
+With a recognised installed version the offline handoff also checks the
+numeric release order without a catalog. A downgrade on the same channel
+fails. A deliberate channel change requires `--allow-channel-switch`.
+The returned `transition` describes the version comparison only. It
+cannot prove USB consent or a catalog signature. Older source labels
+without a recognised channel yield `uncompared` for different versions.
+Use the separate recovery check to identify the original application.
+
 `new_boot_accepted` requires the changed boot and slot, controller image
 digest, accepted application, valid SDK state, complete Pause evidence,
 healthy settings, zero outputs and observed and checked silicon revisions.
