@@ -1,5 +1,14 @@
 # Software validation
 
+## File identity for the OTA off-state trace
+
+On 17 December 2026 five off-state tests passed. A 600-row synthetic
+seven-channel CSV was checked in one pass. Removing the BOM, changing
+line endings or changing a single OFF level preserved the unpinned grade
+but failed the original digest check without producing a verdict. The
+report contains no filename. This test establishes file identity only.
+Physical levels, scope alignment and test attribution remain open.
+
 ## Release order in saved boot evidence
 
 On 17 December 2026 three synthetic stable and beta downgrades previously

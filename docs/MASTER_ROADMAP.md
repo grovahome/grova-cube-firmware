@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### TEST-004 and OTA-001 trace identity on 17 December
+
+[Off-state CSV identity](software-validation.md#file-identity-for-the-ota-off-state-trace)
+can be checked against the private capture digest. The seven-channel
+physical trace and independent timing markers are still required.
+
 ### OTA-001 and OTA-002 release order on 17 December
 
 [Archived release comparisons](software-validation.md#release-order-in-saved-boot-evidence)

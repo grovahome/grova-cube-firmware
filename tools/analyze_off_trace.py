@@ -3,11 +3,27 @@
 import argparse
 import csv
 from decimal import Decimal
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
 
 from record_soak import FOUNDER_OUTPUT_IDS
+
+
+class TraceReader(io.FileIO):
+    """Hash exactly the raw bytes consumed by the CSV decoder, including any BOM."""
+
+    def __init__(self, path):
+        super().__init__(path, "rb")
+        self.digest = hashlib.sha256()
+
+    def readinto(self, buffer):
+        count = super().readinto(buffer)
+        if count:
+            self.digest.update(memoryview(buffer)[:count])
+        return count
 
 
 def measurement(value):
@@ -101,15 +117,24 @@ def main():
     parser.add_argument("--channel", required=True, action="append", nargs=4,
                         metavar=("PORT", "OFF", "ON", "LEVEL_ERROR"), help="Repeat once per named output column")
     parser.add_argument("--require-all-outputs", action="store_true", help="Require all seven Founder outputs")
+    parser.add_argument("--expect-trace-sha256", metavar="HEX",
+                        help="Require the exact CSV bytes recorded for the observation")
     parser.add_argument("--cover-ms", nargs=2, metavar=("START", "END"), required=True,
                         help="Minimum required interval on the trace clock. All samples are graded.")
     parser.add_argument("--max-gap-ms", required=True)
     parser.add_argument("--time-uncertainty-ms", required=True, help="Absolute uncertainty per timestamp")
     args = parser.parse_args()
     try:
-        with args.trace.open(encoding="utf-8-sig", newline="") as stream:
+        expected = args.expect_trace_sha256
+        if expected is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+            raise ValueError("Expected a 64-digit trace SHA-256")
+        with TraceReader(args.trace) as raw, io.TextIOWrapper(io.BufferedReader(raw), encoding="utf-8-sig", newline="") as stream:
             report = analyze(stream, args.channel, args.cover_ms, args.max_gap_ms, args.time_uncertainty_ms,
                              require_all_outputs=args.require_all_outputs)
+            digest = raw.digest.hexdigest()
+        if expected is not None and expected.lower() != digest:
+            raise ValueError("Trace SHA-256 differs from the expected observation")
+        report.update(trace_sha256=digest, trace_digest_matched=expected is not None)
     except (ValueError, OSError, csv.Error) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))

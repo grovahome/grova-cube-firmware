@@ -236,6 +236,13 @@ The required interval must be bracketed even after applying the time
 uncertainty, with at least one sample fully inside. The worst-case gap
 includes twice the per-sample timestamp error.
 
+Keep an independent SHA-256 of the original CSV with the private fixture
+record. Add `--expect-trace-sha256 HEX` during review. The CLI computes
+`trace_sha256` while reading the file, including any byte-order mark and
+line endings. A mismatch returns exit 2 without a verdict. Without a pin,
+`trace_digest_matched` is false. A match identifies the file only. Align
+the independent start and end markers with the correct test separately.
+
 All submitted samples count, including the margins. A confirmed ON
 sample fails (exit 1). An uncertain level, inadequate coverage or
 excessive gap is inconclusive (exit 2, also used for invalid input).

@@ -71,6 +71,33 @@ class OffTraceTest(unittest.TestCase):
             with self.subTest(opts=opts), self.assertRaises(ValueError):
                 self.check(**opts)
 
+    def test_ota_trace_matches_exact_bytes_even_when_both_files_grade_off(self):
+        ports = sorted(FOUNDER_OUTPUT_IDS)
+        with tempfile.TemporaryDirectory() as work:
+            trace = Path(work) / "private-capture.csv"
+            args = [sys.executable, ROOT / "tools/analyze_off_trace.py", trace, "--require-all-outputs",
+                    "--cover-ms", "0", "599", "--time-uncertainty-ms", "0", "--max-gap-ms", "1"]
+            for port in ports:
+                args.extend(["--channel", port, "1", "4", "0"])
+            text = "time_ms," + ",".join(ports) + "\r\n"
+            text += "".join(str(i) + ",0" * len(ports) + "\r\n" for i in range(600))
+            data = text.encode("utf-8-sig")
+            trace.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            pinned = [*args, "--expect-trace-sha256", digest.upper()]
+            checked = json.loads(subprocess.check_output(pinned))
+            self.assertEqual(checked["trace_sha256"], digest)
+            self.assertTrue(checked["trace_digest_matched"])
+            self.assertNotIn(trace.name, json.dumps(checked))
+            for other in (data[3:], data.replace(b"\r\n", b"\n"), data[:-3] + b"1\r\n"):
+                trace.write_bytes(other)
+                plain = json.loads(subprocess.check_output(args))
+                self.assertEqual(plain["electrical_verdict"], "PASS")
+                self.assertFalse(plain["trace_digest_matched"])
+                rejected = subprocess.run(pinned, capture_output=True, text=True)
+                self.assertEqual((rejected.returncode, rejected.stdout), (2, ""))
+                self.assertIn("Trace SHA-256 differs", rejected.stderr)
+
     def test_full_ota_trace_cli_and_each_individual_output(self):
         ports = sorted(FOUNDER_OUTPUT_IDS)
         with tempfile.TemporaryDirectory() as work:
