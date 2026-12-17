@@ -1,5 +1,17 @@
 # Software validation
 
+## Live history response checks on Founder 503
+
+On 17 December 2026 the browser displayed a temperature estimate in
+percent after a response with an incorrect unit. The corrected history
+suite blocked 18 inconsistent responses covering units, coverage counts,
+timestamp bounds, forecast, filter, outliers, light exposure and target
+times. It checked that an invalid reply clears derived messages before
+the next successful read. Web checks, compressed dashboard transfer
+(477229 bytes plain and 134786 bytes gzip), Founder S3 compilation and
+embedded version inspection passed. This verifies display handling
+only. Physical sensor accuracy is unchanged.
+
 ## Layout fixture regression in PR build 1110
 
 On 17 December 2026 the unmodified layout suite timed out at its

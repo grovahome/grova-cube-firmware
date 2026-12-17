@@ -328,6 +328,14 @@ of a reference-check hint. Percentage changes, slopes and deviations
 use percentage points. Custom calculations and the configuration
 editors retain their existing labels.
 
+From .503 an analysis must match the requested source, signal, unit,
+window, filter width and thresholds. The reported target durations must
+add up to the selected period. Light exposure must account for that
+period and split the observed time at the requested threshold. Only
+the five-minute temperature window can carry a five-minute estimate.
+An inconsistent response clears the analysis and reference-check hint
+while the live chart retains its separately validated readings.
+
 Above the table, the selected series shows coverage, mean, minimum and maximum
 for the latest completed sliding window. The daily, weekly and monthly views
 use 6 hours, 24 hours and 7 days respectively. While the window fills, a counter

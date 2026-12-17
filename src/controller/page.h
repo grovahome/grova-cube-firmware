@@ -5758,6 +5758,36 @@ function renderHistoryAnalysis(){
   ?t('forecast')+m(estimate.ahead_s/60,'min')+t('ahead')+m(estimate.value,data.unit):t('noForecast'));
  summary.textContent=[...stats,...coverage].join(' · ');
 }
+function validAnalysisResponse(data,series,query){
+ const minutes=Number(query.get('minutes')),seconds=minutes*60;
+ if(data?.source!==series.source||data.signal!==series.signal||data.unit!==series.unit||
+    data.window_min!==minutes||typeof data.current!=='boolean'||!isUint32(data.latest_uptime_ms)||
+    data.samples_expected!==minutes*2||!isUint32(data.samples_valid)||data.samples_valid>data.samples_expected)return false;
+ // The response echoes decimal bounds through ArduinoJson. Time totals
+ // have millisecond resolution and must account for the entire window.
+ const matches=(key,value)=>query.has(key)&&Number.isFinite(value)&&
+  Math.abs(Number(query.get(key))-value)<=Math.abs(value)*1e-8;
+ const covers=(duration,...parts)=>parts.every(v=>Number.isFinite(v)&&v>=0)&&
+  Math.abs(parts.reduce((a,b)=>a+b,0)-duration)<0.0005;
+ const target=data.target;
+ if(query.has('lower')||target!==undefined){
+  if(!matches('lower',target?.lower)||!matches('upper',target?.upper)||
+     !covers(seconds,target.inside_s,target.outside_s,target.unknown_s))return false;
+ }
+ const light=data.light_exposure;
+ if(series.signal==='light.lux'){
+  if(!light||!covers(seconds,light.observed_s,light.unknown_s))return false;
+  if(query.has('light_threshold_lux')||light.threshold_lux!==undefined){
+   if(!matches('light_threshold_lux',light.threshold_lux)||
+      !covers(light.observed_s,light.at_or_above_s,light.below_s))return false;
+  }
+ }else if(light!==undefined)return false;
+ const estimate=data.temperature_estimate;
+ if(estimate!==undefined&&(series.signal!=='climate.temperature_c'||minutes!==5||estimate?.ahead_s!==300||
+    (estimate.value!==null&&(!data.current||data.samples_valid!==10||!Number.isFinite(estimate.value)))))return false;
+ if(query.has('spike_delta')&&!matches('spike_delta',data.spikes?.minimum_delta))return false;
+ return !query.has('filter_samples')||data.trailing_filter?.samples===Number(query.get('filter_samples'));
+}
 async function refreshHistorySummary(){
  if(document.hidden)return;
  clearSpikeReview();
@@ -5802,8 +5832,7 @@ async function refreshHistorySummary(){
  try{
   const {response,data}=await apiRequest('/api/v1/history/summary?'+query,{cache:'no-store'});
   if(serial!==historySummaryRequest||!connected)return;
-  if(!response.ok||data.source!==series.source||data.signal!==series.signal||
-     data.window_min!==Number(query.get('minutes')))throw Error();
+  if(!response.ok||!validAnalysisResponse(data,series,query))throw Error();
   view.data=data;
   if(query.has('spike_delta'))showSpikeReview(series,data,Number(query.get('spike_delta')));
   renderHistoryAnalysis();

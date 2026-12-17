@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004 / INS-001 / INS-006. Founder .503 verifies units, counts, requested thresholds and duration totals before displaying live history analysis.
+
 - TEST-003 / TEST-005. Align the layout and device wizard history fixtures with the live API and check that the layout suite loads every sample and series.
 
 - UI-011 / INS-001 / INS-004 / INS-006. Founder .502 extends German and English chart labels to live statistics, range analysis, outlier review and light reference readings.

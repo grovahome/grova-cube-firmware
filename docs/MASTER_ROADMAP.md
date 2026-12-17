@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### HIST-004 and INS-001 analysis on Founder .503
+
+[Live summary validation](software-validation.md#live-history-response-checks-on-founder-503)
+rejects mismatched units, thresholds and duration totals.
+
 ### TEST-003 and TEST-005 layout regression on 17 December
 
 [PR build 1110](software-validation.md#layout-fixture-regression-in-pr-build-1110)
