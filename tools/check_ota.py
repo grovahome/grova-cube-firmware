@@ -19,7 +19,7 @@ from configuration_backup import (
 )
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, check_image_revision, chip_revision_range,
                             pause_evidence, read_ota_image, running_image_evidence,
-                            valid_elf_fingerprint, validate_chip_revision, verify_ota_image, verify_ota_image_data)
+                            valid_elf_fingerprint, validate_chip_revision, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH, UINT32_MAX,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError,
                          bounded_chunks, command_usage, cutoff_timing, equipment_digest, exact_zero_readings,
@@ -594,7 +594,12 @@ def main():
         expected_dashboard = expected_dashboard.lower()
     read_virtual = args.virtual_sensors or expected_virtual is not None or args.configuration_backup is not None
     try:
-        failed_candidate = verify_ota_image(args.failed_transfer_image) if args.failed_transfer_image else None
+        failed_candidate = candidate_bounds = None
+        if args.failed_transfer_image:
+            data = read_ota_image(args.failed_transfer_image)
+            failed_candidate = verify_ota_image_data(data, args.failed_transfer_image.name)
+            candidate_bounds = chip_revision_range(data)
+            del data
         application = revision_bounds = expected_image = None
         if args.application:
             data = read_ota_image(args.application)
@@ -627,6 +632,8 @@ def main():
                     or snapshot.get("ip") != address):
                 raise ValueError("Controller station address must match the verified origin")
             if failed_candidate is not None:
+                if "chip_revision" in status:
+                    check_image_revision(candidate_bounds, status["chip_revision"])
                 failures = status["ota_failure_count"]
                 if failures != args.after_ota_failure_count + 1 or failures == 2**32 - 1:
                     raise ValueError("Partial transfer comparison requires one unambiguous new failure")

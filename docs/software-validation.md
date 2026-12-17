@@ -1,5 +1,15 @@
 # Software validation
 
+## Candidate silicon range after an interrupted update
+
+On 17 December 2026 the status checker accepted a size-matched file for
+revisions 101 and 204 although its header required 102 through 203.
+The installed fixture was compatible throughout. Both mocked capture
+and offline review now reject the two outside revisions and accept
+both endpoints. Four focused tests passed. Without an observed revision
+the optional check makes no compatibility claim. Sender identity and
+the interrupted transfer still need separate evidence.
+
 ## Required idle counters for archived transfers
 
 On 17 December 2026 three targeted host tests passed. With

@@ -583,6 +583,34 @@ class CheckOtaTest(unittest.TestCase):
         self.image.write_bytes(b"incomplete")
         self.assertEqual(self.run_check(status, *args, expect_request=False)[0], 2)
 
+    def test_partial_transfer_checks_candidate_silicon_independently(self):
+        run, prior, post, candidate = self.partial_transfer_files()
+        data = bytearray(candidate.read_bytes())
+        struct.pack_into("<BHH", data, 14, 0, 102, 203)
+        data[-32:] = hashlib.sha256(data[:-32]).digest()
+        candidate.write_bytes(data)
+        metadata = verify_ota_image(candidate)
+        boot = prior["boot_session_id"]
+        args = ("--failed-transfer-image", str(candidate), "--expect-boot-session", boot,
+                "--after-ota-failure-count", str(prior["ota_failure_count"]))
+        for revision in (101, 102, 203, 204):
+            status = dict(STATUS, chip_revision=revision, boot_session_id=boot, ota_last_error="RECEIVE",
+                          ota_failure_count=post["ota_failure_count"], ota_last_failed_transfer=post["ota_last_failed_transfer"])
+            code, out, error = self.run_check(status, *args)
+            offline = run(dict(prior, chip_revision=revision),
+                          dict(post, chip_revision=revision, size_matched_local_candidate=metadata),
+                          "--require-chip-revision")
+            with self.subTest(revision=revision):
+                if 102 <= revision <= 203:
+                    self.assertEqual(code, 0, error)
+                    self.assertEqual(offline.returncode, 0, offline.stderr)
+                    self.assertEqual(json.loads(offline.stdout)["candidate_checked_chip_revision"], revision)
+                else:
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertEqual((offline.returncode, offline.stdout), (1, ""))
+                    for message in (error, offline.stderr):
+                        self.assertIn("outside image range", message)
+
     def test_archived_partial_transfer_must_support_the_candidate_size_match(self):
         self.image.write_bytes(ota_image(elf=bytes.fromhex("ab" * 32)))
         candidate = verify_ota_image(self.image)

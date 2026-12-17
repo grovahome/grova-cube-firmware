@@ -211,7 +211,10 @@ def verify_failed_transfer(manifest, receipt, post, image, board, slot, candidat
     if result.get("ota_last_error") not in ("RECEIVE", "END"):
         raise ValueError("Expected a receive or end failure during the transfer")
     # failure_evidence has checked partial progress and the declared size.
-    candidate = verify_ota_image(candidate_path)
+    candidate = verify_ota_image(candidate_path, chip_revision=result.get("checked_chip_revision"))
+    # Keep sender file metadata independent of the observing board in older receipts.
+    if "checked_chip_revision" in candidate:
+        result["candidate_checked_chip_revision"] = candidate.pop("checked_chip_revision")
     if post.get("size_matched_local_candidate") != candidate:
         raise ValueError("Missing or mismatched local candidate in the failed transfer receipt")
     result.pop("recording_args")

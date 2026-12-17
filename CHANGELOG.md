@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and SEC-004. Match the interrupted sender's application header to the observed silicon independently of the installed image during capture and offline review.
+
 - OTA-001 and CORE-003. The offline verifier can require unchanged output and timer counters in the original boot even when both archived snapshots lack them.
 
 - OTA-001. Reject a receipt-only SDK marker in checked board status and contradictory boot confirmations in a single archived session.

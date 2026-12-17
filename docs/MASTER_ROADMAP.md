@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and SEC-004 candidate compatibility on 17 December
+
+[Local candidate verification](software-validation.md#candidate-silicon-range-after-an-interrupted-update)
+now checks the application's revision bounds against observed silicon.
+Sender evidence and physical recovery remain open.
+
 ### OTA-001 and CORE-003 archived counters on 17 December
 
 [Strict archive checks](software-validation.md#required-idle-counters-for-archived-transfers)

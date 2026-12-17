@@ -2166,6 +2166,10 @@ For postflight analysis, pass the interrupted sender's local application to
 and failure count. The tool verifies the local image and compares its size with
 the declared size of one new partial transfer. Its SHA-256 identifies the local
 candidate. The sender log supplies the link to the actual transfer.
+When silicon revision is available, both the capture and the offline
+comparison check the candidate header independently of the running image.
+Use `--require-chip-revision` on the offline comparison to require these
+observations. A match adds `candidate_checked_chip_revision` to its report.
 Offline receipt checks reject a saved `size_matched_local_candidate`
 without partial progress, an unsaturated failure counter, matching
 file size within the slot and both file and ELF fingerprints. They
