@@ -1020,6 +1020,11 @@ boot and uptime order. A malformed historical counter, overlap or ambiguous
 shared endpoint aborts the import. The one-second uptime tolerance applies
 between any two measurements within a boot. It cannot accumulate across
 adjacent windows. Gaps still contribute no estimated consumption.
+Any positive cumulative on-time needs at least one start since boot.
+A short pulse can count as a start before a full millisecond accrues,
+and an already active output can gain time without another start.
+This consistency check also applies to paused workload comparisons
+and OTA or restore evidence containing usage counters.
 The report cannot measure downtime between boots or periods before the first
 and after the last observation.
 

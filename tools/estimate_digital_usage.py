@@ -9,7 +9,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from bench_identity import fixture_identity
+from bench_identity import check_usage_totals, fixture_identity
 from firmware_image import valid_elf_fingerprint
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
                          STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
@@ -50,6 +50,7 @@ def observed_port(status, port):
     usage = command_usage(row.get("commanded_usage_since_boot"))
     if usage is None or usage["starts"] == UINT32_MAX:
         raise ValueError("Missing, invalid or saturated command counters")
+    check_usage_totals(**usage)
     return (device_id, owners[0]["profile"]), usage
 
 
@@ -122,6 +123,8 @@ def ledger_totals(db):
                 or not 0 <= start < end <= MAX_UPTIME_S or not 0 <= first_count <= last_count < UINT32_MAX
                 or not 0 <= first_ms <= last_ms):
             raise ValueError("Invalid stored usage window")
+        check_usage_totals(first_count, first_ms)
+        check_usage_totals(last_count, last_ms)
         if boot != previous_boot:
             boots += 1
             previous_boot, previous, max_off_ms = boot, None, 0

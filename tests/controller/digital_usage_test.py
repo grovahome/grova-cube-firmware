@@ -419,7 +419,7 @@ class DigitalUsageTest(unittest.TestCase):
             self.assertNotIn(b"private", ledger.read_bytes())
 
     def test_corrupt_historical_window_rolls_back_other_boot(self):
-        for damage in ("end_s=start_s", "last_ms=-1", "first_ms=1.25", "last_starts=4294967295",
+        for damage in ("end_s=start_s", "last_ms=-1", "first_ms=1.25", "first_starts=0", "last_starts=4294967295",
                        "first_starts=last_starts+1", "boot='bad'", "last_ms=4100000"):
             with self.subTest(damage=damage), tempfile.TemporaryDirectory() as directory:
                 ledger = Path(directory) / "usage.sqlite"
@@ -488,6 +488,17 @@ class DigitalUsageTest(unittest.TestCase):
             original = foreign.read_bytes()
             self.assertNotEqual(subprocess.run([*cmd[:-1], foreign], capture_output=True).returncode, 0)
             self.assertEqual(original, foreign.read_bytes())
+
+    def test_commanded_time_requires_a_start_in_that_boot(self):
+        first = copy.deepcopy(self.before)
+        usage = first["outputs"][0]["commanded_usage_since_boot"]
+        usage["starts"] = 0
+        with self.assertRaisesRegex(ValueError, "without a start"):
+            estimate(first, self.after, self.port, watts=2)
+        usage["on_ms"] = 0
+        estimate(first, self.after, self.port, watts=2)
+        usage["starts"] = 1
+        estimate(first, self.after, self.port, watts=2)
 
     def test_inactive_and_subsecond(self):
         for duration in (0, 1, 250):

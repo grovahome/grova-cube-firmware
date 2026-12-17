@@ -13,6 +13,12 @@ def read_status(path):
     return parse_controller_json(raw.decode("utf-8-sig"))
 
 
+def check_usage_totals(starts, on_ms):
+    """Check cumulative totals, never deltas of a possibly active interval."""
+    if starts == 0 and on_ms > 0:
+        raise ValueError("Commanded on-time without a start in this boot")
+
+
 def fixture_identity(status):
     # Legacy extracts may omit these fields. When present on either side
     # require valid, identical values before comparing the two snapshots.

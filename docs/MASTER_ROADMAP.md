@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-008 and CORE-003 cumulative usage on 17 December
+
+[Counter checks](software-validation.md#commanded-time-and-start-totals)
+reject positive cumulative usage without any recorded start in the boot.
+
 ### UI-011 and CORE-005 on Founder .504
 
 [Output safety and release review](software-validation.md#output-status-and-review-languages-on-founder-504)

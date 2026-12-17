@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
 from analyze_pump_trace import port_counters
+from bench_identity import check_usage_totals
 from configuration_backup import (
     DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_climate_inputs, read_climate_targets,
     read_display_geometry, read_history_limit, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
@@ -186,6 +187,7 @@ def idle_counters(record, *, live=False):
         values = command_usage(entry)
         if not values or values["starts"] == UINT32_MAX:
             raise ValueError(f"Invalid or saturated usage counters at {port}")
+        check_usage_totals(**values)
         normalized[port] = values
     ports = port_counters(data)
     timing = cutoff_timing(data["timed_digital_cutoff"])

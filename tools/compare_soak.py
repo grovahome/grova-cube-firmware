@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 
+from bench_identity import check_usage_totals
 from firmware_image import valid_elf_fingerprint
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS, FOUNDER_OUTPUT_IDS,
                          INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
@@ -49,6 +50,8 @@ def idle_counters(report, required):
     for name, window in output_counters(report).items():
         if window and (window["decreased"] or window["first"] != window["last"]):
             raise ValueError(f"Output counter changed during paused capture at {name}")
+        if window and name in FOUNDER_OUTPUT_IDS:
+            check_usage_totals(**window["last"])
         if not window or window["samples"] != report["samples"] or window["delta"] is None:
             missing.append(name)
     if required and missing:

@@ -1,5 +1,15 @@
 # Software validation
 
+## Commanded time and start totals
+
+On 17 December 2026 the previous tools accepted positive cumulative
+on-time with zero starts, including a damaged ledger boundary. Nine
+host tests passed after sharing the check across the digital estimator,
+ledger imports, paused workload comparison, OTA and restore planning.
+An active interval may accrue more time with no further start. A start
+with less than a millisecond of usage is also valid. The check cannot
+establish physical delivery or flow.
+
 ## Output status and review languages on Founder 504
 
 On 17 December 2026 the events fixture switched an open release

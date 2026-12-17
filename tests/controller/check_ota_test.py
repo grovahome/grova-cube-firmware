@@ -326,6 +326,8 @@ class CheckOtaTest(unittest.TestCase):
         too_many = dict(cutoff, deadline_count=5)
         inconsistent = dict(status, timed_digital_cutoff=dict(too_many, outputs={"OUT5_1": too_many}))
         self.assertIn("exceed", self.run_check(inconsistent, flag, expect_followup=False)[2])
+        no_start = dict(status, fan1=dict(fan, commanded_usage_since_boot=dict(starts=0, on_ms=1)))
+        self.assertIn("without a start", self.run_check(no_start, flag, expect_followup=False)[2])
         self.assertIn("boot session", self.run_check(STATUS, flag, expect_followup=False)[2])
 
     def test_runtime_diagnostics_receipt_checks_both_status_samples(self):

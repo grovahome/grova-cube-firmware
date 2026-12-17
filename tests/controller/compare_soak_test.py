@@ -109,6 +109,9 @@ class CompareSoakTest(unittest.TestCase):
             return dict(first=values, last=values, samples=2, decreased=False, delta=dict.fromkeys(values, 0))
         usage = {port: counters(current) for port in FOUNDER_OUTPUT_IDS}
         full = dict(baseline, output_command_usage=usage, timed_digital_cutoff_counts=counters(dict(deadline_count=5)))
+        impossible = dict(full, output_command_usage=dict(usage, OUT5_1=counters(dict(on_ms=1, starts=0))))
+        with self.assertRaisesRegex(ValueError, "without a start"):
+            compare_reports(impossible, impossible)
         later = dict(full, controller_uptime={**full["controller_uptime"], "first_s": 200, "last_s": 205})
         for value in (dict(on_ms=41, starts=7), dict(on_ms=42, starts=6)):
             changed = dict(later, output_command_usage=dict(usage, OUT5_1=counters(value)))
