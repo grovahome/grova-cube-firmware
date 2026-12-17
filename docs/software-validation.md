@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder build target in OTA receipts
+
+On 17 December 2026 the status checker verified the build environment
+but dropped it from the receipt. Offline comparison accepted the V1
+target, the S3 bring-up target and null on either side. The checker now
+retains the verified target. All six counterexamples fail. Legacy
+receipts with no build field remain readable. Seven mocked status and
+backup tests and three offline receipt tests passed.
+
 ## Previous application digest on upgrade
 
 On 17 December 2026 a simulated upgrade exported a new application

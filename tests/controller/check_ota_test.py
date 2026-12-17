@@ -622,6 +622,7 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(result, 0, stderr)
         self.assertEqual(json.loads(stdout), {
             "cube_id": BOARD, "hardware_profile": "grova_founder_s3",
+            "firmware_build_env": "grova_founder_s3",
             "firmware_version": "founder-dev.test", "firmware_elf_sha256": ELF_SHA256,
             "equipment_revision": 0, "ota_ready": True, "paused": True, "all_outputs_off": True,
         })
@@ -658,6 +659,7 @@ class CheckOtaTest(unittest.TestCase):
             ({"cube_id": "other"}, "Board ID"),
             ({"hardware_profile": "grova_core_v1"}, "Founder S3"),
             ({"firmware_build_env": "grova_founder_s3_bringup"}, "Founder S3"),
+            ({"firmware_build_env": None}, "Founder S3"),
             ({"ota_ready": 1}, "ready for OTA"),
             ({"rest_mode": {"enabled": False}}, "Pause"),
             ({"outputs": [{"percent": 0}] * 4}, "seven reported zero outputs"),
@@ -684,6 +686,7 @@ class CheckOtaTest(unittest.TestCase):
         self.image.write_bytes(data)
         result, stdout, stderr = self.run_check(STATUS, "--application", str(self.image))
         self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout).get("firmware_build_env"), STATUS["firmware_build_env"])
         self.assertEqual(json.loads(stdout)["application_sha256"], hashlib.sha256(data).hexdigest())
         self.assertEqual(verify_ota_image(self.image)["application_bytes"], len(data))
 

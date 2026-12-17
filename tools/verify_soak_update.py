@@ -6,8 +6,8 @@ from pathlib import Path
 from zipfile import BadZipFile
 import zlib
 
-from check_ota import (RESET_REASONS, boot_nvs, checked_progress, failure_evidence, local_record_evidence,
-                       preflight_evidence, runtime_diagnostics)
+from check_ota import (RESET_REASONS, boot_nvs, check_founder_target, checked_progress, failure_evidence,
+                       local_record_evidence, preflight_evidence, runtime_diagnostics)
 from configuration_backup import (
     DIGEST_FIELDS, OPTIONAL_SCOPES, SCOPE_FIELDS, check_receipt, match_capture, read_receipt, read_verified_backup,
     validate_climate_inputs,
@@ -16,8 +16,7 @@ from configuration_backup import (
 )
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
                             running_image_evidence, verify_ota_image_data)
-from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
-                         OTA_SLOTS, UINT32_MAX, exact_zero_readings)
+from record_soak import BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings
 from select_ota_release import (CHANNELS, check_recovery_application, check_reinstall, check_same_release,
                                 release_version, verify_release_bundle)
 
@@ -85,8 +84,8 @@ def verify_postflight_image(path, post, *, require_chip_revision=False, require_
 def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_new_boot, recovery):
     if not isinstance(post, dict) or manifest["cube_id"] != board or post.get("cube_id") != board:
         raise ValueError("Preflight and postflight must identify the commissioned board")
-    if post.get("hardware_profile") != FOUNDER_PROFILE or any(post.get(key) is not True for key in
-            ("ota_ready", "paused", "all_outputs_off", "healthy", "settings_ok")):
+    check_founder_target(post, allow_missing_build=True)
+    if any(post.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off", "healthy", "settings_ok")):
         raise ValueError("Postflight lacks a healthy, paused Founder with all outputs off")
     if not exact_zero_readings(post.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
         raise ValueError("Postflight lacks two reported zero analog setpoints")

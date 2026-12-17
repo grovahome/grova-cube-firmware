@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and SEC-004. OTA receipts retain the verified Founder build
+  target and offline checks reject conflicting targets.
+
 - OTA-001 and SEC-004. An upgrade or restart no longer hides an
   invalid application digest in a saved preflight receipt.
 

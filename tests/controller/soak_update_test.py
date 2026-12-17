@@ -275,6 +275,18 @@ class SoakUpdateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same boot"):
             capture_evidence(receipt, {**result, "boot_changed": False})
 
+    def test_explicit_build_target_must_match_the_founder_profile_on_either_receipt(self):
+        valid = dict(self.after, firmware_build_env="grova_founder_s3")
+        result = self.check(valid)
+        self.assertTrue(capture_evidence(valid, result)["capture_receipt_matched"])
+        self.assertTrue(capture_evidence(self.after, self.check(self.after))["capture_receipt_matched"])
+        for build in ("grova_core_v1", "grova_founder_s3_bringup", None):
+            bad = dict(valid, firmware_build_env=build)
+            with self.subTest(build=build, side="before"), self.assertRaisesRegex(ValueError, "Founder S3"):
+                capture_evidence(bad, result)
+            with self.subTest(build=build, side="after"), self.assertRaisesRegex(ValueError, "Founder S3"):
+                self.check(bad)
+
     def test_optional_capture_checks_cannot_contradict_the_reported_preflight(self):
         result = self.check(self.after)
         receipt = {**self.after, "boot_session_id": self.before["boot_session_id"]}

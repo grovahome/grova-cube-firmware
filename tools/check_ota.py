@@ -238,10 +238,19 @@ def checked_progress(receipt):
     return saved_progress({**progress, "local_records": receipt.get("local_records")})
 
 
+def check_founder_target(record, *, allow_missing_build=False):
+    # Older receipts kept only the hardware profile. Live status must
+    # always supply the build target as well.
+    check_build = not allow_missing_build or "firmware_build_env" in record
+    if (record.get("hardware_profile") != FOUNDER_PROFILE or
+            (check_build and record.get("firmware_build_env") != FOUNDER_PROFILE)):
+        raise ValueError("Expected the Founder S3 hardware profile and build environment")
+
+
 def preflight_evidence(receipt, *, require_slot=False):
     """Validate the optional safety observations shared by both offline consumers."""
-    if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
-            receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
+    check_founder_target(receipt, allow_missing_build=True)
+    if any(receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
         raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
     flags = pause_evidence(receipt, require_healthy="healthy" in receipt or "settings_ok" in receipt)
     running_image_evidence(receipt)
@@ -282,9 +291,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
         raise ValueError("Board ID does not match")
-    if (status.get("hardware_profile") != FOUNDER_PROFILE or
-            status.get("firmware_build_env") != FOUNDER_PROFILE):
-        raise ValueError("Expected the Founder S3 hardware profile and build environment")
+    check_founder_target(status)
     if status.get("ota_ready") is not True:
         raise ValueError("Controller is not ready for OTA")
     if require_healthy and (status.get("healthy") is not True or status.get("settings_ok") is not True):
@@ -319,6 +326,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
     report = {
         "cube_id": board_id,
         "hardware_profile": FOUNDER_PROFILE,
+        "firmware_build_env": status["firmware_build_env"],
         "firmware_version": version,
         "firmware_elf_sha256": fingerprint,
         "equipment_revision": revision,

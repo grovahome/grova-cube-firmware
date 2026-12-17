@@ -39,6 +39,10 @@ still require bench measurements.
 
 ### OTA-001 and SEC-004 on 17 December
 
+[OTA receipts](software-validation.md#founder-build-target-in-ota-receipts)
+retain the checked build environment. An explicit conflict with the
+Founder S3 target stops release selection and offline comparison.
+
 [Previous application fingerprints](software-validation.md#previous-application-digest-on-upgrade)
 must be valid when present, even for a different release and boot.
 
