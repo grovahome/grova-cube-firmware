@@ -4793,6 +4793,33 @@ int main(int argc, char** argv) {
     assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"unstamped"})"));
     return 0;
   }
+  if (!strcmp(mode, "--command-demand-types")) {
+    assert(run(rebootConfig) && founderApp::setRest(false));
+    nowMs = 600000;
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    const std::string remote = std::string(R"({"cmd":"run_device","id":"dev1","cmd_id":"typed",)") +
+                               R"("expires_at_s":1800000010,"boot_session_id":")" + founderApp::bootSession() + R"(",)";
+    for (const auto* fields : {
+             R"("runtime_ms":100)", R"("event_id":"typed")", R"("runtime_ms":"100","event_id":"typed")",
+             R"("runtime_ms":0,"event_id":"typed")", R"("runtime_ms":-1,"event_id":"typed")",
+             R"("runtime_ms":1.5,"event_id":"typed")", R"("runtime_ms":100,"event_id":"  ")",
+             R"("runtime_ms":100,"event_id":"typed\u0000suffix")", R"("runtime_ms":100,"event_id":false)"}) {
+      assert(!run((remote + fields + "}").c_str(), true));
+    }
+    const std::string level = R"({"cmd":"set_device","id":"dev2","cmd_id":"level",)";
+    for (const auto* fields : {R"("state":null)", R"("state":1)", R"("percent":true)", R"("percent":"50")",
+                               R"("percent":-1)", R"("percent":101)"}) {
+      assert(!run((level + fields + "}").c_str()));
+    }
+    assert(outputDriverWrites == writes && testNvs::data == stored);
+    // No malformed packet may poison the command ID of a corrected request.
+    assert(run((remote + R"("runtime_ms":100,"event_id":"typed"})").c_str(), true));
+    assert(founderOutputs::remainingMs(1) == 100);
+    assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
+    assert(run((level + R"("percent":40})").c_str()));
+    return 0;
+  }
   if (!strcmp(mode, "--command-output-shape")) {
     assert(run(rebootConfig) && founderApp::setRest(false));
     nowMs = 600000;

@@ -1782,6 +1782,11 @@ static bool startManualPulse(unsigned i, unsigned runtime, const char* event, St
   return ok;
 }
 
+bool validPulseFields(JsonObjectConst request) {
+  return request["runtime_ms"].is<unsigned>() && request["runtime_ms"].as<unsigned>() > 0 &&
+         cleanText(completeText(request["event_id"]), sizeof(Action::id) - 1);
+}
+
 bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch) {
   const char* id = completeText(request["id"]);
   if (!id) {

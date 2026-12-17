@@ -231,6 +231,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-id-shape'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-deadline-shape'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--command-demand-types'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-output-shape'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-assignment'], cwd=root, check=True)
     for mode in ('--auto-simple-safety', '--auto-advanced-safety', '--auto-curve-outputs', '--auto-exclusive-events', '--auto-pulse-arbitration', '--auto-override-diagnostics'):

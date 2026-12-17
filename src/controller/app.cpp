@@ -1434,8 +1434,11 @@ static bool singleDemand(JsonObjectConst request, bool raw, bool timed) {
       !request[raw ? "id" : "output"].isUnbound()) return false;
   const bool state = !request["state"].isUnbound();
   const bool percent = !request["percent"].isUnbound();
-  if (timed) return !state && !percent;
-  return state != percent && request["runtime_ms"].isUnbound() && request["event_id"].isUnbound();
+  if (timed) return !state && !percent && founderEquipment::validPulseFields(request);
+  if (state == percent || !request["runtime_ms"].isUnbound() || !request["event_id"].isUnbound()) return false;
+  if (state) return request["state"].is<bool>();
+  const auto level = request["percent"];
+  return level.is<float>() && level.as<float>() >= 0 && level.as<float>() <= 100;
 }
 
 static bool usableCommandId(const char* id) {

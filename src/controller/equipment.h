@@ -50,6 +50,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly =
 bool configure(JsonObjectConst request, String& message, bool validateOnly = false, bool restoringBackup = false,
                founderStorage::RestoreSize* estimate = nullptr);
 bool resetAssignments(uint32_t expectedRevision, String& message);
+bool validPulseFields(JsonObjectConst request);
 bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch);
 enum class ActionResult { Rejected, Applied, Failed };
 ActionResult applyActions(JsonArrayConst actions, String& message, uint32_t commandEpoch, uint32_t expiry);

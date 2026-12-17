@@ -271,6 +271,13 @@ with `COMMAND_VALIDATION` before command ID, pulse event or budget
 reservation. A timed request with an additional OFF field cannot start
 a pulse. A continuous request with a duration cannot silently outlive it.
 
+From .501 the same early rejection covers a missing or nonpositive
+integer duration, invalid event text, a non-Boolean state or a percentage
+outside the numeric 0–100 range. A corrected request can use the original
+ID after this format error. Profile-specific limits, storage and interlock
+checks still apply after dispatch. A rejected operation at that later
+stage can consume its ID.
+
 From .491, `run_device` and `set_device` also check an optional
 `expected_revision` against the equipment revision at dispatch. A
 missing field retains compatibility with earlier clients. A supplied

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-006 and MQTT-002 on Founder .501
+
+[Output demand validation](software-validation.md#output-demand-types-before-reservation-on-founder-501)
+preserves the command ID for a corrected malformed request.
+
 ### OTA-001 and CORE-003 restart checks on 17 December
 
 [Postflight counters](software-validation.md#postflight-counters-since-restart)

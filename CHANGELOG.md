@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-006 / MQTT-002. Founder .501 validates pulse fields and continuous demand types before reserving an output command ID.
+
 - OTA-001 / CORE-003. Add optional offline --require-idle-since-boot to check all seven postflight usage totals and timer expirations after a restart.
 
 - HIST-004 / UI-008 / SEC-003. Founder .500 validates the live timeline and series before display and checks the requested identity and export scope.

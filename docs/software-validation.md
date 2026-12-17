@@ -1,5 +1,16 @@
 # Software validation
 
+## Output demand types before reservation on Founder 501
+
+On 17 December 2026 a corrected MQTT pulse failed on the previous
+firmware after an invalid request consumed its ID. The new host scenario
+checks nine malformed pulse requests and six invalid continuous demands
+with no driver writes or storage changes, then corrects both with the
+original IDs. Ten host scenarios passed across demand validation, replay,
+deadline, boot and revision checks, API errors, action lists and the
+startup guard. Founder S3 compilation and version inspection passed.
+This does not qualify physical start or cutoff behavior.
+
 ## Postflight counters since restart
 
 On 17 December 2026 four host tests passed for the new-boot counter
