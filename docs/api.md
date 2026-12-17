@@ -1601,6 +1601,15 @@ field and excludes the image digest, NVS counts and local records.
 Use the [paired receipts](board-bringup.md#board-1-ota-handoff-from-founder-451)
 to check the new boot, selected binary, configuration and Pause.
 
+From Founder .482 open **Einstellungen → Erweitert → Diagnose &
+Ausgangstests** and choose **Deutsch** or **English** for the boot and
+update section. This browser preference applies to the reset cause,
+slot and application checks, memory occupancy, local progress and failed
+transfer details. The event log and OLED keep their own settings. If a
+status reports no phase plan but includes running or saved time, the
+view marks progress as unverifiable. Losing the connection removes the
+boot readings until a fresh response arrives.
+
 From Founder .470, local `boot_nvs` holds aggregate SDK counters for
 the default settings partition sampled before Rest initialization.
 `total_entries`, `used_entries`, `free_entries` and `namespace_count`

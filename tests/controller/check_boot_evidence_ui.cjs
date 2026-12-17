@@ -38,10 +38,56 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert.match(initial,/377 belegt · 127 frei · 630 gesamt · 4 Namensräume/);
   assert.match(initial,/1 gespeichert · 2 leer/);
   assert(!initial.includes('123456789'));
+  const language=page.locator('#bootLanguage');
+  const evidence=page.locator('#bootEvidence');
+  assert.equal(await language.inputValue(),'de');
+  assert(await page.evaluate(()=>Object.values(bootCaptions).every(pair=>
+   pair.length===2&&pair.every(text=>typeof text==='string'&&text.trim()))));
+  d.boot_nvs.total_entries=12345;
+  d.reset_reason='SOFTWARE';
+  d.ota_last_error='IMAGE';
+  d.ota_last_failed_transfer={written_bytes:123,total_bytes:1024};
+  await refresh(page);
+  assert.match(await evidence.innerText(),/12\.345 gesamt/);
+  await language.selectOption('en');
+  await language.focus();
+  assert.equal(await evidence.getAttribute('lang'),'en');
+  assert.equal(await page.locator('#eventLanguage').inputValue(),'de');
+  const translated=await evidence.innerText();
+  for(const text of ['Boot slot (SDK)','ota_1 · valid','Software restart','Application accepted',
+                     '12,345 total','Could not verify Founder firmware','123 of 1024 bytes written',
+                     'Running image (SHA-256)',d.firmware_image_sha256])assert(translated.includes(text),text);
+  assert.equal(await page.evaluate(()=>bootText('missingKey')),'Unknown');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('grova.bootLanguage')),'en');
+  d.firmware_ota.state='constructor';
+  await refresh(page);
+  assert.match(await evidence.innerText(),/ota_1 · Unknown/);
+  assert.doesNotMatch(await evidence.innerText(),/Application accepted/);
+  assert(await language.evaluate(node=>node===document.activeElement));
+  d.firmware_ota.state='valid';
   for(const width of [320,390,1080]){
    await page.setViewportSize({width,height:800});
    assert(await page.locator('#bootEvidence').evaluate(el=>el.scrollWidth<=el.clientWidth));
+   assert(await page.locator('#bootLanguageBar').evaluate(el=>el.scrollWidth<=el.clientWidth));
   }
+  await page.reload();
+  await refresh(page);
+  await page.click('#nav-settings');
+  await page.getByText('Erweitert',{exact:true}).click();
+  await page.getByText('Diagnose & Ausgangstests',{exact:true}).click();
+  assert.equal(await language.inputValue(),'en');
+  assert.match(await evidence.innerText(),/Application accepted/);
+  d.profile_phase={settings_ok:true,revision:0,count:0,unsaved:true};
+  await refresh(page);
+  assert.match(await evidence.innerText(),/Cannot verify progress/);
+  delete d.profile_phase.unsaved;
+  await refresh(page);
+  assert.match(await evidence.innerText(),/No plan/);
+  await language.selectOption('de');
+  assert.match(await evidence.innerText(),/Kein Plan/);
+  d.boot_nvs.total_entries=630;
+  delete d.ota_last_error;
+  delete d.ota_last_failed_transfer;
   const exported=await page.evaluate(()=>{
    const original=downloadJson;
    try{
@@ -91,9 +137,16 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert.equal((await current()).split('Stand nicht prüfbar').length-1,2);
   offline=true;
   assert.doesNotMatch(await current(),/Bestätigung fehlgeschlagen|2 gespeichert/);
+  await language.selectOption('en');
+  assert.equal(await evidence.count(),0);
+  assert.match(await page.locator('#bootUnavailable').innerText(),/Current boot data unavailable/);
   offline=false;
   d.firmware_ota={running_slot:'ota_0',state:'valid'};
-  assert.match(await current(),/ota_0 · gültig/);
+  assert.match(await current(),/ota_0 · valid/);
+  assert(await page.locator('#bootUnavailable').isHidden());
+  assert.match(await evidence.innerText(),/Acceptance not reported/);
+  await page.evaluate(()=>setBootLanguage('unsupported'));
+  assert.match(await evidence.innerText(),/ota_0 · gültig/);
   assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);
   console.log('Local boot evidence, progress warnings and diagnostic privacy passed.');

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-011 / OTA-001. Founder .482 adds German and English boot and update
+  diagnostics with an independent browser preference. Contradictory phase
+  data stays unverified and stale boot information clears on disconnect.
+
 - INS-008. The host usage ledger checks historical counters before
   returning totals and applies the uptime tolerance across the full boot.
 

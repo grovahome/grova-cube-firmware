@@ -1,5 +1,21 @@
 # Software validation
 
+## Boot and update languages on Founder .482
+
+On 17 December 2026 Chromium checked both languages, reload persistence,
+keyboard focus across polling, fallback text, localized NVS totals and
+the separation from the event log. The boot panel and language control
+fit widths of 320, 390 and 1080 pixels. A zero-phase record with an
+unsaved flag showed unverifiable progress. The offline case removed the
+readings until reconnect. The boot suite observed no command requests
+and the diagnostics export retained its existing exclusions.
+
+The separate diagnostics browser suite, embedded JavaScript check and
+Founder-S3 build passed. The page grew from 441661 to 445095 bytes
+and from 122881 to 124083 bytes with gzip. PlatformIO reported 136524
+bytes RAM and 2044793 bytes flash. Other browser views and physical OLED
+glyph checks remain open.
+
 ## Digital usage totals over multiple windows
 
 On 17 December 2026 two adjacent one-second windows each adding 1800 ms

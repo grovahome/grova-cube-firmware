@@ -565,7 +565,13 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <label>Zuweisungen aus Sicherung prüfen<input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
 <p id="mqttInputRestoreReview" role="status"></p>
 <button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()">Geprüfte Zuweisungen in Pause übernehmen</button></details>
-<details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div>
+<details><summary>Diagnose &amp; Ausgangstests</summary>
+<div id="bootLanguageBar">
+<label><span id="bootLanguageLabel">Sprache für Start und Update</span>
+<select id="bootLanguage" onchange="setBootLanguage(this.value,true)">
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+<p class="sub" id="bootUnavailable"></p></div>
+<div id="system" tabindex="-1"></div>
 <div id="fanPolicyRepair" class="notice" hidden><p>Die gespeicherten Lüftereinstellungen konnten nicht geladen werden. Pausiere den Betrieb, um den betroffenen Lüfter auf Werkseinstellungen zurückzusetzen.</p>
 <button type="button" id="repairFanPolicy1" onclick="repairFanPolicy(1)" hidden disabled>Lüfter 1 zurücksetzen</button>
 <button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled>Lüfter 2 zurücksetzen</button></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
@@ -623,7 +629,7 @@ function showOffline(){
  for(const badge of document.querySelectorAll('#deviceLinks b,.device-status'))badge.textContent='Unbekannt';
  for(const note of document.querySelectorAll('#deviceLinks .device-note,.device-status + .sub'))note.textContent='Verbindung unterbrochen';
 const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
- el('bootEvidence')?.remove();
+ clearBootEvidence();
  el('overviewAlert').replaceChildren();
  updateWidgetVisibility();
  if(wasConnected)interruptRedundancy();
@@ -2579,7 +2585,6 @@ function renderSystemDiagnostics(){
   row(el('system'),'Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)',
    published.map(value=>value??'—').join(' / '));
  }
- if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
  const resumeBlocker=scheduleResumeBlockerLabel(d);
  if(resumeBlocker)row(el('system'),'Automatischer Wiederanlauf wartet',resumeBlocker);
  const timedCutoff=timedCutoffDiagnostics(d.timed_digital_cutoff);
@@ -2646,14 +2651,6 @@ function renderSystemDiagnostics(){
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
  }
  if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
- if(d.ota_last_error==='PAUSE')row(el('system'),'Letzter OTA-Abbruch','Pause oder Gerätespeicher nicht bestätigt');
- if(d.ota_last_error==='TARGET')row(el('system'),'Letzter OTA-Abbruch','Nur Anwendungsupdates zulässig');
- if(d.ota_last_error==='IMAGE')row(el('system'),'Letzter OTA-Abbruch','Founder-Firmware konnte nicht bestätigt werden');
- const transfer=d.ota_last_failed_transfer;
- if(Number.isSafeInteger(transfer?.written_bytes)&&Number.isSafeInteger(transfer?.total_bytes)&&
-    transfer.total_bytes>0&&transfer.written_bytes>=0&&transfer.written_bytes<=transfer.total_bytes){
-  row(el('system'),'Letzter fehlgeschlagener OTA-Transfer',transfer.written_bytes+' von '+transfer.total_bytes+' Bytes geschrieben');
- }
  if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^(?:GROVA|[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)-[0-9A-F]{12}$/.test(d.ota_hostname)){
   row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
  }
@@ -2668,7 +2665,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)return;
  ++statusVisibilityEpoch;
  interruptRedundancy();connected=false;
- el('bootEvidence')?.remove();
+ clearBootEvidence();
  el('connection').textContent='Boardstatus wird geprüft …';
  gateControls();
  pollStatus();
@@ -4230,20 +4227,67 @@ function ruleInputCounts(d){
 function imageDigest(value){
  return typeof value==='string'&&value.length===64&&!/[^0-9a-f]/i.test(value)&&!/^0+$/.test(value)?value:null;
 }
+const bootCaptions={
+ language:['Sprache für Start und Update','Boot and update language'],
+ offline:['Keine aktuellen Startdaten verfügbar.','Current boot data unavailable.'],
+ reset:['Letzte Neustartursache','Last reset reason'],
+ slot:['Startpartition (SDK)','Boot slot (SDK)'],
+ valid:['gültig','valid'],invalid:['ungültig','invalid'],aborted:['abgebrochen','aborted'],
+ fresh:['neu','new'],pending:['Prüfung offen','Verification pending'],absent:['ohne Eintrag','no entry'],
+ check:['Startprüfung','Boot check'],accepted:['Anwendung akzeptiert','Application accepted'],
+ unspecified:['Keine Angabe zur Annahme','Acceptance not reported'],
+ stateUnknown:['Status unbekannt','Status unknown'],safetyFailed:['Startprüfung fehlgeschlagen','Boot check failed'],
+ confirmationFailed:['Bestätigung fehlgeschlagen','Confirmation failed'],
+ elf:['Firmware-Fingerabdruck (ELF SHA-256)','Firmware fingerprint (ELF SHA-256)'],
+ image:['Laufendes Image (SHA-256)','Running image (SHA-256)'],
+ unavailable:['Nicht verfügbar','Unavailable'],nvs:['NVS beim Start','NVS at boot'],
+ used:['belegt','used'],free:['frei','free'],total:['gesamt','total'],spaces:['Namensräume','namespaces'],
+ records:['Lokale Datensätze','Local records'],stored:['gespeichert','saved'],empty:['leer','empty'],
+ unreadable:['Nicht lesbar','Unreadable'],phase:['Phasenzeit','Phase time'],meters:['Verbrauchszähler','Usage meters'],
+ unchecked:['Stand nicht prüfbar','Cannot verify progress'],dirty:['Ungespeicherte Änderungen','Unsaved changes'],
+ saved:['Gespeichert','Saved'],noPlan:['Kein Plan','No plan'],counting:['Zählt noch','Still counting'],
+ noMeters:['Keine Zähler','No meters'],failed:['Letzter OTA-Abbruch','Last OTA failure'],
+ pause:['Pause oder Gerätespeicher nicht bestätigt','Pause or device storage unconfirmed'],
+ target:['Nur Anwendungsupdates zulässig','Only application updates are allowed'],
+ rejected:['Founder-Firmware konnte nicht bestätigt werden','Could not verify Founder firmware'],
+ transfer:['Letzter fehlgeschlagener OTA-Transfer','Last failed OTA transfer'],
+ written:[' Bytes geschrieben',' bytes written'],
+ note:['Für die Update-Abnahme neuen Start, Image, Konfiguration und Pause separat vergleichen.',
+  'To verify an update, check the new boot, running image, configuration and Pause separately.']
+};
+let bootLanguage='de';
+function bootText(key){
+ const pair=Object.hasOwn(bootCaptions,key)&&bootCaptions[key];
+ return pair?.[bootLanguage==='en'?1:0]||pair?.[0]||eventLanguages[bootLanguage].unknown;
+}
+function clearBootEvidence(){
+ el('bootEvidence')?.remove();
+ el('bootUnavailable').hidden=false;
+}
+function setBootLanguage(value,save=false){
+ bootLanguage=value==='en'?'en':'de';
+ el('bootLanguage').value=bootLanguage;
+ el('bootLanguageBar').lang=bootLanguage;
+ el('bootLanguageLabel').textContent=bootText('language');
+ el('bootUnavailable').textContent=bootText('offline');
+ if(save){try{localStorage.setItem('grova.bootLanguage',bootLanguage);}catch{}}
+ if(connected&&state&&el('bootEvidence'))renderBootEvidence(state);
+}
 function localProgress(section,record,phase){
- const unknown='Stand nicht prüfbar',changed='Ungespeicherte Änderungen',saved='Gespeichert';
+ const unknown=bootText('unchecked'),changed=bootText('dirty'),saved=bootText('saved');
  if(!record||section?.settings_ok!==true||section.revision!==record[0])return unknown;
  if(phase){
   const p=section;
-  if(p.count===0)return 'Kein Plan';
+  if(p.count===0)return ['armed','counting','unsaved','active_s','saved_active_s'].some(k=>Object.hasOwn(p,k))?
+   unknown:bootText('noPlan');
   if(!p.revision||!isUint32(p.count)||p.count>16||!isUint32(p.active_s)||!isUint32(p.saved_active_s)||
      typeof p.unsaved!=='boolean'||typeof p.counting!=='boolean'||typeof p.armed!=='boolean')return unknown;
-  if(p.counting)return 'Zählt noch';
+  if(p.counting)return bootText('counting');
   return p.unsaved||p.active_s!==p.saved_active_s?changed:saved;
  }
  const meters=section.items;
  if(!Array.isArray(meters)||meters.length>3)return unknown;
- if(!meters.length)return 'Keine Zähler';
+ if(!meters.length)return bootText('noMeters');
  const available=new Set(['OUT12_1','OUT5_1','OUT12_2']);
  let dirty=false;
  for(const item of meters){
@@ -4257,34 +4301,48 @@ function localProgress(section,record,phase){
 function renderBootEvidence(d){
  const panel=document.createElement('div');
  panel.id='bootEvidence';
+ panel.lang=bootLanguage;
+ const language=eventLanguages[bootLanguage],t=bootText;
+ const number=n=>n.toLocaleString(language.locale);
+ if(d.reset_reason)row(panel,t('reset'),Object.hasOwn(language.resets,d.reset_reason)?
+  language.resets[d.reset_reason]:language.unknown);
  const ota=d.firmware_ota,slot=ota?.running_slot,validSlot=['ota_0','ota_1'].includes(slot);
- const states=new Map([['valid','gültig'],['invalid','ungültig'],['aborted','abgebrochen'],
-  ['new','neu'],['pending_verify','Prüfung offen'],['not_recorded','ohne Eintrag']]);
- const acceptance=new Map([['pending','Prüfung offen'],['state_unavailable','Status unbekannt'],
-  ['safety_failed','Startprüfung fehlgeschlagen'],['confirmation_failed','Bestätigung fehlgeschlagen']]);
- row(panel,'Startpartition (SDK)',validSlot?slot+' · '+(states.get(ota.state)||'unbekannt'):'Unbekannt');
- row(panel,'Startprüfung',validSlot&&ota.state==='valid'&&ota.acceptance==='accepted'?'Anwendung akzeptiert':
-  acceptance.get(ota?.acceptance)||'Keine Angabe zur Annahme');
+ const states=new Map([['valid','valid'],['invalid','invalid'],['aborted','aborted'],
+  ['new','fresh'],['pending_verify','pending'],['not_recorded','absent']]);
+ const acceptance=new Map([['pending','pending'],['state_unavailable','stateUnknown'],
+  ['safety_failed','safetyFailed'],['confirmation_failed','confirmationFailed']]);
+ row(panel,t('slot'),validSlot?slot+' · '+t(states.get(ota.state)):language.unknown);
+ row(panel,t('check'),validSlot&&ota.state==='valid'&&ota.acceptance==='accepted'?t('accepted'):
+  t(acceptance.get(ota?.acceptance)||'unspecified'));
  const elf=imageDigest(d.firmware_elf_sha256);
- if(elf)row(panel,'Firmware-Fingerabdruck (ELF SHA-256)',elf);
- row(panel,'Laufendes Image (SHA-256)',imageDigest(d.firmware_image_sha256)||'Nicht verfügbar');
+ if(elf)row(panel,t('elf'),elf);
+ row(panel,t('image'),imageDigest(d.firmware_image_sha256)||t('unavailable'));
  const n=d.boot_nvs;
  const known=n&&[n.used_entries,n.free_entries,n.total_entries,n.namespace_count].every(isUint32)&&
   n.total_entries>0&&n.namespace_count<=n.used_entries&&n.used_entries+n.free_entries<=n.total_entries;
- row(panel,'NVS beim Start',known?n.used_entries+' belegt · '+n.free_entries+' frei · '+
-  n.total_entries+' gesamt · '+n.namespace_count+' Namensräume':'Nicht verfügbar');
+ row(panel,t('nvs'),known?number(n.used_entries)+' '+t('used')+' · '+number(n.free_entries)+' '+t('free')+' · '+
+  number(n.total_entries)+' '+t('total')+' · '+number(n.namespace_count)+' '+t('spaces'):t('unavailable'));
  const keys=['profile_phase','usage_meters','sensor_offsets'];
  const records=keys.map(key=>d.local_records?.[key]).map(pair=>Array.isArray(pair)&&pair.length===2&&
   pair.every(isUint32)&&(pair[0]||!pair[1])?pair:null);
  const saved=records.filter(pair=>pair?.[0]).length;
- row(panel,'Lokale Datensätze',records.every(Boolean)?saved+' gespeichert · '+(keys.length-saved)+' leer':'Nicht lesbar');
- row(panel,'Phasenzeit',localProgress(d.profile_phase,records[0],true));
- row(panel,'Verbrauchszähler',localProgress(d.usage_meters,records[1],false));
+ row(panel,t('records'),records.every(Boolean)?saved+' '+t('stored')+' · '+(keys.length-saved)+' '+t('empty'):t('unreadable'));
+ row(panel,t('phase'),localProgress(d.profile_phase,records[0],true));
+ row(panel,t('meters'),localProgress(d.usage_meters,records[1],false));
+ const failure=new Map([['PAUSE','pause'],['TARGET','target'],['IMAGE','rejected']]).get(d.ota_last_error);
+ if(failure)row(panel,t('failed'),t(failure));
+ const transfer=d.ota_last_failed_transfer;
+ if(Number.isSafeInteger(transfer?.written_bytes)&&Number.isSafeInteger(transfer?.total_bytes)&&
+    transfer.total_bytes>0&&transfer.written_bytes>=0&&transfer.written_bytes<=transfer.total_bytes){
+  row(panel,t('transfer'),transfer.written_bytes+language.of+transfer.total_bytes+t('written'));
+ }
  const note=document.createElement('p');
  note.className='sub';
- note.textContent='Für die Update-Abnahme neuen Start, Image, Konfiguration und Pause separat vergleichen.';
+ note.textContent=t('note');
  panel.append(note);
- el('system').append(panel);
+ el('bootUnavailable').hidden=true;
+ el('bootEvidence')?.remove();
+ el('system').prepend(panel);
 }
 function mqttConnectTiming(mqtt){
  const last=mqtt?.last_connect_ms,max=mqtt?.max_connect_ms;
@@ -6320,6 +6378,9 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
 let savedEventLanguage;
 try{savedEventLanguage=localStorage.getItem('grova.eventLanguage');}catch{}
 setEventLanguage(savedEventLanguage);
+let savedBootLanguage;
+try{savedBootLanguage=localStorage.getItem('grova.bootLanguage');}catch{}
+setBootLanguage(savedBootLanguage);
 pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";
