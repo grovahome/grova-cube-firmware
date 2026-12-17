@@ -1956,6 +1956,14 @@ Founder .286 includes optional `commanded_usage_since_boot` entries keyed by phy
 identity, network details, credentials, configuration, sensor values and
 event payloads.
 
+From Founder .505 the diagnostics download omits a port reporting
+positive cumulative time without a start. System and the download
+also withhold timer results if supplied digital counters are ambiguous
+or inconsistent, or if expirations exceed the corresponding starts.
+An aggregate-only timer can be compared to the sum of starts when
+all three digital counters are present. Older snapshots without usage
+retain the timer checks available from their own fields.
+
 #### Export scope
 
 | Destination | Data included |

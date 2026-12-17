@@ -1,5 +1,16 @@
 # Software validation
 
+## Digital timer and usage agreement on Founder .505
+
+On 17 December 2026 the diagnostics fixture exposed positive cumulative
+on-time without a start. Chromium now checks omission of that counter,
+the per-port expiry bound in System and the download, and consistency
+of older aggregate-only timers. Missing legacy usage remains supported.
+Diagnostics, four-width core layout and web checks passed. The host
+decompressed 136350 bytes to the exact 482339-byte page. Founder S3
+built and the local image check found .505 and the schema 3 reader.
+This does not measure electrical cutoff.
+
 ## Versioned reader claims in partial-transfer evidence
 
 On 17 December 2026 a numeric 1 in place of the local candidate's

@@ -287,7 +287,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const expectedUsage={};
   for(const [index,id] of ['OUT12_1','OUT5_1','OUT12_2','0_10V_OUT_1','0_10V_OUT_2','FAN1','FAN2'].entries()){
    const row=id.startsWith('FAN')?d[id.toLowerCase()]:d.outputs.find(row=>row.id===id);
-   expectedUsage[id]={on_ms:2**32+index,starts:index};
+   expectedUsage[id]={on_ms:2**32+index,starts:index+1};
    row.commanded_usage_since_boot={...expectedUsage[id],private_name:'hidden'};
   }
   await refreshFixture();
@@ -295,7 +295,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(await page.evaluate(()=>{
    const row=(id,on_ms,starts)=>({id,commanded_usage_since_boot:{on_ms,starts}});
    return diagnosticCommandUsage({outputs:[row('OUT12_1',0,0),row('OUT12_1',0,0),row('OUT5_1',-1,0),
-    row('OUT12_2',true,0),row('0_10V_OUT_1',0,2**32),row('private',4,2),null],
+    row('OUT12_2',true,0),row('0_10V_OUT_1',0,2**32),row('0_10V_OUT_2',1,0),row('private',4,2),null],
     fan1:row('',0,0),fan2:row('',2**53,0)});
   }),{FAN1:{on_ms:0,starts:0}});
   const [ruleDiagnostics]=await Promise.all([
@@ -725,9 +725,23 @@ const {chromium}=require(args['--playwright']||'playwright');
    {...total,deadline_count:0},{...total,deadline_count:1},{...total,deadline_count:4294967295}
   ])assert.equal(await page.evaluate(x=>timedCutoffDiagnostics(x),invalid),null);
   assert.deepEqual(await page.evaluate(x=>timedCutoffDiagnostics(x),total),total);
+  assert.deepEqual(await page.evaluate(timer=>{
+   const rows=['OUT12_1','OUT5_1','OUT12_2'].map(id=>({id,commanded_usage_since_boot:{on_ms:0,starts:0}}));
+   const check=outputs=>statusCutoffDiagnostics({timed_digital_cutoff:timer,outputs});
+   return [check([]),check(rows),check([rows[0],rows[0]]),check([{...rows[0],commanded_usage_since_boot:null}])];
+  },total),[total,null,null,null]);
   const unused={deadline_count:0,last_lag_us:0,max_lag_us:0};
   assert.deepEqual(await page.evaluate(x=>timedCutoffDiagnostics(x),unused),unused);
   d.timed_digital_cutoff=validTimer;
+  const timerPort=d.outputs.find(row=>row.id==='OUT12_1');
+  timerPort.commanded_usage_since_boot={on_ms:0,starts:0};
+  await refreshFixture();
+  assert.match(await system.textContent(),/Digitale ZeitabschaltungenNicht prüfbar/);
+  const [impossible]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
+  const rejected=JSON.parse(fs.readFileSync(await impossible.path(),'utf8'));
+  assert.equal(rejected.timed_digital_cutoff,undefined);
+  assert.deepEqual(rejected.commanded_usage_since_boot.OUT12_1,{on_ms:0,starts:0});
+  timerPort.commanded_usage_since_boot={on_ms:0,starts:1};
   await refreshFixture();
   assert.match(await system.textContent(),/Digitale Zeitabschaltungen2/);
   assert.match(await system.textContent(),/Firmware-Timerverzögerung \(zuletzt \/ Maximum\)0 µs \/ 42 µs/);

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003 and DIAG-001 on Founder .505
+
+[System and diagnostics](software-validation.md#digital-timer-and-usage-agreement-on-founder-505)
+compare expirations to available digital starts. Electrical timing remains open.
+
 ### OTA-001 and SEC-004 partial-transfer metadata
 
 [Candidate tags](software-validation.md#versioned-reader-claims-in-partial-transfer-evidence)

@@ -2664,7 +2664,7 @@ function renderSystemDiagnostics(){
  }
  const resumeBlocker=scheduleResumeBlockerLabel(d);
  if(resumeBlocker)row(el('system'),'Automatischer Wiederanlauf wartet',resumeBlocker);
- const timedCutoff=timedCutoffDiagnostics(d.timed_digital_cutoff);
+ const timedCutoff=statusCutoffDiagnostics(d);
  if(timedCutoff){
   row(el('system'),'Digitale Zeitabschaltungen',timedCutoff.deadline_count);
   if(timedCutoff.deadline_count)row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
@@ -4657,6 +4657,23 @@ function cutoffCounters(cutoff){
     (!count&&max)||(count===1&&last!==max))return null;
  return {deadline_count:count,last_lag_us:last,max_lag_us:max};
 }
+function statusCutoffDiagnostics(d){
+ const timer=timedCutoffDiagnostics(d.timed_digital_cutoff);
+ if(!timer?.deadline_count)return timer;
+ // Old snapshots can lack usage. Check every supplied digital start
+ // count before displaying the corresponding expiration totals.
+ let starts=0,complete=true;
+ for(const id of ['OUT12_1','OUT5_1','OUT12_2']){
+  const rows=Array.isArray(d.outputs)?d.outputs.filter(row=>row?.id===id):[];
+  if(rows.length>1)return null;
+  const row=rows[0];
+  if(!row||!Object.hasOwn(row,'commanded_usage_since_boot')){complete=false;continue;}
+  const usage=row.commanded_usage_since_boot;
+  if(!validCommandUsage(usage)||timer.outputs?.[id]?.deadline_count>usage.starts)return null;
+  starts+=usage.starts;
+ }
+ return complete&&timer.deadline_count>starts?null:timer;
+}
 function timedCutoffDiagnostics(cutoff){
  const total=cutoffCounters(cutoff);
  if(!total)return null;
@@ -4741,11 +4758,15 @@ function i2cRootDiagnostics(scan){
  if(scan?.inventory_age_ms===null&&values.completed_count===0)values.inventory_age_ms=null;
  return Object.keys(values).length?values:null;
 }
+function validCommandUsage(value){
+ return Number.isSafeInteger(value?.on_ms)&&value.on_ms>=0&&isUint32(value.starts)&&
+  (value.on_ms===0||value.starts>0);
+}
 function diagnosticCommandUsage(d){
  const usage={};
  function add(id,row){
   const value=row?.commanded_usage_since_boot;
-  if(Number.isSafeInteger(value?.on_ms)&&value.on_ms>=0&&isUint32(value.starts))
+  if(validCommandUsage(value))
    usage[id]={on_ms:value.on_ms,starts:value.starts};
  }
  for(const id of ['OUT12_1','OUT5_1','OUT12_2','0_10V_OUT_1','0_10V_OUT_2']){
@@ -4826,7 +4847,7 @@ function downloadDiagnostics(){
  const mqttTransport=mqttTransportDiagnostics(state.mqtt);
  if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
  if(scheduleResumeBlockerLabel(state))snapshot.schedule_resume_blocker=state.schedule_resume_blocker;
- const timedCutoff=timedCutoffDiagnostics(state.timed_digital_cutoff);
+ const timedCutoff=statusCutoffDiagnostics(state);
  if(timedCutoff)snapshot.timed_digital_cutoff=timedCutoff;
  if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
     state.loop_timing.max_us>=state.loop_timing.last_us){

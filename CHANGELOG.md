@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .505, DIAG-001 and CORE-003. Withhold contradictory usage and timer evidence in System and the diagnostics download.
+
 - OTA-001, SEC-004. Reject malformed version and plan-reader metadata in partial-transfer candidate receipts.
 
 - INS-008. Check exclusive ownership of a digital output before estimating or importing fixed-rate usage.
