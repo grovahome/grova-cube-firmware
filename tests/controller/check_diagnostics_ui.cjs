@@ -708,6 +708,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   })),'Ausgangstest aktiv');
   assert.match(await system.textContent(),/Digitale ZeitabschaltungenNicht prüfbar/);
   assert.doesNotMatch(await system.textContent(),/Timerverzögerung/);
+  const bootLocale=page.locator('#bootLanguage');
+  await bootLocale.selectOption('en');
+  assert.match(await system.textContent(),/Automatic restart pendingClock unavailable/);
+  assert.match(await system.textContent(),/Timed digital cutoffsCannot verify/);
+  await bootLocale.selectOption('de');
   const [rejectedCutoff]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
   ]);
@@ -745,6 +750,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   assert.match(await system.textContent(),/Digitale Zeitabschaltungen2/);
   assert.match(await system.textContent(),/Firmware-Timerverzögerung \(zuletzt \/ Maximum\)0 µs \/ 42 µs/);
+  await bootLocale.selectOption('en');
+  assert.match(await system.textContent(),/Firmware timer lag \(last \/ peak\)0 µs \/ 42 µs/);
+  assert.match(await system.textContent(),/OUT5_1 · Cutoffs \/ last timer lag1 \/ 42 µs/);
   const [resumeDiagnostics]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
   ]);
@@ -752,6 +760,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(resumeAndCutoff.schedule_resume_blocker,'WAIT_TIME');
   assert.deepEqual(resumeAndCutoff.timed_digital_cutoff,{deadline_count:2,last_lag_us:0,max_lag_us:42,
    outputs:{OUT5_1:{deadline_count:1,last_lag_us:42,max_lag_us:42},OUT12_1:second}});
+  await page.evaluate(()=>showOffline());
+  assert.doesNotMatch(await system.textContent(),/Automatic restart pending|Timed digital cutoffs|timer lag/);
+  await bootLocale.selectOption('de');
+  assert.doesNotMatch(await system.textContent(),/Wiederanlauf wartet|Zeitabschaltungen|Timerverzögerung/);
   d.schedule_resume_pending=false;
   delete d.timed_digital_cutoff;
   await refreshFixture();

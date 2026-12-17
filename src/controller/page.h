@@ -571,7 +571,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()">Geprüfte Zuweisungen in Pause übernehmen</button></details>
 <details><summary>Diagnose &amp; Ausgangstests</summary>
 <div id="bootLanguageBar">
-<label><span id="bootLanguageLabel">Sprache für Start und Update</span>
+<label><span id="bootLanguageLabel">Sprache für Start, Timer und Update</span>
 <select id="bootLanguage" onchange="setBootLanguage(this.value,true)">
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 <p class="sub" id="bootUnavailable"></p></div>
@@ -2694,19 +2694,6 @@ function renderSystemDiagnostics(){
   row(el('system'),'Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)',
    published.map(value=>value??'—').join(' / '));
  }
- const resumeBlocker=scheduleResumeBlockerLabel(d);
- if(resumeBlocker)row(el('system'),'Automatischer Wiederanlauf wartet',resumeBlocker);
- const timedCutoff=statusCutoffDiagnostics(d);
- if(timedCutoff){
-  row(el('system'),'Digitale Zeitabschaltungen',timedCutoff.deadline_count);
-  if(timedCutoff.deadline_count)row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
-   measure(timedCutoff.last_lag_us,'µs')+' / '+measure(timedCutoff.max_lag_us,'µs'));
-  for(const [id,port] of Object.entries(timedCutoff.outputs||{}))
-   row(el('system'),id+' · Abschaltungen / letzte Timerverzögerung',
-    port.deadline_count+' / '+measure(port.last_lag_us,'µs'));
- }else if(Object.hasOwn(d,'timed_digital_cutoff')){
-  row(el('system'),'Digitale Zeitabschaltungen','Nicht prüfbar');
- }
  if(connected)renderBootEvidence(d);
  const counts=sensorCounts(d);
  row(el('system'),'Physische Sensoren',counts.physical_ready+' / '+counts.physical_detected+' messbereit');
@@ -4466,7 +4453,12 @@ function imageDigest(value){
  return typeof value==='string'&&value.length===64&&!/[^0-9a-f]/i.test(value)&&!/^0+$/.test(value)?value:null;
 }
 const bootCaptions={
- language:['Sprache für Start und Update','Boot and update language'],
+ language:['Sprache für Start, Timer und Update','Boot, timer and update language'],
+ resumeWait:['Automatischer Wiederanlauf wartet','Automatic restart pending'],
+ cutoff:['Digitale Zeitabschaltungen','Timed digital cutoffs'],
+ timerLag:['Firmware-Timerverzögerung (zuletzt / Maximum)','Firmware timer lag (last / peak)'],
+ portLag:['Abschaltungen / letzte Timerverzögerung','Cutoffs / last timer lag'],
+ invalidTimer:['Nicht prüfbar','Cannot verify'],
  offline:['Keine aktuellen Startdaten verfügbar.','Current boot data unavailable.'],
  reset:['Letzte Neustartursache','Last reset reason'],
  slot:['Startpartition (SDK)','Boot slot (SDK)'],
@@ -4641,6 +4633,17 @@ function renderBootEvidence(d){
  row(panel,t('phase'),localProgress(d.profile_phase,records[0],true));
  row(panel,t('meters'),localProgress(d.usage_meters,records[1],false));
  renderPumpRecords(panel,d);
+ const blocker=scheduleResumeBlockerLabel(d);
+ if(blocker)row(panel,t('resumeWait'),blocker);
+ const timer=statusCutoffDiagnostics(d);
+ if(timer){
+  row(panel,t('cutoff'),number(timer.deadline_count));
+  if(timer.deadline_count)row(panel,t('timerLag'),number(timer.last_lag_us)+' µs / '+number(timer.max_lag_us)+' µs');
+  for(const [id,port] of Object.entries(timer.outputs||{}))
+   row(panel,id+' · '+t('portLag'),number(port.deadline_count)+' / '+number(port.last_lag_us)+' µs');
+ }else if(Object.hasOwn(d,'timed_digital_cutoff')){
+  row(panel,t('cutoff'),t('invalidTimer'));
+ }
  renderOtaFailure(panel,d,language,number);
  const note=document.createElement('p');
  note.className='sub';
@@ -4777,14 +4780,17 @@ function mqttTelemetryDiagnostics(mqtt,virtual=false){
  return Object.keys(values).length?values:null;
 }
 const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};
-const scheduleResumeBlockerLabels={NO_AUTOMATION:'Keine aktive Automatisierung',WAIT_TIME:'Uhrzeit fehlt',
- OUTPUT_TEST:'Ausgangstest aktiv',
- STORAGE:'Einstellungen oder Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',
- OTA:'Ausgänge nach Firmwareupdate gesperrt',SETUP:'WLAN-Einrichtung aktiv'};
+const scheduleResumeBlockerLabels={
+ NO_AUTOMATION:['Keine aktive Automatisierung','No active automation'],
+ WAIT_TIME:['Uhrzeit fehlt','Clock unavailable'],OUTPUT_TEST:['Ausgangstest aktiv','Output test active'],
+ STORAGE:['Einstellungen oder Speicher prüfen','Check settings or storage'],
+ OUTPUT_INIT:['Ausgangstreiber nicht bereit','Output drivers unavailable'],
+ OTA:['Ausgänge nach Firmwareupdate gesperrt','Outputs locked after firmware update'],
+ SETUP:['WLAN-Einrichtung aktiv','Wi-Fi setup active']};
 function scheduleResumeBlockerLabel(d){
  const key=d.schedule_resume_blocker;
  return d.schedule_resume_pending===true&&typeof key==='string'&&Object.hasOwn(scheduleResumeBlockerLabels,key)
-  ?scheduleResumeBlockerLabels[key]:null;
+  ?scheduleResumeBlockerLabels[key][bootLanguage==='en'?1:0]:null;
 }
 function i2cRootDiagnostics(scan){
  const values={};

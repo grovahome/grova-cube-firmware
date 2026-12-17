@@ -2617,6 +2617,10 @@ after a timer expiry. Each entry gives the count, latest lag and maximum for
 that port. Ports with zero expirations are omitted. The snapshot uses one
 timer lock for all counters. Since `.163`, System and the diagnostics download show
 the expiration count and firmware timer lag when available.
+From .508 the System panel shows the timer and any known restart
+blocker in the selected boot language. These rows disappear when
+the connection is lost or a newly visible page awaits fresh status.
+The JSON download keeps the original codes and integer microseconds.
 The soak recorder retains these fields and reports the observed peak and
 count delta. An offline `--report` with `--max-cutoff-lag-us` requires
 an available, unsaturated peak at or below the requested limit.

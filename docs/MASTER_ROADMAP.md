@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 and CORE-003 on Founder .508
+
+[Timer and restart diagnostics](software-validation.md#timer-diagnostics-on-founder-508)
+switch languages and discard stale values offline.
+
 ### INS-008 and OTA-001 on Founder .507
 
 [Saved meter progress](software-validation.md#saved-usage-windows-on-founder-507)

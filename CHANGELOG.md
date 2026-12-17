@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .508, UI-011 and CORE-003. Translate cutoff timing and schedule restart blockers with boot diagnostics and clear stale rows.
+
 - Founder .507, INS-008 and OTA-001. Withhold impossible stored meter totals and check progress against its saved baseline.
 
 - PERF-003 and TEST-004. Reject conflicting complete counters across overlapping paused windows on the same boot.

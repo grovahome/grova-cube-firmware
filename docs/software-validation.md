@@ -1,5 +1,15 @@
 # Software validation
 
+## Timer diagnostics on Founder .508
+
+On 17 December 2026 the diagnostics browser fixture switched the
+restart blocker, unknown timer state, port counts and lag measurements
+between English and German. Losing the connection and switching back
+left no stale timer rows. The exported codes, counts and microseconds
+were unchanged. Diagnostics, boot evidence, four-width layout, web
+syntax, dashboard transfer (484769 bytes plain or 137155 gzip), Founder
+S3 and local image inspection passed. Physical timing remains open.
+
 ## Saved usage windows on Founder .507
 
 On 17 December 2026 a checksum-valid record with 100 ms and zero starts
