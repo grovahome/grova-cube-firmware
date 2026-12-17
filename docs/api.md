@@ -615,6 +615,10 @@ fewer than 20 captures. The remaining checks cover `input_quality`,
 `range`. Once qualified, the first null must coincide with
 `rollback_index` and all later comparison values must remain null.
 
+From .490 `horizon` also covers a measurement that falls more than
+five seconds from the forecast target, even if two equally old readings
+were measured exactly five minutes apart. The fit uses capture times.
+
 From .356 a replay may include `replay_rule_priority` (1 through 6) for one
 rule with an explicitly assigned source policy. The response's
 `history_replay.source_policy` identifies the priority, signal, ordered source

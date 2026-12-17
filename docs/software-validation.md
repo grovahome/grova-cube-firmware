@@ -1,5 +1,16 @@
 # Software validation
 
+## Forecast target timing on Founder .490
+
+On 17 December 2026 the draft comparison accepted a measurement 5001 ms
+early because the earlier reading was also old. The new host check
+accepts a 5000 ms offset and rolls back at 5001 ms. The original frames,
+driver write count and stored settings remained unchanged. Three replay
+and preview host cases and 11 Python forecast tests passed. The latter
+also cover repeated origin ticks and ambiguous endpoints. The Founder
+S3 image built and identified as .490 with the pump reader tag.
+Long-run forecast quality still requires real observations.
+
 ## Cumulative meter precision in variable-load reviews
 
 On 17 December 2026 a constant high cumulative reading masked a 0.5 Wh

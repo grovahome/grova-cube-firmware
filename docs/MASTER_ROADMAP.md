@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### AI-003 and INS-007 on Founder .490
+
+[Forecast timing](software-validation.md#forecast-target-timing-on-founder-490)
+now rejects an early target despite regular measurement spacing. Offline
+scoring also rejects multiple matching readings. No control path was added.
+
 ### INS-008 and INS-009 meter comparison on 17 December
 
 [Interval-based meter review](software-validation.md#cumulative-meter-precision-in-variable-load-reviews)

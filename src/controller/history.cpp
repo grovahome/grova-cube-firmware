@@ -484,8 +484,13 @@ static const char* qualifyTemperature(const Series& series, unsigned end, double
     if (n == end - 1 - steps) origin = measured;
     previous = measured;
   }
-  const uint32_t horizon = previous - origin;
-  if (horizon < ShortEstimateMs - 5000 || horizon > ShortEstimateMs + 5000) return "horizon";
+  // Both the physical observation spacing and the forecast target matter.
+  // The fit projects from the previous capture even when its reading was old.
+  const auto withinHorizon = [](uint32_t elapsed) {
+    return elapsed >= ShortEstimateMs - 5000 && elapsed <= ShortEstimateMs + 5000;
+  };
+  const uint32_t capture = history.stamps[history.position(end - 1 - steps)].uptime;
+  if (!withinHorizon(previous - origin) || !withinHorizon(previous - capture)) return "horizon";
   const auto fit = [&](unsigned until) {
     return history.temperatureEstimate(series, history.summarize(series, ShortEstimateMs, until), until);
   };

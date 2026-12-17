@@ -76,7 +76,7 @@ def evaluate(summary, original, later, *, require_summary_identity=False, requir
     if type(tick) is not int or not original_ticks or tick != original_ticks[-1] or tick not in ticks:
         raise ValueError("The two histories must contain the forecast origin as the original snapshot's last tick")
     origin = ticks.index(tick)
-    if ticks.count(tick) != 1:
+    if original_ticks.count(tick) != 1 or ticks.count(tick) != 1:
         raise ValueError("Ambiguous forecast origin across uptime rollovers")
     for series in (original_series, later_series):
         row = series.get(key)
@@ -119,10 +119,12 @@ def evaluate(summary, original, later, *, require_summary_identity=False, requir
             continue
         offset = timeline[index] - age - target
         if abs(offset) <= TOLERANCE_MS:
-            matches.append((abs(offset), index, offset))
+            matches.append((index, offset))
     if not matches:
         raise ValueError("No measured temperature within five seconds of the forecast horizon")
-    _, index, offset = min(matches)
+    if len(matches) != 1:
+        raise ValueError("Ambiguous forecast measurement at the five-minute horizon")
+    index, offset = matches[0]
     measured = second["values"][index]
     return {**identity, "source": key[0], "signal": key[1], "origin_uptime_ms": tick,
             "matching_history_captures": matching_points, "verified_fit_samples": fit_samples,

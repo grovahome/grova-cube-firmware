@@ -209,7 +209,10 @@ limits. It also checks a supplied change span. The comparison to the
 later reading still scores the original prediction. Each additional
 `--also` triple uses the same checks. Without `--require-fit` older
 summaries with no coverage fields remain usable and report null for
-the replayed estimate.
+the replayed estimate. Both histories must contain a unique origin tick.
+The later history must supply exactly one measurement within five seconds
+of the target after subtracting the reported sample age. Ambiguous
+observations cannot contribute to the error statistics.
 
 ### Compare a draft in the browser
 
@@ -224,7 +227,9 @@ known physical ages below 10 s, 25–35 s measurement spacing and values
 from −40 to 85 °C. The earlier five-minute linear fit must predict the
 current reading within 0.25 °C over a 300 ± 5 s horizon and perform at
 least as well as retaining its last observation. Both fits retain the
-existing residual and 1.5 °C extrapolation limits.
+existing residual and 1.5 °C extrapolation limits. From .490 the
+measurement must be within five seconds of the forecast target anchored
+to the earlier capture as well as meeting the physical spacing check.
 
 The ordinary controller evaluates the new estimate on a copy of its
 state. Only an existing positive demand can increase, by up to five

@@ -3588,6 +3588,17 @@ int main(int argc, char** argv) {
     assert(proposed["rollback_index"] == 119 && proposed["reason"] == "spacing");
     rule["source"] = "SHT4x@ch2/0x44";
     assert(compare()["reason"] == "no_source");
+    // Consistently old samples can be 30 s apart but miss the prediction
+    // target. The fit is anchored at the capture, not its sensor timestamp.
+    rule["source"] = "SHT4x@ch1/0x44";
+    draft["replay_minutes"] = 5;
+    for (unsigned i = 0; i < 32; ++i) capture(23, 5000);
+    proposed = compare();
+    assert(proposed["rollback_index"].isNull() && proposed["percent"][10] == 0);
+    capture(23, 5001);
+    proposed = compare();
+    assert(proposed["rollback_index"] == 10 && proposed["percent"][10].isNull());
+    assert(proposed["reason"] == "horizon");
     rule["source"] = "SHT4x@ch0/0x44";
     draft["temperature_preview"] = false;
     assert(compare().isNull());

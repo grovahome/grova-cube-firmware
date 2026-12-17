@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .490 checks the five-minute temperature comparison against capture time as well as physical measurement spacing. Offline scoring requires one unambiguous origin and target.
+
 - Keep variable-load meter review tolerances independent of the cumulative meter baseline and reject lossy reading conversions.
 
 - Allow OTA selection to require a verified snapshot of both pump journals and the daily budget before application export.

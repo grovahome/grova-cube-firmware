@@ -75,6 +75,27 @@ class TemperatureEstimateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "window coverage"):
                 evaluate(summary, invalid, later)
 
+    def test_forecast_requires_one_origin_and_one_measured_endpoint(self):
+        offsets = [-(2**32), -3 * 2**30, -(2**31), -(2**30), 0]
+        original = snapshot(offsets, [21] * len(offsets), [1000] * len(offsets))
+        later = snapshot([0, 300000], [21, 22], [1000, 0])
+        with self.assertRaisesRegex(ValueError, "Ambiguous forecast origin"):
+            evaluate(self.summary, original, later)
+        # Even a closer reading cannot disambiguate two purported
+        # captures that violate the controller's 30-second cadence.
+        for final_age in (0, 1000, 2000):
+            later = snapshot([0, 300000, 301000], [21, 22, 25], [1000, 0, final_age])
+            with self.subTest(age=final_age), self.assertRaisesRegex(ValueError, "Ambiguous forecast measurement"):
+                evaluate(self.summary, self.origin, later)
+        for age in (5000, 5001):
+            earlier = snapshot([0], [21], [age])
+            later = snapshot([0, 300000], [21, 22], [age, age])
+            if age == 5000:
+                self.assertEqual(evaluate(self.summary, earlier, later)["measurement_offset_ms"], -5000)
+            else:
+                with self.assertRaisesRegex(ValueError, "No measured temperature"):
+                    evaluate(self.summary, earlier, later)
+
     def test_estimate_must_follow_the_original_captures_with_rounding(self):
         offsets = [-275000, -244000, -213000, -183000, -153000, -122000, -91000, -61000, -30000, 0]
         values = [round(21 + t / 600000, 3) for t in offsets]
