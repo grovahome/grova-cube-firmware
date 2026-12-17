@@ -911,6 +911,9 @@ including rule limits, pump blocks, recovery hints and links to diagnostics.
 An unrecognised limit remains unknown with its code. Switching language
 preserves the receipt time and any offline warning. Device names, source IDs
 and the rest of the control interface retain their own display settings.
+From .496 the event language also applies to the history chart's event
+markers and list. The chart and period table share their own language
+preference. See [history exports](history-backup.md) for display details.
 
 ### Optional host event webhook
 

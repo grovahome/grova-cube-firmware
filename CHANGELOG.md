@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-011 and UI-008. Founder .496 shares the period language with the chart and the event language with its overlay. Output comparisons now show changes between percentages in percentage points.
+
 - UI-007, UI-008 and UI-013. Founder .495 checks aggregate history before displaying or exporting it and withholds inconsistent calendar timestamps in both CSV views.
 
 - SEC-004 and OTA-001. Verify segment load ranges, alignment data and entry point coverage in local application and first-flash bootloader images.

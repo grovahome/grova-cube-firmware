@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### UI-011 and UI-008 on Founder .496
+
+[Chart and event labels](software-validation.md#chart-and-overlay-languages-on-founder-496)
+follow the existing browser preferences. Selection and observation
+times survive language changes. Other forms and display checks stay open.
+
 ### UI-007, UI-008 and UI-013 on Founder .495
 
 [Aggregate history](software-validation.md#aggregate-history-evidence-on-founder-495)

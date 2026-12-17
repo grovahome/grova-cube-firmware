@@ -302,6 +302,15 @@ numeric values and timestamps keep their original format. During a new
 selection or connection loss, the table and its download are unavailable
 until a series loads successfully.
 
+From .496 **Reading history** and **History by period** share that
+preference. Change it in either panel. The chart keeps the selected
+series, active point, load time and any offline notice. Axis numbers,
+range labels and the point slider use the selected locale. The comparison
+around an output change expresses the difference between two percentages
+in percentage points. The chart's event overlay uses the event log
+language independently. Analysis and configuration forms keep their
+existing labels.
+
 Above the table, the selected series shows coverage, mean, minimum and maximum
 for the latest completed sliding window. The daily, weekly and monthly views
 use 6 hours, 24 hours and 7 days respectively. While the window fills, a counter

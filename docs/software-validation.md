@@ -1,5 +1,17 @@
 # Software validation
 
+## Chart and overlay languages on Founder .496
+
+On 17 December 2026 Chromium checked English and German series labels,
+axis and slider descriptions, aggregate means, missing readings and
+event overlays. Language changes preserved the selected point, series,
+receipt time and offline state without new history requests. Output
+comparison tests included percentage points and the causality warning.
+Event, history and web suites passed. The host HTTP test expanded 131,483
+gzip bytes to the identical 467,415-byte dashboard. The Founder S3 build
+passed and the local application identified as .496. Analysis forms
+and physical display verification remain open.
+
 ## Aggregate history evidence on Founder .495
 
 On 17 December 2026 the period table and CSV ignored a false clock
