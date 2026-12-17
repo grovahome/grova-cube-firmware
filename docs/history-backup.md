@@ -529,7 +529,9 @@ in the release selector. An oversized capture stops the configuration
 preview before the first controller request.
 
 The optional capture receipt must match the ZIP identity, revisions and
-configuration digests. If either health flag was captured, both `healthy`
+configuration digests. A supplied `application_sha256` must be a nonzero
+64-digit hexadecimal digest even after a restart. Within one boot the
+selected file must still match that digest. If either health flag was captured, both `healthy`
 and `settings_ok` must be true. A supplied `analog_setpoints_v` object
 must identify both outputs and report numeric zeros. Successful optional
 checks produce `preflight_health_checked` and `preflight_analog_zero_checked`.

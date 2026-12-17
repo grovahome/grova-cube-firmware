@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and SEC-004. An upgrade or restart no longer hides an
+  invalid application digest in a saved preflight receipt.
+
 - PERF-001, DIAG-001 and OTA-001. Requested OTA diagnostics check
   free heap against its minimum and both memory minima across exports.
 

@@ -39,6 +39,9 @@ still require bench measurements.
 
 ### OTA-001 and SEC-004 on 17 December
 
+[Previous application fingerprints](software-validation.md#previous-application-digest-on-upgrade)
+must be valid when present, even for a different release and boot.
+
 The [package manifest reader](software-validation.md#finite-package-metadata)
 rejects non-finite metadata before checking the binaries. Publisher
 key custody and on-device enforcement remain open.

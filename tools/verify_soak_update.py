@@ -31,8 +31,9 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
     evidence["capture_receipt_matched"] = True
-    if not result["boot_changed"] and "application_sha256" in receipt:
-        if parse_application_digest(receipt["application_sha256"]) != result["application_sha256"]:
+    if "application_sha256" in receipt:
+        previous_file = parse_application_digest(receipt["application_sha256"])
+        if not result["boot_changed"] and previous_file != result["application_sha256"]:
             raise ValueError("The selected application changed within one boot")
     if not result["boot_changed"] and "ota_failure_count" in receipt:
         before = receipt["ota_failure_count"]
@@ -184,8 +185,7 @@ def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_rese
         if (receipt_chip_revision(record, required=True) != result["checked_chip_revision"] or
                 "checked_chip_revision" not in record):
             raise ValueError("Handoff requires observed and checked chip revisions on both boots")
-        if parse_application_digest(record.get("application_sha256")) == "0" * 64:
-            raise ValueError("Missing application fingerprint")
+        parse_application_digest(record.get("application_sha256"))
     running_image_evidence(result, required=True)
     result.update(evidence)
     result["backup_scopes"] = {

@@ -984,6 +984,7 @@ class OtaReleaseManifestTest(unittest.TestCase):
         bundle = folder / "release.zip"
         create_catalog(bundle, {"stable": image}, bundle=True)
         receipt = folder / "installed.json"
+        destination = folder / "rejected.bin"
         observation = {"cube_id": board, "hardware_profile": "grova_founder_s3", "boot_session_id": "12" * 8,
                        "firmware_elf_sha256": verify_ota_image_data(image.read_bytes(), image.name)["firmware_elf_sha256"],
                        "firmware_version": "v1.2.0", "paused": True, "ota_ready": True, "all_outputs_off": True,
@@ -1058,7 +1059,6 @@ class OtaReleaseManifestTest(unittest.TestCase):
             other = verify_ota_image_data(other_image, "other.bin")
             self.assertEqual(other["firmware_elf_sha256"], observation["firmware_elf_sha256"])
             for invalid in (other["application_sha256"], True, None, "abc"):
-                destination = folder / "rejected.bin"
                 rejected = select({**observation, "application_sha256": invalid}, "--board-id", board,
                                   "--export-application", str(destination), zipped=zipped)
                 self.assertFalse(destination.exists())
@@ -1073,8 +1073,15 @@ class OtaReleaseManifestTest(unittest.TestCase):
                 self.assertEqual(bad.stdout, "")
         self.assertNotEqual(select(observation).returncode, 0)
         self.assertNotEqual(select(observation, "--board-id", board, "--installed-version", "v1.1.0").returncode, 0)
-        upgrade = select({**observation, "firmware_version": "v1.1.0", "application_sha256": "ab" * 32}, "--board-id", board)
+        older = dict(observation, firmware_version="v1.1.0", application_sha256="ab" * 32)
+        upgrade = select(older, "--board-id", board)
         self.assertEqual(json.loads(upgrade.stdout)["transition"], "upgrade")
+        for zipped in (False, True):
+            rejected = select(dict(older, application_sha256="0" * 64), "--board-id", board,
+                              "--export-application", str(destination), zipped=zipped)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("application SHA-256", rejected.stderr)
+            self.assertFalse(destination.exists())
 
     def test_selection_pins_only_the_requested_channel_in_both_formats(self):
         applications = {}

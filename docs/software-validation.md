@@ -1,5 +1,14 @@
 # Software validation
 
+## Previous application digest on upgrade
+
+On 17 December 2026 a simulated upgrade exported a new application
+despite an all-zero installed file digest. An offline comparison across
+boots also accepted null, malformed and all-zero digests. Manifest and
+ZIP selection now refuse the placeholder before export. Comparison
+still allows a legacy omission or a valid different file after restart.
+Two receipt and three package tests passed offline.
+
 ## Memory minima in OTA diagnostics
 
 On 17 December 2026 the mocked OTA check accepted a heap minimum

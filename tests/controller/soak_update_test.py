@@ -110,6 +110,17 @@ class SoakUpdateTest(unittest.TestCase):
         self.assertTrue(verify_handoff(manifest_from_receipt(legacy), legacy, current, image,
                                        self.board, "ota_1")["same_release"])
 
+    def test_new_boot_does_not_hide_an_invalid_previous_application_digest(self):
+        before = dict(self.after, **self.before)
+        result = self.check(self.after)
+        for digest in (None, "0" * 64, "invalid"):
+            with self.subTest(digest=digest), self.assertRaisesRegex(ValueError, "application SHA-256"):
+                capture_evidence(dict(before, application_sha256=digest), result)
+        del before["application_sha256"]
+        self.assertTrue(capture_evidence(before, result)["capture_receipt_matched"])
+        other = dict(before, application_sha256="AB" * 32)
+        self.assertTrue(capture_evidence(other, result)["capture_receipt_matched"])
+
     def test_same_boot_cannot_change_the_selected_file(self):
         self.before.update(self.image)
         post = dict(self.after, boot_session_id=self.before["boot_session_id"])

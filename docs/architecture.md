@@ -238,7 +238,8 @@ python tools/select_ota_release.py channels.zip --bundle --channel beta --board-
 
 - `--recovery-application` checks a standalone binary for the installed
   build. The receipt must include its full application SHA-256, captured
-  by `check_ota.py --application current.bin`. The selector checks the
+  by `check_ota.py --application current.bin`. An all-zero digest stops
+  selection even for an upgrade without a recovery file. The selector checks the
   local image structure and digest, embedded version, ELF fingerprint
   and any supplied chip revision. The result includes `recovery_application`.
   The binary digest identifies a local file. The running controller
