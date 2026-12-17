@@ -1,5 +1,15 @@
 # Software validation
 
+## Uptime order in saved workload comparisons
+
+On 17 December 2026 the comparator accepted an increasing memory minimum
+across disjoint observations from one boot. Thirteen comparison tests
+passed after adding the consistency check to completed and initial
+windows. Tests covered reversed argument order, heap, PSRAM and loop
+stack minima, overlapping ranges and independent boots. Equal or shared
+uptime seconds remain unordered. Only synthetic local rows were used.
+No running workload or terminal result was read or changed.
+
 ## Pump journal reader capability on Founder .485
 
 On 17 December 2026 the Founder-S3 build passed. Both the Python image

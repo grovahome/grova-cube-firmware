@@ -46,13 +46,13 @@ class CompareSoakTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "first.jsonl"
             second = Path(directory) / "second.jsonl"
-            def write(path, firmware="test", **changes):
+            def write(path, firmware="test", uptime=10, **changes):
                 start = dict(type="start", firmware=firmware, interval_s=1, duration_s=10)
                 sample = dict(type="sample", healthy=True, paused=True, cube_id="test-founder",
                               firmware_elf_sha256="a" * 64, equipment_revision=1, boot_session_id="d" * 16,
                               output_duties=dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), valid_sensor_count=1,
                               valid_sensor_sources=["sensor"], configured_equipment_count=0, automatic_rule_count=0)
-                rows = [start, *[{**sample, "elapsed_s": t, "uptime_s": 10 + t, **changes} for t in range(3)]]
+                rows = [start, *[{**sample, "elapsed_s": t, "uptime_s": uptime + t, **changes} for t in range(3)]]
                 path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
             write(first)
@@ -67,6 +67,14 @@ class CompareSoakTest(unittest.TestCase):
                     compare_status_windows(first, second, 2)
             write(second, firmware="new", boot_session_id="f" * 16, firmware_elf_sha256="f" * 64)
             compare_status_windows(first, second, 2)
+            write(first, minimum_free_heap=512)
+            write(second, uptime=20, minimum_free_heap=520)
+            with self.assertRaisesRegex(ValueError, "low-water"):
+                compare_status_windows(first, second, 2)
+            write(second, uptime=20, minimum_free_heap=500)
+            result = compare_status_windows(first, second, 2)
+            self.assertEqual(result["uptime_relation"], "before_then_after")
+            self.assertEqual(result["runs"]["after"]["controller_uptime"]["first_s"], 20)
 
     def test_status_prefix_keeps_errors_and_requires_observed_boundary(self):
         start = {"type": "start", "firmware": "test", "interval_s": 1, "duration_s": 10}
@@ -236,6 +244,31 @@ class CompareSoakTest(unittest.TestCase):
                              ("configured_equipment_count", 3), ("automatic_rule_count", 4)):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "changed during recording: " + field):
                 compare_reports(capture(), capture(second_sample={field: value}))
+
+    def test_memory_minima_follow_uptime_order_within_one_boot(self):
+        def observed(uptime, **metrics):
+            report = capture()
+            report["controller_uptime"].update(first_s=uptime, last_s=uptime + 5)
+            for key, value in metrics.items():
+                report[key] = value
+                report["memory_metric_sample_counts"][key] = report["samples"]
+            return report
+
+        for field in ("heap_low_water_min_bytes", "loop_stack_low_water_min_bytes", "psram_low_water_min_bytes"):
+            early = observed(100, **{field: 900})
+            late = observed(110, **{field: 920})
+            for a, b in ((early, late), (late, early)):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "low-water"):
+                    compare_reports(a, b)
+            late[field] = 800
+            self.assertEqual(compare_reports(early, late)["uptime_relation"], "before_then_after")
+            self.assertEqual(compare_reports(late, early)["uptime_relation"], "after_then_before")
+            self.assertEqual(compare_reports(early, early)["uptime_relation"], "overlap_or_shared_second")
+            late.update(boot_session_id="c" * 16)
+            late[field] = 920
+            self.assertEqual(compare_reports(early, late)["uptime_relation"], "different_boots")
+        with self.assertRaisesRegex(ValueError, "free_heap"):
+            compare_reports(observed(100, heap_low_water_min_bytes=4001), capture())
 
     def test_memory_delta_requires_all_samples_from_each_run(self):
         full = capture()

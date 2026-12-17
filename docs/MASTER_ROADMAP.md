@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 and TEST-004 uptime checks on 17 December
+
+[Saved comparisons](software-validation.md#uptime-order-in-saved-workload-comparisons)
+identify overlapping ranges and reject impossible same-boot memory
+minima. Workload qualification still requires its own terminal audit.
+
 ### OTA-001, CORE-003 and SEC-004 on Founder .485
 
 [Pump journal reader checks](software-validation.md#pump-journal-reader-capability-on-founder-485)

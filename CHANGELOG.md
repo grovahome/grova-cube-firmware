@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 / TEST-004. Offline soak comparisons report the uptime order
+  and reject increasing memory low-water marks within one boot.
+
 - OTA-001 / CORE-003 / SEC-004. Founder .485 declares schema 3 pump
   journal support. A loaded extension now requires a compatible OTA
   candidate. The host selector checks the installed receipt before export.

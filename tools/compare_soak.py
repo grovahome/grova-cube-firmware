@@ -27,13 +27,30 @@ def require_identity(report):
 
 
 def check_shared_boot(before, after):
+    for report in (before, after):
+        for pool in ("heap", "psram"):
+            low, current = f"{pool}_low_water_min_bytes", f"free_{pool}_min_bytes"
+            # A partial low-water series may miss the smallest free reading.
+            if (report["memory_metric_sample_counts"][low] == report["samples"]
+                    and report[current] is not None and report[low] > report[current]):
+                raise ValueError(f"Recorded low-water minimum exceeds {current}")
     if before["boot_session_id"] != after["boot_session_id"]:
-        return
+        return "different_boots"
     # Legacy observations can omit the slot on both sides.
     if (before["firmware"] != after["firmware"] or
             before["firmware_elf_sha256"].lower() != after["firmware_elf_sha256"].lower() or
             before.get("running_slot") != after.get("running_slot")):
         raise ValueError("Contradictory firmware or slot observations in one boot")
+    for early, late, order in ((before, after, "before_then_after"), (after, before, "after_then_before")):
+        if early["controller_uptime"]["last_s"] >= late["controller_uptime"]["first_s"]:
+            continue
+        for pool in ("heap", "loop_stack", "psram"):
+            field = f"{pool}_low_water_min_bytes"
+            if early[field] is not None and late[field] is not None and late[field] > early[field]:
+                raise ValueError(f"Recorded {pool} low-water minimum increased within one boot")
+        return order
+    # Whole-second uptime cannot order observations sharing a boundary.
+    return "overlap_or_shared_second"
 
 
 def require_recorded_fixture(report):
@@ -114,7 +131,7 @@ def compare_reports(before, after, mqtt_state=None):
         differences.append("valid_sensor_sources")
     if differences:
         raise ValueError(f"Capture fixture differs in {', '.join(differences)}")
-    check_shared_boot(before, after)
+    relation = check_shared_boot(before, after)
 
     workloads = {}
     for kind in ("history", "snapshot"):
@@ -143,6 +160,7 @@ def compare_reports(before, after, mqtt_state=None):
         metrics[field] = sampled_comparison(before[field], after[field], before["memory_metric_sample_counts"][field],
                                             after["memory_metric_sample_counts"][field], before["samples"], after["samples"])
     return {
+        "uptime_relation": relation,
         "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors},
         "runs": {name: {key: report[key] for key in run_fields}
                  for name, report in (("before", before), ("after", after))},
@@ -155,6 +173,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
     if max_route_gap_s is not None and (type(max_route_gap_s) not in (int, float) or not 0 < max_route_gap_s < math.inf):
         raise ValueError("The workload route gap limit must be positive and finite")
     runs = {}
+    reports = {}
     fixture = None
     for label, path in (("before", before), ("after", after)):
         report = summarize(path, window_s=seconds)
@@ -193,8 +212,9 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
             raise ValueError("Window fixtures differ (board, revision, interval, inventory, equipment digest or workload): "
                              + ", ".join(differences))
         fixture = current
+        reports[label] = report
         runs[label] = {key: report[key] for key in (
-            "firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples", "errors",
+            "firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "controller_uptime", "samples", "errors",
             "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
             "requested_status_encoding", "alternating_status", "status_poll_slots", "status_short_read_windows",
             "status_short_body_byte_comparison")}
@@ -209,8 +229,9 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         runs[label]["history_routes"] = report["history_workload"]["routes"]
         runs[label]["history_series"] = report["history_workload"]["series"]
         runs[label]["snapshot_routes"] = report["snapshot_workload"]["routes"]
-    check_shared_boot(runs["before"], runs["after"])
-    return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "fixture": fixture, "runs": runs}
+    relation = check_shared_boot(reports["before"], reports["after"])
+    return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "uptime_relation": relation,
+            "fixture": fixture, "runs": runs}
 
 
 def main():

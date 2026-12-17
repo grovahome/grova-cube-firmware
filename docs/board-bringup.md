@@ -1067,6 +1067,14 @@ a Core and boot ID, their firmware, ELF and running slot must agree.
 Older observations can omit the slot on both sides. A comparison of
 initial windows never supplies a terminal result.
 
+Both comparison modes report `uptime_relation`. On one boot, disjoint
+uptime ranges establish the order independently of the argument order.
+The heap, main loop stack and PSRAM low-water marks cannot increase in
+that order. A fully sampled heap or PSRAM minimum must also fit the free
+memory observations. Ranges sharing a second or overlapping carry
+`overlap_or_shared_second`. They cannot establish two independent runs.
+A different boot starts independent low-water marks.
+
 ```sh
 python tools/compare_soak.py baseline.jsonl followup.jsonl --status-window-s 2100
 ```
