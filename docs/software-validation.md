@@ -1,5 +1,14 @@
 # Software validation
 
+## Digital runtime between paused windows
+
+On 17 December 2026 two ordered paused windows accepted a one-millisecond
+increase on a digital port with no new start. All 20 comparison cases
+passed after checking each port independently. The new test covers both
+orders, a separate boot, a sub-millisecond start and the 3000 versus
+3001 ms boundary across a two-second uptime gap. Incomplete coverage
+cannot supply the time bound. No recorder or bench run was changed.
+
 ## Digital timer and usage agreement on Founder .505
 
 On 17 December 2026 the diagnostics fixture exposed positive cumulative

@@ -11,6 +11,8 @@ from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AU
                          INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
                          UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks)
 
+DIGITAL_PORTS = FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS
+
 
 def require_identity(report):
     for key in ("cube_id", "firmware"):
@@ -35,8 +37,7 @@ def output_counters(report):
 
 
 def digital_totals(report, edge):
-    ports = FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS
-    usage = [report["output_command_usage"].get(port) for port in ports]
+    usage = [report["output_command_usage"].get(port) for port in DIGITAL_PORTS]
     cutoffs = report["timed_digital_cutoff_counts"]
     if any(not window or window["samples"] != report["samples"] or window["delta"] is None
            for window in [cutoffs, *usage]):
@@ -83,10 +84,21 @@ def check_shared_boot(before, after):
         # Activity between separate windows is possible. A since-boot
         # counter cannot decrease between two ordered observations.
         following = output_counters(late)
+        # A digital port was off at both boundaries. Its next interval
+        # needs its own start, even if another port also ran in the gap.
+        gap_s = late["controller_uptime"]["first_s"] - early["controller_uptime"]["last_s"]
         for name, first in output_counters(early).items():
             last = following[name]
             if first and last and any(last["first"][k] < value for k, value in first["last"].items()):
                 raise ValueError(f"Output counter decreased within one boot at {name}")
+            if (name in DIGITAL_PORTS and first and last
+                    and first["delta"] is not None and last["delta"] is not None):
+                added = last["first"]["on_ms"] - first["last"]["on_ms"]
+                if added and last["first"]["starts"] == first["last"]["starts"]:
+                    raise ValueError(f"Digital on-time increased without a new start at {name}")
+                if (first["samples"] == early["samples"] and last["samples"] == late["samples"]
+                        and added > (gap_s + 1) * 1000):
+                    raise ValueError(f"Digital on-time exceeds the uptime gap at {name}")
         # Both boundaries are paused and off. A new expiry needs a new start.
         previous, current = digital_totals(early, "last"), digital_totals(late, "first")
         if previous and current and current[0] - previous[0] > current[1] - previous[1]:

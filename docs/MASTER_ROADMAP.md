@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### PERF-003 runtime between paused windows
+
+[Digital runtime](software-validation.md#digital-runtime-between-paused-windows)
+must agree with the observed starts and gap. Long-run qualification remains open.
+
 ### CORE-003 and DIAG-001 on Founder .505
 
 [System and diagnostics](software-validation.md#digital-timer-and-usage-agreement-on-founder-505)

@@ -123,6 +123,30 @@ class CompareSoakTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             compare_reports(full, dict(later, timed_digital_cutoff_counts=saturated), require_idle_counters=True)
 
+    def test_paused_port_needs_a_new_start_for_additional_time(self):
+        def totals(ms, starts=3, samples=2):
+            edge = dict(on_ms=ms, starts=starts)
+            return dict(first=edge, last=edge, samples=samples, decreased=False, delta=dict(on_ms=0, starts=0))
+
+        first = dict(capture(), output_command_usage={"OUT12_1": totals(500)})
+        uptime = dict(first["controller_uptime"], first_s=107, last_s=112)
+        def later(port):
+            return dict(first, controller_uptime=uptime,
+                        output_command_usage={"OUT12_1": port, "OUT5_1": totals(800, 5)})
+
+        invalid = later(totals(501))
+        for pair in ((first, invalid), (invalid, first)):
+            with self.assertRaisesRegex(ValueError, "without a new start"):
+                compare_reports(*pair)
+        # Uptime in whole seconds permits at most three seconds between
+        # the last observation at 105 and the next one at 107.
+        compare_reports(first, later(totals(3500, 4)))
+        with self.assertRaisesRegex(ValueError, "exceeds the uptime gap"):
+            compare_reports(first, later(totals(3501, 4)))
+        compare_reports(first, later(totals(500, 4)))
+        compare_reports(first, dict(invalid, boot_session_id="b" * 16))
+        compare_reports(first, later(totals(3501, 4, samples=1)))
+
     def test_identity_must_be_possible_across_completed_runs(self):
         before = capture()
         for changes in ({"firmware_elf_sha256": "0" * 64}, {"firmware_elf_sha256": "b" * 64},

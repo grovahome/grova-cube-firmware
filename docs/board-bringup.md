@@ -1105,6 +1105,9 @@ windows are possible. Decreases on an ordered pair in one boot are
 inconsistent. Where complete counts exist, timer expirations cannot
 exceed starts on the three digital ports combined. This bound also
 applies to the increases between two ordered paused windows in one boot.
+Since each digital port was off at both boundaries, additional on-time
+requires a new start on that same port. With complete port counters the
+increase must also fit the uptime gap, allowing one second for rounding.
 These firmware counters cannot establish electrical OFF
 or exclude activity before the first or after the last observed sample.
 
