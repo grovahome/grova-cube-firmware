@@ -213,6 +213,11 @@ the replayed estimate. Both histories must contain a unique origin tick.
 The later history must supply exactly one measurement within five seconds
 of the target after subtracting the reported sample age. Ambiguous
 observations cannot contribute to the error statistics.
+Adjacent windows from the same boot can use the same stored capture as
+the first window's endpoint and the next window's origin. In that case
+the temperature, sample age and recorded wall time must agree, including
+whether wall time was available. The check uses the capture tick even
+when measurement age places the reading slightly before the target.
 
 ### Compare a draft in the browser
 

@@ -1,5 +1,14 @@
 # Software validation
 
+## Shared observations across forecast windows
+
+On 17 December 2026 two adjacent windows previously scored even when the
+same captured temperature changed from 22 to 19 °C. Twelve forecast tests
+passed after the fix. Shared observations survive an uptime rollover in
+either input order. A changed value, age or wall time, including a missing
+timestamp on one side, now blocks scoring. Independent boots remain
+separate. This is local evaluation only.
+
 ## Journal reader in paired boot evidence
 
 On 17 December 2026 the offline checker accepted a different, unmarked

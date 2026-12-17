@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AI-003 and INS-007. Adjacent forecast windows must agree on the value, measurement age and wall time of a shared capture.
+
 - OTA-001 and CORE-003. An archived boot change with a known schema 3 pump journal now requires reader evidence from the local binary or an identical recovery image even without a catalog.
 
 - OTA-001 and SEC-004. Match the interrupted sender's application header to the observed silicon independently of the installed image during capture and offline review.

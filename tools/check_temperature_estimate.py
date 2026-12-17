@@ -127,6 +127,9 @@ def evaluate(summary, original, later, *, require_summary_identity=False, requir
     index, offset = matches[0]
     measured = second["values"][index]
     return {**identity, "source": key[0], "signal": key[1], "origin_uptime_ms": tick,
+            "origin_sample_age_ms": first["sample_age_ms"][-1],
+            "origin_epoch_s": observed_epoch(original["samples"][-1]),
+            "measured_capture_epoch_s": observed_epoch(later["samples"][index]),
             "matching_history_captures": matching_points, "verified_fit_samples": fit_samples,
             "replayed_estimate_c": replayed,
             "horizon_s": HORIZON_MS // 1000, "measurement_offset_ms": offset,
@@ -138,6 +141,7 @@ def evaluate(summary, original, later, *, require_summary_identity=False, requir
 def compare_windows(results):
     first = results[0]
     intervals = {}
+    captures = {}
     for row in results:
         if (row["cube_id"], row["source"]) != (first["cube_id"], first["source"]):
             raise ValueError("Compare forecasts from the same controller and temperature source")
@@ -151,6 +155,16 @@ def compare_windows(results):
         if any(a < d and c < b for a, b in spans for c, d in previous):
             raise ValueError("Forecast windows overlap in the same boot")
         previous.extend(spans)
+        # Adjacent windows may touch at one stored capture. Measurement
+        # time alone cannot identify it because ages vary between captures.
+        for tick, value, age, epoch in (
+                (start, row["origin_c"], row["origin_sample_age_ms"], row["origin_epoch_s"]),
+                (row["measured_capture_uptime_ms"], row["measured_c"], row["sample_age_ms"],
+                 row["measured_capture_epoch_s"])):
+            key = row["boot_session_id"], tick
+            reading = value, age, epoch
+            if captures.setdefault(key, reading) != reading:
+                raise ValueError("Forecast windows disagree about a shared capture")
     metrics = {}
     for method, key in (("forecast", "prediction_minus_measured_c"), ("persistence", "persistence_minus_measured_c")):
         errors = [row[key] for row in results]

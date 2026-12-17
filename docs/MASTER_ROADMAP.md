@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### AI-003 and INS-007 shared observations on 17 December
+
+[Forecast comparisons](software-validation.md#shared-observations-across-forecast-windows)
+now reject contradictory observations at a shared window boundary.
+No live predictive action is enabled.
+
 ### OTA-001 and CORE-003 journal reader on 17 December
 
 [Paired boot evidence](software-validation.md#journal-reader-in-paired-boot-evidence)

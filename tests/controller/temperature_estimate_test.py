@@ -189,6 +189,27 @@ class TemperatureEstimateTest(unittest.TestCase):
                                  {**first, "measurement_offset_ms": 1}])
             self.assertEqual(compare_windows([first, {**first, "boot_session_id": "cd" * 8}])["windows"], 2)
 
+    def test_adjacent_windows_share_one_capture_across_rollover(self):
+        later = snapshot([0, 301000], [21, 22], [1000, 2000])
+        later["samples"][-1]["epoch_s"] = 1700000000
+        first = evaluate(self.summary, self.origin, later)
+
+        def following(value=22, age=2000, epoch=1700000000):
+            start = snapshot([301000], [value], [age])
+            end = snapshot([301000, 601000], [value, 23], [age, 0])
+            for history in (start, end):
+                history["samples"][0]["epoch_s"] = epoch
+            return evaluate(dict(self.summary, latest_uptime_ms=start["samples"][0]["uptime_ms"]), start, end)
+
+        for pair in ([first, following()], [following(), first]):
+            self.assertEqual(compare_windows(pair)["windows"], 2)
+        for other in (following(value=19), following(age=2001), following(epoch=1700000001), following(epoch=None)):
+            for pair in ([first, other], [other, first]):
+                with self.assertRaisesRegex(ValueError, "shared capture"):
+                    compare_windows(pair)
+            independent = dict(other, boot_session_id="cd" * 8)
+            self.assertEqual(compare_windows([first, independent])["windows"], 2)
+
     def test_identity_gaps_age_and_forecast_availability(self):
         for later in (snapshot([0, 301000], [21, 22], [1000, 2000], boot="cd" * 8),
                       snapshot([0, 301000], [20, 22], [1000, 2000]),
