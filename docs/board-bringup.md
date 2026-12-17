@@ -1947,8 +1947,9 @@ assessed separately. For DIAG-001, add
 known. Each requested status sample must match the cause and contain a boot
 ID, ELF fingerprint, positive task count, free heap, minimum free heap and
 minimum free loop stack. `runtime_diagnostics` retains the measurements from
-the final status response. Counts and available memory may change between
-reads within the same boot.
+the final status response. The heap minimum must not exceed the current
+free heap. Task count and available memory may change across an export
+within one boot. The heap and loop stack minima may only stay level or fall.
 
 Before sending the standalone application, verify the file offline:
 

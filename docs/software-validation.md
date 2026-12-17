@@ -1,5 +1,15 @@
 # Software validation
 
+## Memory minima in OTA diagnostics
+
+On 17 December 2026 the mocked OTA check accepted a heap minimum
+above the available heap and increases in either the heap or loop
+stack minimum across a configuration read. The offline postflight
+check also accepted a minimum one byte above the current value.
+Both targeted tests passed after correction. A lower minimum equal
+to the available heap remained valid. These checks used synthetic
+responses and establish no physical memory margin.
+
 ## Shared capture order in measured-age pulls
 
 On 17 December 2026 two simulated sensor histories from one boot had

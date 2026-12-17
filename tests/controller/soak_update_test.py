@@ -332,7 +332,7 @@ class SoakUpdateTest(unittest.TestCase):
         result = checked({**self.after, "runtime_diagnostics": {**metrics, "unrelated": "omit"}})
         self.assertEqual(result["runtime_diagnostics"], metrics)
         for invalid in (None, [], {**metrics, "reset_reason": "BROWNOUT"}, {**metrics, "task_count": False},
-                        {**metrics, "minimum_free_loop_stack": -1}):
+                        {**metrics, "minimum_free_loop_stack": -1}, {**metrics, "free_heap": 174251}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 checked({**self.after, "runtime_diagnostics": invalid})
 

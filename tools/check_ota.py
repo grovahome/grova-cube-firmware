@@ -406,6 +406,8 @@ def runtime_diagnostics(snapshot, expected_reset):
         if type(value) is not int or not 0 <= value < 2**32 or (key == "task_count" and value == 0):
             raise ValueError(f"Invalid runtime diagnostic: {key}")
         measured[key] = value
+    if measured["minimum_free_heap"] > measured["free_heap"]:
+        raise ValueError("Minimum free heap exceeds current free heap")
     return measured
 
 
@@ -618,9 +620,13 @@ def main():
                 raise ValueError("Dashboard layout SHA-256 does not match")
             digests.update(dashboard_layout_revision=layout["revision"], dashboard_layout_sha256=digest)
         if digests:
+            initial_metrics = metrics
             final, metrics = checkpoint()
             if final != report:
                 raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
+            if initial_metrics is not None and any(metrics[key] > initial_metrics[key]
+                                                   for key in ("minimum_free_heap", "minimum_free_loop_stack")):
+                raise ValueError("Memory low-water mark increased within one boot")
         if metrics is not None:
             report["runtime_diagnostics"] = metrics
         report.update(digests)

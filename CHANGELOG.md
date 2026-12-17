@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001, DIAG-001 and OTA-001. Requested OTA diagnostics check
+  free heap against its minimum and both memory minima across exports.
+
 - HIST-004. Multi-sensor history pulls reject conflicting capture
   sequences before modifying the local SQLite archive.
 

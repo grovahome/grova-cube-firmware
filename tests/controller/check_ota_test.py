@@ -307,9 +307,14 @@ class CheckOtaTest(unittest.TestCase):
         result, output, error = self.run_check(status, *options, dashboard=layout, after_status=final)
         self.assertEqual((result, error), (0, ""))
         self.assertEqual(json.loads(output)["runtime_diagnostics"], {**runtime, "task_count": 17, "free_heap": 95000})
+        lower = dict(final, minimum_free_heap=89000, free_heap=89000, minimum_free_loop_stack=2000)
+        result, output, error = self.run_check(status, *options, dashboard=layout, after_status=lower)
+        self.assertEqual(result, 0, error)
+        self.assertEqual(json.loads(output)["runtime_diagnostics"]["minimum_free_heap"], 89000)
         for key, value in (("boot_session_id", None), ("boot_session_id", "ac" * 8),
                            ("firmware_elf_sha256", None), ("task_count", True), ("task_count", 0),
-                           ("free_heap", -1), ("minimum_free_heap", 2**32),
+                           ("free_heap", -1), ("free_heap", 89999), ("minimum_free_heap", 2**32),
+                           ("minimum_free_heap", 90001), ("minimum_free_loop_stack", 2101),
                            ("minimum_free_loop_stack", None), ("reset_reason", "WATCHDOG")):
             with self.subTest(key=key, value=value):
                 after = {**final, key: value}
