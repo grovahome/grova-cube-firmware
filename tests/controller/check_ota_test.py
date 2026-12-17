@@ -528,6 +528,31 @@ class CheckOtaTest(unittest.TestCase):
         self.image.write_bytes(b"incomplete")
         self.assertEqual(self.run_check(status, *args, expect_request=False)[0], 2)
 
+    def test_archived_partial_transfer_must_support_the_candidate_size_match(self):
+        self.image.write_bytes(ota_image(elf=bytes.fromhex("ab" * 32)))
+        candidate = verify_ota_image(self.image)
+        size = candidate["application_bytes"]
+        partial = dict(written_bytes=12, total_bytes=size)
+        receipt = dict(hardware_profile=STATUS["hardware_profile"], ota_ready=True, paused=True,
+                       all_outputs_off=True, ota_failure_count=3, ota_last_error="RECEIVE",
+                       ota_last_failed_transfer=partial, size_matched_local_candidate=candidate)
+        check_ota.preflight_evidence(receipt)
+        oversized = check_ota.FOUNDER_OTA_SLOT_BYTES + 1
+        for change in (dict(ota_last_failed_transfer=dict(partial, total_bytes=size + 1)),
+                       dict(ota_last_failed_transfer=dict(partial, total_bytes=oversized),
+                            size_matched_local_candidate=dict(candidate, application_bytes=oversized)),
+                       dict(ota_last_failed_transfer=dict(partial, written_bytes=0)),
+                       dict(ota_last_failed_transfer=dict(partial, written_bytes=size)),
+                       dict(ota_failure_count=2**32 - 1), dict(size_matched_local_candidate=None),
+                       dict(size_matched_local_candidate=dict(candidate, application_bytes=float(size))),
+                       dict(size_matched_local_candidate=dict(candidate, application_sha256=None)),
+                       dict(size_matched_local_candidate=dict(candidate, firmware_elf_sha256="0"*64))):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "candidate"):
+                check_ota.preflight_evidence({**receipt, **change})
+        del receipt["ota_last_failed_transfer"]
+        with self.assertRaisesRegex(ValueError, "candidate"):
+            check_ota.preflight_evidence(receipt)
+
     def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
         unset = {"version": 1, "revision": 0, "layout": None}
         result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)

@@ -30,6 +30,8 @@ Of the 28 P0 items, one is hardware validated, 21 are software tested and
 reject a regressing failure count or changed transfer details without
 a new failure below saturation. An interrupted transfer still needs
 the sender log and observations before any reboot.
+The [saved candidate size](software-validation.md#partial-transfer-size-in-archived-receipts)
+must agree with the declared transfer and leave a partial write.
 
 [Offline release selection](software-validation.md#saved-progress-before-ota-export)
 now checks optional startup counts and saved progress before export.

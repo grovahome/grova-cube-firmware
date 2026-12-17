@@ -16,10 +16,10 @@ from configuration_backup import (
     read_display_geometry, read_history_limit, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
     validate_equipment_export, validate_hostname_prefix, virtual_sensor_digest, write_backup,
 )
-from firmware_image import (SHA256_SIZE, check_image_revision, chip_revision_range, pause_evidence, read_ota_image,
-                            running_image_evidence,
+from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, check_image_revision, chip_revision_range,
+                            pause_evidence, read_ota_image, running_image_evidence,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image, verify_ota_image_data)
-from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
+from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH, UINT32_MAX,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
                          equipment_digest, exact_zero_readings, json_digest,
                          parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
@@ -140,6 +140,7 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
             raise ValueError("Inconsistent OTA failure count and phase")
         report["ota_failure_count"] = failures
     progress = status.get("ota_last_failed_transfer")
+    partial = False
     if "ota_last_failed_transfer" in status:
         if not isinstance(progress, dict):
             raise ValueError("Malformed failed OTA transfer")
@@ -149,8 +150,20 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
                 or (error == "IMAGE" and written != total) or not valid_failures or failures == 0):
             raise ValueError("Inconsistent failed OTA transfer")
         report["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": total}
-    if require_partial_ota_transfer and (progress is None or not 0 < written < total):
+        partial = 0 < written < total
+    if require_partial_ota_transfer and not partial:
         raise ValueError("Expected a failed OTA transfer with partial write progress")
+    if "size_matched_local_candidate" in status:
+        # Archived size comparisons identify only the local file. Never
+        # copy a controller-supplied claim into a newly captured receipt.
+        candidate = status["size_matched_local_candidate"]
+        if (not partial or failures == UINT32_MAX or not isinstance(candidate, dict)
+                or type(candidate.get("application_bytes")) is not int
+                or candidate["application_bytes"] != progress["total_bytes"]
+                or candidate["application_bytes"] > FOUNDER_OTA_SLOT_BYTES
+                or not valid_elf_fingerprint(candidate.get("firmware_elf_sha256"))
+                or not valid_elf_fingerprint(candidate.get("application_sha256"))):
+            raise ValueError("Inconsistent local candidate evidence for a partial OTA transfer")
     return report
 
 

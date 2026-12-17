@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Archived candidate size comparisons require consistent
+  partial transfer progress and local image fingerprints.
+
 - OTA-001. Comparing saved receipts now detects missing or decreasing
   failure counts and contradictory transfer details within one boot.
 

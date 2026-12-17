@@ -1,5 +1,16 @@
 # Software validation
 
+## Partial transfer size in archived receipts
+
+On 17 December 2026 the offline preflight reader accepted nine
+contradictions in a saved candidate comparison. They included a
+one-byte size mismatch, zero or complete writes, missing progress
+and an unusable fingerprint. The corrected reader rejected all nine
+and an additional case above slot capacity. A partial write with
+the matching local fixture passed. Six selected `CheckOtaTest` cases
+passed using local files and mocked status data. These checks cannot
+identify a transfer without the sender log.
+
 ## OTA failures within one boot
 
 On 17 December 2026 five pairs of simulated receipts passed offline
