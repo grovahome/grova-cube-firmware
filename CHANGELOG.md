@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .487 shows the pump journal schemas and flags schema 3 recovery requirements in both boot diagnostic languages.
+
 - CORE-006 / CORE-003 / MQTT-002. Founder .486 rejects contradictory
   single-device and raw output commands before reserving a pulse or ID.
 

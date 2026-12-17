@@ -15,6 +15,7 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   d.firmware_image_sha256='cd'.repeat(32);
   d.firmware_ota={running_slot:'ota_1',state:'valid',acceptance:'accepted'};
   d.boot_nvs={total_entries:630,free_entries:127,used_entries:377,namespace_count:4};
+  delete d.pump_records; // Status before .484
   d.local_records={profile_phase:[0,0],usage_meters:[0,0],sensor_offsets:[1,123456789]};
   await page.route('**/*',route=>{
    const req=route.request(),url=new URL(req.url());
@@ -31,6 +32,7 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   const read=()=>page.locator('#system').innerText();
   const current=async()=>{await refresh(page);return read();};
   const initial=await current();
+  assert.doesNotMatch(initial,/Pumpenschutz im Speicher/);
   assert(initial.includes(d.firmware_image_sha256),'missing running image');
   assert(initial.includes(d.firmware_elf_sha256));
   assert.match(initial,/ota_1 · gültig/);
@@ -44,11 +46,14 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert(await page.evaluate(()=>Object.values(bootCaptions).every(pair=>
    pair.length===2&&pair.every(text=>typeof text==='string'&&text.trim()))));
   d.boot_nvs.total_entries=12345;
+  d.pump_records={manual_events:[1,345678901],scheduled_runs:[3,345678902],pump_budget:[0,0]};
   d.reset_reason='SOFTWARE';
   d.ota_last_error='IMAGE';
   d.ota_last_failed_transfer={written_bytes:123,total_bytes:1024};
   await refresh(page);
   assert.match(await evidence.innerText(),/12\.345 gesamt/);
+  assert.match(await evidence.innerText(),/Pumpenschutz.*Schema 3.*Wiederherstellung/s);
+  assert.doesNotMatch(await evidence.innerText(),/34567890[12]/);
   await language.selectOption('en');
   await language.focus();
   assert.equal(await evidence.getAttribute('lang'),'en');
@@ -56,7 +61,8 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   const translated=await evidence.innerText();
   for(const text of ['Boot slot (SDK)','ota_1 · valid','Software restart','Application accepted',
                      '12,345 total','Could not verify Founder firmware','123 of 1024 bytes written',
-                     'Running image (SHA-256)',d.firmware_image_sha256])assert(translated.includes(text),text);
+                     'Running image (SHA-256)',d.firmware_image_sha256,'Pump protection','Schema 3',
+                     'recovery image','Daily budget','Unused'])assert(translated.includes(text),text);
   assert.equal(await page.evaluate(()=>bootText('missingKey')),'Unknown');
   assert.equal(await page.evaluate(()=>localStorage.getItem('grova.bootLanguage')),'en');
   d.firmware_ota.state='constructor';
@@ -77,6 +83,20 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   await page.getByText('Diagnose & Ausgangstests',{exact:true}).click();
   assert.equal(await language.inputValue(),'en');
   assert.match(await evidence.innerText(),/Application accepted/);
+  for(const pair of [null,[3],[true,0],[3,-1],[1,76],[0,7],[4,12]]){
+   d.pump_records.scheduled_runs=pair;
+   await refresh(page);
+   assert.match(await evidence.innerText(),/Cannot verify pump protection/);
+   assert.doesNotMatch(await evidence.innerText(),/Schema 3/);
+  }
+  d.pump_records.scheduled_runs=[2,678];
+  d.equipment_storage_checks={scheduled_runs:false};
+  await refresh(page);
+  assert.match(await evidence.innerText(),/Cannot verify pump protection/);
+  delete d.equipment_storage_checks;
+  await refresh(page);
+  assert.match(await evidence.innerText(),/Schema 2/);
+  assert.doesNotMatch(await evidence.innerText(),/recovery image/);
   d.profile_phase={settings_ok:true,revision:0,count:0,unsaved:true};
   await refresh(page);
   assert.match(await evidence.innerText(),/Cannot verify progress/);
@@ -104,6 +124,7 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert(exported.includes(d.firmware_elf_sha256));
   assert(!exported.includes(d.firmware_image_sha256));
   assert.doesNotMatch(exported,/boot_nvs|local_records|123456789|profile_phase|usage_meters/);
+  assert.doesNotMatch(exported,/pump_records|345678901/);
   delete d.firmware_ota.acceptance;
   assert.match(await current(),/Keine Angabe zur Annahme/);
   d.firmware_ota.acceptance='accepted';

@@ -4274,6 +4274,13 @@ const bootCaptions={
  unchecked:['Stand nicht prüfbar','Cannot verify progress'],dirty:['Ungespeicherte Änderungen','Unsaved changes'],
  saved:['Gespeichert','Saved'],noPlan:['Kein Plan','No plan'],counting:['Zählt noch','Still counting'],
  noMeters:['Keine Zähler','No meters'],failed:['Letzter OTA-Abbruch','Last OTA failure'],
+ pumps:['Pumpenschutz im Speicher','Pump protection records'],
+ manual_events:['Manuelle Starts','Manual starts'],scheduled_runs:['Zeitplan und Sensorstarts','Scheduled and sensor starts'],
+ pump_budget:['Tagesbudget','Daily budget'],unused:['Unbenutzt','Unused'],
+ pumpUnknown:['Pumpenschutz im Speicher nicht prüfbar. Vor dem Update die Einträge prüfen.',
+  'Cannot verify pump protection records. Check them before updating.'],
+ planReader:['Update und Wiederherstellung benötigen Firmware mit Unterstützung für Schema 3. Die Gerätesicherung enthält diese Einträge nicht.',
+  'Both the update and the recovery image must support schema 3. The equipment backup excludes these records.'],
  pause:['Pause oder Gerätespeicher nicht bestätigt','Pause or device storage unconfirmed'],
  target:['Nur Anwendungsupdates zulässig','Only application updates are allowed'],
  rejected:['Founder-Firmware konnte nicht bestätigt werden','Could not verify Founder firmware'],
@@ -4325,6 +4332,34 @@ function localProgress(section,record,phase){
  }
  return dirty?changed:saved;
 }
+function renderPumpRecords(panel,d){
+ if(!Object.hasOwn(d,'pump_records'))return;
+ const records=d.pump_records,checks=d.equipment_storage_checks;
+ const schemas={manual_events:[0,1],scheduled_runs:[0,2,3],pump_budget:[0,1]};
+ const fields=Object.keys(schemas);
+ const readable=key=>checks===undefined||(checks&&typeof checks==='object'&&!Array.isArray(checks)&&
+  (!Object.hasOwn(checks,key)||checks[key]===true));
+ const valid=records&&typeof records==='object'&&Object.keys(records).length===fields.length&&
+  readable('storage')&&fields.every(key=>{
+   const pair=records[key];
+   return readable(key)&&Array.isArray(pair)&&pair.length===2&&pair.every(isUint32)&&
+    schemas[key].includes(pair[0])&&(pair[0]!==0||pair[1]===0);
+  });
+ const heading=document.createElement('h4');
+ heading.textContent=bootText('pumps');
+ panel.append(heading);
+ if(valid){
+  for(const key of fields){
+   const schema=records[key][0];
+   row(panel,bootText(key),schema?'Schema '+schema:bootText('unused'));
+  }
+  if(records.scheduled_runs[0]!==3)return;
+ }
+ const note=document.createElement('p');
+ note.className='notice';
+ note.textContent=bootText(valid?'planReader':'pumpUnknown');
+ panel.append(note);
+}
 function renderBootEvidence(d){
  const panel=document.createElement('div');
  panel.id='bootEvidence';
@@ -4356,6 +4391,7 @@ function renderBootEvidence(d){
  row(panel,t('records'),records.every(Boolean)?saved+' '+t('stored')+' · '+(keys.length-saved)+' '+t('empty'):t('unreadable'));
  row(panel,t('phase'),localProgress(d.profile_phase,records[0],true));
  row(panel,t('meters'),localProgress(d.usage_meters,records[1],false));
+ renderPumpRecords(panel,d);
  const failure=new Map([['PAUSE','pause'],['TARGET','target'],['IMAGE','rejected']]).get(d.ota_last_error);
  if(failure)row(panel,t('failed'),t(failure));
  const transfer=d.ota_last_failed_transfer;

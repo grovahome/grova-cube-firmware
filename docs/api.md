@@ -1651,6 +1651,13 @@ one is null. The status reads cached evidence without an extra storage
 access. The pairs omit names, timestamps and event IDs. They cannot
 restore the protections and are excluded from the configuration ZIP.
 
+From Founder .487 the boot diagnostics show each pump journal's schema
+or unused state in German and English. Schema 3 prompts the operator to
+check both the update and recovery images. An invalid or unreadable
+record suppresses the schema summary. Older status responses without
+`pump_records` omit this section. Checksums stay out of the display and
+the support export.
+
 `check_ota.py --require-saved-progress` compares live and saved
 phase time and meter totals under Pause, including the phase's
 subsecond `unsaved` flag. It requires readable matching revisions and

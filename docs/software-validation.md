@@ -1,5 +1,14 @@
 # Software validation
 
+## Pump record diagnostics on Founder .487
+
+On 17 December 2026 the local browser fixture covered legacy omission,
+unused records, schema 2 and 3, invalid pairs and a failed storage check.
+The German and English recovery warning appears for schema 3. Checksums
+were absent from the panel and support export. Boot and general diagnostics
+browser tests and the web checks passed. The Founder S3 build passed and
+the image reported .487 with the schema 3 reader marker. No device was used.
+
 ## Single output demand validation on Founder .486
 
 On 17 December 2026 a host command combining a timed pulse with an

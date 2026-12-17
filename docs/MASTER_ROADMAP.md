@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-003, OTA-001 and UI-011 on Founder .487
+
+[Boot diagnostics](software-validation.md#pump-record-diagnostics-on-founder-487)
+show which pump formats must survive an update. Check both images before
+recovery. A displayed schema cannot establish that a restore will succeed.
+
 ### CORE-006, CORE-003 and MQTT-002 on Founder .486
 
 [Single output commands](software-validation.md#single-output-demand-validation-on-founder-486)
