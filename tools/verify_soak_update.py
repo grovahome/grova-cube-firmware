@@ -17,7 +17,7 @@ from configuration_backup import (
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
                             running_image_evidence, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
-                         OTA_SLOTS, exact_zero_readings)
+                         OTA_SLOTS, UINT32_MAX, exact_zero_readings)
 from select_ota_release import (CHANNELS, check_recovery_application, check_reinstall, check_same_release,
                                 release_version, verify_release_bundle)
 
@@ -34,6 +34,14 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
     if not result["boot_changed"] and "application_sha256" in receipt:
         if parse_application_digest(receipt["application_sha256"]) != result["application_sha256"]:
             raise ValueError("The selected application changed within one boot")
+    if not result["boot_changed"] and "ota_failure_count" in receipt:
+        before = receipt["ota_failure_count"]
+        after = result.get("ota_failure_count")
+        if after is None or after < before:
+            raise ValueError("OTA failure count missing or decreased within one boot")
+        # At saturation another callback can replace the last failure without incrementing the count.
+        if before == after < UINT32_MAX and failure_evidence(receipt) != failure_evidence(result):
+            raise ValueError("OTA failure details changed without a new failure")
     if "boot_nvs" in receipt:
         counters = boot_nvs(receipt)
         if not result["boot_changed"] and result.get("boot_nvs") != counters:
@@ -82,7 +90,7 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
     if not exact_zero_readings(post.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
         raise ValueError("Postflight lacks two reported zero analog setpoints")
     pause_evidence(post, require_healthy=True)
-    failure_evidence(post)
+    failures = failure_evidence(post)
     ota = post.get("firmware_ota")
     if not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or ota.get("state") != "valid":
         raise ValueError("Postflight lacks the expected accepted OTA slot")
@@ -133,6 +141,7 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
                                "--expect-boot-session", boot, "--expect-elf-sha256", image["firmware_elf_sha256"],
                                "--expect-equipment-revision", str(post["equipment_revision"]),
                                "--expect-equipment-sha256", post["equipment_sha256"], "--require-zero-analog-setpoints"]}
+    result.update(failures)
     result.update(local_record_evidence(post))
     if "boot_nvs" in post:
         result["boot_nvs"] = boot_nvs(post)

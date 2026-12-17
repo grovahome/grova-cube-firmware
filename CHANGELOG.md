@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Comparing saved receipts now detects missing or decreasing
+  failure counts and contradictory transfer details within one boot.
+
 - OTA-001 and SEC-004. Release selection rejects inconsistent startup
   storage counts and unsaved local progress in the installed receipt.
 

@@ -1,5 +1,15 @@
 # Software validation
 
+## OTA failures within one boot
+
+On 17 December 2026 five pairs of simulated receipts passed offline
+comparison despite a missing or decreasing failure count, a changed
+error phase, a changed byte count or missing progress. The last three
+kept the same count of two. All five pairs now fail. Identical records,
+a higher count, another failure at saturation and a reset to zero on
+a different boot remain valid. Six selected `SoakUpdateTest` cases
+passed. No transfer was interrupted.
+
 ## Saved progress before OTA export
 
 On 17 December 2026 the offline selector exported a candidate with

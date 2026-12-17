@@ -205,6 +205,24 @@ class SoakUpdateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OTA"):
                 capture_evidence(damaged, result)
 
+    def test_failed_transfer_history_within_one_boot(self):
+        transfer = dict(written_bytes=40, total_bytes=80)
+        before = dict(self.after, ota_failure_count=2, ota_last_error="RECEIVE",
+                      ota_last_failed_transfer=transfer)
+        self.before = before
+        for post in (self.after, dict(before, ota_failure_count=1), dict(before, ota_last_error="END"),
+                     dict(before, ota_last_failed_transfer=dict(transfer, written_bytes=41)),
+                     {k: v for k, v in before.items() if k != "ota_last_failed_transfer"}):
+            with self.subTest(post=post), self.assertRaisesRegex(ValueError, "OTA failure"):
+                capture_evidence(before, self.check(post))
+
+        for post in (before, dict(before, ota_failure_count=3, ota_last_error="END"),
+                     dict(self.after, boot_session_id="33"*8, ota_failure_count=0)):
+            self.assertTrue(capture_evidence(before, self.check(post))["capture_receipt_matched"])
+        saturated = dict(before, ota_failure_count=2**32 - 1)
+        changed = self.check(dict(saturated, ota_last_error="END"))
+        self.assertTrue(capture_evidence(saturated, changed)["capture_receipt_matched"])
+
     def test_sdk_only_is_explicit_and_preflight_only(self):
         result = self.check(self.after)
         ota = dict(running_slot="ota_1", state="valid", sdk_only=True)

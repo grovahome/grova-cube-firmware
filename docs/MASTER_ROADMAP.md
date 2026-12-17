@@ -26,6 +26,11 @@ Of the 28 P0 items, one is hardware validated, 21 are software tested and
 
 ### OTA-001 and SEC-004 on 17 December
 
+[Same-boot receipt checks](software-validation.md#ota-failures-within-one-boot)
+reject a regressing failure count or changed transfer details without
+a new failure below saturation. An interrupted transfer still needs
+the sender log and observations before any reboot.
+
 [Offline release selection](software-validation.md#saved-progress-before-ota-export)
 now checks optional startup counts and saved progress before export.
 Physical interruption, retention after restart and recovery on the

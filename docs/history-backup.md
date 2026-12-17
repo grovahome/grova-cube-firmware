@@ -540,6 +540,12 @@ require both observations when supplying a capture receipt. Older files
 may lack them. The ZIP alone contains no running slot. With a capture
 receipt, `--require-slot-change` requires a different boot and the other
 slot. Use `--require-new-boot` for a restart that may keep the same slot.
+Within one boot, a captured `ota_failure_count` must still be present
+and cannot decrease. While that count stays unchanged below saturation,
+the error phase and any recorded transfer byte counts must also agree.
+At saturation a later failure can replace those details. A new boot
+starts an independent history. Keep the sender log to identify a
+particular interruption.
 These are consistency checks on saved evidence and do not establish
 current controller state or a workload verdict.
 
