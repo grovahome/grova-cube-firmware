@@ -1,5 +1,15 @@
 # Software validation
 
+## Cumulative meter precision in variable-load reviews
+
+On 17 December 2026 a constant high cumulative reading masked a 0.5 Wh
+discrepancy at a tolerance of 0.01 Wh. The corrected review requests
+inspection at all tested starting values. Decimal subtraction preserves
+a 0.51 Wh interval on a large baseline and mixed integer and decimal
+endpoints. File input with lost significant digits stops without a
+report. The 12 calibration and variable usage tests passed, including
+coverage and acknowledgement checks. These inputs do not qualify a load.
+
 ## Required pump evidence before release export
 
 On 17 December 2026 ten local CLI cases covered both a release manifest

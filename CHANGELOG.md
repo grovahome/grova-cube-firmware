@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Keep variable-load meter review tolerances independent of the cumulative meter baseline and reject lossy reading conversions.
+
 - Allow OTA selection to require a verified snapshot of both pump journals and the daily budget before application export.
 
 - Founder .489 adds English to history by period, retains the CSV format and clears obsolete rows during loading and connection loss.

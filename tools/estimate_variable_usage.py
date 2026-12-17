@@ -2,6 +2,8 @@
 
 import argparse
 from bisect import bisect_left
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -29,7 +31,19 @@ def read_document(path, label):
         raw = stream.read(8193)
     if len(raw) > 8192:
         raise ValueError(f"{label} exceeds 8 KiB")
-    return parse_controller_json(raw.decode("utf-8"))
+    text = raw.decode("utf-8")
+    document = parse_controller_json(text)
+    if isinstance(document, dict) and {"start_reading", "end_reading"} <= document.keys():
+        # The shared parser checks duplicates and finite numbers. Refuse a
+        # meter pair if parsing rounded away any supplied decimal places.
+        try:
+            exact = json.loads(text, parse_float=Decimal)
+            for key in ("start_reading", "end_reading"):
+                if isinstance(exact[key], Decimal) and exact[key] != Decimal(str(document[key])):
+                    raise ValueError("Cumulative meter reading loses precision in JSON conversion")
+        except InvalidOperation as error:
+            raise ValueError("Invalid decimal meter reading") from error
+    return document
 
 
 def checked_curve(curve):
@@ -89,10 +103,13 @@ def meter_delta(history, meter, port, unit, ticks):
     if len(ticks) < 2 or any(type(t) is not int for t in endpoints) or endpoints != (ticks[0], ticks[-1]):
         raise ValueError("Meter endpoints must match the first and last history capture")
     start, end = meter["start_reading"], meter["end_reading"]
-    if (type(start) not in (int, float) or type(end) not in (int, float) or
-            not 0 <= start <= end <= 3.4028235e38):
+    if any(type(x) not in (int, float) or not 0 <= x <= 3.4028235e38 for x in (start, end)):
         raise ValueError("Expected finite nondecreasing cumulative meter readings")
-    return end - start
+    # Subtract in the meter's decimal units before conversion to float.
+    delta = Fraction(str(end)) - Fraction(str(start))
+    if delta < 0:
+        raise ValueError("Expected finite nondecreasing cumulative meter readings")
+    return float(delta) if isinstance(start, float) or isinstance(end, float) else int(delta)
 
 
 def compare_meter(history, meter, port, unit, ticks, spans, amount):
@@ -109,8 +126,9 @@ def review_meter(comparison, meter, curve, ticks, commands, amount, tolerance, a
     if difference is None:
         review["status"] = "incomplete_coverage"
     else:
-        # Cumulative readings and the integrated estimate can round on either side of equality.
-        rounding = sum(math.ulp(x) for x in (meter["start_reading"], meter["end_reading"], amount, tolerance)
+        # Rounding at a tolerance boundary depends on the interval, never
+        # on the lifetime value displayed by a cumulative meter.
+        rounding = sum(math.ulp(x) for x in (comparison["measured"], amount, tolerance, difference)
                        if isinstance(x, float))
         if abs(difference) <= tolerance + rounding:
             review["status"] = "within_tolerance"

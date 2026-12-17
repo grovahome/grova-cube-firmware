@@ -144,6 +144,23 @@ class CalibrationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             estimate_variable(history, curve, review_tolerance=1)
 
+    def test_cumulative_origin_cannot_expand_review_tolerance(self):
+        history, meter = self.window(0, 50, 60, 0)
+        curve = {"port": "FAN1", "rate_unit": "W", "points": [[0, 0], [100, 60]]}
+        for origin in (0.0, 1e16, 1e30):
+            with self.subTest(origin=origin):
+                pair = dict(meter, start_reading=origin, end_reading=origin)
+                result = estimate_variable(history, curve, pair, review_tolerance=.01)
+                self.assertEqual(result["meter_comparison"]["estimated_minus_measured"], .5)
+                self.assertEqual(result["meter_review"]["status"], "review_requested")
+        # Subtract the decimal readings before applying the interval tolerance.
+        pair = dict(meter, start_reading=1000000000000.0, end_reading=1000000000000.51)
+        result = estimate_variable(history, curve, pair, review_tolerance=.01)
+        self.assertEqual(result["meter_comparison"]["measured"], .51)
+        self.assertEqual(result["meter_review"]["status"], "within_tolerance")
+        pair.update(start_reading=10**18-1, end_reading=1e18)
+        self.assertEqual(estimate_variable(history, curve, pair)["meter_comparison"]["measured"], 1)
+
     def test_meter_review_cli_preserves_inputs_and_handles_decimal_boundary(self):
         history, meter = self.window(0, 50, 60, .51)
         curve = {"port": "FAN1", "rate_unit": "W", "points": [[0, 0], [100, 60]]}
@@ -168,6 +185,12 @@ class CalibrationTest(unittest.TestCase):
             self.assertNotEqual(stale.returncode, 0)
             self.assertFalse(stale.stdout)
             self.assertEqual([p.read_bytes() for p in paths], originals)
+            paths[2].write_text(json.dumps(meter).replace('"end_reading": 1.51',
+                                                         '"end_reading": 10000000000000000.51'))
+            lossy = run("--review-tolerance", ".01")
+            self.assertNotEqual(lossy.returncode, 0)
+            self.assertFalse(lossy.stdout)
+            self.assertIn(b"loses precision", lossy.stderr)
 
     def test_rejects_unqualified_windows(self):
         first = self.window(2**32 - 30000, 0, 60, 0)

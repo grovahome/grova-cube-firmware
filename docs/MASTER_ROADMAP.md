@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### INS-008 and INS-009 meter comparison on 17 December
+
+[Interval-based meter review](software-validation.md#cumulative-meter-precision-in-variable-load-reviews)
+now preserves the requested tolerance at high starting readings.
+Independent measurements of the installed load remain necessary.
+
 ### OTA-001 and CORE-003 offline selection on 17 December
 
 [Strict selection](software-validation.md#required-pump-evidence-before-release-export)

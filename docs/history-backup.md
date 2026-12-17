@@ -1019,7 +1019,12 @@ python tools/estimate_variable_usage.py history.json curve.json --meter meter.js
 The report shows the measured amount, estimate and signed difference.
 With complete coverage, an absolute difference above tolerance produces
 a suggestion to check the meter interval, installed load and curve.
-The comparison allows for floating-point rounding at the boundary.
+The comparison subtracts the cumulative readings as decimal numbers
+before converting the interval delta for integration and review. Its
+rounding allowance at the boundary depends on the interval amounts
+and tolerance. A high lifetime total cannot increase that allowance.
+The file reader rejects a meter value if converting the JSON number
+would lose supplied digits. Use the instrument's actual resolution.
 Incomplete coverage produces a status without a suggestion.
 
 After reviewing the evidence, repeat the command with
