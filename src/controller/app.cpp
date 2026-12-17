@@ -1426,6 +1426,18 @@ static bool settingCommand(JsonObjectConst step, JsonDocument& command) {
   return !command.overflowed();
 }
 
+// A single output command has one target and one kind of demand. Never
+// discard a caller's stop or time limit when dispatching another field.
+static bool singleDemand(JsonObjectConst request, bool raw, bool timed) {
+  const auto target = request[raw ? "output" : "id"].as<JsonString>();
+  if (!target || !target.size() || strlen(target.c_str()) != target.size() ||
+      !request[raw ? "id" : "output"].isUnbound()) return false;
+  const bool state = !request["state"].isUnbound();
+  const bool percent = !request["percent"].isUnbound();
+  if (timed) return !state && !percent;
+  return state != percent && request["runtime_ms"].isUnbound() && request["event_id"].isUnbound();
+}
+
 static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
                            bool operationChanged) {
   response = "";
@@ -1460,6 +1472,12 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   const bool releaseRequested = restCommand && !j["enabled"].as<bool>();
   const bool stopAllRequested = !strcmp(cmd, "stop_all");
   const bool actionsRequested = !strcmp(cmd, "apply_actions");
+  const bool rawOutput = !strcmp(cmd, "test_output");
+  const bool timedOutput = !strcmp(cmd, "run_device");
+  if ((rawOutput || timedOutput || !strcmp(cmd, "set_device")) &&
+      !singleDemand(j.as<JsonObjectConst>(), rawOutput, timedOutput)) {
+    return result(response, false, "Specify one output target and one demand", "COMMAND_VALIDATION");
+  }
   if (actionsRequested && (remote || j.size() != 6 || !j["actions"].is<JsonArrayConst>() ||
       !j["expected_revision"].is<uint32_t>() ||
       j["expected_revision"].as<uint32_t>() != founderEquipment::localRevision())) {

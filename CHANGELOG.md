@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-006 / CORE-003 / MQTT-002. Founder .486 rejects contradictory
+  single-device and raw output commands before reserving a pulse or ID.
+
 - PERF-003 / TEST-004. Offline soak comparisons report the uptime order
   and reject increasing memory low-water marks within one boot.
 

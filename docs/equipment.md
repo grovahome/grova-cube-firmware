@@ -174,6 +174,14 @@ output tests. Test them without protection-dependent loads. The device catalog,
 capabilities, assignments, applied state, remaining pulse time and blocking
 reason are available in the normal status response.
 
+From Founder .486 use one target and one demand per request. Device
+commands take `id`, while `test_output` takes `output`. The command
+rejects both targets together or a target containing a NUL. Provide
+either `state` or `percent` for a continuous setting or raw test.
+Reserve `runtime_ms` and `event_id` for `run_device`, which rejects
+both continuous fields even when false, zero or null. Use `stop_device`
+or `stop_all` for an explicit stop.
+
 ## Validation
 
 Production C++ tests cover voltage/type mismatches, duplicate claims, mapping

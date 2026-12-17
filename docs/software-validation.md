@@ -1,5 +1,19 @@
 # Software validation
 
+## Single output demand validation on Founder .486
+
+On 17 December 2026 a host command combining a timed pulse with an
+explicit false state still started the pump. The dispatcher now rejects
+mixed raw and logical targets, embedded NULs, simultaneous level fields
+and durations on continuous requests. Ten malformed local or remote
+requests left driver writes and stored bytes unchanged. The corrected
+remote pulse reused the same command and event IDs, then stopped normally.
+
+Ten host cases passed across command shape, boot binding, action groups,
+acknowledgment pressure, overlapping stops, rapid restarts, HTTP origins
+and MQTT replay. Founder-S3 built successfully and the local image reader
+confirmed .486 and the journal capability. No board was involved.
+
 ## Uptime order in saved workload comparisons
 
 On 17 December 2026 the comparator accepted an increasing memory minimum

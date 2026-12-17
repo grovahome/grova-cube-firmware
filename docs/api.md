@@ -266,6 +266,10 @@ dispatches whose operation later fails an interlock or storage check.
 If all slots hold live IDs, the next command in the group is rejected.
 A backward clock step cannot reopen a deadline after its slot has expired.
 Explicit MQTT stops still use the ordinary identity and deadline checks.
+From .486 a [mixed output request](equipment.md#output-protection) is rejected
+with `COMMAND_VALIDATION` before command ID, pulse event or budget
+reservation. A timed request with an additional OFF field cannot start
+a pulse. A continuous request with a duration cannot silently outlive it.
 Founder .456 [local action groups](equipment.md#local-action-groups) require
 the current boot and equipment revision even over HTTP. These requests use
 the same 16-entry output deadline window. MQTT cannot submit a group.

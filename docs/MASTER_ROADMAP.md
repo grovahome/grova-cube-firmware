@@ -2,6 +2,12 @@
 
 ## Übergabe für den nächsten Chat
 
+### CORE-006, CORE-003 and MQTT-002 on Founder .486
+
+[Single output commands](software-validation.md#single-output-demand-validation-on-founder-486)
+now reject contradictory targets or demands before dispatch. Valid manual
+requests and explicit stop paths passed on the host.
+
 ### PERF-003 and TEST-004 uptime checks on 17 December
 
 [Saved comparisons](software-validation.md#uptime-order-in-saved-workload-comparisons)

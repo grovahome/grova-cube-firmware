@@ -4685,6 +4685,38 @@ int main(int argc, char** argv) {
     std::cout << "Founder manual clock checks Pause, remote policy and explicit verified hardware write\n";
     return 0;
   }
+  if (!strcmp(mode, "--command-output-shape")) {
+    assert(run(rebootConfig) && founderApp::setRest(false));
+    nowMs = 600000;
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    for (const auto* invalid : {
+             R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"shape","state":false})",
+             R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"shape","percent":0})",
+             R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"shape","output":"OUT12_2"})",
+             R"({"cmd":"set_device","id":"dev2","state":false,"percent":50})",
+             R"({"cmd":"set_device","id":"dev2","runtime_ms":100,"percent":50})",
+             R"({"cmd":"test_output","output":"OUT12_2","state":true,"percent":0})",
+             R"({"cmd":"test_output","output":"OUT12_2","state":true,"runtime_ms":100})",
+             R"({"cmd":"test_output","output":"OUT12_2\u0000suffix","state":true})",
+             R"({"cmd":"test_output","output":"OUT12_2","id":"dev1","state":true})"}) {
+      assert(!run(invalid));
+      assert(outputDriverWrites == writes && testNvs::data == stored);
+    }
+    std::string command = std::string(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"shape",)") +
+                          R"("cmd_id":"shape-1","expires_at_s":1800000010,"boot_session_id":")" +
+                          founderApp::bootSession() + '"';
+    assert(!run((command + R"(,"state":null})").c_str(), true));
+    assert(outputDriverWrites == writes && testNvs::data == stored);
+    assert(run((command + "}").c_str(), true));
+    assert(founderOutputs::remainingMs(1) == 100);
+    assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
+    assert(!founderOutputs::applied(1));
+    assert(run(R"({"cmd":"set_device","id":"dev2","percent":50})"));
+    assert(run(R"({"cmd":"test_output","output":"OUT12_2","state":true})"));
+    assert(run(R"({"cmd":"stop_all"})") && restMode_isEnabled());
+    return 0;
+  }
   if (!strcmp(mode, "--command-json-shape")) {
     const auto stored = testNvs::data;
     String response;
