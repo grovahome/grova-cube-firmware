@@ -18,7 +18,7 @@ from configuration_backup import (
     read_display_geometry, read_history_limit, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
     validate_equipment_export, validate_hostname_prefix, virtual_sensor_digest, write_backup,
 )
-from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, check_image_revision, chip_revision_range,
+from firmware_image import (FOUNDER_OTA_SLOT_BYTES, FOUNDER_VERSION, SHA256_SIZE, check_image_revision, chip_revision_range,
                             pause_evidence, read_ota_image, running_image_evidence,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH, UINT32_MAX,
@@ -168,6 +168,16 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
                 or not valid_elf_fingerprint(candidate.get("firmware_elf_sha256"))
                 or not valid_elf_fingerprint(candidate.get("application_sha256"))):
             raise ValueError("Inconsistent local candidate evidence for a partial OTA transfer")
+        version = candidate.get("firmware_version")
+        if "firmware_version" in candidate and (
+                not isinstance(version, str) or not version.isascii()
+                or not FOUNDER_VERSION.fullmatch(version.encode("ascii") + b"\0")):
+            raise ValueError("Invalid firmware version in local candidate evidence")
+        # The image parser emits this field only for a tag following the
+        # version. Dict equality alone would also accept JSON 1 or 1.0.
+        if "supports_plan_ledger_v3" in candidate and (
+                version is None or candidate["supports_plan_ledger_v3"] is not True):
+            raise ValueError("Invalid plan reader tag in local candidate evidence")
     return report
 
 

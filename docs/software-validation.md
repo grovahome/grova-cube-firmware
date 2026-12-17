@@ -1,5 +1,13 @@
 # Software validation
 
+## Versioned reader claims in partial-transfer evidence
+
+On 17 December 2026 a numeric 1 in place of the local candidate's
+boolean reader tag passed the offline comparison. Four host cases
+passed after checking the embedded version syntax and requiring a
+literal true for the version-bound tag. A receipt without either field
+remains usable. This check cannot establish which bytes reached flash.
+
 ## Exclusive ownership of fixed-rate digital loads
 
 On 17 December 2026 a second device claiming the pump port as its

@@ -2,6 +2,11 @@
 
 ## Übergabe für den nächsten Chat
 
+### OTA-001 and SEC-004 partial-transfer metadata
+
+[Candidate tags](software-validation.md#versioned-reader-claims-in-partial-transfer-evidence)
+must match the image format. Interrupted transfers still need bench evidence.
+
 ### INS-008 port assignment on 17 December
 
 [Fixed-rate attribution](software-validation.md#exclusive-ownership-of-fixed-rate-digital-loads)

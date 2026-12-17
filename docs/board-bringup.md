@@ -2217,8 +2217,10 @@ Use `--require-chip-revision` on the offline comparison to require these
 observations. A match adds `candidate_checked_chip_revision` to its report.
 Offline receipt checks reject a saved `size_matched_local_candidate`
 without partial progress, an unsaturated failure counter, matching
-file size within the slot and both file and ELF fingerprints. They
-cannot reconstruct the transferred bytes from the saved size.
+file size within the slot and both file and ELF fingerprints. An
+embedded version must use the image format. A recorded plan reader
+tag requires that version and a literal JSON `true`. Older files can
+omit both fields. A size match cannot reconstruct the transferred bytes.
 
 #### Compare saved files before a recovery boot
 

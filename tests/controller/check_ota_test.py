@@ -627,6 +627,25 @@ class CheckOtaTest(unittest.TestCase):
                     for message in (error, offline.stderr):
                         self.assertIn("outside image range", message)
 
+    def test_saved_candidate_reader_requires_a_version_and_literal_true(self):
+        run, prior, post, candidate = self.partial_transfer_files()
+        candidate.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00GROVA-PLAN:3\x00"))
+        local = verify_ota_image(candidate)
+        progress = dict(post["ota_last_failed_transfer"], total_bytes=local["application_bytes"])
+        saved = dict(post, ota_last_failed_transfer=progress, size_matched_local_candidate=local)
+        ok = run(prior, saved)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIs(json.loads(ok.stdout)["size_matched_local_candidate"]["supports_plan_ledger_v3"], True)
+        for value in (1, 1.0):
+            bad = dict(saved, size_matched_local_candidate=dict(local, supports_plan_ledger_v3=value))
+            rejected = run(prior, bad)
+            self.assertEqual((rejected.returncode, rejected.stdout), (1, ""))
+        for bad in (dict(local, firmware_version=None), dict(local, firmware_version="invalid version"),
+                    {k: v for k, v in local.items() if k != "firmware_version"},
+                    dict(local, supports_plan_ledger_v3=False)):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "candidate"):
+                check_ota.preflight_evidence(dict(saved, size_matched_local_candidate=bad))
+
     def test_archived_partial_transfer_must_support_the_candidate_size_match(self):
         self.image.write_bytes(ota_image(elf=bytes.fromhex("ab" * 32)))
         candidate = verify_ota_image(self.image)

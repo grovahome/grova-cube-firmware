@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001, SEC-004. Reject malformed version and plan-reader metadata in partial-transfer candidate receipts.
+
 - INS-008. Check exclusive ownership of a digital output before estimating or importing fixed-rate usage.
 
 - INS-008 / CORE-003. Reject cumulative on-time without a recorded start in the boot across estimates, historical windows, paused comparisons and OTA or restore checks.
