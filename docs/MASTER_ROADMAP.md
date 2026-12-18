@@ -38,7 +38,9 @@ physical loss remain open.
 
 **TEST-004 and SENS-001.** The [offline recovery check](software-validation.md#sensor-identity-during-offline-recovery)
 rejects impossible sensor and quantity combinations and conflicting units.
-All six native recovery sequences passed. Physical loss remains open.
+All six native recovery sequences passed. The optional serial comparison
+matched [two healthy status and descriptor pairs](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+on .522. Physical loss remains open.
 
 **UI-007, UI-012 and TEST-003.** The [full mobile history fixture](software-validation.md#mobile-history-at-full-capacity)
 preserved the selected gap and focus during five refreshes. Phone

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from check_ota_test import BOARD, STATUS
 import check_sensor_recovery as recovery
@@ -31,6 +32,15 @@ def status(second, age=250):
 
 def compare(*samples):
     return recovery.compare(*samples, BOARD, SOURCE, SIGNAL)
+
+
+def descriptor(sample):
+    row = sample["devices"][0]["signals"][0]
+    reading = dict(signal=row["id"], quality="OK", raw_value=row["value"],
+                   sampled_at_ms=row["sampled_at_ms"], age_ms=row["age_ms"] + 50)
+    return dict(version=1, cube_id=BOARD, boot_session_id=sample["boot_session_id"], max_sample_age_ms=10000,
+                items=[dict(source=SOURCE, serial_hex="12AB4567", replacements_since_boot=1,
+                            reference_readings=[reading])])
 
 
 def check_native_inventory(path):
@@ -201,6 +211,45 @@ class RecoveryTest(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 compare(self.first, lost, self.last)
 
+    def test_descriptor_pair_binds_readings_across_wrap_and_excludes_replacement(self):
+        for start in (20, 4294964):
+            first, lost, last = status(start), dict(status(start+4), devices=[]), status(start+8)
+            before, after = descriptor(first), descriptor(last)
+            def grade():
+                return recovery.compare(first, lost, last, BOARD, SOURCE, SIGNAL, descriptors=(before, after))
+
+            self.assertTrue(grade()["serial_identity_matched"])
+            self.assertNotIn("12AB4567", json.dumps(grade()))
+            for item in (before["items"][0], after["items"][0]):
+                for key, value in (("serial_hex", "13AB4567"), ("replacements_since_boot", 2),
+                                   ("replacements_since_boot", True), ("serial_hex", "1234")):
+                    with self.subTest(key=key, value=value), patch.dict(item, {key: value}), self.assertRaises(ValueError):
+                        grade()
+
+    def test_descriptor_must_match_boot_lane_and_fresh_raw_sample(self):
+        before = descriptor(self.first)
+        def reject(after):
+            with self.assertRaises(ValueError):
+                recovery.compare(self.first, self.lost, self.last, BOARD, SOURCE, SIGNAL,
+                                 descriptors=(before, after))
+
+        for field, value in (("cube_id", "other"), ("boot_session_id", "ab"*8), ("items", []),
+                             ("max_sample_age_ms", 20000)):
+            reject(dict(descriptor(self.last), **{field: value}))
+        for field, value in (("signal", "climate.humidity_pct"), ("quality", "STALE"),
+                             ("raw_value", 20), ("sampled_at_ms", 10), ("age_ms", 249), ("age_ms", 10000)):
+            after = descriptor(self.last)
+            after["items"][0]["reference_readings"][0][field] = value
+            reject(after)
+        for field, value in (("source", "SHT4x@ch4/0x44"), ("reference_readings", []),
+                             ("reference_readings", descriptor(self.last)["items"][0]["reference_readings"] * 2)):
+            after = descriptor(self.last)
+            after["items"][0][field] = value
+            reject(after)
+        reject(before)
+        before["items"][0]["reference_readings"][0]["age_ms"] = 4250
+        reject(descriptor(self.last))
+
     def test_cli_reports_only_selected_evidence(self):
         with tempfile.TemporaryDirectory() as temp:
             paths = [Path(temp) / f"{i}.json" for i in range(3)]
@@ -210,7 +259,19 @@ class RecoveryTest(unittest.TestCase):
                        "--source", SOURCE, "--signal", SIGNAL]
             result = subprocess.run(command, capture_output=True, text=True, check=True)
             self.assertEqual(json.loads(result.stdout)["source"], SOURCE)
+            self.assertNotIn("serial_identity_matched", json.loads(result.stdout))
             self.assertNotIn(STATUS["ip"], result.stdout)
+            descriptors = [Path(temp) / name for name in ("before.json", "after.json")]
+            for dest, sample in zip(descriptors, (self.first, self.last)):
+                dest.write_text(json.dumps(descriptor(sample)))
+            strict = [*command, "--descriptors", *descriptors]
+            matched = subprocess.run(strict, capture_output=True, text=True, check=True)
+            self.assertTrue(json.loads(matched.stdout)["serial_identity_matched"])
+            self.assertNotIn("12AB4567", matched.stdout)
+            descriptors[1].write_text(descriptors[0].read_text())
+            refused = subprocess.run(strict, capture_output=True, text=True)
+            self.assertEqual((refused.returncode, refused.stdout), (2, ""))
+            self.assertNotIn("Traceback", refused.stderr)
             paths[1].write_text('{"devices":[],"devices":[]}')
             bad = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual((bad.returncode, bad.stdout), (2, ""))

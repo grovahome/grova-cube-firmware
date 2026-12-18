@@ -8,6 +8,8 @@ releases; installed versions and physical acceptance are tracked in
 
 - TEST-004 and SENS-001. Validate the selected quantity and reported
   units against physical sensor capabilities during recovery comparison.
+  Optionally match saved SHT4x and SCD41 serials and replacement counts
+  to the selected readings.
 
 - UI-007, UI-012 and TEST-003. Exercise touch navigation, keyboard focus
   and a selected gap while a full mobile history window advances.

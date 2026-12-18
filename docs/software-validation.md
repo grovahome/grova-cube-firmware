@@ -9,7 +9,12 @@ on a BMP280 and rejection of humidity on that same type. The native
 inventory matched all 136 signal and unit pairs across 64 simulated
 devices. All six simulated SHT4x and SCD41 loss and recovery sequences
 still passed. An omitted unit remains compatible with older captures.
-Sensor serial continuity and physical recovery still need observation.
+The optional descriptor comparison brings the suite to 14 passing
+tests. It rejects serial changes, an incremented replacement count even
+with the original serial, a different boot, stale or mismatched raw
+samples, reused files and ambiguous references. The paired status and
+descriptor test crossed the 32-bit timer wrap. [Two healthy .522 pairs](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+matched on Board 1. Physical recovery remains open.
 
 ## Mobile history at full capacity
 

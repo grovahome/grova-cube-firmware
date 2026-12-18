@@ -8,6 +8,7 @@ import re
 from bench_identity import paired_identity, read_status
 from check_ota import idle_counters
 from firmware_image import pause_evidence
+from record_redundancy import descriptor_identity
 from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, I2C_SCAN_COUNTERS, UINT32_MAX, exact_zero_readings,
                          i2c_root_scan, reported_analog_setpoints, reports_all_outputs_off)
 
@@ -105,7 +106,33 @@ def reading(status, source, signal):
     return quality, sampled
 
 
-def compare(before, lost, after, board, source, signal):
+def descriptor_sample(status, snapshot, source, signal):
+    """Bind the serial to the exact fresh reading in a validated status."""
+    fixture = {"cube_id": status["cube_id"], "policy": {"sources": [source]}}
+    boot, identities = descriptor_identity(snapshot, fixture)
+    if (boot != status["boot_session_id"] or type(snapshot.get("max_sample_age_ms")) is not int
+            or snapshot["max_sample_age_ms"] != FRESH_MS):
+        raise ValueError("Sensor descriptor boot or freshness limit differs")
+    item = next(x for x in snapshot["items"] if x["source"] == source)
+    rows = item.get("reference_readings")
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("Missing descriptor reference readings")
+    references = [row for row in rows if row.get("signal") == signal]
+    if len(references) != 1:
+        raise ValueError("Missing or ambiguous descriptor signal")
+    ref = references[0]
+    device = next(x for x in status["devices"] if x["source"] == source)
+    sample = next(x for x in device["signals"] if x.get("id") == signal)
+    age = ref.get("age_ms")
+    if (ref.get("quality") != "OK" or type(ref.get("raw_value")) not in (int, float)
+            or ref["raw_value"] != sample["value"] or type(ref.get("sampled_at_ms")) is not int
+            or ref["sampled_at_ms"] != sample["sampled_at_ms"] or type(age) is not int
+            or not sample["age_ms"] <= age < FRESH_MS):
+        raise ValueError("Descriptor must follow status and report the same fresh raw sample")
+    return identities[source], age
+
+
+def compare(before, lost, after, board, source, signal, *, descriptors=None):
     identity = paired_identity(before, after)
     paired_identity(before, lost)
     if (identity["cube_id"] != board or not {"hardware_profile", "firmware_build_env", "equipment_revision",
@@ -140,6 +167,15 @@ def compare(before, lost, after, board, source, signal):
     elapsed = (times[2] - times[1]) * 1000
     if elapsed + 1000 > UINT32_MAX or last[1] < (times[1] + 1) * 1000:
         raise ValueError("Recovery sample must demonstrably follow the loss")
+    if descriptors is not None:
+        previous, current = descriptors
+        original, age = descriptor_sample(before, previous, source, signal)
+        recovered, _ = descriptor_sample(after, current, source, signal)
+        if first[1] + age >= times[1] * 1000:
+            raise ValueError("First descriptor must precede the loss second")
+        if original != recovered:
+            raise ValueError("Sensor serial or replacement counter changed")
+        identity["serial_identity_matched"] = True
     return {**identity, "uptime_s": times, "source": source, "signal": signal, "loss": fault[0],
             "recovered_sample_ms": last[1] & UINT32_MAX, "idle_counters_unchanged": True, "i2c_root_scan": scans}
 
@@ -150,10 +186,13 @@ def main():
         parser.add_argument(name, type=Path)
     for option in ("--board-id", "--source", "--signal"):
         parser.add_argument(option, required=True)
+    parser.add_argument("--descriptors", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
+                        help="Match two saved SHT4x or SCD41 descriptors to their status samples")
     args = parser.parse_args()
     try:
         files = (args.before, args.lost, args.after)
-        report = compare(*map(read_status, files), args.board_id, args.source, args.signal)
+        descriptors = tuple(map(read_status, args.descriptors)) if args.descriptors else None
+        report = compare(*map(read_status, files), args.board_id, args.source, args.signal, descriptors=descriptors)
     except (ValueError, OSError, OverflowError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

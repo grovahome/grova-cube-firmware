@@ -659,10 +659,27 @@ backwards fails the comparison. The selected sensor must support the
 quantity. Any supplied unit must agree with the firmware, including
 during loss. Older captures without a unit remain usable.
 
-The report retains the three scan states. It cannot establish the
-physical cause, continuous output levels or sensor serial continuity.
-Record the fitted serial separately. [Simulated checks](software-validation.md#paused-sensor-recovery-comparison)
-are separate from the observations above.
+The report retains the three scan states. Three status files alone
+identify a lane and type. Record the fitted serial separately.
+
+For an optional SHT4x or SCD41 serial check, save a GET of
+`/api/v1/sensors/descriptors` immediately after each healthy status
+before and after the interruption. Append
+`--descriptors before-descriptors.json after-descriptors.json` to the
+command. Each pair must show the same fresh raw reading and sample time.
+If the device sampled again between reads, capture a new pair. The
+first pair must finish before the loss second. The board, boot, source,
+manufacturer serial and replacement count must match. The report adds
+`serial_identity_matched` without printing the serial.
+
+On 18 December, two healthy Board 1 .522 status and descriptor pairs
+at uptimes 39,606 and 39,619 s matched all five SHT4x and SCD41 readings.
+Descriptor ages increased by 67 and 66 ms respectively. Both counters
+remained zero, with unchanged serials and new sample times. These reads
+verify the pairing step only. No loss was induced. The comparison cannot
+establish physical cause or continuous output levels.
+[Simulated checks](software-validation.md#sensor-identity-during-offline-recovery)
+are separate from those observations.
 
 ## Recorded checkpoints
 
