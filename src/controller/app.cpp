@@ -23,6 +23,7 @@
 #include "controller/display.h"
 #include "controller/equipment.h"
 #include "controller/ota_identity.h"
+#include "controller/ota_partition.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/sensor_offsets.h"
@@ -302,19 +303,13 @@ static void inspectRunningImage() {
   // status must never trigger a partition scan or retry a failed check.
   uint8_t digest[32]{};
   const auto* partition = esp_ota_get_running_partition();
-  if (!partition || esp_partition_get_sha256(partition, digest) != ESP_OK ||
+  if (!founderOta::validSlot(partition) || esp_partition_get_sha256(partition, digest) != ESP_OK ||
       !formatDigest(digest, runningImageSha256)) runningImageSha256[0] = 0;
-}
-
-static bool isFounderOtaSlot(const esp_partition_t* partition) {
-  return partition && (partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ||
-                       partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1);
 }
 
 static BootAcceptance inspectBootAcceptance() {
   const auto* partition = esp_ota_get_running_partition();
-  if (!partition) return BootAcceptance::StateUnavailable;
-  if (!isFounderOtaSlot(partition)) return BootAcceptance::Normal;
+  if (!founderOta::validSlot(partition)) return BootAcceptance::StateUnavailable;
   esp_ota_img_states_t state;
   const auto result = esp_ota_get_state_partition(partition, &state);
   if (result == ESP_ERR_NOT_FOUND) return BootAcceptance::Normal;
@@ -469,7 +464,7 @@ static void checkPendingRelease() {
 
 static bool confirmRunningSlot() {
   const auto* partition = esp_ota_get_running_partition();
-  if (!isFounderOtaSlot(partition) || esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return false;
+  if (!founderOta::validSlot(partition) || esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return false;
   // For a previously pending boot, only an explicit valid record confirms
   // the write. The normal first-boot exceptions do not apply here.
   esp_ota_img_states_t state;
@@ -844,9 +839,10 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   else j["firmware_image_sha256"] = nullptr;
   const auto* partition = esp_ota_get_running_partition();
   const char* acceptance = bootAcceptanceStatus();
-  if (isFounderOtaSlot(partition) || acceptance) {
+  const bool knownSlot = founderOta::validSlot(partition);
+  if (knownSlot || acceptance) {
     auto ota = j["firmware_ota"].to<JsonObject>();
-    if (isFounderOtaSlot(partition)) {
+    if (knownSlot) {
       ota["running_slot"] = partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? "ota_0" : "ota_1";
       ota["state"] = otaPartitionState(partition);
     }

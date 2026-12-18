@@ -26,8 +26,13 @@ enum esp_partition_subtype_t {
   ESP_PARTITION_SUBTYPE_APP_OTA_1 = 0x11,
 };
 
+constexpr unsigned ESP_PARTITION_TYPE_APP = 0;
 struct esp_partition_t {
   esp_partition_subtype_t subtype;
+  uint32_t address = 0x10000;
+  uint32_t size = 0x640000;
+  unsigned type = ESP_PARTITION_TYPE_APP;
+  bool encrypted = false;
 };
 
 enum esp_ota_img_states_t : uint32_t {
@@ -45,7 +50,8 @@ enum esp_ota_img_states_t : uint32_t {
 inline constexpr int ESP_ERR_NOT_FOUND = 0x105;
 inline constexpr int ESP_ERR_NOT_SUPPORTED = 0x106;
 inline constexpr esp_partition_t fakeOta0{ESP_PARTITION_SUBTYPE_APP_OTA_0};
-inline constexpr esp_partition_t fakeOta1{ESP_PARTITION_SUBTYPE_APP_OTA_1};
+inline constexpr esp_partition_t fakeOta1{ESP_PARTITION_SUBTYPE_APP_OTA_1, 0x650000};
+inline constexpr esp_partition_t fakeMisaligned{ESP_PARTITION_SUBTYPE_APP_OTA_1, 0x650004};
 inline constexpr esp_partition_t fakeFactoryApp{ESP_PARTITION_SUBTYPE_APP_FACTORY};
 inline const esp_partition_t* runningPartition = &fakeOta0;
 inline esp_ota_img_states_t runningState = ESP_OTA_IMG_UNDEFINED;

@@ -332,6 +332,16 @@ without that name can pass package verification but provide no history
 checkpoint storage. Founder .462 checks the installed table again before
 mounting, including overlap and encryption. OTA preserves that table.
 
+From .511 the unsigned Founder boot and OTA callbacks check the
+application slot descriptors. Each must be an unencrypted app in
+the 16 MiB flash range with a nonempty whole-sector length. Slot 0
+starts at 0x10000. Slot 1 starts later at a 64 KiB boundary. Before
+receiving the first block, the reported active and target slots must
+be different and disjoint, and the declared application must fit the
+target. Before activation the controller rechecks both slots and
+compares the target address and size with the initial selection.
+The offline package check also verifies the other partitions.
+
 Production release acceptance needs an independently provisioned publisher key,
 signed metadata binding the image digest to board profile and release
 version, and an authorized recovery and key rotation path. Device-side

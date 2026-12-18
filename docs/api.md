@@ -1767,6 +1767,9 @@ and report the `OTA_BOOT` software warning.
 From Founder .455 a pending image needs both an SDK acknowledgement and
 an immediate `valid` state read from the running slot. Inconclusive readback
 reports `confirmation_failed` even if a later query can read `valid`.
+From .511 an unsupported running partition at boot gives
+`state_unavailable` with no slot or SDK state and a null image digest.
+The controller inhibits outputs and keeps Pause across restart.
 
 `ota_last_error` reports the most recent ArduinoOTA error for this boot.
 Transport values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
@@ -1776,7 +1779,9 @@ a non-application command that reached the callback. Both refuse the
 payload and omit `ota_last_failed_transfer`. The System panel displays
 the reason. An earlier framework rejection can still report `BEGIN`.
 From .442 `IMAGE` means that the announced size was refused before the
-payload or the staged application identity could not be confirmed. The
+payload or the staged application identity could not be confirmed.
+From .511 this includes an unsupported target before receiving data
+or a changed partition assignment at the final check. The
 former omits byte counts. The latter reports the full transfer length
 even though activation was stopped. No intermediate count is valid for
 this phase. Verify the standalone image and the intended target before

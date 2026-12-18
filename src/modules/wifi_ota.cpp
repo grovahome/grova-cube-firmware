@@ -16,6 +16,7 @@
 #include "firmware_info.h"
 #include "controller/ota_channel.h"
 #include "controller/ota_identity.h"
+#include "controller/ota_partition.h"
 #include "modules/station_address.h"
 #include "controller/operation.h"
 #include "controller/storage_checksum.h"
@@ -74,11 +75,21 @@ void wifiOTA_setObserver(OtaObserver value) { observer = value; }
 
 void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
 
+static uint32_t targetAddress = 0, targetSize = 0;
+
+static bool selectFounderTarget() {
+  const auto* slot = esp_ota_get_next_update_partition(nullptr);
+  if (!founderOta::separateSlots(esp_ota_get_running_partition(), slot)) return false;
+  targetAddress = slot->address;
+  targetSize = slot->size;
+  return true;
+}
+
 static bool stagedFounderImage(unsigned bytes) {
   const auto* slot = esp_ota_get_next_update_partition(nullptr);
-  if (!slot || bytes > slot->size ||
-      (slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
-       slot->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)) return false;
+  if (!founderOta::separateSlots(esp_ota_get_running_partition(), slot) ||
+      slot->address != targetAddress || slot->size != targetSize ||
+      bytes > targetSize || bytes != Update.size()) return false;
   return founderOta::stagedRelease(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(slot, offset, out, count) == ESP_OK;
   }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest(),
@@ -89,7 +100,7 @@ static void updateTransferProgress(unsigned written, unsigned total) {
   if (rejectedTransfer) return;
   // ArduinoOTA signals the declared size before receiving bytes and
   // reports the final Update.write before calling Update.end().
-  if ((!written && (!founderOta::plausibleSize(total) || total != Update.size())) ||
+  if ((!written && (!founderOta::plausibleSize(total) || total != Update.size() || total > targetSize)) ||
       (written && written == total && (!Update.isFinished() || !stagedFounderImage(total)))) {
     rejectedTransfer = "IMAGE";
     transferProgress = written ? OtaTransferProgress{written, total} : OtaTransferProgress{};
@@ -538,6 +549,7 @@ void wifiOTA_loop() {
         // and before the first block. abort() makes Update.end() fail.
         const bool paused = founderApp::prepareOtaTransfer();
         rejectedTransfer = !paused ? "PAUSE" : ArduinoOTA.getCommand() != U_FLASH ? "TARGET" : nullptr;
+        if (!rejectedTransfer && !selectFounderTarget()) rejectedTransfer = "IMAGE";
         if (rejectedTransfer) Update.abort();
 #else
         pump_inhibit();

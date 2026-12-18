@@ -4,6 +4,11 @@
 
 ### Software handover on 18 December 2026
 
+**Founder .511 · OTA-001 and SEC-004.** The [slot checks](software-validation.md#founder-511-application-slots)
+passed on the host in both update directions. Invalid layouts hold
+Pause on boot or stop the update before activation. Automatic recovery,
+production signing and physical interruption tests remain open.
+
 **TEST-004.** The [bench matrix](board-bringup.md#test-004-bench-matrix-on-18-december-2026)
 links the dated observations to the board, application and measurement
 limits. The [sensor comparison](software-validation.md#paused-sensor-recovery-comparison)

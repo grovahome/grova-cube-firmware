@@ -97,15 +97,53 @@ static void checkStagedImages(int argc, char** argv) {
     checkStage(false);
   }
   testOta::failRead = 0;
+  const auto destination = testOta::slot;
+  const auto rejectBeforeWrite = [&] {
+    const auto before = Update.aborts, reads = testOta::reads;
+    ArduinoOTA.start();
+    ArduinoOTA.progress(0, image.size());
+    assert(Update.aborts == before + 1 && testOta::reads == reads);
+    ArduinoOTA.error(OTA_END_ERROR);
+    assert(!strcmp(wifiOTA_lastError(), "IMAGE") && restMode_isEnabled());
+    assert(!wifiOTA_lastFailedTransfer().totalBytes && otaOutputsInhibited && otaFansStopped);
+    testOta::slot = destination;
+  };
+  testOta::slot = testOta::active;
+  rejectBeforeWrite();
   testOta::available = false;
-  checkStage(false);
+  rejectBeforeWrite();
   testOta::available = true;
   testOta::slot.subtype = 0;
-  checkStage(false);
-  testOta::slot.subtype = ESP_PARTITION_SUBTYPE_APP_OTA_0;
+  rejectBeforeWrite();
+  testOta::slot.type = 1;
+  rejectBeforeWrite();
+  testOta::slot.encrypted = true;
+  rejectBeforeWrite();
   testOta::slot.size = 1023;
-  checkStage(false);
-  testOta::slot.size = 0x640000;
+  rejectBeforeWrite();
+  prepareStage(8192);
+  testOta::slot.size = 4096;
+  rejectBeforeWrite();
+  prepareStage(1024);
+  for (auto address : {0x640000U, 0x650004U, 0xff0000U, 0xffff0000U}) {
+    testOta::slot.address = address;
+    rejectBeforeWrite();
+  }
+  std::swap(testOta::active, testOta::slot);
+  checkStage(true);
+  std::swap(testOta::active, testOta::slot);
+  testOta::active.address = 0;
+  rejectBeforeWrite();
+  testOta::active.address = 0x10000;
+  const auto aborts = Update.aborts, reads = testOta::reads;
+  ArduinoOTA.start();
+  ArduinoOTA.progress(0, image.size());
+  testOta::slot.address += 0x10000;
+  ArduinoOTA.progress(image.size(), image.size());
+  assert(Update.aborts == aborts + 1 && testOta::reads == reads);
+  ArduinoOTA.error(OTA_END_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "IMAGE") && wifiOTA_lastFailedTransfer().writtenBytes == image.size());
+  testOta::slot = destination;
   Update.complete = false;
   checkStage(false);
   Update.complete = true;

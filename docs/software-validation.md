@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .511 application slots
+
+On 18 December 2026 the native OTA tests accepted transfers in both
+directions between distinct Founder slots. Invalid running partitions,
+overlap, a shared slot, bad alignment, insufficient capacity and a
+target outside flash prevented receipt. Changing the target after
+receipt prevented activation. The full native suite passed, including
+18 boot scenarios. Factory and misaligned running partitions held Pause
+across a second process start.
+
+The Founder S3 build produced a 2,102,976-byte application with SHA-256
+`86714396abea72d9b5a99bab27d07112d6d144f035b217e12a66acafe885a0aa`.
+The first-flash package passed offline verification. The OTA, update
+comparison and packaging suites passed 197 cases with one Windows
+symlink skip. Five HTTP route tests and the web source checks passed.
+No board received this image. These tests do not establish automatic
+recovery or enforcement of production signatures.
+
 ## Paused sensor recovery comparison
 
 On 18 December 2026 the native Founder driver tests saved three

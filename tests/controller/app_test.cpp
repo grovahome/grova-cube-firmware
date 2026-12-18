@@ -2712,6 +2712,8 @@ int main(int argc, char** argv) {
     if (!strcmp(mode, "--ota-boot-readback")) confirmationReadResult = ESP_ERR_NOT_SUPPORTED;
     if (!strcmp(mode, "--ota-boot-state")) runningStateResult = ESP_ERR_NOT_SUPPORTED;
     if (!strcmp(mode, "--ota-boot-missing")) runningPartition = nullptr;
+    if (!strcmp(mode, "--ota-boot-factory")) runningPartition = &fakeFactoryApp;
+    if (!strcmp(mode, "--ota-boot-misaligned")) runningPartition = &fakeMisaligned;
     if (!strcmp(mode, "--ota-boot-new")) runningState = ESP_OTA_IMG_NEW;
     if (!strcmp(mode, "--ota-boot-invalid")) runningState = ESP_OTA_IMG_INVALID;
     if (!strcmp(mode, "--ota-boot-aborted")) runningState = ESP_OTA_IMG_ABORTED;
@@ -6470,18 +6472,20 @@ int main(int argc, char** argv) {
     const bool accepted = !strcmp(mode, "--ota-boot-accept");
     const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm") || confirmedState != ESP_OTA_IMG_VALID ||
                                confirmationReadResult != ESP_OK;
-    const bool stateFailed = !runningPartition || runningStateResult != ESP_OK ||
+    const bool invalidSlot = !runningPartition || runningPartition == &fakeFactoryApp ||
+                             runningPartition == &fakeMisaligned;
+    const bool stateFailed = invalidSlot || runningStateResult != ESP_OK ||
                              runningState != ESP_OTA_IMG_PENDING_VERIFY;
     assert(!confirmCalls && restMode_isEnabled());
     assert(!founderApp::setRest(false));
     founderApp::finishBootAcceptance();
     founderApp::finishBootAcceptance();
     assert(confirmCalls == unsigned(accepted || confirmFailed));
-    const bool verified = runningPartition && imageResult == ESP_OK && imageByte;
+    const bool verified = !invalidSlot && imageResult == ESP_OK && imageByte;
     imageResult = ESP_OK;
     imageByte = 0xcc;
     const auto boot = statusJson();
-    assert(imageChecks == unsigned(runningPartition != nullptr));
+    assert(imageChecks == unsigned(!invalidSlot));
     if (verified) {
       assert(boot["firmware_image_sha256"] ==
              "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a");
@@ -6491,7 +6495,7 @@ int main(int argc, char** argv) {
     assert(boot["firmware_ota"]["acceptance"] ==
            (accepted ? "accepted" : confirmFailed ? "confirmation_failed" :
             stateFailed ? "state_unavailable" : "safety_failed"));
-    if (!runningPartition) {
+    if (invalidSlot) {
       assert(boot["firmware_ota"]["running_slot"].isUnbound());
       assert(boot["firmware_ota"]["state"].isUnbound());
     } else {

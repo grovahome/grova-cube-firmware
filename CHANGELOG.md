@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .511, OTA-001 and SEC-004. Check the running slot before
+  boot confirmation. Reject invalid or overlapping application slots
+  before receiving an update and recheck the target before activation.
+
 - TEST-004. Index dated physical results in the [bench matrix](docs/board-bringup.md#test-004-bench-matrix-on-18-december-2026).
   Compare three saved status files offline to distinguish sensor loss
   from a fresh observation after recovery.
