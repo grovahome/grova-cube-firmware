@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-001. Document Founder access by interface and check the matrix
+  against HTTP registrations. Keep individual roles disabled.
+
 - HUB-006. Add a local pilot worksheet and `review-share` to check
   the proposed cycle summary against the private journal before sharing.
 

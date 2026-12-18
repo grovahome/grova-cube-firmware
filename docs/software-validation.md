@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder .541 access and network checks
+
+18 December 2026, host simulation and local loopback only. No
+commissioned controller, broker or gateway participated.
+
+| ID | Executed check | Result |
+| --- | --- | --- |
+| SEC-001 | Six HTTP route tests, native application and Wi-Fi HTTP fixtures | The [matrix](founder-access.md) covers all 34 registered method and path pairs once. Provisioning refused 17 operational GETs and nine POSTs before dispatch. All 54 interleaved origin refusals, direct request header checks, Wi-Fi setup and local client recovery passed. |
+| MQTT-002 | Three broker cases in `mqtt_acl_test.py` and native replay checks | A disposable Mosquitto instance on loopback exercised controller, operator, observer and isolated input permissions, a clean reconnect and a broker restart with a retained fixture. The host separately checked output command replay, expiry and clock correction. |
+| MQTT-005 | Native `external-inputs`, `reconnect-backoff`, `snapshot-wifi-loss`, `snapshot-broker-change` and input restore | External input limits, loss, reconnect and paused settings restore passed. A deployed broker outage with local fallback remains open. |
+| API-004 | Nine gateway unit tests and `event_webhook_interop.py` | A refused receiver connection, process restarts and real cooldowns produced one warning and one recovery with distinct delivery keys. An installed LAN and gateway outage remains open. |
+
+These results leave individual HTTP authorization, physical reconnect
+and output behavior open. They do not change commissioning or enable pairing.
+
 ## Local cycle file review
 
 HUB-006, 18 December 2026. All eleven journal tests passed. The

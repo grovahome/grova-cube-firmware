@@ -78,6 +78,27 @@ def route_differences(registered, documented):
 
 
 class FounderHttpRoutesTest(unittest.TestCase):
+    def test_access_matrix_covers_each_registered_route_once(self):
+        registered = [route for name in ROUTE_SOURCES
+                      for route in registered_routes((ROOT / name).read_text(encoding="utf-8"), name)]
+        matrix = (ROOT / "docs/founder-access.md").read_text(encoding="utf-8")
+        rows = matrix.split("## Current HTTP access\n", 1)[1].split("\n## ", 1)[0]
+        classified = []
+        for line in rows.splitlines():
+            if not line.startswith("| `"):
+                continue
+            requests, setup, direct, station = (field.strip() for field in line.split("|")[1:-1])
+            self.assertTrue(setup and direct and station, line)
+            for item in requests.split(", "):
+                match = DOC_ROUTE.fullmatch(item)
+                self.assertIsNotNone(match, line)
+                method, path = match.groups()
+                if path not in ("/", "/wifi", "/api/v1/wifi") and not path.startswith("/api/v1/wifi/"):
+                    self.assertEqual(setup, "Denied", item)
+                classified.append((method, path))
+        differences = route_differences(registered, classified)
+        self.assertFalse(differences, differences)
+
     def test_founder_reference_matches_registrations(self):
         registered = [
             route

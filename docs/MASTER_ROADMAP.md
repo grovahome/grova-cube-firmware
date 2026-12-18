@@ -30,6 +30,11 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**SEC-001 · Access review.** The [access matrix](founder-access.md)
+covers all 34 registered HTTP requests. The [host and loopback checks](software-validation.md#founder-541-access-and-network-checks)
+passed. The proposed roles are inactive. The existing owner decision
+still allows control by reachable LAN clients.
+
 **HUB-006 · Pilot preparation.** The [local review](cycle-pilot.md)
 compares the proposed file with the current aggregate export and
 shows its digest. [CLI tests](software-validation.md#local-cycle-file-review)

@@ -808,6 +808,10 @@ browser origin checks, command validation and output interlocks still
 apply. The same holds for the existing MQTT configuration and command
 rules. Individual authorization remains deferred.
 
+The [access matrix](founder-access.md) lists current HTTP dispatch
+rules by interface and identifies the separate broker permissions.
+Its proposed roles require an owner decision before implementation.
+
 ## API and MQTT
 
 The Founder provisioning interface serves the setup page and WLAN API.
