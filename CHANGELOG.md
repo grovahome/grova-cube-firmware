@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .535, OTA-001. Preserve the connection failure and zero-byte
+  progress when ArduinoOTA closes an unwritten update. The observer
+  receives one failure and the diagnostic counter still counts both callbacks.
+
 - CORE-003 and TEST-004. Record all seven [Founder output checks](docs/board-bringup.md#founder-funktionstest-je-ausgang)
   as passed, including the 5 V pump and both analog returns to off.
   Timing, calibration and protection checks remain separate.

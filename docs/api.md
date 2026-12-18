@@ -1771,7 +1771,7 @@ From .511 an unsupported running partition at boot gives
 `state_unavailable` with no slot or SDK state and a null image digest.
 The controller inhibits outputs and keeps Pause across restart.
 
-`ota_last_error` reports the most recent ArduinoOTA error for this boot.
+`ota_last_error` reports the cause of the latest OTA failure for this boot.
 Transport values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
 From .440 a local refusal at transfer start can also report `PAUSE`
 when Pause persistence or equipment storage failed, or `TARGET` for
@@ -1795,7 +1795,13 @@ record leaves transport readiness and boot acceptance fields independent.
 From Founder `.244`, `ota_failure_count` is the number of ArduinoOTA
 error callbacks since boot, including repeated errors in the same phase.
 The unsigned counter saturates at its maximum.
-The OTA checker validates this pair on every read. A present count must
+After a failed TCP connection, ArduinoOTA reports `CONNECT` and then
+`END` when closing the unwritten update. Both callbacks count. From .535
+the second callback preserves `CONNECT` and the announced size with zero
+bytes written, or the local refusal if the controller already rejected
+the transfer. The progress stream reports one failure. A later attempt
+records its own error and byte counts.
+The OTA checker validates the error and counter on every read. A present count must
 be an unsigned 32-bit integer and must be positive exactly when a known
 error phase is present. Older status can omit the count. Absent optional
 failure fields must be omitted, not encoded as JSON null.

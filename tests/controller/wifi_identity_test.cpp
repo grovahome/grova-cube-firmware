@@ -746,6 +746,12 @@ int main(int argc, char** argv) {
   assert(wifiOTA_lastFailedTransfer().totalBytes == 20000 && !wifiOTA_lastFailedTransfer().writtenBytes);
   assert(!strcmp(wifiOTA_lastError(), "CONNECT"));
   assert(errors == 1 && !completed && last.totalBytes == 20000);
+  // ArduinoOTA falls through to Update.end() after client.connect() fails.
+  ArduinoOTA.error(OTA_END_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "CONNECT"));
+  assert(wifiOTA_lastFailedTransfer().totalBytes == 20000 && !wifiOTA_lastFailedTransfer().writtenBytes);
+  assert(wifiOTA_otaFailureCount() == 4 && errors == 1 && !completed);
+  assert(otaOutputsInhibited && otaFansStopped && restMode_isEnabled() && testNvs::data == saved);
   ArduinoOTA.start();
   wifiOTA_setUsbProgress(true);
   Update.announced = 12345;
@@ -772,16 +778,20 @@ int main(int argc, char** argv) {
   Serial.written.clear();
   ArduinoOTA.error(OTA_END_ERROR);
   assert(wifiOTA_lastFailedTransfer().writtenBytes == 4320 && wifiOTA_lastFailedTransfer().totalBytes == 4320);
-  assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 5);
-  ArduinoOTA.error(OTA_END_ERROR);
   assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 6);
+  ArduinoOTA.error(OTA_END_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 7);
   assert(!wifiOTA_lastFailedTransfer().totalBytes);
-  ArduinoOTA.start();
-  prepareStage(1024);
-  ArduinoOTA.progress(1024, 1024);
-  assert(reports == 7 && !completed && errors == 4);
-  ArduinoOTA.finish();
-  assert(completed == 1 && last.writtenBytes == 1024 && last.totalBytes == 1024);
+  assert(errors == 4 && !completed);
+  const bool errorsOnly = argc == 2 && !strcmp(argv[1], "--ota-errors");
+  if (!errorsOnly) {
+    ArduinoOTA.start();
+    prepareStage(1024);
+    ArduinoOTA.progress(1024, 1024);
+    assert(reports == 7 && !completed && errors == 4);
+    ArduinoOTA.finish();
+    assert(completed == 1 && last.writtenBytes == 1024 && last.totalBytes == 1024);
+  }
   wifiOTA_setObserver(nullptr);
   assert(Serial.written.empty());
   ArduinoOTA.error(OTA_AUTH_ERROR);
@@ -811,6 +821,10 @@ int main(int argc, char** argv) {
   ArduinoOTA.error(OTA_RECEIVE_ERROR);
   assert(Update.aborts == 2 && !strcmp(wifiOTA_lastError(), "RECEIVE"));
   assert(wifiOTA_lastFailedTransfer().writtenBytes == 40 && wifiOTA_lastFailedTransfer().totalBytes == 1000);
+  if (errorsOnly) {
+    std::cout << "Founder OTA: connection failure, interrupted retry, end errors and local refusals passed\n";
+    return 0;
+  }
   checkStagedImages(argc, argv);
   now += 3000;
   assert(wifiOTA_requestSetup());

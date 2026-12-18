@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder .535 OTA connection failure
+
+The pinned ArduinoOTA implementation calls `Update.end()` after a failed
+TCP connection. The Founder Wi-Fi host test reproduced the resulting
+`CONNECT` → `END` sequence on .534. The second callback replaced the
+cause with `END` and cleared the announced size.
+
+On .535 the same test retained `CONNECT` and 0 of 20,000 bytes. The
+observer received one failure and the counter recorded both callbacks.
+A retry that stopped at 4,096 of 12,345 bytes reported `RECEIVE`.
+Independent `END` errors remained visible. The test confirmed Pause,
+inhibited outputs, stopped fans and unchanged simulated storage across
+these failures. A failed Pause write still reported `PAUSE` after both
+callbacks.
+
+The Wi-Fi host fixture passed with `--ota-errors` and Zig 0.15.2.
+Eight offline tests passed for failed transfers, local refusals and
+same-boot receipts. The Founder S3 build and embedded version check
+passed for `founder-dev.20261218.535` (2,269,408 application bytes,
+SHA-256 `dfe3da48c01a2e37aaddcd1ee0a6c56a2bd44f4e28ce79dabd0d17c6e0a9e420`).
+No board was contacted. Physical interruption, recovery on the original
+slot and rollback after a bad boot remain open.
+
 ## Founder .534 browser language coverage
 
 **UI-011 reached software testing.** The local browser uses German or

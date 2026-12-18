@@ -50,6 +50,7 @@ static uint32_t trialIp = 0, advertisedIp = 0;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
 static const char* rejectedTransfer = nullptr;
+static bool connectFailed = false;
 static uint32_t otaFailureCount = 0;
 static OtaTransferProgress transferProgress, failedTransfer;
 static bool usbProgress = false;
@@ -343,6 +344,7 @@ void wifiOTA_begin() {
   hostnameSettingOk = loadHostnamePrefix();
   snprintf(activeHostname, sizeof(activeHostname), "%s-%s", *savedPrefix ? savedPrefix : "GROVA", suffix);
   lastOtaError = rejectedTransfer = nullptr;
+  connectFailed = false;
   channelSelection.clear();
   otaFailureCount = 0;
   transferProgress = failedTransfer = {};
@@ -521,6 +523,12 @@ void wifiOTA_loop() {
       });
       ArduinoOTA.onError([](ota_error_t reason) {
         channelSelection.clear();
+        if (otaFailureCount < UINT32_MAX) ++otaFailureCount;
+        // ArduinoOTA still calls Update.end() after a failed connect. Count
+        // both callbacks, but keep the first failure and its byte counts.
+        const bool cleanup = connectFailed && reason == OTA_END_ERROR;
+        connectFailed = reason == OTA_CONNECT_ERROR;
+        if (cleanup) return;
         switch (reason) {
           case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;
           case OTA_BEGIN_ERROR: lastOtaError = "BEGIN"; break;
@@ -531,13 +539,11 @@ void wifiOTA_loop() {
         }
         const bool started = reason == OTA_CONNECT_ERROR || reason == OTA_RECEIVE_ERROR || reason == OTA_END_ERROR;
         // ArduinoOTA reports a transport error after an application abort.
-        // Keep the local reason through CONNECT and the final END callback.
         if (started && rejectedTransfer) lastOtaError = rejectedTransfer;
         failedTransfer = started ? transferProgress : OtaTransferProgress{};
         if (observer) observer(OtaTransferEvent::Failed, failedTransfer);
-        if (reason != OTA_CONNECT_ERROR) rejectedTransfer = nullptr;
+        rejectedTransfer = nullptr;
         transferProgress = {};
-        if (otaFailureCount < UINT32_MAX) ++otaFailureCount;
       });
 #else
       ArduinoOTA.setHostname(OTA_HOSTNAME);
@@ -546,6 +552,7 @@ void wifiOTA_loop() {
 #if defined(GROVA_FOUNDER_APP)
         checkPendingSelection();
         channelSelection.start();
+        connectFailed = false;
         transferProgress = {};
         nextProgressStep = 0;
         // The pinned ArduinoOTA version calls onStart after Update.begin
