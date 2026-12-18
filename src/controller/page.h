@@ -374,18 +374,18 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
-<label>Messgröße<select id="redundancySignal" onchange="refreshRedundancySources()">
-<option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchte (%)</option>
-<option value="climate.co2_ppm">CO₂ (ppm)</option><option value="climate.pressure_hpa">Luftdruck (hPa)</option>
-<option value="light.lux">Beleuchtungsstärke (lx)</option><option value="light.uv_index">UV-Index</option></select></label>
+<label><span data-ui="redSignal">Messgröße</span><select id="redundancySignal" onchange="refreshRedundancySources()">
+<option value="climate.temperature_c" data-ui="redTemp">Temperatur (°C)</option><option value="climate.humidity_pct" data-ui="redHumidity">Luftfeuchte (%)</option>
+<option value="climate.co2_ppm" data-ui="redCO2">CO₂ (ppm)</option><option value="climate.pressure_hpa" data-ui="redPressure">Luftdruck (hPa)</option>
+<option value="light.lux" data-ui="redLux">Beleuchtungsstärke (lx)</option><option value="light.uv_index" data-ui="redUv">UV-Index</option></select></label>
 <datalist id="redundancySources"></datalist>
-<label>Hauptquelle<input id="redundancyPrimary" list="redundancySources" maxlength="39" required></label>
-<label>Ersatzquelle<input id="redundancyFallback" list="redundancySources" maxlength="39" required></label>
-<label>Mindestens gültige Quellen<select id="redundancyQuorum"><option>1</option><option>2</option></select></label>
-<label>Maximale Abweichung in der gewählten Einheit<input id="redundancySpread" type="number" min="0" step="any" required></label>
-<button type="submit">Quellenauswahl prüfen</button><p role="status" id="redundancyResult"></p></form>
-<button id="rememberRedundancy" disabled onclick="rememberRedundancy()">Auswahl für diesen Core im Browser speichern</button>
-<button id="forgetRedundancy" disabled onclick="forgetRedundancy()">Gespeicherte Auswahl löschen</button>
+<label><span data-ui="redPrimary">Hauptquelle</span><input id="redundancyPrimary" list="redundancySources" maxlength="39" required></label>
+<label><span data-ui="redFallback">Ersatzquelle</span><input id="redundancyFallback" list="redundancySources" maxlength="39" required></label>
+<label><span data-ui="redQuorum">Mindestens gültige Quellen</span><select id="redundancyQuorum"><option>1</option><option>2</option></select></label>
+<label><span data-ui="redMaxSpread">Maximale Abweichung in der gewählten Einheit</span><input id="redundancySpread" type="number" min="0" step="any" required></label>
+<button type="submit" data-ui="redCheck">Quellenauswahl prüfen</button><p role="status" id="redundancyResult"></p></form>
+<button id="rememberRedundancy" disabled onclick="rememberRedundancy()" data-ui="redRemember">Auswahl für diesen Core im Browser speichern</button>
+<button id="forgetRedundancy" disabled onclick="forgetRedundancy()" data-ui="redForget">Gespeicherte Auswahl löschen</button>
 <p id="redundancyStorage" role="status"></p>
 <p id="redundancyIdentity" role="status"></p>
 <ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
@@ -1535,12 +1535,11 @@ async function checkSavedSerials(){
  try{
   const now=await redundancySerials(board,boot,saved.sources);
   if(!current())return;
-  label.textContent=saved.sources.map((source,i)=>{
-   if(!saved.serials[i])return '';
-   if(!now[i])return source+' · Seriennummer derzeit nicht prüfbar.';
-   return now[i]===saved.serials[i]?'':source+' · Sensor ausgetauscht (gespeichert '+saved.serials[i]+', aktuell '+now[i]+').';
-  }).filter(Boolean).join(' ');
- }catch(e){if(current())label.textContent='Gespeicherte Seriennummern derzeit nicht prüfbar.';}
+  translatedNote(label,()=>saved.sources.map((source,i)=>{
+   if(!saved.serials[i]||now[i]===saved.serials[i])return '';
+   return source+' · '+(!now[i]?uiText('redNoSerial'):uiFormat('redChanged',{saved:saved.serials[i],now:now[i]}));
+  }).filter(Boolean).join(' '));
+ }catch{if(current())uiNote(label,'redUnavailableSerial');}
 }
 function loadRedundancy(board){
  const controls=['redundancySignal','redundancyPrimary','redundancyFallback','redundancyQuorum','redundancySpread'];
@@ -1559,7 +1558,7 @@ function loadRedundancy(board){
  }catch(e){}
  controls.forEach((id,i)=>el(id).value=values[i]);
  el('forgetRedundancy').disabled=!saved;
- el('redundancyStorage').textContent=saved?'Gespeicherte Auswahl für diesen Core geladen.':'';
+ if(saved)uiNote('redundancyStorage','redLoaded');else el('redundancyStorage').textContent='';
  clearRedundancyResult();
 }
 async function rememberRedundancy(){
@@ -1568,7 +1567,7 @@ async function rememberRedundancy(){
  let serials;
  try{serials=await redundancySerials(confirmed.board,boot,confirmed.policy.sources);}
  catch(e){
-  if(confirmed===confirmedRedundancy)el('redundancyStorage').textContent='Speichern fehlgeschlagen · Seriennummern nicht verfügbar.';
+  if(confirmed===confirmedRedundancy)uiNote('redundancyStorage','redNoSave');
   return;
  }
  if(!connected||confirmed!==confirmedRedundancy||boot!==state.boot_session_id)return;
@@ -1577,31 +1576,32 @@ async function rememberRedundancy(){
  try{
   localStorage.setItem(redundancyKey(state.cube_id),JSON.stringify(saved));
   savedRedundancy=saved;checkSavedSerials();
-  el('forgetRedundancy').disabled=false;el('redundancyStorage').textContent='Auswahl für diesen Core im Browser gespeichert.';
- }catch(e){el('redundancyStorage').textContent='Browserspeicher nicht verfügbar.';}
+  el('forgetRedundancy').disabled=false;uiNote('redundancyStorage','redStored');
+ }catch{uiNote('redundancyStorage','redStorage');}
 }
 function forgetRedundancy(){
  if(!state?.cube_id)return;
  try{
   localStorage.removeItem(redundancyKey(state.cube_id));
   savedRedundancy=null;checkSavedSerials();
-  el('forgetRedundancy').disabled=true;el('redundancyStorage').textContent='Gespeicherte Auswahl gelöscht.';
- }catch(e){el('redundancyStorage').textContent='Browserspeicher nicht verfügbar.';}
+  el('forgetRedundancy').disabled=true;uiNote('redundancyStorage','redDeleted');
+ }catch{uiNote('redundancyStorage','redStorage');}
 }
 function noteRedundancy(decision){
  const list=el('redundancyChanges');
  const prior=previousRedundancy;previousRedundancy=decision;
- if(prior===decision&&list.childElementCount)return;
- const row=document.createElement('li');
- row.textContent=new Date().toLocaleTimeString('de-DE')+' · '+
-  (decision===null?'Prüfung nicht verfügbar':prior===null?'Erste Beobachtung · '+decision:prior+' → '+decision);
+ if(JSON.stringify(prior)===JSON.stringify(decision)&&list.childElementCount)return;
+ const row=document.createElement('li'),date=new Date();
+ translatedNote(row,()=>date.toLocaleTimeString(eventLanguages[uiLanguage].locale)+' · '+
+  (decision===null?uiText('redUnavailable'):(prior===null?uiText('redInitial'):redundancyDecision(prior)+' → ')+
+   redundancyDecision(decision)));
  list.prepend(row);if(list.childElementCount>12)list.lastElementChild.remove();
 }
 function interruptRedundancy(){
  ++serialCheck;el('redundancyIdentity').textContent='';
  ++redundancyRequest;confirmedRedundancy=null;el('rememberRedundancy').disabled=true;
  if(el('redundancyChanges').childElementCount){
-  noteRedundancy(null);el('redundancyResult').textContent='Messreihe unterbrochen.';
+  noteRedundancy(null);uiNote('redundancyResult','redBroken');
  }
 }
 function refreshRedundancySources(){
@@ -1611,19 +1611,41 @@ function refreshRedundancySources(){
   if(device.source&&device.signals?.some(s=>s.id===signal))list.append(new Option(device.source));
  }
 }
-function redundancyTimingText(data,policy){
+function validateRedundancy(data,policy){
  const rows=data.observations;
  if(data.quorum!==policy.quorum||!Array.isArray(rows)||rows.length!==policy.sources.length||
     !rows.every((row,i)=>row?.source===policy.sources[i]&&['OK','MISSING','STALE','INVALID'].includes(row.quality)))
-  throw Error('Antwort passt nicht zur gewählten Quellenreihenfolge oder Mindestanzahl.');
- const fresh=rows.filter(row=>row.quality==='OK');
- if(fresh.length!==data.valid_sources||fresh.some(row=>!isUint32(row.age_ms)||row.age_ms>=10000||!Number.isFinite(row.value)))
-  throw Error('Unvollständige Zeitangaben der Quellen.');
- if(fresh.length<2)return '';
- const skew=Math.max(...fresh.map(row=>row.age_ms))-Math.min(...fresh.map(row=>row.age_ms));
- if(data.sample_skew_ms!==skew)throw Error('Messzeitabstand passt nicht zum Alter der Quellen.');
- const limit=isUint32(data.max_sample_skew_ms)?' (Grenze '+measure(data.max_sample_skew_ms,'ms')+')':'';
- return ' · Messzeitabstand '+measure(skew,'ms')+limit;
+  throw Error('redOrder');
+ const fresh=rows.filter(row=>row.quality==='OK'&&row.timing!=='unknown_sample_time');
+ if(fresh.length!==data.valid_sources||fresh.some(row=>!isUint32(row.age_ms)||row.age_ms>=10000||
+    row.timing!==undefined||!Number.isFinite(row.value)))throw Error('redAge');
+ const ages=fresh.map(row=>row.age_ms),values=fresh.map(row=>row.value);
+ const skew=fresh.length?Math.max(...ages)-Math.min(...ages):undefined;
+ if(data.sample_skew_ms!==skew||data.max_sample_skew_ms!==2000)throw Error('redSkewError');
+ // ArduinoJson exports the measurements and their difference at different precision.
+ if(values.length){
+  const spread=Math.max(...values)-Math.min(...values);
+  const tolerance=values.length>1?1.1e-6*Math.max(...values.map(Math.abs)):0;
+  if(!Number.isFinite(data.spread)||data.spread<0||Math.abs(data.spread-spread)>tolerance)throw Error('redMismatch');
+ }else if(Object.hasOwn(data,'spread'))throw Error('redMismatch');
+ const selected=fresh[0],reason=fresh.length<policy.quorum?'below_quorum':
+  skew>data.max_sample_skew_ms?'sample_skew':data.spread>policy.max_spread?'disagreement':
+  selected===rows[0]?'primary':'fallback';
+ const accepted=reason==='primary'||reason==='fallback';
+ if(data.state!==reason||(accepted?
+    data.selected_source!==selected.source||data.value!==selected.value:
+    Object.hasOwn(data,'selected_source')||Object.hasOwn(data,'value')))throw Error('redMismatch');
+}
+function redundancyDecision(decision){
+ const [key,source]=decision;
+ return uiText(key)+(source?' · '+source:'');
+}
+function redundancySummary(data,policy,key){
+ const m=n=>n.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:7});
+ return redundancyDecision([key,data.selected_source])+(data.selected_source?uiText('redSelected')+m(data.value):'')+
+  uiFormat('redCount',{n:data.valid_sources,total:policy.sources.length})+
+  (Number.isFinite(data.spread)?uiText('redDifference')+m(data.spread):'')+
+  (data.valid_sources>1?uiFormat('redTiming',{distance:m(data.sample_skew_ms)+' ms',limit:m(data.max_sample_skew_ms)+' ms'}):'');
 }
 async function previewRedundancy(){
  const result=el('redundancyResult'),request=++redundancyRequest,board=state?.cube_id,boot=state?.boot_session_id;
@@ -1631,24 +1653,28 @@ async function previewRedundancy(){
  const policy={signal:el('redundancySignal').value,sources,quorum:Number(el('redundancyQuorum').value),
   max_spread:Number(el('redundancySpread').value)};
  confirmedRedundancy=null;el('rememberRedundancy').disabled=true;
- if(!connected||!boot||!board){result.textContent='Core nicht erreichbar.';noteRedundancy(null);return;}
- if(!sources.every(Boolean)||sources[0]===sources[1]){result.textContent='Zwei unterschiedliche Quellen angeben.';return;}
+ if(!connected||!boot||!board){uiNote(result,'redOffline');noteRedundancy(null);return;}
+ if(!sources.every(Boolean)||sources[0]===sources[1]){uiNote(result,'redDistinct');return;}
  const current=()=>request===redundancyRequest&&connected&&board===state?.cube_id&&boot===state.boot_session_id;
  try{
   const {response,data}=await apiRequest('/api/v1/sensors/redundancy/preview',{method:'POST',
    headers:{'Content-Type':'application/json'},body:JSON.stringify(policy)});
   if(!current())return;
-  const labels={primary:'Hauptquelle',fallback:'Ersatzquelle',below_quorum:'Zu wenige gültige Quellen',
-   disagreement:'Abweichung zu groß',sample_skew:'Messzeiten liegen zu weit auseinander'};
+  const labels={primary:'redPrimary',fallback:'redFallback',below_quorum:'redBelow',
+   disagreement:'redDisagree',sample_skew:'redSkew'};
   if(!response.ok||data?.cube_id!==board||data.boot_session_id!==boot||data.signal!==policy.signal||!Object.hasOwn(labels,data.state))
-   throw Error('Quellen und Messgröße konnten nicht geprüft werden.');
-  const timing=redundancyTimingText(data,policy);
-  result.textContent=labels[data.state]+(data.selected_source?' · '+data.selected_source+' · Wert '+measure(data.value):'')+
-   ' · gültig '+data.valid_sources+' von '+sources.length+
-   (Number.isFinite(data.spread)?' · Abweichung '+measure(data.spread):'')+timing;
+   throw Error('redInvalid');
+  validateRedundancy(data,policy);
+  const key=labels[data.state];
+  translatedNote(result,()=>redundancySummary(data,policy,key));
   confirmedRedundancy={board,policy};el('rememberRedundancy').disabled=false;
-  noteRedundancy(labels[data.state]+(data.selected_source?' · '+data.selected_source:''));
- }catch(error){if(current()){result.textContent=error.message;noteRedundancy(null);}}
+  noteRedundancy([key,data.selected_source]);
+ }catch(error){
+  if(current()){
+   uiNote(result,['redOrder','redAge','redSkewError','redMismatch'].includes(error.message)?error.message:'redInvalid');
+   noteRedundancy(null);
+  }
+ }
 }
 let referenceRequest=0,referenceSnapshot=null,referenceCandidate=null;
 function selectedReferenceKey(){
@@ -1986,7 +2012,8 @@ function sensorQuality(key){
 function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
 function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
 function renderSensorLanguage(){
- for(const id of ['sensorCard','namedClimateStatus','namedClimateList'])el(id).lang=uiLanguage;
+ for(const id of ['sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList'])el(id).lang=uiLanguage;
+ el('redundancyChanges').setAttribute('aria-label',uiText('redChangeList'));
  if(state){
   renderSensorList(state);
   renderNamedClimateList(state.virtual_sensors);
@@ -5706,16 +5733,22 @@ function renderProfileChanges(parent,profile,preview,approve){
  button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
  const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
 }
-function uiNote(target,key,values={}){
+function uiFormat(key,values){
+ return uiText(key).replace(/\{(\w+)\}/g,(_,field)=>values[field]??'');
+}
+function translatedNote(target,render){
  const node=typeof target==='string'?el(target):target;
  const note=document.createElement('span');
- note.dataset.uiNote=key;
+ note.dataset.uiNote='';
  note.translateNote=()=>{
   note.lang=uiLanguage;
-  note.textContent=uiText(key).replace(/\{(\w+)\}/g,(_,field)=>values[field]??'');
+  note.textContent=render();
  };
  note.translateNote();
  node.replaceChildren(note);
+}
+function uiNote(target,key,values={}){
+ translatedNote(target,()=>uiFormat(key,values));
 }
 function deviceProfileLabel(id){
  const labels={switch:'Switched load',pump:'DC pump',valve_pulse:'Normally closed solenoid valve',
@@ -7911,6 +7944,46 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ redSignal:["Messgröße","Quantity"],
+ redTemp:["Temperatur (°C)","Temperature (°C)"],
+ redHumidity:["Luftfeuchte (%)","Humidity (%)"],
+ redCO2:["CO₂ (ppm)","CO₂ (ppm)"],
+ redPressure:["Luftdruck (hPa)","Air pressure (hPa)"],
+ redLux:["Beleuchtungsstärke (lx)","Illuminance (lx)"],
+ redUv:["UV-Index","UV index"],
+ redPrimary:["Hauptquelle","Primary source"],
+ redFallback:["Ersatzquelle","Fallback source"],
+ redQuorum:["Mindestens gültige Quellen","Minimum number of valid sources"],
+ redMaxSpread:["Maximale Abweichung in der gewählten Einheit","Maximum difference in the selected unit"],
+ redCheck:["Quellenauswahl prüfen","Check source selection"],
+ redRemember:["Auswahl für diesen Core im Browser speichern","Save selection for this Core in the browser"],
+ redForget:["Gespeicherte Auswahl löschen","Delete saved selection"],
+ redUnavailable:["Prüfung nicht verfügbar","Check unavailable"],
+ redUnavailableSerial:["Gespeicherte Seriennummern derzeit nicht prüfbar.","Cannot check saved serial numbers right now."],
+ redNoSerial:["Seriennummer derzeit nicht prüfbar.","Serial number unavailable."],
+ redChanged:["Sensor ausgetauscht (gespeichert {saved}, aktuell {now}).","Sensor replaced (saved {saved}, current {now})."],
+ redLoaded:["Gespeicherte Auswahl für diesen Core geladen.","Loaded the saved selection for this Core."],
+ redNoSave:["Speichern fehlgeschlagen · Seriennummern nicht verfügbar.","Could not save. Serial numbers unavailable."],
+ redStored:["Auswahl für diesen Core im Browser gespeichert.","Saved the selection for this Core in the browser."],
+ redStorage:["Browserspeicher nicht verfügbar.","Browser storage unavailable."],
+ redDeleted:["Gespeicherte Auswahl gelöscht.","Deleted the saved selection."],
+ redChangeList:["Beobachtete Änderungen bei manueller Prüfung","Changes observed during manual checks"],
+ redInitial:["Erste Beobachtung · ","First observation · "],
+ redBroken:["Messreihe unterbrochen.","Readings interrupted."],
+ redOffline:["Core nicht erreichbar.","Core offline."],
+ redDistinct:["Zwei unterschiedliche Quellen angeben.","Choose two different sources."],
+ redOrder:["Antwort passt nicht zur gewählten Quellenreihenfolge oder Mindestanzahl.","Source order or minimum count differs from the request."],
+ redAge:["Unvollständige Zeitangaben der Quellen.","Incomplete source timing information."],
+ redSkewError:["Messzeitabstand passt nicht zum Alter der Quellen.","Time difference does not match the sample ages."],
+ redInvalid:["Quellen und Messgröße konnten nicht geprüft werden.","Unable to verify the sources and quantity."],
+ redMismatch:["Quellenauswahl widerspricht den Messwerten.","Source selection conflicts with the readings."],
+ redBelow:["Zu wenige gültige Quellen","Too few valid sources"],
+ redDisagree:["Abweichung zu groß","Difference too large"],
+ redSkew:["Messzeiten liegen zu weit auseinander","Samples too far apart in time"],
+ redTiming:[" · Messzeitabstand {distance} (Grenze {limit})"," · Time difference {distance} (limit {limit})"],
+ redDifference:[" · Abweichung "," · Difference "],
+ redSelected:[" · Wert "," · Value "],
+ redCount:[" · gültig {n} von {total}"," · Valid {n} of {total}"],
  layoutDownload:["Layout herunterladen","Download layout"],
  layoutFile:["Layoutdatei","Layout file"],
  layoutCheck:["Layout auf dem Core prüfen","Check layout on the Core"],

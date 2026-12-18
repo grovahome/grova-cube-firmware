@@ -1,5 +1,35 @@
 # Software validation
 
+## Founder .524 source selection
+
+The previous browser checked ordering and timestamps but allowed the
+reported decision and selected reading to contradict the observations.
+The .524 check follows the controller's precedence for minimum valid
+count, time skew, spread and the first usable source. It checks the
+2,000 ms limit and rejects a value or source under a block. The selected
+value must equal the exported sample. Only the spread comparison allows
+for independent rounding of measurements and their difference.
+
+On 18 December, 16 read-only previews on paused Board 1 (.522) used
+SHT4x on channel 2, SCD41 on channel 3 and an absent SHT4x address on
+channel 0. They returned four fallback selections, four below quorum,
+four time skew blocks, two primary selections and two disagreements.
+The control route count and all seven activity counters stayed unchanged.
+No sensor was removed. Physical disconnect and reconnect remain open.
+
+Both browser validators accepted all 16 saved responses. In copies of
+each, changing one of the selected source, value, spread, skew limit
+or decision produced 80 contradictions. The old check accepted all 80.
+The new one rejected all 80. Browser regression includes a measured
+22.76227 and 22.51125 °C pair whose exported spread was 0.251015 °C.
+Switching languages keeps the policy draft, serial warnings and change
+history without repeating the preview.
+
+The Founder S3 package verified with a 2,192,240-byte application.
+All native controller tests, five HTTP route checks and 14 Chromium
+suites passed. The dashboard measured 158,179 bytes compressed and
+553,852 bytes decoded.
+
 ## Founder .523 backup review
 
 On .522 a failed retry after an insufficient storage result enabled the

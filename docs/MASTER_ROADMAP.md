@@ -4,7 +4,7 @@
 
 ### Software handover on 18 December 2026
 
-**Founder .523.** Development advanced from 108 to 109 of 117 at
+**Founder .524.** Development advanced from 108 to 109 of 117 at
 .510. Fifteen further items reached their hardware milestone with
 prior bench records and data from Board 1 on .336, .521 and .522 and Board 2
 on .327. Both reported Pause during the checks on 18 December.
@@ -13,6 +13,7 @@ and [.522](board-bringup.md#live-ota-progress-and-acceptance-on-founder-522).
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| SENS-006, UI-011 | [Source selection](software-validation.md#founder-524-source-selection) accepted 16 responses from .522 and rejected 80 altered copies. The two languages share the same observed changes. Physical disconnection remains open. |
 | CFG-002, CFG-003, UI-011 | [Backup review](software-validation.md#founder-523-backup-review) retains the selected file and any failed storage check across language switches. No real reset or import was performed. |
 | OTA-001 | [Progress validation](software-validation.md#founder-522-ota-monitor) rejects repeated keys, conflicting completion records and inconsistent byte counts. [Live delivery](board-bringup.md#live-ota-progress-and-acceptance-on-founder-522) passed on Board 1 with all eleven settings scopes matched after startup. |
 | UI-005 | [Switch and fan feedback](board-bringup.md#switch-and-fan-feedback-replay) matched 16 commands on .252. The .521 browser repeated all 57 observations in German and English. |

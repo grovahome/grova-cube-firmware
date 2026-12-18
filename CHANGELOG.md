@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .524, SENS-006 and UI-011. Cross-check the selected source,
+  value and reason before offering to save a source policy. Translate
+  results, serial changes and the recent checks without repeating reads.
+
 - Founder .523, CFG-002 and UI-011. Keep a rejected backup blocked
   through failed retries. Translate file previews, storage checks,
   reset consequences and confirmation prompts in place.

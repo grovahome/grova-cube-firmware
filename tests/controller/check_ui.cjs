@@ -21,6 +21,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     return timer;
    };
   });
+  let redundancyRequests=0;
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
    if(req.url().endsWith('/api/v1/configuration/restore/preview')){
@@ -30,6 +31,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     return route.fulfill({json:{valid:true,scope:'dashboard_layout',expected_revision:p.expected_revision,boot_session_id:d.boot_session_id}});
    }
    if(req.url().endsWith('/api/v1/sensors/redundancy/preview')){
+    ++redundancyRequests;
     const policy=req.postDataJSON();
     assert.deepEqual(policy,{signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:2});
     if(mode==='preview-unavailable')return route.fulfill({status:503,json:{}});
@@ -37,10 +39,18 @@ const {chromium}=require(args['--playwright']||'playwright');
     const observations=policy.sources.map((source,i)=>i||primary||skew?{source,quality:'OK',age_ms:i&&skew?2861:0,value:20}:
      {source,quality:'MISSING'});
     if(mode==='wrong-sources')observations.reverse();
-    return route.fulfill({json:{cube_id:d.cube_id,boot_session_id:d.boot_session_id,signal:policy.signal,
+    const report={cube_id:d.cube_id,boot_session_id:d.boot_session_id,signal:policy.signal,
      quorum:policy.quorum,observations,sample_skew_ms:mode==='wrong-skew'?100:skew?2861:0,max_sample_skew_ms:2000,
-     state:skew?'sample_skew':primary?'primary':'fallback',selected_source:skew?null:policy.sources[primary?0:1],
-     value:20,valid_sources:primary||skew?2:1,spread:0}});
+     state:skew?'sample_skew':primary?'primary':'fallback',valid_sources:primary||skew?2:1,spread:0};
+    if(!skew)Object.assign(report,{selected_source:policy.sources[primary?0:1],value:20});
+    if(mode==='bad-source')report.selected_source=policy.sources[0];
+    if(mode==='bad-value')report.value=19;
+    if(mode==='bad-state')report.state='primary';
+    if(mode==='bad-spread')report.spread=2;
+    if(mode==='bad-quorum')report.state='below_quorum';
+    if(mode==='bad-limit')report.max_sample_skew_ms=5000;
+    if(mode==='bad-timing')observations[1].timing='unknown_sample_time';
+    return route.fulfill({json:report});
    }
    if(req.url().endsWith('/api/v1/sensors/descriptors')){
     const reading={signal:'climate.temperature_c',quality:'OK',raw_value:21.5,sampled_at_ms:99000,age_ms:42};
@@ -228,6 +238,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('redundancyResult').textContent.includes('Ersatzquelle · SHT4x@ch1/0x44'));
   await page.locator('#rememberRedundancy').click();
   await page.waitForFunction(()=>el('redundancyStorage').textContent.includes('im Browser gespeichert'));
+  const changeSensorLanguage=lang=>page.evaluate(value=>setUiLanguage(value),lang);
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#redundancyResult').innerText(),/Fallback source.*SHT4x@ch1.*Value 20.*Valid 1 of 2/);
+  assert.match(await page.locator('#redundancyStorage').innerText(),/Saved the selection/);
+  assert.equal(await page.locator('#redundancySpread').inputValue(),'2');
+  assert.equal(await page.locator('#redundancySignal').inputValue(),'climate.temperature_c');
+  assert(await page.locator('#rememberRedundancy').isEnabled());
+  await changeSensorLanguage('de');
+  assert.equal(redundancyRequests,1);
   const changes=page.locator('#redundancyChanges li'),checkSources=page.getByRole('button',{name:'Quellenauswahl prüfen'});
   mode='preview-primary';
   await checkSources.click();
@@ -243,6 +262,29 @@ const {chromium}=require(args['--playwright']||'playwright');
   mode='preview-skew';await checkSources.click();
   await page.waitForFunction(()=>el('redundancyResult').textContent.includes('Messzeitabstand'));
   assert.match(await page.locator('#redundancyResult').innerText(),/2\.861 ms.*Grenze 2\.000 ms/);
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#redundancyResult').innerText(),/Samples too far apart.*2,861 ms.*limit 2,000 ms/);
+  assert.match(await changes.first().innerText(),/Fallback source.*→ Samples too far apart/);
+  assert.equal(await changes.count(),5);
+  // Board 1 rounds the exported temperatures separately from their spread.
+  await page.evaluate(()=>{
+   const sources=['SHT4x@ch2/0x44','SCD41@ch3/0x62'],policy={sources,quorum:1,max_spread:2};
+   const report={observations:sources.map((source,i)=>({source,quality:'OK',age_ms:440*i,value:i?22.51125:22.76227})),
+    quorum:1,valid_sources:2,spread:0.251015,sample_skew_ms:440,max_sample_skew_ms:2000,state:'primary',
+    selected_source:sources[0],value:22.76227};
+   validateRedundancy(report,policy);
+   delete report.selected_source;delete report.value;
+   validateRedundancy({...report,state:'disagreement'},{...policy,max_spread:0});
+   validateRedundancy({quorum:1,valid_sources:0,max_sample_skew_ms:2000,state:'below_quorum',
+    observations:sources.map(source=>({source,quality:'MISSING'}))},policy);
+  });
+  for(const variant of ['bad-source','bad-value','bad-state','bad-spread','bad-quorum','bad-limit','bad-timing']){
+   mode=variant;
+   await page.evaluate(()=>previewRedundancy());
+   assert.match(await page.locator('#redundancyResult').innerText(),/conflicts with the readings|sample ages|timing information/,variant);
+   assert(await page.locator('#rememberRedundancy').isDisabled());
+  }
+  await changeSensorLanguage('de');
   for(const [variant,reason] of [['wrong-sources','Quellenreihenfolge'],['wrong-skew','Alter der Quellen']]){
    mode=variant;
    await checkSources.click();
@@ -269,6 +311,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await changes.count(),0);
   mode='policy-swap';d.cube_id=policyBoard;await refreshFixture();
   await page.waitForFunction(()=>el('redundancyIdentity').textContent.includes('gespeichert 00000011, aktuell 00000022'));
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#redundancyIdentity').innerText(),/Sensor replaced.*saved 00000011, current 00000022/);
+  await changeSensorLanguage('de');
   mode='';
   assert.equal(await page.locator('#redundancyPrimary').inputValue(),'SHT4x@ch0/0x44');
   assert.equal(await page.locator('#redundancySpread').inputValue(),'2');
