@@ -468,10 +468,10 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
 <section class="card"><h3 data-ui="timeLabel">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
 <details class="card" id="settingReview"><summary data-ui="oneSetting">Einzelne Systemeinstellung wiederherstellen</summary>
-<p class="sub">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
-<label>Einstellungsdatei aus dem Plan<input type="file" accept=".json,application/json" id="settingFile" onchange="previewSetting(this.files[0])"></label>
+<p class="sub" data-ui="stepHelp">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
+<label><span data-ui="stepFile">Einstellungsdatei aus dem Plan</span><input type="file" accept=".json,application/json" id="settingFile" onchange="previewSetting(this.files[0])"></label>
 <p id="settingReviewText" role="status" class="sub"></p>
-<button type="button" id="applySetting" onclick="applyReviewedSetting()" disabled>Einstellung in Pause übernehmen</button>
+<button type="button" id="applySetting" onclick="applyReviewedSetting()" disabled data-ui="stepApply">Einstellung in Pause übernehmen</button>
 </details>
 <section class="card"><h3 data-ui="appProfile">Anwendungsprofil prüfen</h3>
 <p class="sub" data-ui="chooseProfile">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
@@ -547,10 +547,10 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <option value="ssd1312" data-offset="0" data-max="63">SSD1312 · GME64128-02</option>
 <option value="sh1107" data-offset="96" data-max="127">SH1107 · GME64128-02</option>
 </select></label>
-<label>Ausrichtung<select id="displayRotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
-<label>Zeilenoffset<input id="displayOffset" type="number" min="0" max="95" value="80" required></label>
-<button id="saveDisplay" type="submit" disabled>Display speichern</button></form></details></section>
-<section class="card"><details><summary data-ui="advanced">Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> TLS mit privater CA</label><label id="mqttCaField" hidden>Öffentliches CA-Zertifikat (PEM)<textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small>Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
+<label><span data-ui="displayOrientation">Ausrichtung</span><select id="displayRotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+<label><span data-ui="displayOffset">Zeilenoffset</span><input id="displayOffset" type="number" min="0" max="95" value="80" required></label>
+<button id="saveDisplay" type="submit" disabled data-ui="displaySave">Display speichern</button></form></details></section>
+<section class="card"><details><summary data-ui="advanced">Erweitert</summary><details><summary data-ui="brokerSetup">MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label><span data-ui="brokerUser">Benutzer</span><input id="mqttUser" maxlength="64" autocomplete="username"></label><label><span data-ui="brokerPass">Passwort</span><input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> <span data-ui="brokerTls">TLS mit privater CA</span></label><label id="mqttCaField" hidden><span data-ui="brokerPem">Öffentliches CA-Zertifikat (PEM)</span><textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small data-ui="brokerReuse">Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()" data-ui="brokerSave">MQTT speichern</button><p class="sub" data-ui="brokerHelp">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
 <details id="otaWatchPanel" hidden><summary>OTA-Übertragung beobachten</summary>
 <p class="sub">Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.</p>
@@ -562,19 +562,19 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <p class="sub" id="otaPrefixHelp"></p>
 <p id="otaPrefixFault" role="status" hidden></p>
 <button type="submit" id="saveOtaPrefix" disabled></button></form></details>
-<details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary>Externe MQTT-Messwerte</summary>
+<details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary data-ui="bindings">Externe MQTT-Messwerte</summary>
 <ul id="mqttInputList"></ul>
 <form onsubmit="event.preventDefault();saveMqttInput()">
-<label>Eingangskennung<input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" required></label>
-<label>Messgröße<select id="mqttInputSignal">
-<option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchtigkeit (%)</option>
-<option value="climate.pressure_hpa">Luftdruck (hPa)</option><option value="climate.co2_ppm">CO₂ (ppm)</option>
-<option value="light.lux">Beleuchtungsstärke (lx)</option></select></label>
-<button type="submit">Eingang hinzufügen</button></form>
-<button type="button" id="downloadMqttInputs" disabled onclick="downloadMqttInputs()">Zuweisungen sichern</button>
-<label>Zuweisungen aus Sicherung prüfen<input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
+<label><span data-ui="bindingId">Eingangskennung</span><input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" required></label>
+<label><span data-ui="bindingSignal">Messgröße</span><select id="mqttInputSignal">
+<option value="climate.temperature_c" data-ui="bindingTemp">Temperatur (°C)</option><option value="climate.humidity_pct" data-ui="bindingHumidity">Luftfeuchtigkeit (%)</option>
+<option value="climate.pressure_hpa" data-ui="bindingPressure">Luftdruck (hPa)</option><option value="climate.co2_ppm">CO₂ (ppm)</option>
+<option value="light.lux" data-ui="bindingLux">Beleuchtungsstärke (lx)</option></select></label>
+<button type="submit" data-ui="bindingAdd">Eingang hinzufügen</button></form>
+<button type="button" id="downloadMqttInputs" disabled onclick="downloadMqttInputs()" data-ui="bindingBackup">Zuweisungen sichern</button>
+<label><span data-ui="bindingFile">Zuweisungen aus Sicherung prüfen</span><input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
 <p id="mqttInputRestoreReview" role="status"></p>
-<button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()">Geprüfte Zuweisungen in Pause übernehmen</button></details>
+<button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()" data-ui="bindingApply">Geprüfte Zuweisungen in Pause übernehmen</button></details>
 <details><summary id="diagnosticsTitle"></summary>
 <div id="bootLanguageBar">
 <label><span id="bootLanguageLabel"></span>
@@ -851,34 +851,45 @@ function mqttTlsChanged(changePort){
  el('mqttCaField').hidden=!secure;
  if(changePort&&port.value===(secure?'1883':'8883'))port.value=secure?'8883':'1883';
 }
-function mqttBindings(){
- return (state?.mqtt?.inputs||[]).map(({id,signal})=>({id,signal}));
+function liveMqttBindings(forBackup=true){
+ const mqtt=state?.mqtt;
+ if(!connected||coreChanged||!mqtt)return null;
+ if(forBackup&&(mqtt.inputs_ok!==true||!state.boot_session_id||!state.cube_id))return null;
+ // Local status omits the list when the input bank is empty.
+ const rows=Object.hasOwn(mqtt,'inputs')?mqtt.inputs:[];
+ if(!Array.isArray(rows))return null;
+ try{
+  const bindings=rows.map(({id,signal})=>({id,signal}));
+  canonicalMqttBindings(bindings);
+  return bindings;
+ }catch{return null;}
 }
 let mqttRestoreDraft=null,mqttBackupRead=0;
 function canonicalMqttBindings(rows){
  const signals=Array.from(el('mqttInputSignal').options,option=>option.value);
  if(!Array.isArray(rows)||rows.length>4||rows.some(row=>!row||Object.keys(row).length!==2||
   typeof row.id!=='string'||!/^[a-z0-9]{1,18}$/.test(row.id)||!signals.includes(row.signal))||
-  new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Ungültige Eingangszuweisungen.');
+  new Set(rows.map(row=>row.id)).size!==rows.length)throw Error();
  return rows.map(({id,signal})=>({id,signal})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 }
 function gateMqttRestore(){
- const ready=connected&&state?.mqtt?.inputs_ok===true;
- el('downloadMqttInputs').disabled=!ready||busy;
+ const live=liveMqttBindings();
+ el('downloadMqttInputs').disabled=!live||busy;
  const draft=mqttRestoreDraft;
  let matches=false;
- if(draft&&ready&&draft.boot===state.boot_session_id&&draft.backup.cube_id===state.cube_id){
-  try{matches=JSON.stringify(canonicalMqttBindings(mqttBindings()))===JSON.stringify(draft.expected);}catch{}
+ if(draft&&live&&draft.boot===state.boot_session_id&&draft.backup.cube_id===state.cube_id){
+  matches=JSON.stringify(canonicalMqttBindings(live))===JSON.stringify(draft.expected);
  }
  if(draft&&!matches){
   mqttRestoreDraft=null;
-  el('mqttInputRestoreReview').textContent='Controller oder Zuweisungen haben sich geändert. Datei erneut prüfen.';
+  uiNote('mqttInputRestoreReview','bindingChanged');
  }
  el('restoreMqttInputs').disabled=!mqttRestoreDraft||busy||!confirmedPause(state);
 }
 function downloadMqttInputs(){
- if(el('downloadMqttInputs').disabled)return;
- downloadJson({format:'grova-mqtt-inputs',version:1,cube_id:state.cube_id,inputs:canonicalMqttBindings(mqttBindings())},
+ const live=liveMqttBindings();
+ if(!live||busy)return;
+ downloadJson({format:'grova-mqtt-inputs',version:1,cube_id:state.cube_id,inputs:canonicalMqttBindings(live)},
   'grova-mqtt-inputs.json',2048);
 }
 async function previewMqttInputs(file){
@@ -886,22 +897,23 @@ async function previewMqttInputs(file){
  mqttRestoreDraft=null;review.textContent='';gateMqttRestore();
  if(!file)return;
  try{
-  if(!connected||state?.mqtt?.inputs_ok!==true||!state.boot_session_id)throw Error('Aktuelle Zuweisungen fehlen.');
-  const cube=state.cube_id,boot=state.boot_session_id,expected=canonicalMqttBindings(mqttBindings());
-  if(file.size>2048)throw Error('Datei größer als 2 KiB.');
-  const backup=JSON.parse(await file.text());
+  const live=liveMqttBindings();
+  if(!live)return uiNote(review,'bindingMissing');
+  const cube=state.cube_id,boot=state.boot_session_id,expected=canonicalMqttBindings(live);
+  if(file.size>2048)return uiNote(review,'bindingSize');
+  const backup=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
   if(generation!==mqttBackupRead)return;
-  if(!connected||cube!==state?.cube_id||boot!==state?.boot_session_id)throw Error('Controller hat sich geändert.');
+  if(!connected||cube!==state?.cube_id||boot!==state?.boot_session_id)return uiNote(review,'bindingChanged');
   if(!backup||Object.keys(backup).length!==4||backup.format!=='grova-mqtt-inputs'||backup.version!==1||
-   backup.cube_id!==cube)throw Error('Dateiformat oder Controllerkennung passt nicht.');
+   backup.cube_id!==cube)return uiNote(review,'bindingFormat');
   backup.inputs=canonicalMqttBindings(backup.inputs);
-  const describe=rows=>rows.map(row=>row.id+' ('+(signalNames[row.signal]||row.signal)+')').join(', ')||'keine';
-  if(JSON.stringify(backup.inputs)===JSON.stringify(expected))review.textContent='Die Zuweisungen stimmen bereits überein.';
+  const describe=rows=>rows.map(row=>row.id+' ('+uiSignal(row.signal)+')').join(', ')||uiText('bindingNone');
+  if(JSON.stringify(backup.inputs)===JSON.stringify(expected))uiNote(review,'bindingSame');
   else{
    mqttRestoreDraft={backup,expected,boot};
-   review.textContent='Aktuell: '+describe(expected)+'. Nach Übernahme: '+describe(backup.inputs)+'.';
+   translatedNote(review,()=>uiFormat('bindingReview',{current:describe(expected),next:describe(backup.inputs)}));
   }
- }catch(error){if(generation===mqttBackupRead)review.textContent=error.message;}
+ }catch{if(generation===mqttBackupRead)uiNote(review,'bindingInvalid');}
  gateMqttRestore();
 }
 async function restoreMqttInputs(){
@@ -913,34 +925,40 @@ async function restoreMqttInputs(){
  await send({cmd:'restore_mqtt_inputs',boot_session_id:boot,expected_inputs:expected,backup});
 }
 function renderMqttInputs(){
- const list=el('mqttInputList'),inputs=state?.mqtt?.inputs||[];
- const signature=JSON.stringify(inputs.map(({id,signal,unit,value})=>[id,signal,unit,value]));
+ const list=el('mqttInputList'),inputs=liveMqttBindings(false)?(state.mqtt.inputs||[]):null;
+ const signature=JSON.stringify([uiLanguage,inputs?.map(({id,signal,unit,value})=>[id,signal,unit,value])]);
  if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
  list.replaceChildren();
+ if(!inputs){
+  const item=document.createElement('li');
+  item.textContent=uiText('bindingMissing');list.append(item);return;
+ }
  for(const input of inputs){
   const item=document.createElement('li'),name=document.createElement('span');
-  name.textContent=input.id+' · '+(signalNames[input.signal]||input.signal)+' · '+
-   (Number.isFinite(input.value)?measure(input.value,input.unit):'kein gültiger Messwert');
+  name.textContent=input.id+' · '+uiSignal(input.signal)+' · '+
+   (Number.isFinite(input.value)?uiMeasure(input.value,input.unit):uiText('bindingUnavailable'));
   item.append(name);
-  button(item,'Entfernen',()=>{
-   const expected=mqttBindings();
+  button(item,uiText('vRemove'),()=>{
+   const expected=liveMqttBindings(false);
+   if(!expected)return uiNote('message','bindingMissing');
    send({cmd:'set_mqtt_inputs',expected_inputs:expected,inputs:expected.filter(row=>row.id!==input.id)});
   });
   list.append(item);
  }
 }
 function saveMqttInput(){
- const id=el('mqttInputId').value,signal=el('mqttInputSignal').value,expected=mqttBindings();
+ const id=el('mqttInputId').value,signal=el('mqttInputSignal').value,expected=liveMqttBindings(false);
+ if(!expected)return uiNote('message','bindingMissing');
  if(expected.length>=4||expected.some(row=>row.id===id)){
-  el('message').textContent='Bis zu vier Eingänge mit verschiedenen Kennungen sind möglich.';return;
+  return uiNote('message','bindingLimit');
  }
  send({cmd:'set_mqtt_inputs',expected_inputs:expected,inputs:[...expected,{id,signal}]});
 }
 async function saveMqtt(){
  const tls=el('mqttTls').checked,ca=el('mqttCa').value.trim();
  if(tls&&((!ca&&!state?.mqtt?.tls)||(ca&&!/^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----$/.test(ca)))){
-  el('message').textContent='Ein einzelnes öffentliches CA-Zertifikat im PEM-Format einfügen.';
+  uiNote('message','brokerInvalidCa');
   return;
  }
  const result=send({cmd:'set_mqtt_config',host:el('mqttHost').value,port:Number(el('mqttPort').value),user:el('mqttUser').value,
@@ -3383,7 +3401,8 @@ const namedRuleQuantities=[airVpdQuantity,'climate.dew_point_c','climate.wet_bul
  'climate.drying_potential_estimated_g_kg',...vaporPressureQuantities,...leafVpdQuantities];
 function sensorOptions(allowClimateSignals=false){
  const options=new Map();
- for(const input of state?.mqtt?.inputs||[]){
+ for(const input of Array.isArray(state?.mqtt?.inputs)?state.mqtt.inputs:[]){
+  if(!input||typeof input.id!=='string'||typeof input.signal!=='string')continue;
   options.set('mqtt/'+input.id+'|'+input.signal,(signalNames[input.signal]||input.signal)+' ['+input.unit+'] · MQTT '+input.id+
    (Number.isFinite(input.value)?'':' · kein gültiger Wert'));
  }
@@ -4680,9 +4699,9 @@ async function exportVirtualSensors(){
 }
 let settingDraft=null,settingRead=0;
 const settingNames={
- climate_targets:'Klimaziele',climate_inputs:'Klimaquellen',schedule_timezone:'Zeitzone',
- rtc_enabled:'RTC-Kalender',saved_ota_hostname_prefix:'OTA-Name beim nächsten Start',
- display_geometry:'Display',history_limit:'Speicherdauer'
+ climate_targets:'stepTargets',climate_inputs:'stepSources',schedule_timezone:'stepZone',
+ rtc_enabled:'stepRtc',saved_ota_hostname_prefix:'stepPrefix',
+ display_geometry:'stepDisplay',history_limit:'stepHistory'
 };
 function onlyFields(obj,...keys){
  return obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&
@@ -4736,7 +4755,7 @@ function gateSettingReview(){
  file.disabled=busy||!connected||coreChanged||!confirmedPause(state);
  if(settingDraft&&!currentStep(settingDraft)){
   settingDraft=null;file.value='';
-  el('settingReviewText').textContent='Stand geändert. Wiederherstellungsplan erneut prüfen.';
+  uiNote('settingReviewText','stepChanged');
  }
  el('applySetting').disabled=busy||!settingDraft;
 }
@@ -4753,19 +4772,20 @@ async function previewSetting(file){
     typeof step.scope!=='string'||!Object.hasOwn(settingNames,step.scope)||!validSetting(step.scope,step.expected)||
     sameSetting(step.expected,step.value)||!currentStep(step))throw Error();
   settingDraft=step;
-  label.textContent=settingNames[step.scope]+' · aktuell '+JSON.stringify(step.expected)+' · geplant '+JSON.stringify(step.value)+
-   (step.scope==='history_limit'?' · Abgewählte Verläufe gehen verloren.':'');
+  translatedNote(label,()=>uiFormat('stepReview',{name:uiText(settingNames[step.scope]),
+   current:JSON.stringify(step.expected),next:JSON.stringify(step.value)})+
+   (step.scope==='history_limit'?' · '+uiText('stepLoss'):''));
  }catch{
-  if(generation===settingRead)label.textContent='Datei oder aktueller Stand passt nicht. Plan erneut prüfen.';
+  if(generation===settingRead)uiNote(label,'stepInvalid');
  }
  gateSettingReview();
 }
 async function applyReviewedSetting(){
  gateSettingReview();
- if(!settingDraft||busy||!confirm(el('settingReviewText').textContent+'\nNur diese Einstellung speichern?'))return;
+ if(!settingDraft||busy||!confirm(el('settingReviewText').textContent+'\n'+uiText('stepConfirm')))return;
  const {scope,expected,value,boot_session_id,expected_revision,expected_dependency_revision}=settingDraft;
  settingDraft=null;++settingRead;el('settingFile').value='';
- el('settingReviewText').textContent='Vor einem weiteren Schritt den aktuellen Stand mit dem Plan vergleichen.';
+ uiNote('settingReviewText','stepNext');
  await send({cmd:'restore_setting',scope,expected,value,boot_session_id,expected_revision,
   expected_dependency_revision,confirm:true});
 }
@@ -7993,6 +8013,8 @@ function renderConnectionSettings(d){
  if(d.time_source==='manual')row(el('clock'),systemText('timeSource',uiLanguage),uiText('manualTime'));
 }
 function renderSettingsLanguage(){
+ el('mqttHost').placeholder=uiText('brokerAddress');
+ if(el('mqttInputs').open)renderMqttInputs();
  for(const id of ['wifiStatus','clock','rtcToggle','displayStatus'])el(id).lang=uiLanguage;
  if(state)renderConnectionSettings(state);
  else el('rtcToggle').textContent=uiText('rtcToggle');
@@ -8006,6 +8028,56 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ stepHelp:["Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.","Select the next settings file from the verified restore plan. Devices, measurement sources and layout have separate imports."],
+ stepFile:["Einstellungsdatei aus dem Plan","Settings file from the plan"],
+ stepApply:["Einstellung in Pause übernehmen","Apply setting in Pause"],
+ displayOrientation:["Ausrichtung","Orientation"],
+ displayOffset:["Zeilenoffset","Row offset"],
+ displaySave:["Display speichern","Save display"],
+ brokerSetup:["MQTT-Verbindung","MQTT connection"],
+ brokerUser:["Benutzer","Username"],
+ brokerPass:["Passwort","Password"],
+ brokerPem:["Öffentliches CA-Zertifikat (PEM)","Public CA certificate (PEM)"],
+ brokerSave:["MQTT speichern","Save MQTT settings"],
+ brokerHelp:["Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.","Optional. Enter the password again when saving. Leave the broker blank to disable MQTT."],
+ bindings:["Externe MQTT-Messwerte","External MQTT readings"],
+ bindingId:["Eingangskennung","Input ID"],
+ bindingSignal:["Messgröße","Measurement"],
+ bindingTemp:["Temperatur (°C)","Temperature (°C)"],
+ bindingHumidity:["Luftfeuchtigkeit (%)","Relative humidity (%)"],
+ bindingPressure:["Luftdruck (hPa)","Air pressure (hPa)"],
+ bindingLux:["Beleuchtungsstärke (lx)","Illuminance (lx)"],
+ bindingAdd:["Eingang hinzufügen","Add input"],
+ bindingBackup:["Zuweisungen sichern","Back up assignments"],
+ bindingFile:["Zuweisungen aus Sicherung prüfen","Review assignments from backup"],
+ bindingApply:["Geprüfte Zuweisungen in Pause übernehmen","Apply reviewed assignments in Pause"],
+ brokerTls:["TLS mit privater CA","TLS with private CA"],
+ brokerReuse:["Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.","Required for initial TLS setup. Leave blank to keep the saved CA."],
+ brokerAddress:["IP-Adresse oder Hostname","IP address or hostname"],
+ brokerInvalidCa:["Ein einzelnes öffentliches CA-Zertifikat im PEM-Format einfügen.","Enter a single public CA certificate in PEM format."],
+ bindingChanged:["Controller oder Zuweisungen haben sich geändert. Datei erneut prüfen.","Controller or assignments changed. Review the file again."],
+ bindingMissing:["Aktuelle Zuweisungen fehlen.","Current assignments unavailable."],
+ bindingInvalid:["Ungültige Eingangszuweisungen.","Invalid input assignments."],
+ bindingSize:["Datei größer als 2 KiB.","File exceeds 2 KiB."],
+ bindingFormat:["Dateiformat oder Controllerkennung passt nicht.","File format or controller ID does not match."],
+ bindingSame:["Die Zuweisungen stimmen bereits überein.","The assignments already match."],
+ bindingNone:["keine","none"],
+ bindingReview:["Aktuell: {current}. Nach Übernahme: {next}.","Current: {current}. After restore: {next}."],
+ bindingLimit:["Bis zu vier Eingänge mit verschiedenen Kennungen sind möglich.","Use up to four inputs with unique IDs."],
+ bindingUnavailable:["kein gültiger Messwert","no valid reading"],
+ stepTargets:["Klimaziele","Climate targets"],
+ stepSources:["Klimaquellen","Climate sources"],
+ stepZone:["Zeitzone","Time zone"],
+ stepRtc:["RTC-Kalender","RTC calendar"],
+ stepPrefix:["OTA-Name beim nächsten Start","OTA name at next boot"],
+ stepDisplay:["Display","Display"],
+ stepHistory:["Speicherdauer","Retention period"],
+ stepChanged:["Stand geändert. Wiederherstellungsplan erneut prüfen.","State changed. Review the restore plan again."],
+ stepReview:["{name} · aktuell {current} · geplant {next}","{name} · current {current} · planned {next}"],
+ stepLoss:["Abgewählte Verläufe gehen verloren.","Deselected history will be lost."],
+ stepInvalid:["Datei oder aktueller Stand passt nicht. Plan erneut prüfen.","File or current state does not match. Review the plan again."],
+ stepConfirm:["Nur diese Einstellung speichern?","Save only this setting?"],
+ stepNext:["Vor einem weiteren Schritt den aktuellen Stand mit dem Plan vergleichen.","Compare the current state with the plan before the next step."],
  vName:["Name","Name"],
  vTemp:["Temperatur","Temperature"],
  vHumidity:["Luftfeuchtigkeit","Humidity"],

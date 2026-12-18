@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .527 Settings and MQTT
+
+The S3 omits `mqtt.inputs` for an empty bank. Both that response and an
+explicit empty list support backup and review with a healthy input store.
+Chromium blocked download and restore for an explicit null, an object, a
+null entry, duplicate input IDs and an unknown signal. A healthy reply
+did not re-enable an invalidated draft. No command was sent by the checks.
+
+Switching between German and English preserved the unsaved TLS certificate,
+password and port, the input ID and signal and the single-setting file.
+The review showed the old and new history limits and the data loss warning
+in both languages. A canceled confirmation sent no command. Changing the
+current limit disabled the reviewed step until the file was selected again.
+
+The Founder S3 build and package (2,213,024 application bytes), controller
+tests, web checks, five HTTP route tests and 14 Chromium suites passed.
+These checks used simulated statuses and no physical broker or display.
+
 ## Founder .526 named climate editor
 
 The Chromium automation test switched between German and English while
