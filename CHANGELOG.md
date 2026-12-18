@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .525, SENS-004 and UI-011. Preserve valid saved references
+  when a live reading is out of range. Check sensor and offset identity
+  and translate comparisons, file review and offset confirmations.
+
 - Founder .524, SENS-006 and UI-011. Cross-check the selected source,
   value and reason before offering to save a source policy. Translate
   results, serial changes and the recent checks without repeating reads.

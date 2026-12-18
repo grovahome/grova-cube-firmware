@@ -1,5 +1,33 @@
 # Software validation
 
+## Founder .525 sensor references
+
+The .524 browser accepted an 86 °C simulated raw reading and replaced a
+usable saved pair with an entry that could no longer be read. The .525
+browser applies the file import limits to live readings and validates the
+pair again before changing local storage. It checks unique sensor sources
+and channels, serial identifiers and a maximum age of 10,000 ms. It also
+rejects duplicate display corrections and mismatched corrected values.
+The comparison allows for independent rounding of raw and corrected
+readings to three decimal places.
+
+The browser tests preserve the original 21.5 °C pair through invalid
+readings, show a 0.001 °C difference in both languages, and distinguish
+humidity percentage points from percent. Language changes preserve the
+selected channel, candidate and input. Tests cover a canceled English
+confirmation and a disabled remove button outside Pause.
+
+A read-only .522 descriptor snapshot from Board 1 on 18 December
+contained five reference channels from SHT4x and SCD41. Offline replay
+accepted all five. For each channel, duplicating the source or channel,
+dropping the serial or increasing the age limit to 10,001 ms was rejected.
+No reference was written on the board. This does not measure sensor
+accuracy or establish CO₂ calibration.
+
+The native suite, five HTTP route checks and all 14 Chromium suites
+passed. The Founder S3 package verified with a 2,200,192-byte application.
+The dashboard measured 159,714 bytes compressed and 560,265 bytes decoded.
+
 ## Founder .524 source selection
 
 The previous browser checked ordering and timestamps but allowed the

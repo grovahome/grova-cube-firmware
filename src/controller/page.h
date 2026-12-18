@@ -391,23 +391,23 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
 <details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary data-ui="sensorReference">Sensor mit Referenzmessung vergleichen</summary>
 <form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
-<label>Sensor und Messgröße<select id="sensorReferenceChannel"></select></label>
-<label>Gleichzeitiger Referenzwert in der gewählten Einheit<input id="sensorReferenceValue" type="number" step="any" required></label>
-<button type="submit" id="compareSensorReference" disabled>Abweichung prüfen</button>
-<button type="button" onclick="loadSensorReferences()">Sensorliste aktualisieren</button>
-<button type="button" id="rememberSensorReference" onclick="storeSensorReference()" disabled>Referenz in diesem Browser merken</button>
-<button type="button" id="readCorrectedSensor" onclick="previewCorrectedSensor()" disabled>Wert mit gemerktem Offset prüfen</button>
-<button type="button" id="forgetSensorReference" onclick="removeSensorReference()" disabled>Gemerkte Referenz entfernen</button>
-<button type="button" id="exportSensorReference" onclick="downloadSelectedReference()" disabled>Referenzdatei herunterladen</button>
-<label>Referenzdatei für diesen Sensor prüfen<input type="file" id="importSensorReference" accept=".json,application/json" onchange="previewReferenceFile(this.files[0]);this.value=''" disabled></label>
+<label><span data-ui="refPair">Sensor und Messgröße</span><select id="sensorReferenceChannel"></select></label>
+<label><span data-ui="refEnter">Gleichzeitiger Referenzwert in der gewählten Einheit</span><input id="sensorReferenceValue" type="number" step="any" required></label>
+<button type="submit" id="compareSensorReference" disabled data-ui="refCheck">Abweichung prüfen</button>
+<button type="button" onclick="loadSensorReferences()" data-ui="refRefresh">Sensorliste aktualisieren</button>
+<button type="button" id="rememberSensorReference" onclick="storeSensorReference()" disabled data-ui="refRemember">Referenz in diesem Browser merken</button>
+<button type="button" id="readCorrectedSensor" onclick="previewCorrectedSensor()" disabled data-ui="refTest">Wert mit gemerktem Offset prüfen</button>
+<button type="button" id="forgetSensorReference" onclick="removeSensorReference()" disabled data-ui="refForget">Gemerkte Referenz entfernen</button>
+<button type="button" id="exportSensorReference" onclick="downloadSelectedReference()" disabled data-ui="refDownload">Referenzdatei herunterladen</button>
+<label><span data-ui="refUpload">Referenzdatei für diesen Sensor prüfen</span><input type="file" id="importSensorReference" accept=".json,application/json" onchange="previewReferenceFile(this.files[0]);this.value=''" disabled></label>
 <p id="sensorReferenceResult" role="status"></p></form>
 <section id="displayOffsets" hidden aria-labelledby="offsetHeading">
-<h3 id="offsetHeading">Anzeigekorrekturen auf dem Core</h3>
-<p class="sub">Nur hier für Temperatur und Feuchte. Regeln, Verlauf und MQTT behalten die Rohwerte. Der Core speichert bis zu acht Korrekturen. Änderungen erfordern Pause.</p>
-<button type="button" id="saveSensorOffset" onclick="saveSensorOffset()" disabled>Gemerkten Offset auf dem Core speichern</button>
-<button type="button" id="reloadOffsets" onclick="loadSensorReferences()">Messwerte aktualisieren</button>
+<h3 id="offsetHeading" data-ui="refOffsets">Anzeigekorrekturen auf dem Core</h3>
+<p class="sub" data-ui="refHelp">Nur hier für Temperatur und Feuchte. Regeln, Verlauf und MQTT behalten die Rohwerte. Der Core speichert bis zu acht Korrekturen. Änderungen erfordern Pause.</p>
+<button type="button" id="saveSensorOffset" onclick="saveSensorOffset()" disabled data-ui="refSaveOffset">Gemerkten Offset auf dem Core speichern</button>
+<button type="button" id="reloadOffsets" onclick="loadSensorReferences()" data-ui="refReload">Messwerte aktualisieren</button>
 <p class="sub" id="offsetStatus" role="status"></p><ul id="offsetList"></ul>
-<button type="button" id="resetSensorOffsets" onclick="changeSensorOffset(null)" hidden>Unbestätigte Korrekturen zurücksetzen</button>
+<button type="button" id="resetSensorOffsets" onclick="changeSensorOffset(null)" hidden data-ui="refReset">Unbestätigte Korrekturen zurücksetzen</button>
 </section></details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading" data-ui="virtualHeading">Virtuelle Klimasensoren</h3>
@@ -1729,26 +1729,38 @@ function savedOffset(){
  if(!offset_milli||!['climate.temperature_c','climate.humidity_pct'].includes(signal))return null;
  return {source,serial_hex,signal,offset_milli};
 }
+function validReferenceSerial(value){
+ return typeof value==='string'&&/^(?:[0-9a-f]{8}|[0-9a-f]{12})$/i.test(value);
+}
+function referenceError(target,error,fallback='refMissing'){
+ const key=error?.message;
+ uiNote(target,['refMissing','refNoOffsets','refChanged','refExpired','refFileSize','refFileFields',
+  'refOther','redOffline','refRawLimits'].includes(key)?key:fallback);
+}
+function referenceMeasure(value,unit,difference=false){
+ const locale=eventLanguages[uiLanguage];
+ const label=difference&&unit==='%'?locale.percentagePoints:unit;
+ return value.toLocaleString(locale.locale,{maximumFractionDigits:6})+' '+label;
+}
 function offsetText(row){
- const value=(row.offset_milli/1000).toLocaleString('de-DE',{maximumFractionDigits:3});
- return row.source+' · '+row.serial_hex+' · '+value+' '+(row.signal==='climate.humidity_pct'?'Prozentpunkte':'°C');
+ return row.source+' · '+row.serial_hex+' · '+referenceMeasure(row.offset_milli/1000,referenceUnit(row.signal),true);
 }
 function renderSensorOffsets(){
  const offsets=referenceSnapshot?.display_offsets,list=el('offsetList'),status=el('offsetStatus');
  list.replaceChildren();status.textContent='';
  if(!offsets)return;
- if(!offsets.settings_ok){status.textContent='Einstellungen unbestätigt. Korrekturen sind deaktiviert.';return;}
- status.textContent='Beim letzten Abruf gespeichert: '+offsets.items.length+' von 8';
+ if(!offsets.settings_ok){status.textContent=uiText('refUnconfirmed');return;}
+ status.textContent=uiFormat('refSavedCount',{n:offsets.items.length});
  for(const row of offsets.items){
   const item=document.createElement('li'),remove=document.createElement('button');
   const device=referenceSnapshot.items.find(d=>d.source===row.source&&d.serial_hex===row.serial_hex);
   const reading=device?.reference_readings?.find(r=>r.signal===row.signal);
   const unit=referenceUnit(row.signal);
   item.textContent=offsetText(row)+' · '+(Number.isFinite(reading?.raw_value)?
-   'Rohwert '+measure(reading.raw_value,unit)+' · '+(Number.isFinite(reading.corrected_value)?
-    'korrigiert '+measure(reading.corrected_value,unit):'Korrektur außerhalb des Bereichs'):'Kein passender Messwert');
-  remove.type='button';remove.textContent='Korrektur entfernen';
-  remove.setAttribute('aria-label','Korrektur entfernen · '+offsetText(row));
+   uiText('refRaw')+referenceMeasure(reading.raw_value,unit)+' · '+(Number.isFinite(reading.corrected_value)?
+    uiText('refCorrected')+referenceMeasure(reading.corrected_value,unit):uiText('refRange')):uiText('refNone'));
+  remove.type='button';remove.textContent=uiText('refDrop');
+  remove.setAttribute('aria-label',uiText('refDrop')+' · '+offsetText(row));
   remove.onclick=()=>changeSensorOffset({...row,offset_milli:0});
   item.append(' ',remove);list.append(item);
  }
@@ -1767,8 +1779,7 @@ async function changeSensorOffset(row){
   const {source,serial_hex,signal,offset_milli}=row;
   Object.assign(command,{source,serial_hex,signal,offset_milli});
  }
- const question=row?(row.offset_milli?'Anzeigekorrektur speichern? ':'Anzeigekorrektur entfernen? ')+offsetText(row):
-  'Alle unbestätigten Anzeigekorrekturen auf dem Core löschen?';
+ const question=row?uiText(row.offset_milli?'refSavePrompt':'refDropPrompt')+offsetText(row):uiText('refResetPrompt');
  if(!confirm(question))return;
  await send(command);
  if(connected&&el('sensorReference').open)await loadSensorReferences();
@@ -1782,11 +1793,16 @@ function invalidateSensorComparison(){
 function storeSensorReference(){
  const candidate=referenceCandidate,key=selectedReferenceKey();
  if(!connected||!key||candidate?.key!==key)return;
+ const unit=referenceUnit(JSON.parse(el('sensorReferenceChannel').value)[2]);
+ if(!validReferencePair(candidate.pair,unit)){
+  invalidateSensorComparison();
+  return uiNote('sensorReferenceResult','refFileFields');
+ }
  try{
   localStorage.setItem(key,JSON.stringify(candidate.pair));
   referenceCandidate=null;
-  el('sensorReferenceResult').textContent='Referenz für diesen Sensor im Browser gespeichert.';
- }catch(e){el('sensorReferenceResult').textContent='Referenz konnte im Browser nicht gespeichert werden.';}
+  uiNote('sensorReferenceResult','refSaved');
+ }catch{uiNote('sensorReferenceResult','refFailed');}
  gateSensorReferences();
 }
 function downloadSelectedReference(){
@@ -1804,7 +1820,7 @@ async function previewReferenceFile(file){
  const current=()=>request===referenceRequest&&key===selectedReferenceKey()&&connected;
  const result=el('sensorReferenceResult');
  try{
-  if(!file.size||file.size>2048)throw Error('Referenzdatei muss zwischen 1 und 2048 Byte enthalten.');
+  if(!file.size||file.size>2048)throw Error('refFileSize');
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
   if(!current())return;
   const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
@@ -1812,28 +1828,28 @@ async function previewReferenceFile(file){
   if(!exact(data,['format','version','cube_id','source','serial_hex','signal','pair'])||
      data.format!=='grova-sensor-reference'||data.version!==1||
      !exact(data.pair,['version','raw','reference','sampled_at_ms','boot'])||!validReferencePair(data.pair,unit))
-   throw Error('Referenzdatei enthält ungültige Felder oder Messwerte.');
+   throw Error('refFileFields');
   if(data.cube_id!==state.cube_id||data.source!==source||data.serial_hex!==serial||data.signal!==signal)
-   throw Error('Referenz gehört zu einem anderen Core, Sensor oder Messkanal.');
+   throw Error('refOther');
   const snapshot=await readSensorReferences(request);
   if(!snapshot||!current())return;
   if(!snapshot.data.items.some(device=>device.source===source&&device.serial_hex===serial&&
       device.reference_readings?.some(reading=>reading.signal===signal)))
-   throw Error('Sensor oder Core hat gewechselt. Sensorliste aktualisieren.');
+   throw Error('refChanged');
   referenceCandidate={key,pair:data.pair};
-  result.textContent='Referenzdatei geprüft · Rohwert '+measure(data.pair.raw,unit)+' · Referenz '+
-   measure(data.pair.reference,unit)+' · Zum Übernehmen im Browser merken.';
+  translatedNote(result,()=>uiFormat('refFileOk',{raw:referenceMeasure(data.pair.raw,unit),
+   reading:referenceMeasure(data.pair.reference,unit)}));
   gateSensorReferences();
  }catch(error){
-  if(current())result.textContent=error instanceof SyntaxError||error instanceof TypeError?'Ungültige Referenzdatei.':error.message;
+  if(current())referenceError(result,error,'refFileBad');
  }
 }
 function removeSensorReference(){
  const key=selectedReferenceKey();
  if(!key)return;
  invalidateSensorComparison();
- try{localStorage.removeItem(key);el('sensorReferenceResult').textContent='Referenz entfernt.';}
- catch(e){el('sensorReferenceResult').textContent='Referenz konnte nicht entfernt werden.';}
+ try{localStorage.removeItem(key);uiNote('sensorReferenceResult','refRemoved');}
+ catch{uiNote('sensorReferenceResult','refRemoveFailed');}
  gateSensorReferences();
 }
 function clearSensorReferences(){
@@ -1851,18 +1867,49 @@ function referenceUnit(signal){
 }
 async function readSensorReferences(request){
  const board=state?.cube_id,boot=state?.boot_session_id,started=performance.now();
- if(!connected||!board||!boot)throw Error('Core nicht erreichbar.');
+ if(!connected||!board||!boot)throw Error('redOffline');
  const {response,data}=await apiRequest('/api/v1/sensors/descriptors',{cache:'no-store'});
  if(request!==referenceRequest)return null;
  if(!connected||state?.cube_id!==board||state?.boot_session_id!==boot||
     !response.ok||data?.cube_id!==board||data.boot_session_id!==boot||data.version!==1||
-    !Array.isArray(data.items)||!isUint32(data.max_sample_age_ms))throw Error('Sensorliste nicht verfügbar.');
+    !Array.isArray(data.items)||!isUint32(data.max_sample_age_ms)||!data.max_sample_age_ms||
+    data.max_sample_age_ms>10000)throw Error('refMissing');
+ const sources=new Set();
+ for(const item of data.items){
+  if(typeof item?.source!=='string'||!item.source||sources.has(item.source))throw Error('refMissing');
+  sources.add(item.source);
+  if(item.reference_readings===undefined)continue;
+  if(!Array.isArray(item.reference_readings)||!validReferenceSerial(item.serial_hex))throw Error('refMissing');
+  const seen=new Set();
+  for(const row of item.reference_readings){
+   if(!referenceUnit(row?.signal)||seen.has(row.signal))throw Error('refMissing');
+   seen.add(row.signal);
+  }
+ }
  const offsets=data.display_offsets;
- if(offsets&&(!isUint32(offsets.revision)||typeof offsets.settings_ok!=='boolean'||
-    !Array.isArray(offsets.items)||offsets.items.length>8||offsets.items.some(row=>
-      typeof row?.source!=='string'||typeof row.serial_hex!=='string'||!Number.isInteger(row.offset_milli)||
-      !['climate.temperature_c','climate.humidity_pct'].includes(row.signal))))
-  throw Error('Anzeigekorrekturen nicht verfügbar.');
+ if(offsets!==undefined){
+  if(!isUint32(offsets?.revision)||typeof offsets.settings_ok!=='boolean'||!Array.isArray(offsets.items)||
+     offsets.items.length>8||(!offsets.settings_ok&&offsets.items.length))throw Error('refNoOffsets');
+  const seen=new Set();
+  for(const row of offsets.items){
+   const temperature=row?.signal==='climate.temperature_c';
+   if(typeof row?.source!=='string'||!row.source||!validReferenceSerial(row.serial_hex)||
+      (!temperature&&row.signal!=='climate.humidity_pct')||!Number.isInteger(row.offset_milli)||
+      !row.offset_milli||Math.abs(row.offset_milli)>(temperature?125000:100000))throw Error('refNoOffsets');
+   const key=JSON.stringify([row.source,row.serial_hex,row.signal]);
+   if(seen.has(key))throw Error('refNoOffsets');
+   seen.add(key);
+   const device=data.items.find(d=>d.source===row.source&&d.serial_hex===row.serial_hex);
+   const reading=device?.reference_readings?.find(r=>r.signal===row.signal);
+   if(!reading)continue;
+   const [low,high]=referenceRange(referenceUnit(row.signal));
+   if(reading.offset_milli!==row.offset_milli||reading.corrected_value!==null&&(
+      reading.quality!=='OK'||!Number.isFinite(reading.raw_value)||!Number.isFinite(reading.corrected_value)||
+      [reading.raw_value,reading.corrected_value].some(v=>v<low||v>high)||
+      Math.abs(reading.corrected_value-reading.raw_value-row.offset_milli/1000)>0.00101))
+    throw Error('refNoOffsets');
+  }
+ }
  return {data,elapsed:performance.now()-started};
 }
 async function loadSensorReferences(){
@@ -1884,8 +1931,8 @@ async function loadSensorReferences(){
    }
   }
   gateSensorReferences();
-  el('sensorReferenceResult').textContent=select.length?'':'Kein Sensor mit Referenzmesswerten erkannt.';
- }catch(error){if(request===referenceRequest)el('sensorReferenceResult').textContent=error.message;}
+  if(!select.length)uiNote('sensorReferenceResult','refEmpty');
+ }catch(error){if(request===referenceRequest)referenceError('sensorReferenceResult',error);}
 }
 async function compareSelectedSensorReference(){await assessSensorReference(false);}
 async function previewCorrectedSensor(){await assessSensorReference(true);}
@@ -1899,7 +1946,7 @@ async function assessSensorReference(useSaved){
  invalidateSensorComparison();
  const result=el('sensorReferenceResult');
  if(!useSaved&&(!entered||!Number.isFinite(reference)||reference<limits[0]||reference>limits[1])){
-  result.textContent='Referenzwert außerhalb des Sensorbereichs.';return;
+  uiNote(result,'refLimits');return;
  }
  const request=++referenceRequest,prior=referenceSnapshot;
  try{
@@ -1908,23 +1955,23 @@ async function assessSensorReference(useSaved){
   const data=snapshot.data,device=data.items.find(item=>item.source===source&&item.serial_hex===serial);
   const r=device?.reference_readings?.find(item=>item.signal===signal);
   if(data.boot_session_id!==prior.boot_session_id||data.cube_id!==prior.cube_id||!device)
-   throw Error('Sensor oder Core hat gewechselt. Sensorliste aktualisieren.');
+   throw Error('refChanged');
   if(r?.quality!=='OK'||!Number.isFinite(r.raw_value)||!isUint32(r.sampled_at_ms)||!isUint32(r.age_ms)||
-     r.age_ms+snapshot.elapsed>=data.max_sample_age_ms)throw Error('Kein frischer Rohwert für den Vergleich.');
+     r.age_ms+snapshot.elapsed>=data.max_sample_age_ms)throw Error('refExpired');
+  if(r.raw_value<limits[0]||r.raw_value>limits[1])throw Error('refRawLimits');
   if(useSaved){
    const offset=saved.reference-saved.raw,corrected=r.raw_value+offset;
-   result.textContent='Rohwert '+measure(r.raw_value,unit)+' · '+(corrected<limits[0]||corrected>limits[1]
-    ?'Vorschau außerhalb des Sensorbereichs.':'korrigierte Vorschau '+measure(corrected,unit))+
-    ' · gemerkter Offset '+measure(offset,unit==='%'?'Prozentpunkte':unit);
+   translatedNote(result,()=>uiText('refRaw')+referenceMeasure(r.raw_value,unit)+' · '+
+    (corrected<limits[0]||corrected>limits[1]?uiText('refOutside'):uiText('refPreview')+referenceMeasure(corrected,unit))+
+    uiText('refOffset')+referenceMeasure(offset,unit,true));
    return;
   }
   referenceCandidate={key:selectedReferenceKey(),pair:{version:1,raw:r.raw_value,reference,
    boot:data.boot_session_id,sampled_at_ms:r.sampled_at_ms}};
   gateSensorReferences();
-  result.textContent='Rohwert '+measure(r.raw_value,unit)+' · Referenz '+measure(reference,unit)+
-   ' · vorgeschlagener Offset '+measure(reference-r.raw_value,unit==='%'?'Prozentpunkte':unit)+
-   ' · Messzeit '+r.sampled_at_ms+' ms seit Start';
- }catch(error){if(request===referenceRequest&&original===select.value&&entered===input.value)result.textContent=error.message;}
+  translatedNote(result,()=>uiFormat('refSuggestion',{raw:referenceMeasure(r.raw_value,unit),
+   reading:referenceMeasure(reference,unit),offset:referenceMeasure(reference-r.raw_value,unit,true),tick:r.sampled_at_ms}));
+ }catch(error){if(request===referenceRequest&&original===select.value&&entered===input.value)referenceError(result,error);}
 }
 function renderReadingCards(d){
  const cards=el('signals');
@@ -2012,7 +2059,8 @@ function sensorQuality(key){
 function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
 function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
 function renderSensorLanguage(){
- for(const id of ['sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList'])el(id).lang=uiLanguage;
+ for(const id of ['sensorReference','sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList'])el(id).lang=uiLanguage;
+ if(referenceSnapshot){renderSensorOffsets();gateSensorReferences();}
  el('redundancyChanges').setAttribute('aria-label',uiText('redChangeList'));
  if(state){
   renderSensorList(state);
@@ -7944,6 +7992,50 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ refPair:["Sensor und Messgröße","Sensor and quantity"],
+ refEnter:["Gleichzeitiger Referenzwert in der gewählten Einheit","Simultaneous reference reading in the selected unit"],
+ refCheck:["Abweichung prüfen","Check difference"],
+ refRefresh:["Sensorliste aktualisieren","Refresh sensor list"],
+ refRemember:["Referenz in diesem Browser merken","Remember reference in this browser"],
+ refTest:["Wert mit gemerktem Offset prüfen","Check reading with saved offset"],
+ refForget:["Gemerkte Referenz entfernen","Remove saved reference"],
+ refDownload:["Referenzdatei herunterladen","Download reference file"],
+ refUpload:["Referenzdatei für diesen Sensor prüfen","Check reference file for this sensor"],
+ refOffsets:["Anzeigekorrekturen auf dem Core","Display corrections on the Core"],
+ refHelp:["Nur hier für Temperatur und Feuchte. Regeln, Verlauf und MQTT behalten die Rohwerte. Der Core speichert bis zu acht Korrekturen. Änderungen erfordern Pause.","Only shown here for temperature and humidity. Rules, history and MQTT keep the raw values. The Core stores up to eight corrections. Pause operation to make changes."],
+ refSaveOffset:["Gemerkten Offset auf dem Core speichern","Save remembered offset on the Core"],
+ refReload:["Messwerte aktualisieren","Refresh readings"],
+ refReset:["Unbestätigte Korrekturen zurücksetzen","Reset unconfirmed corrections"],
+ refRaw:["Rohwert ","Raw value "],
+ refCorrected:["korrigiert ","corrected "],
+ refRange:["Korrektur außerhalb des Bereichs","Correction out of range"],
+ refNone:["Kein passender Messwert","No matching reading"],
+ refDrop:["Korrektur entfernen","Remove correction"],
+ refUnconfirmed:["Einstellungen unbestätigt. Korrekturen sind deaktiviert.","Settings unconfirmed. Corrections are disabled."],
+ refSavedCount:["Beim letzten Abruf gespeichert: {n} von 8","Saved at last refresh · {n} of 8"],
+ refSavePrompt:["Anzeigekorrektur speichern? ","Save display correction? "],
+ refDropPrompt:["Anzeigekorrektur entfernen? ","Remove display correction? "],
+ refResetPrompt:["Alle unbestätigten Anzeigekorrekturen auf dem Core löschen?","Delete all unconfirmed display corrections on the Core?"],
+ refSaved:["Referenz für diesen Sensor im Browser gespeichert.","Reference for this sensor saved in the browser."],
+ refFailed:["Referenz konnte im Browser nicht gespeichert werden.","Could not save the reference in the browser."],
+ refFileSize:["Referenzdatei muss zwischen 1 und 2048 Byte enthalten.","Reference file must contain 1 to 2,048 bytes."],
+ refFileFields:["Referenzdatei enthält ungültige Felder oder Messwerte.","Reference file contains invalid fields or readings."],
+ refOther:["Referenz gehört zu einem anderen Core, Sensor oder Messkanal.","Reference belongs to another Core, sensor or channel."],
+ refChanged:["Sensor oder Core hat gewechselt. Sensorliste aktualisieren.","Sensor or Core changed. Refresh the sensor list."],
+ refFileOk:["Referenzdatei geprüft · Rohwert {raw} · Referenz {reading} · Zum Übernehmen im Browser merken.","Reference file checked · Raw value {raw} · Reference {reading} · Save in the browser to apply."],
+ refFileBad:["Ungültige Referenzdatei.","Invalid reference file."],
+ refEmpty:["Kein Sensor mit Referenzmesswerten erkannt.","No sensors with reference readings found."],
+ refRemoved:["Referenz entfernt.","Reference removed."],
+ refRemoveFailed:["Referenz konnte nicht entfernt werden.","Could not remove the reference."],
+ refMissing:["Sensorliste nicht verfügbar.","Sensor list unavailable."],
+ refNoOffsets:["Anzeigekorrekturen nicht verfügbar.","Display corrections unavailable."],
+ refLimits:["Referenzwert außerhalb des Sensorbereichs.","Reference outside the sensor range."],
+ refRawLimits:["Rohwert außerhalb des Sensorbereichs.","Raw value outside the sensor range."],
+ refExpired:["Kein frischer Rohwert für den Vergleich.","No fresh raw value for comparison."],
+ refOutside:["Vorschau außerhalb des Sensorbereichs.","Preview outside the sensor range."],
+ refPreview:["korrigierte Vorschau ","corrected preview "],
+ refOffset:[" · gemerkter Offset "," · saved offset "],
+ refSuggestion:["Rohwert {raw} · Referenz {reading} · vorgeschlagener Offset {offset} · Messzeit {tick} ms seit Start","Raw value {raw} · Reference {reading} · suggested offset {offset} · sampled {tick} ms after startup"],
  redSignal:["Messgröße","Quantity"],
  redTemp:["Temperatur (°C)","Temperature (°C)"],
  redHumidity:["Luftfeuchte (%)","Humidity (%)"],

@@ -57,15 +57,23 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='stale-reference')reading.age_ms=10000;
     if(mode==='later-reference')reading.raw_value=23;
     if(mode==='limit-reference')reading.raw_value=85;
+    if(mode==='outside-reference')reading.raw_value=86;
+    if(mode==='low-reference')reading.raw_value=-41;
+    if(mode==='precise-reference')reading.raw_value=22.249;
     const serial_hex=mode==='swapped-reference'?'abcdef01':'00000001';
     const offset=offsets.items.find(row=>row.serial_hex===serial_hex);
     if(offset)Object.assign(reading,{offset_milli:offset.offset_milli,corrected_value:reading.raw_value+offset.offset_milli/1000});
-    return route.fulfill({json:{version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
+    if(mode==='wrong-corrected'&&offset)reading.corrected_value+=2;
+    const snapshot={version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
      display_offsets:offsets,
      items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]},
       {source:'SCD41@ch3/0x62',serial_hex:'00000000007B',reference_readings:[{...reading,
        signal:'climate.co2_ppm',raw_value:mode==='co2-next'?580:525},
-       {...reading,signal:'climate.temperature_c',raw_value:24},{...reading,signal:'climate.humidity_pct',raw_value:50}]}]}});
+       {...reading,signal:'climate.temperature_c',raw_value:24},{...reading,signal:'climate.humidity_pct',raw_value:50}]}]};
+    if(mode==='twice-reference')snapshot.items[1].reference_readings.push(reading);
+    if(mode==='duplicate-offset')snapshot.display_offsets={...offsets,items:[...offsets.items,...offsets.items]};
+    if(mode==='old-limit')snapshot.max_sample_age_ms=10001;
+    return route.fulfill({json:snapshot});
    }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status?compression=deflate')){
@@ -326,8 +334,31 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#sensorReferenceValue').fill('22.25');
   await page.locator('#compareSensorReference').click();
   await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Offset 0,75 °C'));
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#sensorReferenceResult').innerText(),/Raw value 21\.5 °C.*Reference 22\.25 °C.*offset 0\.75 °C/);
+  assert.equal(await page.locator('#sensorReferenceValue').inputValue(),'22.25');
+  assert(await page.locator('#rememberSensorReference').isEnabled());
+  await changeSensorLanguage('de');
   await page.locator('#rememberSensorReference').click();
   assert.match(await page.locator('#sensorReferenceResult').innerText(),/im Browser gespeichert/);
+  for(const variant of ['outside-reference','low-reference','twice-reference','old-limit']){
+   mode=variant;
+   await page.evaluate(()=>compareSelectedSensorReference());
+   assert.match(await page.locator('#sensorReferenceResult').innerText(),/außerhalb|nicht verfügbar/,variant);
+   assert(await page.locator('#rememberSensorReference').isDisabled());
+   await page.evaluate(()=>storeSensorReference());
+   assert.equal(await page.evaluate(()=>recordedReference().raw),21.5);
+  }
+  mode='precise-reference';
+  await page.evaluate(()=>compareSelectedSensorReference());
+  assert.match(await page.locator('#sensorReferenceResult').innerText(),/Offset 0,001 °C/);
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#sensorReferenceResult').innerText(),/offset 0\.001 °C/);
+  await changeSensorLanguage('de');
+  await page.evaluate(()=>{referenceCandidate.pair.raw=86;storeSensorReference();});
+  assert.equal(await page.evaluate(()=>recordedReference().raw),21.5);
+  assert(await page.locator('#rememberSensorReference').isDisabled());
+  mode='';
   const downloadReference=page.waitForEvent('download');
   await page.locator('#exportSensorReference').click();
   const referenceFile=JSON.parse(fs.readFileSync(await (await downloadReference).path(),'utf8'));
@@ -351,6 +382,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#readCorrectedSensor').isDisabled());
   mode='';await putFile(referenceFile);
   await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Referenzdatei geprüft'));
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#sensorReferenceResult').innerText(),/Reference file checked.*Save in the browser/);
+  await changeSensorLanguage('de');
   assert(await page.locator('#readCorrectedSensor').isDisabled());
   await page.locator('#rememberSensorReference').click();
   assert(await page.locator('#readCorrectedSensor').isEnabled());
@@ -395,6 +429,11 @@ const {chromium}=require(args['--playwright']||'playwright');
    await page.locator('#sensorReferenceValue').fill(reference);
    await page.locator('#compareSensorReference').click();
    await page.waitForFunction(text=>el('sensorReferenceResult').textContent.includes('Offset '+text),offset);
+   if(signal==='climate.humidity_pct'){
+    await changeSensorLanguage('en');
+    assert.match(await page.locator('#sensorReferenceResult').innerText(),/3 percentage points/);
+    await changeSensorLanguage('de');
+   }
    await page.locator('#rememberSensorReference').click();
   }
   await page.locator('#sensorReferenceChannel').selectOption(JSON.stringify(['SCD41@ch3/0x62','00000000007B','climate.co2_ppm']));
@@ -475,8 +514,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await saveOffset.isDisabled());
   d.rest_mode.enabled=true;
   await refreshFixture();
-  page.once('dialog',dialog=>dialog.dismiss());
+  await changeSensorLanguage('en');
+  let offsetPrompt='';
+  page.once('dialog',dialog=>{offsetPrompt=dialog.message();return dialog.dismiss();});
   await saveOffset.click();
+  assert.match(offsetPrompt,/Save display correction.*0\.75 °C/);
+  await changeSensorLanguage('de');
   assert.equal(packets.length,0);
   page.once('dialog',dialog=>dialog.accept());
   await saveOffset.click();
@@ -484,6 +527,24 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#offsetList').innerText(),/Rohwert 21,5 °C.*korrigiert 22,25 °C/);
   const expectedOffset={cmd:'set_sensor_offset',expected_revision:0,boot_session_id:d.boot_session_id,
    confirm:true,source:'SHT4x@ch2/0x44',serial_hex:'00000001',signal:'climate.temperature_c',offset_milli:750};
+  assert.deepEqual(packets,[expectedOffset]);
+  await changeSensorLanguage('en');
+  assert.match(await page.locator('#offsetList').innerText(),/Raw value 21\.5 °C.*corrected 22\.25 °C/);
+  d.rest_mode.enabled=false;
+  await refreshFixture();
+  await changeSensorLanguage('de');
+  assert(await page.locator('#offsetList button').isDisabled());
+  d.rest_mode.enabled=true;
+  await refreshFixture();
+  for(const variant of ['wrong-corrected','duplicate-offset']){
+   mode=variant;
+   await page.evaluate(()=>loadSensorReferences());
+   assert.match(await page.locator('#sensorReferenceResult').innerText(),/Anzeigekorrekturen nicht verfügbar/);
+   assert(await saveOffset.isDisabled());
+   assert.equal(await page.locator('#offsetList button').count(),0);
+  }
+  mode='';
+  await page.evaluate(()=>loadSensorReferences());
   assert.deepEqual(packets,[expectedOffset]);
   mode='swapped-reference';
   await page.locator('#reloadOffsets').click();
