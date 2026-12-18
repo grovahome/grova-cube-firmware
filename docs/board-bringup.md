@@ -1,5 +1,52 @@
 # Board bring-up and acceptance
 
+## Board 1 OTA to Founder .521
+
+On 18 December Board 1 moved from .336 in ota_0 to .521 in ota_1.
+The original application, receipt and version 3 configuration ZIP
+matched before upload. Local copies also preserve the live history,
+events, signals and all 15 series at each retained tier. A second
+preflight immediately before transfer matched the first. Both confirmed
+revision 31, healthy settings, Pause, zero analog setpoints, all outputs
+off and no pending schedule restart.
+
+ArduinoOTA transferred the standalone application with SHA-256
+`4227b2364a05515240c5065b8e6f07e208baaa779bd5ee72cd85dbb4adaa2f04`.
+The new boot reported SOFTWARE, valid and accepted ota_1, zero update
+failures, Pause and zero outputs. The equipment, virtual sensor and
+layout digests, climate targets and schedule timezone matched. The
+offline transition verifier confirmed the receipt, slot change and
+running ELF. A further full backup check confirmed the running image
+digest, idle counters, saved progress and unused pump journals.
+This was a normal update. Interrupted transfer, recovery and electrical
+measurements remain open. Board 2 stayed on .327.
+
+## Board 1 live dashboard on Founder .521
+
+**UI-013.** Chromium at 390 and 1,440 pixels requested the page at the
+same time. Two pairs of downloads completed on Board 1 in Pause. Each
+153,709-byte gzip response matched the compiled dashboard. The second
+pair below ran from 98 to 108 seconds after boot. Two status reads
+surrounded four polls per browser, two history reads and two summary
+reads. All seven activity counters, the control route counts, boot ID
+and equipment revision were unchanged. Page completions rose from two
+to four with no timeouts, errors or busy responses.
+
+| Measured quantity | Observed | Limit |
+| --- | ---: | ---: |
+| Slowest page / status / history / summary GET, ms | 570.41 / 104.03 / 37.31 / 17.03 | 1,000 each |
+| Peak loop since boot, µs | 361,215 | 750,000 |
+| Largest sampled last pass / peak sender step, µs | 51,790 / 3,720 | Observations |
+| Internal heap low water / smallest largest block, bytes | 151,792 / 155,636 | 131,072 / 98,304 minimum |
+| PSRAM low water / smallest largest block, bytes | 7,142,875 / 7,077,876 | 4,194,304 each minimum |
+| Loop stack low water, bytes | 4,020 | 1,024 minimum |
+
+Run `node tests/controller/check_s3_dashboard.cjs IP RECEIPT DASHBOARD_GZIP`
+with a matching paused boot receipt and the native gzip fixture.
+The test forwards only dashboard, status, history and summary GETs.
+The [simulated pulse test](software-validation.md#dashboard-downloads-during-a-timed-pulse)
+covers cutoff during transfer. No load was actuated for this measurement.
+
 ## Founder services and history on 18 December 2026
 
 **CORE-001, HIST-002 and VS-004.** The [board identities](#test-004-bench-matrix-on-18-december-2026)
@@ -162,8 +209,9 @@ Pause, activity counters and status write failures.
 
 The measured reads stayed within 1,000 ms and the loop peak stayed
 below 750 ms. The stack low water remained 2,588 bytes. The .384
-nonblocking page sender was absent from .336. Its physical measurement
-remains open. The [timed pulse check](software-validation.md#dashboard-downloads-during-a-timed-pulse)
+nonblocking page sender was absent from .336. Its [physical measurement
+on .521](#board-1-live-dashboard-on-founder-521) followed the update.
+The [timed pulse check](software-validation.md#dashboard-downloads-during-a-timed-pulse)
 uses a simulation.
 
 ## Physical role candidates on 18 December
@@ -440,6 +488,7 @@ The row links lead to the original observations, limits and exceptions.
 
 | Date and board | Firmware and fitted parts | Instrument and check | Observation and limit of acceptance |
 | --- | --- | --- | --- |
+| 18 Dec · 1 | .336 to .521, revision 31 | [Normal OTA and verification](#board-1-ota-to-founder-521) | Accepted ota_1, same settings and Pause. No interruption or forced rollback. |
 | 12 Nov · 1 | Pre-flash, H2, R24 and U10 | [USB-only rail readings](#1-power-and-boot), instrument unspecified | H2 pin 1 had 5 V. EN and 3V3 were 0 V. USB-only supply acceptance remains blocked. |
 | 12 Nov · 1 | [ESP32-S3 ROM](#observed-rom-bring-up-2026-11-12), GPIO46 and R58 | USB Serial/JTAG, esptool flash identification | Automatic entry read 16 MB flash. Manual BOOT/RESET entry remains unverified. |
 | 12 Nov · 1 | RV-3032 with battery, [installed application hash](#rgb-status-led-installed--rtc-live-check-2026-11-12) | [Status after a short supply interruption](#rtc-battery-power-interruption-check-2026-11-12), valid RTC used before NTP | Boot flag true at 12 s uptime. No duration or drift qualification. |
