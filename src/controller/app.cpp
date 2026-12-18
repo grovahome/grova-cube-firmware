@@ -1691,6 +1691,21 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
       return result(response, false, error->message, error->code);
     }
     return result(response, true, "Dashboard layout saved");
+  } else if (!strcmp(cmd, "confirm_sensor_replacement") && !remote) {
+    if (operationChanged || !pausedForMaintenance() || founderOutputTest::running() ||
+        founderOutputs::inhibited() || bootAcceptanceBlocksOperation())
+      return result(response, false, "Confirm Pause before replacing a sensor", "PAUSE_REQUIRED");
+    const auto source = j["source"].as<JsonString>();
+    const auto previous = j["previous_serial_hex"].as<JsonString>();
+    const auto current = j["serial_hex"].as<JsonString>();
+    const JsonVariantConst count = j["replacements_since_boot"];
+    if (bootField.isUnbound() || j.size() != 7U + !idField.isUnbound() + !deadline.isUnbound() ||
+        !j["confirm"].is<bool>() || !j["confirm"].as<bool>() || !count.is<uint32_t>() ||
+        !source || strlen(source.c_str()) != source.size() || !previous || strlen(previous.c_str()) != previous.size() ||
+        !current || strlen(current.c_str()) != current.size() ||
+        !founderDevices::confirmReplacement(source.c_str(), previous.c_str(), current.c_str(), count.as<uint32_t>()))
+      return result(response, false, "Refresh sensor identity and check storage", "SENSOR_BINDING");
+    return result(response, true, "Sensor replacement saved. Waiting for a new reading");
   } else if ((!strcmp(cmd, "set_sensor_offset") || !strcmp(cmd, "reset_sensor_offsets")) && !remote) {
     if (operationChanged || !pausedForMaintenance() || founderOutputTest::running())
       return result(response, false, "Confirm Pause before changing sensor display offsets", "PAUSE_REQUIRED");

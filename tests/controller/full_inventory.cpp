@@ -17,6 +17,10 @@ int main() {
     if (device.lane < 0) continue;
     device.present = true;
     markReady(device);
+    if (hasSerial(device)) {
+      rememberSerial(device, count + 1);
+      loadBinding(device);
+    }
     const bool climate = supported(device, SIGNAL_CLIMATE_TEMPERATURE_C);
     const float extra = device.type == BOSCH ? 1013.25f : device.type == SCD ? 1234.0f :
                         device.type == VEML ? 12345.67f : device.type == LTR ? 4.21f : NAN;

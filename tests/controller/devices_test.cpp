@@ -11,6 +11,7 @@
 
 #include "controller/i2c_bus.h"
 #include "controller/mqtt_inputs.h"
+#include "controller/sensor_binding.h"
 #include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
@@ -230,7 +231,106 @@ static void checkSampleRollover() {
   std::cout << "Physical sensor cache survived rollover, stayed expired and accepted new samples\n";
 }
 
+static void checkBindingStorage() {
+  using founderDevices::SensorBinding;
+  const auto key = "founder-app/sensor-00";
+  const uint64_t original = 0x1234ABCD, replacement = 0x80706050;
+  SensorBinding first;
+  assert(first.bind(0, original));
+  const auto saved = testNvs::data.at(key);
+  const auto attempts = testNvs::writeAttempts;
+  auto unreadable = [&](unsigned position) {
+    SensorBinding slot;
+    assert(!slot.bind(position, replacement) && !slot.readable());
+    assert(!slot.bind(position, replacement, true));
+  };
+  for (size_t index = 0; index < saved.size(); ++index) {
+    testNvs::data[key] = saved;
+    testNvs::data[key][index] ^= 1;
+    unreadable(0);
+    testNvs::data[key].resize(index);
+    unreadable(0);
+  }
+  testNvs::data["founder-app/sensor-01"] = saved;
+  unreadable(1);
+  testNvs::data[key] = saved;
+  testNvs::missKeyOnce = key;
+  unreadable(0);
+  testNvs::failReadKey = key;
+  unreadable(0);
+  testNvs::failReadKey.clear();
+  assert(testNvs::writeAttempts == attempts);
+  testNvs::failKey = key;
+  assert(!first.bind(0, replacement, true) && !first.allows(replacement));
+  testNvs::failKey.clear();
+  SensorBinding afterFailure;
+  assert(!afterFailure.bind(0, replacement) && afterFailure.allows(original));
+  testNvs::failCommitKey = key;
+  assert(!afterFailure.bind(0, replacement, true) && !afterFailure.readable());
+  testNvs::failCommitKey.clear();
+  assert(testNvs::data.at(key) != saved);
+  testNvs::data.clear();
+  std::cout << "Sensor identity records: damaged, misplaced and uncertain storage held readings\n";
+}
+
+static void checkReplacementAtBoot() {
+  using namespace founderDevices;
+  // Both channels now report the same serial. Only ch1 is still approved.
+  assert(SensorBinding{}.bind(3, 0x00001234));
+  assert(SensorBinding{}.bind(6, 0x00005678));
+  const auto attempts = testNvs::writeAttempts;
+  Wire.sht[0] = Wire.sht[1] = true;
+  Wire.shtSerial[0] = Wire.shtSerial[1] = 0x00005678;
+  founderBus::begin();
+  signalRegistry_begin();
+  begin();
+  const SignalRef changed{"SHT4x@ch0/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT};
+  const SignalRef original{"SHT4x@ch1/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT};
+  for (unsigned length = 0; length < 6; ++length) {
+    Wire.shtSerialLength = length;
+    advance(3500);
+    assert(!readSignal(changed.quantity, changed.source).valid);
+    assert(!confirmReplacement(changed.source, "00001234", "00005678", 0));
+  }
+  Wire.shtSerialLength = 6;
+  Wire.badCrc = true;
+  advance(3500);
+  assert(!confirmReplacement(changed.source, "00001234", "00005678", 0));
+  Wire.badCrc = false;
+  advance(5500);
+  assert(readSignal(original.quantity, original.source).valid);
+  assert(!readSignal(changed.quantity, changed.source).valid);
+  assert(!strcmp(signalRegistry_read(changed.quantity).source, original.source));
+  founderAutomation::Config rules;
+  rules.count = 1;
+  rules.fallbackPercent = 35;
+  auto& rule = rules.rules[0];
+  strcpy(rule.source, changed.source);
+  rule.signal = changed.quantity;
+  rule.target = 45;
+  rule.band = 10;
+  founderAutomation::State state{};
+  const auto decide = [&]() {
+    return founderAutomation::evaluate(rules, state, nowMs, true, [](unsigned id, const char* source) {
+      return readSignal(static_cast<SignalId>(id), source);
+    });
+  };
+  const auto held = decide();
+  assert(held.missingMask && held.percent == 35);
+  assert(testNvs::writeAttempts == attempts);
+  assert(confirmReplacement(changed.source, "00001234", "00005678", 0));
+  assert(decide().missingMask);
+  advance(3000);
+  assert(!decide().missingMask && readSignal(original.quantity, original.source).valid);
+  assert(testNvs::writeAttempts == attempts + 1);
+  std::cout << "Changed SHT at startup: truncated reads, CRC, duplicate serial and rule fallback passed\n";
+}
+
 int main(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "replacement")) {
+    checkReplacementAtBoot();
+    return 0;
+  }
   if (argc == 2 && !strcmp(argv[1], "rollover")) {
     checkSampleRollover();
     return 0;
@@ -239,6 +339,7 @@ int main(int argc, char** argv) {
     checkCommissionedPair(argv[1], argc == 3 ? argv[2] : nullptr);
     return 0;
   }
+  checkBindingStorage();
   testSharedRuleInputs();
   auto& inputs = founderMqttInputs::bank();
   JsonDocument settings;
@@ -416,13 +517,35 @@ int main(int argc, char** argv) {
   assert(founderDevices::descriptorJson(identified, "cube", "boot"));
   assert(identified.indexOf("0123456789AB\",\"replacements_since_boot\":1") >= 0);
   assert(!founderDevices::matchesSerial(co2Ref.source, "00000000007B") &&
-         founderDevices::matchesSerial(co2Ref.source, "0123456789AB"));
+         !founderDevices::matchesSerial(co2Ref.source, "0123456789AB"));
+  assert(identified.indexOf("\"previous_serial_hex\":\"00000000007B\"") >= 0);
   assert(identified.indexOf("corrected_value") < 0);
   assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"MISSING\",\"raw_value\":null") >= 0);
   assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
   Wire.scdDataReady = true;
   advance(2500);
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
+  assert(!signalRegistry_read(SIGNAL_CLIMATE_CO2_PPM).valid);
+  assert(!founderDevices::readSignal(SIGNAL_CLIMATE_CO2_PPM, co2Ref.source).valid);
+  assert(founderDevices::readClimate(co2Ref.source).quality == grovaSignal::Quality::Missing);
+  const auto writes = testNvs::writeAttempts;
+  using founderDevices::confirmReplacement;
+  assert(!confirmReplacement(co2Ref.source, "00000000007B", "0123456789AB", 0));
+  assert(!confirmReplacement(co2Ref.source, "00000000007C", "0123456789AB", 1));
+  assert(!confirmReplacement(co2Ref.source, "00000000007B", "0123456789AC", 1));
+  assert(!confirmReplacement("SCD41@ch1/0x62", "00000000007B", "0123456789AB", 1));
+  assert(testNvs::writeAttempts == writes);
+  founderDevices::SensorBinding restarted;
+  assert(!restarted.bind(11, Wire.scdSerial) && restarted.accepted() == 123);
+  assert(confirmReplacement(co2Ref.source, "00000000007B", "0123456789AB", 1));
+  assert(!confirmReplacement(co2Ref.source, "00000000007B", "0123456789AB", 1));
+  assert(founderDevices::matchesSerial(co2Ref.source, "0123456789AB"));
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
+  advance(2500);
   assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Valid);
+  assert(signalRegistry_read(SIGNAL_CLIMATE_CO2_PPM).valid);
+  assert(founderDevices::SensorBinding{}.bind(11, Wire.scdSerial));
+  assert(testNvs::writeAttempts == writes + 1);
   identified = "";
   assert(founderDevices::descriptorJson(identified, "cube", "boot") && identified.indexOf("corrected_value") < 0);
   offset = {};
@@ -570,6 +693,14 @@ int main(int argc, char** argv) {
   assert(!signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
   Wire.badCrc = false;
   Wire.sht[0] = true;
+  Wire.shtSerial[0] = 0x9ABCDEF0;
+  advance(14000);
+  assert(readInstance(firstTemp).quality == Quality::Missing);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  assert(founderDevices::readClimatePair(firstTemp.source, secondTemp.source, nowMs).quality == Quality::Missing);
+  assert(!strcmp(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source, secondTemp.source));
+  assert(confirmReplacement(firstTemp.source, "1234ABCD", "9ABCDEF0", 1));
+  assert(readInstance(firstTemp).quality == Quality::Missing);
   advance(14000);
   auto recovered = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   assert(recovered.valid && std::string(recovered.source).find("ch0") != std::string::npos);

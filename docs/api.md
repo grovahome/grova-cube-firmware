@@ -1089,6 +1089,39 @@ The same Core may have restarted since the original capture. A changed serial,
 another channel, an unsupported field, an out-of-range value or a file over
 2 KiB fails validation.
 
+### Sensor replacement
+
+From .543 a changed SHT4x or SCD4x serial sets `binding_required: true`
+on the ready device in status. The source's readings report `MISSING`.
+Its entry in `GET /api/v1/sensors/descriptors` includes the current
+`serial_hex`, the approved `previous_serial_hex` and `replacements_since_boot`.
+The count can be zero when the replacement was already present at boot.
+An unreadable identity record reports `binding_error: true` and blocks
+confirmation. Check storage before retrying.
+
+Choose **Sensorzuordnung prüfen** and compare the old and new serials.
+In saved Pause, confirm the new sensor for all quantities and automations
+at this position. The equivalent local `POST /api/v1/control` body is
+
+```json
+{
+  "cmd": "confirm_sensor_replacement",
+  "boot_session_id": "0011223344556677",
+  "confirm": true,
+  "source": "SHT4x@ch0/0x44",
+  "previous_serial_hex": "1234ABCD",
+  "serial_hex": "9ABCDEF0",
+  "replacements_since_boot": 1
+}
+```
+
+Copy the boot, source, both serials and count from the same current
+descriptor response. MQTT cannot confirm. The command checks the live
+assignment and the saved serial. A failure returns `SENSOR_BINDING` for
+identity or storage errors. After success the controller stays paused and
+requires a new measurement. Check calibration separately. No offset or
+browser reference transfers to a different serial.
+
 ### Sensor display offsets
 
 From Founder .458, the local sensor descriptor response also reports

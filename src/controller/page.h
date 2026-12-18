@@ -390,6 +390,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p id="redundancyIdentity" role="status"></p>
 <ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
 <details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary data-ui="sensorReference">Sensor mit Referenzmessung vergleichen</summary>
+<div id="sensorReplacements" role="status"></div>
 <form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
 <label><span data-ui="refPair">Sensor und Messgröße</span><select id="sensorReferenceChannel"></select></label>
 <label><span data-ui="refEnter">Gleichzeitiger Referenzwert in der gewählten Einheit</span><input id="sensorReferenceValue" type="number" step="any" required></label>
@@ -1772,6 +1773,40 @@ function gateSensorReferences(){
  el('resetSensorOffsets').hidden=offsets?.settings_ok!==false;
  el('resetSensorOffsets').disabled=!enabled;
  for(const button of el('offsetList').querySelectorAll('button'))button.disabled=!enabled;
+ for(const button of el('sensorReplacements').querySelectorAll('button'))button.disabled=!canConfirmSensor();
+}
+function canConfirmSensor(){
+ return connected&&!busy&&!coreChanged&&confirmedPause(state)&&!!state?.boot_session_id&&
+  referenceSnapshot?.cube_id===state.cube_id&&referenceSnapshot.boot_session_id===state.boot_session_id;
+}
+function renderSensorReplacements(){
+ const list=el('sensorReplacements'),snapshot=referenceSnapshot;
+ list.replaceChildren();
+ for(const item of snapshot?.items||[]){
+  const {source,serial_hex,previous_serial_hex,replacements_since_boot}=item;
+  if(item.binding_error===undefined&&previous_serial_hex===undefined)continue;
+  const line=document.createElement('p');
+  list.append(line);
+  if(item.binding_error!==undefined||!validReferenceSerial(previous_serial_hex)||!validReferenceSerial(serial_hex)||
+     previous_serial_hex.length!==serial_hex.length||previous_serial_hex===serial_hex||
+     !isUint32(replacements_since_boot)||replacements_since_boot===4294967295){
+   line.textContent=source+' · '+uiText('bindingError');
+   continue;
+  }
+  const identity=source+' · '+previous_serial_hex+' → '+serial_hex;
+  line.textContent=identity+' · '+uiText('bindingHeld')+' ';
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=uiText('bindingApprove');
+  button.disabled=!canConfirmSensor();
+  button.onclick=async()=>{
+   if(referenceSnapshot!==snapshot||!canConfirmSensor()||!confirm(identity+'\n'+uiText('bindingQuestion')))return;
+   await send({cmd:'confirm_sensor_replacement',boot_session_id:snapshot.boot_session_id,confirm:true,
+    source,serial_hex,previous_serial_hex,replacements_since_boot});
+   if(connected&&el('sensorReference').open)await loadSensorReferences();
+  };
+  line.append(button);
+ }
 }
 function canChangeOffset(){
  return connected&&!busy&&!coreChanged&&confirmedPause(state)&&state?.boot_session_id&&
@@ -1911,6 +1946,7 @@ function removeSensorReference(){
 }
 function clearSensorReferences(){
  ++referenceRequest;referenceSnapshot=null;referenceCandidate=null;
+ renderSensorReplacements();
  renderSensorOffsets();
  el('sensorReferenceChannel').replaceChildren();
  el('sensorReferenceResult').textContent='';
@@ -1976,9 +2012,11 @@ async function loadSensorReferences(){
   const snapshot=await readSensorReferences(request);
   if(!snapshot)return;
   referenceSnapshot=snapshot.data;
+  renderSensorReplacements();
   renderSensorOffsets();
   const select=el('sensorReferenceChannel');
   for(const device of referenceSnapshot.items){
+   if(device.previous_serial_hex!==undefined||device.binding_error!==undefined)continue;
    for(const reading of device.reference_readings||[]){
     const unit=referenceUnit(reading.signal);
     if(!unit)continue;
@@ -2117,7 +2155,7 @@ function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'l
 function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
 function renderSensorLanguage(){
  for(const id of ['sensorReference','sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList','namedClimateForm'])el(id).lang=uiLanguage;
- if(referenceSnapshot){renderSensorOffsets();gateSensorReferences();}
+ if(referenceSnapshot){renderSensorReplacements();renderSensorOffsets();gateSensorReferences();}
  el('redundancyChanges').setAttribute('aria-label',uiText('redChangeList'));
  if(state){
   renderSensorList(state);
@@ -2201,8 +2239,19 @@ function renderSensorList(d){
   const box=document.createElement('article');
   box.dataset.sensorSource=sensor.source||'';
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):
-   sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
+   sensor.binding_required?'sensorBindingHeld':sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
   row(box,sensor.type,uiText(status));
+  if(!absent&&sensor.binding_required){
+   const review=document.createElement('button');
+   review.type='button';
+   review.textContent=uiText('sensorBindingReview');
+   review.onclick=()=>{
+    const panel=el('sensorReference');
+    if(panel.open)loadSensorReferences();else panel.open=true;
+    panel.scrollIntoView({block:'start'});
+   };
+   box.append(review);
+  }
   const location=document.createElement('p');
   location.className='sub';
   location.textContent=(sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
@@ -8992,6 +9041,12 @@ const uiCaptions={
  vEdit:["Klimasensor bearbeiten","Edit climate sensor"],
  vDelete:["Virtuellen Klimasensor entfernen?","Remove virtual climate sensor?"],
  refPair:["Sensor und Messgröße","Sensor and quantity"],
+ sensorBindingHeld:["Messwerte gesperrt","Readings blocked"],
+ sensorBindingReview:["Sensorzuordnung prüfen","Review sensor assignment"],
+ bindingError:["Zuordnung nicht lesbar. Messwerte gesperrt. Speicher prüfen.","Assignment unreadable. Readings blocked. Check storage."],
+ bindingHeld:["Messwerte gesperrt. In Pause bestätigen.","Readings blocked. Confirm in Pause."],
+ bindingApprove:["Sensortausch bestätigen","Confirm replacement"],
+ bindingQuestion:["Diesen Sensor für alle Messgrößen und bestehenden Automationen am Anschluss verwenden? Prüfe die Kalibrierung separat.","Use this sensor for all readings and existing automations at this connector? Check calibration separately."],
  refEnter:["Gleichzeitiger Referenzwert in der gewählten Einheit","Simultaneous reference reading in the selected unit"],
  refCheck:["Abweichung prüfen","Check difference"],
  refRefresh:["Sensorliste aktualisieren","Refresh sensor list"],

@@ -11,6 +11,7 @@
 #include "controller/bme280_sensor.h"
 #include "controller/i2c_bus.h"
 #include "controller/mqtt_inputs.h"
+#include "controller/sensor_binding.h"
 #include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
@@ -48,11 +49,27 @@ struct Device {
 };
 static Device devices[72];
 // Each lane has two possible SHT addresses and one SCD address.
-struct Descriptor { uint64_t serial = 0; uint32_t replacements = 0; bool known = false; };
+struct Descriptor {
+  uint64_t serial = 0;
+  uint32_t replacements = 0;
+  bool known = false;
+  SensorBinding binding;
+};
 static Descriptor descriptors[9][3];
 
+static bool hasSerial(const Device& d) { return d.type == SHT || d.type == SCD; }
+static unsigned serialIndex(const Device& d) { return d.type == SCD ? 2 : d.address - 0x44; }
+static unsigned position(const Device& d) { return 3 * (d.lane + 1) + serialIndex(d); }
 static Descriptor& descriptor(const Device& device) {
-  return descriptors[device.lane + 1][device.type == SCD ? 2 : device.address - 0x44];
+  return descriptors[device.lane + 1][serialIndex(device)];
+}
+static bool bound(const Device& d) {
+  return !hasSerial(d) || (descriptor(d).known && descriptor(d).binding.allows(descriptor(d).serial));
+}
+static void loadBinding(const Device& d) {
+  if (!d.ready || !hasSerial(d)) return;
+  auto& info = descriptor(d);
+  if (info.known && info.binding.unseen()) info.binding.bind(position(d), info.serial);
 }
 
 static void rememberSerial(Device& device, uint64_t serial) {
@@ -273,11 +290,15 @@ static bool init(Device& d) {
 }
 
 static void saveSample(Device& d, float t, float h, float x, uint32_t sampledAt) {
+  d.sampled = sampledAt;
+  if (!bound(d)) {
+    d.valid = false;
+    return;  // Require a new measurement after confirmation.
+  }
   d.temperature = t;
   d.humidity = h;
   d.extra = x;
   d.climate = grovaClimate::airValues(t, h);
-  d.sampled = sampledAt;
   d.expired = false;
   d.valid = true;
 }
@@ -594,6 +615,8 @@ void loop() {
       }
     }
   }
+  // Never open preferences while a mux channel is selected.
+  loadBinding(d);
   publish();
 }
 static float measurement(const Device& d, SignalId id) {
@@ -761,9 +784,27 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   return true;
 }
 
-static void serialText(const Device& device, char (&serial)[17]) {
+static void formatSerial(const Device& device, uint64_t number, char (&serial)[17]) {
   snprintf(serial, sizeof(serial), device.type == SHT ? "%08llX" : "%012llX",
-           static_cast<unsigned long long>(descriptor(device).serial));
+           static_cast<unsigned long long>(number));
+}
+static void serialText(const Device& device, char (&serial)[17]) {
+  formatSerial(device, descriptor(device).serial, serial);
+}
+
+bool confirmReplacement(const char* source, const char* previous, const char* current, uint32_t replacements) {
+  for (const auto& d : devices) {
+    if (!d.present || !d.ready || !hasSerial(d) || strcmp(d.source, source)) continue;
+    auto& info = descriptor(d);
+    if (!info.known || !info.binding.readable() || bound(d) ||
+        replacements == UINT32_MAX || info.replacements != replacements) return false;
+    char accepted[17], observed[17];
+    formatSerial(d, info.binding.accepted(), accepted);
+    serialText(d, observed);
+    if (strcmp(previous, accepted) || strcmp(current, observed)) return false;
+    return info.binding.bind(position(d), info.serial, true);
+  }
+  return false;
 }
 
 bool matchesSerial(const char* source, const char* serial) {
@@ -772,7 +813,7 @@ bool matchesSerial(const char* source, const char* serial) {
         strcmp(d.source, source)) continue;
     char current[17];
     serialText(d, current);
-    return !strcmp(current, serial);
+    return bound(d) && !strcmp(current, serial);
   }
   return false;
 }
@@ -853,6 +894,15 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     json += serial;
     json += "\",\"replacements_since_boot\":";
     json += info.replacements;
+    if (!info.binding.readable()) {
+      json += ",\"binding_error\":true";
+    } else if (!bound(d)) {
+      char accepted[17];
+      formatSerial(d, info.binding.accepted(), accepted);
+      json += ",\"previous_serial_hex\":\"";
+      json += accepted;
+      json += '"';
+    }
     json += ",\"reference_readings\":[";
     if (d.type == SCD) {
       appendReferenceReading(json, d, serial, SIGNAL_CLIMATE_CO2_PPM, now);
@@ -904,6 +954,7 @@ bool appendJson(String& output, uint32_t now) {
       j += d.address;
       j += " ,\"ready\":";
       j += d.ready ? "true" : "false";
+      if (d.ready && !bound(d)) j += ",\"binding_required\":true";
       const bool fresh = usable(d, now);
       j += " ,\"valid\":";
       j += fresh ? "true" : "false";

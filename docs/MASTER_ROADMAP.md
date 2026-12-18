@@ -7,8 +7,9 @@
 Alle [13 Beschlüsse](founder-decisions.md) sind bestätigt. Die
 [Funktionsmatrix](#feature-matrix) verlinkt jeden Beschluss bei der
 betroffenen ID. Das Kennzeichen **A** entfällt bei diesen 13 Punkten.
-Mit dem [Hosttest für OTA-001](software-validation.md#founder-542-ota-return)
-sind **111 von 117 Punkten entwickelt** und **41 abschliessend validiert**.
+Mit den Hosttests für [OTA-001](software-validation.md#founder-542-ota-return)
+und [SENS-003](software-validation.md#founder-543-sensor-replacement)
+sind **112 von 117 Punkten entwickelt** und **41 abschliessend validiert**.
 Der laufende Founder und die Voraussetzungen für die
 [Langzeitläufe](#action-after-development) bleiben unverändert.
 
@@ -39,6 +40,13 @@ Die Schutzprüfungen, der OTA-Rollback und die
 [Langzeitläufe](#action-after-development) behalten ihre eigenen Kriterien.
 
 ### Software handover on 18 December 2026
+
+**Founder .543 · SENS-003.** [Detected replacements](software-validation.md#founder-543-sensor-replacement)
+at SHT4x and SCD4x positions require confirmation in Pause before a
+fresh sample can feed existing rules. Short descriptors, CRC errors and
+conflicting identities passed on the host. This brings development to
+112. Physical replacement remains open. Module EEPROM is optional under
+[decision 5](founder-decisions.md#5-sens-003).
 
 **Founder .542 · OTA-001.** Both slot directions passed the
 [return tests](software-validation.md#founder-542-ota-return) after
@@ -230,7 +238,7 @@ fixture caused the timeout in PR build #1110. The correction in
 
 ### Status summary on 18 December 2026
 
-**Development progress is 111 of 117 items (94.9%).** Each feature counts
+**Development progress is 112 of 117 items (95.7%).** Each feature counts
 once when its software has been tested or its hardware validated. The
 tested PERF-003 recorder and auditor count toward development. The three
 physical long runs count only toward [Action](#action-after-development).
@@ -239,13 +247,13 @@ physical long runs count only toward [Action](#action-after-development).
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 21 | 17.9% |
-| Software tested | 90 | 76.9% |
-| Partially implemented | 5 | 4.3% |
+| Software tested | 91 | 77.8% |
+| Partially implemented | 4 | 3.4% |
 | Not started | 1 | 0.9% |
 
 **41 of 117 items (35.0%) have reached their final listed validation milestone.**
 These are the twenty-one hardware-validated items and twenty software-tested items with
-no separate bench check. The other 70 software-tested items carry the **H**
+no separate bench check. The other 71 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, three are hardware validated, 22 are software tested and
@@ -2066,7 +2074,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | LED-001 | P2 | Not started · N, S, H | **12‑V‑LED‑Dimmen per PWM** is optional after Founder launch. `OUT12_1` and `OUT12_2` currently switch on/off. Supported 0–10 V dimming via a separately powered compatible driver remains independent. [Decision 12](founder-decisions.md#12-led-001) | CORE-002, CORE-003 | Dedicated profile only for 12 V LED loads explicitly rated for PWM. Allow gentle fades in and out, for example on the Cube. Keep pump and ordinary switch profiles unchanged. | 0% is electrically off. Pause, reboot, OTA and faults keep outputs off without stray flashes. A safety lock cancels the fade permanently until a new command. | Software (pending) — test both ports, endpoints, fade interruption at each stop, no automatic resume after unlock and unchanged switching profiles. | Bench (pending, record separately) — inspect fitted board revision, MOSFETs and gate drive. Scope both ports at zero and through every stop and restart under load. Qualify PWM frequency, permissible load, switching and heating before publishing any frequency or current limits. On/off tests alone do not qualify PWM. |
 | SENS-001 | P0 | Software tested · H | The six selected quantities remain available. Aliases expire at the existing stale boundary during a root scan. The physical resolver exposes the exact source and quantity, real sample time, age and quality. Physical device rows and history captures each evaluate freshness from one timestamp. Named derived and physical values now share exact selection by source and quantity. Explicit external MQTT bindings now share exact-source readings, rule fallback and history. Their whole-second publisher timestamps provide a conservative age bound. The descriptor and signal APIs identify configured MQTT bindings and their units. [Both profile previews](software-validation.md#mqtt-inputs-in-portable-profile-previews) resolve these exact sources by quantity and current quality. The native exact-temperature rule test kept a fresh second source available across loss and return. The selected-history route retained a null gap and reconstructed valid sample timestamps from capture uptime and age. The diagnostic browser test displayed the bound source’s stale quality and recovery. [Founder .541](software-validation.md#founder-541-expired-sensor-samples) prevents expired physical measurements from becoming fresh when their age wraps. Physical loss and timing qualification remain open. | CORE-001, CORE-006 | signal_registry, signal_quality, devices; converge source+quantity IDs, metadata, age and quality iteratively | All consumers can resolve one exact source with time/units/status; unknown stays unavailable | quality boundary, NaN, missing/invalid, timestamp wrap, adapter parity | Verify I²C source loss and timestamps |
 | SENS-002 | P1 | Software tested · H | The exact resolver distinguishes same-address sensors on separate mux ports. Host tests cover stale readings during loss and alias fallback, recovery and swapping simulated sensor readings between ports. Source IDs follow the port. [Validation](software-validation.md#founder-exact-sensor-and-virtual-binding-acceptance) | SENS-001, SENS-003 | devices, equipment, automation UI; document capacity and explicit remapping | Duplicate-address devices stay independent; no silent rule remap | per-port stubs, remove/replace/reorder tests | Multiple same-address sensors, including fault on one lane |
-| SENS-003 | P1 | Partially implemented · H | Root/mux addressing and known-driver probing exist. Cached SHT4x and SCD4x serials identify replacements on a reused lane. Confirmation before rebinding detected replacements, optional module EEPROM and physical hot-swap validation remain open. [Decision 5](founder-decisions.md#5-sens-003) | SENS-001 | devices, i2c_bus; add descriptor readers, bounded and optional | Existing sensors work without metadata; bad descriptors fall back without ID collision | truncated descriptors, CRC, conflicting identity | Qualify EEPROM-equipped modules and hot replacement |
+| SENS-003 | P1 | Software tested · H | Root/mux addressing and known-driver probing work without module metadata. [Founder .543](software-validation.md#founder-543-sensor-replacement) pins SHT4x and SCD4x serials by position. A detected change requires local confirmation in Pause and a new sample before existing rules can use the source. Calibration remains serial-specific. Optional EEPROM is deferred under [decision 5](founder-decisions.md#5-sens-003). | SENS-001 | devices, i2c_bus and bounded serial readers | Existing sensors work without metadata; bad descriptors fall back without ID collision | truncated descriptors, CRC, conflicting identity | Qualify EEPROM-equipped modules and hot replacement |
 | SENS-004 | P2 | Software tested · H | Local SHT4x comparisons and SCD4x CO₂, temperature and humidity comparisons and a browser-saved, serial-bound reference show raw and corrected previews for a verified instance. A browser reference can be downloaded and restored after a fresh check of Core, serial and measurement channel. The preview needs an explicit save. [Founder .458](software-validation.md#founder-458-serial-bound-display-offsets) stores eight local display offsets for temperature and humidity. Replacements do not inherit them. CO₂ supports reference comparison only. Raw control inputs remain unchanged. | SENS-001, SENS-003 | drivers, storage, API/UI; add sensor-specific methods and explicit applied calibration | Raw/corrected status visible; unsuitable calibration commands refused | offset boundaries, storage migration, unsupported operations | Reference instruments and sensor-specific CO₂ checks |
 | SENS-005 | P2 | Hardware validated | The browser overlays a three- or five-capture trailing median on the live series and leaves gaps visible. The controller exposes the latest raw and filtered value for the selected width. Numeric condition gates can use a three- or five-capture median from the exact source. Host and browser tests cover spikes, steps, gaps, replay timing, raw limit precedence and fallback. [Five physical drivers](board-bringup.md#median-delay-on-two-paused-s3-boards) supplied 11 series and 60 separated CO₂ transitions. Load-specific delay limits remain an installation check. | SENS-001, CORE-003 | signal processing; bounded raw/filtered paths and quality propagation | Missing data stays missing; safety path meets delay budget | step response, outliers, reset and invalid inputs | Measure latency on real drivers |
 | SENS-006 | P1 | Software tested · H | Founder .345 applies an explicitly assigned ordered source policy to live automation, enforces quorum, skew and spread, and exposes source changes and primary quality. Browser previews remain board-specific. Physical mixed-sensor failover and recovery remain open. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |

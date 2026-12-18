@@ -253,6 +253,7 @@ with build_directory('grova-founder-tests-') as temp:
     for mode in ('--usage-meter', '--usage-meter-load'):
         subprocess.run([str(api_binary), mode, Path(temp) / 'meter-nvs.bin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--sensor-offsets'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--sensor-replacement'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--api-error-contract'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--timezone-command'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)
@@ -443,10 +444,11 @@ with build_directory('grova-founder-tests-') as temp:
     device_binary=Path(temp)/'founder_device_tests.exe'
     device_command=[a.compiler]+(['c++'] if a.zig else [])
     device_command+=['-I.pio/libdeps/grova_founder_s3/ArduinoJson/src']
-    device_command+=['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Isrc','-Iinclude','tests/controller/devices_test.cpp','src/controller/devices.cpp','src/controller/i2c_bus.cpp','src/modules/signal_registry.cpp','-o',str(device_binary)]
+    device_command+=['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','tests/controller/devices_test.cpp','src/controller/devices.cpp','src/controller/i2c_bus.cpp','src/modules/signal_registry.cpp','-o',str(device_binary)]
     subprocess.run(device_command,cwd=root,check=True)
     subprocess.run([str(device_binary)],cwd=root,check=True)
     subprocess.run([str(device_binary), 'rollover'],cwd=root,check=True)
+    subprocess.run([str(device_binary), 'replacement'],cwd=root,check=True)
     from sensor_recovery_test import check_native, check_native_inventory
     for fault in ("stale", "channels", "mux"):
         capture = Path(temp) / (fault + ".jsonl")
@@ -457,7 +459,7 @@ with build_directory('grova-founder-tests-') as temp:
     inventory = Path(temp) / "device_catalog.json"
     inventory_command = [a.compiler] + (["c++"] if a.zig else [])
     inventory_command += ["-std=c++17", "-Wall", "-Wextra", "-I.pio/libdeps/grova_founder_s3/ArduinoJson/src",
-                          "-Itests/controller/include", "-Isrc", "-Iinclude", "tests/controller/full_inventory.cpp",
+                          "-Itests/controller/include", "-Itests/host/include", "-Isrc", "-Iinclude", "tests/controller/full_inventory.cpp",
                           "src/controller/i2c_bus.cpp", "src/modules/signal_registry.cpp", "-o", str(inventory_binary)]
     subprocess.run(inventory_command, cwd=root, check=True)
     with inventory.open("wb") as output:

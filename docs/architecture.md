@@ -65,9 +65,25 @@ A physical source ID uses the confirmed driver model, bus position and address
 (for example `SHT4x@ch0/0x44`). An unplugged source retains its original
 timestamp during the freshness window. The exact reference becomes stale even
 if the selected alias switches to another port. Moving a sensor changes its
-source ID and requires explicit remapping. A same-model replacement at the
-same address and port inherits the position-based ID. Serial-backed module
-identity is tracked separately in the roadmap.
+source ID and requires explicit remapping. From Founder .543 a detected
+SHT4x or SCD4x replacement keeps that ID but supplies no readings until
+[explicit confirmation](api.md#sensor-replacement). The rule's missing
+input policy applies to the exact source. Other channels stay independent.
+
+On first successful identification the controller pins the serial after
+releasing the I²C bus. The 27 positions cover the root and eight mux lanes,
+each with SHT4x at 0x44 and 0x45 and SCD4x at 0x62. Each occupied position
+uses a 20-byte versioned record with position, serial and checksum under
+`founder-app/sensor-00` through `sensor-26`. Rediscovery reads the record
+once per boot. Only initial enrollment and a confirmed replacement write
+it. Check the previous identity before writing and verify the readback.
+Unreadable or misplaced records block only that position.
+
+The first observation after an upgrade without a record or after storage
+erasure establishes the baseline. It cannot detect an earlier substitution.
+The controller reads serials at initialization. A swap without a new probe,
+or another device reporting the same serial at the same position, can go
+undetected. Drivers without serials retain their position-based behavior.
 
 ### Founder signal ownership
 

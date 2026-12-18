@@ -1,5 +1,36 @@
 # Software validation
 
+## Founder .543 sensor replacement
+
+SENS-003, 18 December 2026. Before the change a simulated SCD41 with
+a different serial at the original address supplied valid CO₂ to the
+old binding 2.5 seconds after data became available. The new regression
+expected missing data. After the fix the exact source, shared CO₂ signal
+and derived climate stayed unavailable until confirmation and a new
+sample. The previous display correction did not apply to the replacement.
+
+- The native device suite covered SCD41 and SHT4x changes, reconnection,
+  unchanged neighboring channels, short serial replies of zero to five
+  bytes and bad CRC. The `replacement` case started with saved identities
+  and two channels now reporting the same serial. The changed channel
+  used its configured 35% rule fallback while the other stayed valid.
+  Confirmation required one storage write and a fresh measurement.
+- The harness rejected each truncated record length and a bit change in
+  each of the 20 bytes, a copied record from another position, inconsistent
+  lookup, read and write failures and an uncertain commit. A new reader
+  loaded the approved serial before and after replacement.
+- The controller cases `--sensor-replacement` and `--sensor-offsets`
+  exercised local Pause, boot, confirmation and command scope. The
+  three native recovery captures and the 64-device inventory passed.
+  Chromium verified cancellation, confirmation and blocked controls,
+  plus boot evidence, dashboard transport and diagnostics. The 18 boot
+  cases and 29 return cases passed again on the host.
+
+PlatformIO built Founder-S3 with 137,260 bytes of RAM and 2,277,921 bytes
+of flash. The [binding contract](api.md#sensor-replacement) covers the
+built-in serial readers. Physical replacement remains open. No module
+EEPROM was accessed or added.
+
 ## Founder .542 OTA return
 
 OTA-001, 18 December 2026. With a saved Pause, a verified previous slot

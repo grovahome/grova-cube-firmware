@@ -298,6 +298,12 @@ bool descriptorJson(String& output, const char*, const char*) { output = R"({"ve
 static bool historyCapacityFixture = false;
 static uint32_t secondClimateSample = UINT32_MAX;
 static const char* currentSerial = "ABCD0123";
+static unsigned replacementCalls = 0;
+bool confirmReplacement(const char* source, const char* previous, const char* serial, uint32_t count) {
+  ++replacementCalls;
+  return !strcmp(source, "SHT4x@ch1/0x44") && !strcmp(previous, "01234567") &&
+         !strcmp(serial, currentSerial) && count == 1;
+}
 bool matchesSerial(const char* source, const char* serial) {
   return !strcmp(source, "SHT4x@ch1/0x44") && !strcmp(serial, currentSerial);
 }
@@ -4370,6 +4376,40 @@ int main(int argc, char** argv) {
     unknownTime.rules[1].input = {20, true, 0};
     assert(founderAutomation::evaluateCondition(config.condition, config, unknownTime) == founderAutomation::ConditionResult::Unknown);
     std::cout << "Founder history replay preserves cross-source age skew across uptime wrap\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--sensor-replacement")) {
+    JsonDocument command;
+    command["cmd"] = "confirm_sensor_replacement";
+    command["source"] = "SHT4x@ch1/0x44";
+    command["previous_serial_hex"] = "01234567";
+    command["serial_hex"] = founderDevices::currentSerial;
+    command["replacements_since_boot"] = 1;
+    command["confirm"] = true;
+    const auto submit = [&](bool remote = false) {
+      String body;
+      serializeJson(command, body);
+      return run(body.c_str(), remote);
+    };
+    assert(!submit());
+    command["boot_session_id"] = "invalid";
+    assert(!submit());
+    command["boot_session_id"] = founderApp::bootSession();
+    assert(founderApp::setRest(false) && !submit());
+    assert(founderApp::setRest(true) && !submit(true));
+    command["confirm"] = 1;
+    assert(!submit());
+    command["confirm"] = true;
+    command["extra"] = true;
+    assert(!submit());
+    command.remove("extra");
+    command["replacements_since_boot"] = -1;
+    assert(!submit());
+    command["replacements_since_boot"] = 1;
+    assert(!founderDevices::replacementCalls && submit());
+    assert(founderDevices::replacementCalls == 1 && restMode_isEnabled());
+    command["serial_hex"] = "00000000";
+    assert(!submit() && founderDevices::replacementCalls == 2);
     return 0;
   }
   if (!strcmp(mode, "--sensor-offsets")) {

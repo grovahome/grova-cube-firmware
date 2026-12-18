@@ -71,6 +71,8 @@ const {chromium}=require(args['--playwright']||'playwright');
        signal:'climate.co2_ppm',raw_value:mode==='co2-next'?580:525},
        {...reading,signal:'climate.temperature_c',raw_value:24},{...reading,signal:'climate.humidity_pct',raw_value:50}]}]};
     if(mode==='twice-reference')snapshot.items[1].reference_readings.push(reading);
+    if(mode==='replacement')Object.assign(snapshot.items[1],{previous_serial_hex:'ABCD1234',replacements_since_boot:2});
+    if(mode==='binding-error')snapshot.items[1].binding_error=true;
     if(mode==='duplicate-offset')snapshot.display_offsets={...offsets,items:[...offsets.items,...offsets.items]};
     if(mode==='old-limit')snapshot.max_sample_age_ms=10001;
     return route.fulfill({json:snapshot});
@@ -93,6 +95,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      return route.fulfill({status:409,json:{ok:false,error:'CORE_CHANGED',message:'Controller identity changed'}});
     }
     const p=req.postDataJSON();packets.push(p);
+    if(p.cmd==='confirm_sensor_replacement')mode='';
     if(p.cmd==='set_sensor_offset'){
      const {source,serial_hex,signal,offset_milli}=p;
      offsets.items=offset_milli?[{source,serial_hex,signal,offset_milli}]:[];
@@ -561,6 +564,31 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>referenceSnapshot?.display_offsets?.revision===2);
   assert.deepEqual(packets.at(-1),{...expectedOffset,offset_milli:0,expected_revision:1});
   assert.equal(await page.locator('#offsetList li').count(),0);
+  mode='binding-error';
+  await page.evaluate(()=>loadSensorReferences());
+  const bindingButton=page.locator('#sensorReplacements button');
+  assert.match(await page.locator('#sensorReplacements').innerText(),/Speicher prüfen/);
+  assert.equal(await bindingButton.count(),0);
+  mode='replacement';
+  await page.evaluate(()=>loadSensorReferences());
+  assert.match(await page.locator('#sensorReplacements').innerText(),/ABCD1234 → 00000001/);
+  assert.equal(await page.locator('#sensorReferenceChannel option').filter({hasText:'SHT4x@ch2'}).count(),0);
+  d.rest_mode.enabled=false;
+  await refreshFixture();
+  assert(await bindingButton.isDisabled());
+  d.rest_mode.enabled=true;
+  await refreshFixture();
+  await changeSensorLanguage('en');
+  const packetCount=packets.length;
+  page.once('dialog',dialog=>dialog.dismiss());
+  await bindingButton.click();
+  assert.equal(packets.length,packetCount);
+  await changeSensorLanguage('de');
+  page.once('dialog',dialog=>dialog.accept());
+  await bindingButton.click();
+  await page.waitForFunction(()=>!el('sensorReplacements').childElementCount&&!busy);
+  assert.deepEqual(packets.at(-1),{cmd:'confirm_sensor_replacement',boot_session_id:d.boot_session_id,confirm:true,
+   source:'SHT4x@ch2/0x44',serial_hex:'00000001',previous_serial_hex:'ABCD1234',replacements_since_boot:2});
   mode='';
   await page.locator('#sensorReference summary').click();
   await page.locator('#nav-overview').click();

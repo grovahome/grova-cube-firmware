@@ -44,6 +44,7 @@ RootScanStatus rootScanStatus();
 bool supportsReference(SignalRef ref);
 bool knowsInstance(SignalRef ref);
 bool matchesSerial(const char* source, const char* serial);
+bool confirmReplacement(const char* source, const char* previous, const char* current, uint32_t replacements);
 SignalSample readInstance(SignalRef ref, uint32_t now = millis());
 founderAutomation::Reading readSignal(SignalId signal, const char* source);
 using MeasurementVisitor = void (*)(const char*, SignalId, const SignalSample&);

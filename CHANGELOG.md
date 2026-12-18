@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .543 · SENS-003. Remember the first SHT4x or SCD4x serial at
+  each connector and address. After a detected change, hold readings
+  until local confirmation in Pause and a fresh sample. Keep display
+  offsets tied to their original serial.
+
 - Founder .542 · OTA-001. On a failed first boot, request one SDK
   rollback if the previous application, update and saved Pause can be
   verified. Show the result in the System panel. Require manual release

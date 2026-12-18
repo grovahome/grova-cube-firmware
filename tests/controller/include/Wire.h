@@ -33,6 +33,7 @@ struct FakeWire {
   std::array<unsigned long, 8> shtCommandAt{};
   std::array<bool, 8> shtResponsePending{}, shtSerialRequested{};
   std::array<uint32_t, 8> shtSerial{};
+  unsigned shtSerialLength = 6;
   uint64_t scdSerial = 123;
   unsigned long vemlStartedAt = 0, vemlFirstReadAt = 0;
   unsigned shtReadsAtVemlStart = 0, shtReadsAtVemlFirstRead = 0;
@@ -256,6 +257,7 @@ struct FakeWire {
       const auto raw = uint16_t(0x6666 + shtTemperatureOffset[lane]);
       const auto high = uint8_t(raw >> 8), low = uint8_t(raw);
       if (shtSerialRequested[lane]) {
+        if (lane == 0 && shtSerialLength < 6) return shtSerialLength;
         const auto serial = shtSerial[lane];
         const uint8_t a = serial >> 24, b = serial >> 16, c = serial >> 8, d = serial;
         rx = {a, b, crc(a, b), c, d, crc(c, d)};
