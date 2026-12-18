@@ -3347,47 +3347,110 @@ function orderedPorts(d){return ['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_1
 function markEquipmentDirty(){equipmentDirty=true;el('resetEquipment').disabled=true;el('assignmentHelp').textContent='Änderungen noch nicht gespeichert. Mit „Speichern“ übernehmen.';}
 function portShell(id,title,subtitle,active){const card=document.createElement('article');card.className='port';card.dataset.port=id;const heading=document.createElement('label');heading.className='port-toggle';const toggle=document.createElement('input');toggle.id='port_'+id+'_active';toggle.type='checkbox';toggle.checked=active;const text=document.createElement('span');text.textContent=title;heading.append(toggle,text);const info=document.createElement('p');info.className='sub';info.textContent=subtitle;const linked=document.createElement('p');linked.id='port_'+id+'_linked';linked.className='sub';linked.hidden=true;const fields=document.createElement('div');fields.id='port_'+id+'_fields';fields.hidden=!active;card.append(heading,info,linked,fields);el('equipmentEditor').append(card);return {toggle,fields};}
 function timeText(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');}
-function minuteValue(value,end=false){if(!/^\d{2}:\d{2}$/.test(value))throw Error('Bitte eine gültige Uhrzeit eingeben.');const [h,m]=value.split(':').map(Number);if(h>23||m>59)throw Error('Ungültige Uhrzeit.');const n=h*60+m;return end&&n===0?1440:n;}
+function editorCaption(node,key){
+ node.dataset.ui=key;
+ node.textContent=uiText(key);
+ return node;
+}
+function editorInput(parent,id,key,...args){
+ const field=inputField(parent,id,'',...args);
+ field.before(uiFragment(key));
+ return field;
+}
+function editorSelect(parent,id,key,options,value){
+ const field=selectField(parent,id,'',options,value);
+ field.before(uiFragment(key));
+ options.forEach(([,label],i)=>editorCaption(field.options[i],label));
+ return field;
+}
+function editorError(key){
+ return Object.assign(Error(uiText(key)),{uiKey:key});
+}
+function showEditorError(target,error){
+ if(error.uiKey)uiNote(target,error.uiKey);
+ else el(target).textContent=error.message;
+}
+function pulseMilliseconds(field,max,key='schedBadPulse'){
+ const ms=field.valueAsNumber*1000,rounded=Math.round(ms);
+ if(!Number.isFinite(ms)||Math.abs(ms-rounded)>1e-7||rounded<1||rounded>max)throw editorError(key);
+ return rounded;
+}
+function minuteValue(value,end=false){
+ if(!/^\d{2}:\d{2}$/.test(value))throw editorError('schedInvalidTime');
+ const [h,m]=value.split(':').map(Number);
+ if(h>23||m>59)throw editorError('schedInvalidTime');
+ const n=h*60+m;
+ return end&&n===0?1440:n;
+}
 function makePlanEditor(parent,id,profile,initial){
- const box=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='Täglicher Ablauf';box.append(legend);parent.append(box);
- const label=document.createElement('label'),enabled=document.createElement('input');enabled.type='checkbox';enabled.id=id+'_plan_enabled';enabled.style.width='auto';label.append(enabled,' Zeitplan verwenden');box.append(label);
+ const box=document.createElement('fieldset'),legend=document.createElement('legend');editorCaption(legend,'schedTitle');box.append(legend);parent.append(box);
+ const label=document.createElement('label'),enabled=document.createElement('input');enabled.type='checkbox';enabled.id=id+'_plan_enabled';enabled.style.width='auto';label.append(enabled,' ',uiFragment('schedUse'));box.append(label);
  const content=document.createElement('div'),rows=document.createElement('div'),hint=document.createElement('p');content.id=id+'_plan_fields';rows.id=id+'_plan_slots';hint.className='sub';content.append(hint,rows);box.append(content);
  let activeProfile=profile;
- const pattern=selectField(content,id+'_pattern','Zeitsteuerung',[['windows','Tägliche Zeiten'],['interval','Wiederkehrendes Intervall']],initial?.interval?'interval':'windows');
+ const pattern=editorSelect(content,id+'_pattern','schedPattern',[['windows','schedWindows'],['interval','schedInterval']],initial?.interval?'interval':'windows');
  const interval=document.createElement('div');content.insertBefore(pattern.parentElement,rows);content.insertBefore(interval,rows);
- const every=inputField(interval,id+'_every','Alle / Minuten',initial?.interval?.every_minutes??180,'number');every.min='1';every.max='1440';
- const anchor=inputField(interval,id+'_anchor','Täglicher Beginn',timeText(initial?.interval?.anchor_minute??0),'time');
- const duration=inputField(interval,id+'_interval_duration','Laufzeit',initial?.interval?(profile?.timed?initial.interval.runtime_ms/1000:initial.interval.duration_minutes):profile?.timed?1:10,'number');
- const percent=inputField(interval,id+'_interval_percent','Leistung / %',initial?.interval?.percent??100,'number');percent.min='1';percent.max='100';
+ const every=editorInput(interval,id+'_every','schedEvery',initial?.interval?.every_minutes??180,'number');every.min='1';every.max='1440';
+ const anchor=editorInput(interval,id+'_anchor','schedAnchor',timeText(initial?.interval?.anchor_minute??0),'time');
+ const duration=editorInput(interval,id+'_interval_duration','schedMinutes',initial?.interval?(profile?.timed?initial.interval.runtime_ms/1000:initial.interval.duration_minutes):profile?.timed?1:10,'number');
+ const percent=editorInput(interval,id+'_interval_percent','schedPower',initial?.interval?.percent??100,'number');percent.min='1';percent.max='100';
  for(const input of [every,anchor,duration,percent])input.oninput=markEquipmentDirty;
- function patternView(){const pulse=!!activeProfile?.timed;interval.hidden=pattern.value!=='interval';rows.hidden=pattern.value==='interval';add.hidden=pattern.value==='interval';duration.parentElement.firstChild.textContent=pulse?'Laufzeit / Sekunden':'Laufzeit / Minuten';duration.min=pulse?'.001':'1';duration.max=pulse?activeProfile.max_runtime_ms/1000:1440;duration.step=pulse?'.001':'1';percent.parentElement.hidden=pulse||!['pwm','0_10v'].includes(activeProfile?.connection);}
+ function patternView(){const pulse=!!activeProfile?.timed;interval.hidden=pattern.value!=='interval';rows.hidden=pattern.value==='interval';add.hidden=pattern.value==='interval';editorCaption(duration.previousElementSibling,pulse?'schedSeconds':'schedMinutes');duration.min=pulse?'.001':'1';duration.max=pulse?activeProfile.max_runtime_ms/1000:1440;duration.step=pulse?'.001':'1';percent.parentElement.hidden=pulse||!['pwm','0_10v'].includes(activeProfile?.connection);}
  pattern.onchange=()=>{patternView();markEquipmentDirty();};
- const catchUp=selectField(content,id+'_catchup','Verpasster Bewässerungstermin',[['0','Nicht nachholen'],['5','Einmal bis 5 Minuten später'],['15','Einmal bis 15 Minuten später'],['30','Einmal bis 30 Minuten später'],['60','Einmal bis 60 Minuten später']],0);catchUp.onchange=markEquipmentDirty;
- const add=button(content,'Zeit hinzufügen',()=>{addSlot({});markEquipmentDirty();});add.id=id+'_plan_add';
+ const catchUp=selectField(content,id+'_catchup','',[],0);
+ catchUp.before(uiFragment('schedCatch'));
+ catchUp.onchange=markEquipmentDirty;
+ function catchUpOptions(minutes){
+  const presets=[0,5,15,30,60];
+  if(isUint32(minutes)&&minutes<=60&&!presets.includes(minutes))presets.push(minutes);
+  catchUp.replaceChildren(...presets.sort((a,b)=>a-b).map(value=>new Option('',String(value))));
+  catchUp.value=String(minutes);
+  catchUp.translateNote();
+ }
+ catchUp.dataset.uiNote='';
+ catchUp.translateNote=()=>{
+  for(const option of catchUp.options){
+   const minutes=Number(option.value);
+   option.textContent=minutes>1?uiFormat('schedDelay',{minutes}):uiText(minutes?'schedOne':'schedSkip');
+  }
+ };
+ const add=button(content,'',()=>{addSlot({});markEquipmentDirty();});
+ add.id=id+'_plan_add';
  function addSlot(slot){if(rows.children.length>=8)return;const pulse=!!activeProfile?.timed,row=document.createElement('div');row.className='plan-slot';row.style.cssText='display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:12px 0';
   const previous=rows.lastElementChild?.querySelector('.plan-end')?.value;const begin=slot.start_minute??(previous?(minuteValue(previous,true)+60)%1440:480);
-  const start=inputField(row,'','Von',timeText(begin),'time');start.className='plan-start';start.oninput=markEquipmentDirty;
-  if(pulse){const duration=inputField(row,'','Dauer / Sekunden',(slot.runtime_ms??Math.min(1000,activeProfile.max_runtime_ms))/1000,'number');duration.className='plan-duration';duration.min='.001';duration.max=activeProfile.max_runtime_ms/1000;duration.step='.001';duration.oninput=markEquipmentDirty;}
-  else {const end=inputField(row,'','Bis',timeText((slot.end_minute??Math.min(begin+120,1440))%1440),'time');end.className='plan-end';end.oninput=markEquipmentDirty;if((activeProfile?.connection==='0_10v'||activeProfile?.connection==='pwm')){const value=inputField(row,'','Leistung / %',slot.percent??100,'number');value.className='plan-percent';value.min='1';value.max='100';value.oninput=markEquipmentDirty;}}
-  button(row,'Entfernen',()=>{row.remove();add.disabled=rows.children.length>=8;markEquipmentDirty();});rows.append(row);add.disabled=rows.children.length>=8;
+  const start=editorInput(row,'','schedStart',timeText(begin),'time');start.className='plan-start';start.oninput=markEquipmentDirty;
+  if(pulse){const duration=editorInput(row,'','schedDuration',(slot.runtime_ms??Math.min(1000,activeProfile.max_runtime_ms))/1000,'number');duration.className='plan-duration';duration.min='.001';duration.max=activeProfile.max_runtime_ms/1000;duration.step='.001';duration.oninput=markEquipmentDirty;}
+  else {const end=editorInput(row,'','schedEnd',timeText((slot.end_minute??Math.min(begin+120,1440))%1440),'time');end.className='plan-end';end.oninput=markEquipmentDirty;if((activeProfile?.connection==='0_10v'||activeProfile?.connection==='pwm')){const value=editorInput(row,'','schedPower',slot.percent??100,'number');value.className='plan-percent';value.min='1';value.max='100';value.oninput=markEquipmentDirty;}}
+  editorCaption(button(row,'',()=>{row.remove();add.disabled=rows.children.length>=8;markEquipmentDirty();}),'vRemove');rows.append(row);add.disabled=rows.children.length>=8;
  }
- function render(p,plan={}){activeProfile=p;box.hidden=!p;catchUp.parentElement.hidden=!p?.timed;catchUp.value=String(plan.catch_up_minutes||0);enabled.checked=!!plan.enabled;content.hidden=!enabled.checked;rows.replaceChildren();for(const slot of plan.slots||[])addSlot(slot);hint.textContent=p?.timed?'Ortszeit des Controllers: täglich zu diesen Uhrzeiten ein kurzer Impuls. Die Nachholregel ist wählbar. Es wird höchstens der letzte Termin nachgeholt, nie ein bereits gestarteter Impuls. Pumpen haben nach Neustart 10 Minuten Startsperre.':'Ortszeit des Controllers: täglich in diesen Zeiten an, dazwischen aus. Mehrere Zeitfenster und Zeiten über Mitternacht sind möglich. 00:00 als Ende bedeutet Mitternacht.';add.textContent=p?.timed?'Bewässerungszeit hinzufügen':'Zeitfenster hinzufügen';add.disabled=rows.children.length>=8;patternView();}
+ function render(p,plan={}){
+  activeProfile=p;box.hidden=!p;catchUp.parentElement.hidden=!p?.timed;
+  catchUpOptions(plan.catch_up_minutes??0);
+  enabled.checked=!!plan.enabled;content.hidden=!enabled.checked;
+  rows.replaceChildren();
+  for(const slot of plan.slots||[])addSlot(slot);
+  editorCaption(hint,p?.timed?'schedPulseHint':'schedHint');
+  editorCaption(add,p?.timed?'schedAddPulse':'schedAdd');
+  add.disabled=rows.children.length>=8;patternView();
+ }
  enabled.onchange=()=>{content.hidden=!enabled.checked;if(enabled.checked&&!rows.children.length)addSlot({});markEquipmentDirty();};
  render(profile,initial);box.renderPlan=render;return box;
 }
 function readPlan(id,p){const enabled=el(id+'_plan_enabled').checked,slots=[];
+ const delay=el(id+'_catchup').value;
+ if(p.timed&&(!delay||!isUint32(Number(delay))||Number(delay)>60))throw editorError('schedBadDelay');
+ const catchUp=p.timed?{catch_up_minutes:Number(delay)}:{};
  if(el(id+'_pattern')?.value==='interval'){
   const interval={every_minutes:Number(el(id+'_every').value),anchor_minute:minuteValue(el(id+'_anchor').value)};
-  if(!Number.isInteger(interval.every_minutes)||interval.every_minutes<1||interval.every_minutes>1440)throw Error('Intervall muss 1 bis 1440 Minuten betragen.');
-  if(p.timed){interval.runtime_ms=Math.round(Number(el(id+'_interval_duration').value)*1000);if(!Number.isInteger(interval.runtime_ms)||interval.runtime_ms<1||interval.runtime_ms>p.max_runtime_ms)throw Error('Impulsdauer außerhalb der Schutzgrenze.');}
-  else{interval.duration_minutes=Number(el(id+'_interval_duration').value);interval.percent=['pwm','0_10v'].includes(p.connection)?Number(el(id+'_interval_percent').value):100;if(!Number.isInteger(interval.duration_minutes)||interval.duration_minutes<1||interval.duration_minutes>interval.every_minutes||!Number.isInteger(interval.percent)||interval.percent<1||interval.percent>100)throw Error('Intervall-Laufzeit oder Leistung ungültig.');}
-  return {enabled,slots:[],interval,...(p.timed?{catch_up_minutes:Number(el(id+'_catchup').value)}:{})};
+  if(!Number.isInteger(interval.every_minutes)||interval.every_minutes<1||interval.every_minutes>1440)throw editorError('schedBadEvery');
+  if(p.timed)interval.runtime_ms=pulseMilliseconds(el(id+'_interval_duration'),p.max_runtime_ms);
+  else{interval.duration_minutes=Number(el(id+'_interval_duration').value);interval.percent=['pwm','0_10v'].includes(p.connection)?Number(el(id+'_interval_percent').value):100;if(!Number.isInteger(interval.duration_minutes)||interval.duration_minutes<1||interval.duration_minutes>interval.every_minutes||!Number.isInteger(interval.percent)||interval.percent<1||interval.percent>100)throw editorError('schedBadDuration');}
+  return {enabled,slots:[],interval,...catchUp};
  }
- for(const row of el(id+'_plan_slots').children){const start=minuteValue(row.querySelector('.plan-start').value);const item={start_minute:start};if(p.timed)item.runtime_ms=Math.round(Number(row.querySelector('.plan-duration').value)*1000);else{item.end_minute=minuteValue(row.querySelector('.plan-end').value,true);item.percent=Number(row.querySelector('.plan-percent')?.value??100);}slots.push(item);}
- if(enabled&&!slots.length)throw Error('Bitte mindestens eine Zeit hinzufügen.');
- for(let i=0;i<slots.length;i++){const a=slots[i];if(p.timed){if(!Number.isInteger(a.runtime_ms)||a.runtime_ms<1||a.runtime_ms>p.max_runtime_ms)throw Error('Impulsdauer außerhalb der Schutzgrenze.');if(slots.slice(0,i).some(b=>a.start_minute===b.start_minute))throw Error('Diese Bewässerungszeit ist doppelt.');}
- else{if(a.start_minute===a.end_minute||!Number.isInteger(a.percent)||a.percent<1||a.percent>100)throw Error('Zeitfenster oder Leistung ungültig.');const inside=(s,m)=>s.start_minute<s.end_minute?m>=s.start_minute&&m<s.end_minute:m>=s.start_minute||m<s.end_minute;for(const b of slots.slice(0,i))for(let m=0;m<1440;m++)if(inside(a,m)&&inside(b,m))throw Error('Zeitfenster dürfen sich nicht überschneiden.');}}
- return {enabled,slots,...(p.timed?{catch_up_minutes:Number(el(id+'_catchup').value)}:{})};
+ for(const row of el(id+'_plan_slots').children){const start=minuteValue(row.querySelector('.plan-start').value);const item={start_minute:start};if(p.timed)item.runtime_ms=pulseMilliseconds(row.querySelector('.plan-duration'),p.max_runtime_ms);else{item.end_minute=minuteValue(row.querySelector('.plan-end').value,true);item.percent=Number(row.querySelector('.plan-percent')?.value??100);}slots.push(item);}
+ if(enabled&&!slots.length)throw editorError('schedEmpty');
+ for(let i=0;i<slots.length;i++){const a=slots[i];if(p.timed){if(slots.slice(0,i).some(b=>a.start_minute===b.start_minute))throw editorError('schedDuplicate');}
+ else{if(a.start_minute===a.end_minute||!Number.isInteger(a.percent)||a.percent<1||a.percent>100)throw editorError('schedBadWindow');const inside=(s,m)=>s.start_minute<s.end_minute?m>=s.start_minute&&m<s.end_minute:m>=s.start_minute||m<s.end_minute;for(const b of slots.slice(0,i))for(let m=0;m<1440;m++)if(inside(a,m)&&inside(b,m))throw editorError('schedOverlap');}}
+ return {enabled,slots,...catchUp};
 }
 let operationEditors={};
 function displaySignalSource(source){
@@ -3559,7 +3622,7 @@ function makeSensorEditor(parent,id,p,initial={}){
  const add=button(box,'Messwert hinzufügen',()=>{addRule();markEquipmentDirty();});add.id=id+'_sensor_add';for(const [index,rule] of (initial.rules||[]).entries())addRule(rule,index);
  for(const input of [fallback,pulseDuration,cooldown])input.oninput=markEquipmentDirty;
  return {box,read(){const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(strategy.value!=='highest')config.demand_policy=strategy.value;if(!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw Error('Ersatzleistung passt nicht zum Ausgang.');
-  if(pulse){config.pulse_ms=Math.round(Number(pulseDuration.value)*1000);config.cooldown_s=Number(cooldown.value)*60;if(!Number.isInteger(config.pulse_ms)||config.pulse_ms<1||config.pulse_ms>p.max_runtime_ms||!Number.isInteger(config.cooldown_s)||config.cooldown_s<60||config.cooldown_s>86400)throw Error('Impulsdauer oder Mindestpause ungültig.');}
+  if(pulse){config.pulse_ms=pulseMilliseconds(pulseDuration,p.max_runtime_ms,'schedPulseError');config.cooldown_s=Number(cooldown.value)*60;if(!Number.isInteger(config.cooldown_s)||config.cooldown_s<60||config.cooldown_s>86400)throw editorError('schedPulseError');}
   for(const row of rows.children){const get=c=>row.querySelector('.rule-'+c).value,key=get('source').split('|');if(key.length!==2||!key[0])throw Error('Bitte einen erkannten Messwert auswählen.');const r={source:key[0],signal:key[1],direction:get('direction'),target:Number(get('target')),band:Number(get('band')),hysteresis:Number(get('hysteresis')),delay_s:Number(get('delay'))};
    if(get('target')===''||!Number.isFinite(r.target)||!Number.isFinite(r.band)||r.band<=0||!Number.isFinite(r.hysteresis)||r.hysteresis<0||r.hysteresis>r.band||!Number.isInteger(r.delay_s)||r.delay_s<0||r.delay_s>300)throw Error('Zielwert oder Regelverhalten ungültig.');
    for(const [field,key] of [['min','minimum'],['max','maximum'],['below','below_percent'],['above','above_percent']])if(get(field)!==''){r[key]=Number(get(field));if(!Number.isFinite(r[key]))throw Error('Ungültiger Grenzwert.');}
@@ -3645,8 +3708,8 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   const name=inputField(fields,id+'_name','Name (frei wählbar)',old.name||'');name.maxLength=39;
   profile.parentElement.classList.add('identity-field');name.parentElement.classList.add('identity-field');
   if(old.power_output)profile.disabled=true;
-  const runtime=inputField(fields,id+'_runtime','Maximale Laufzeit / Sekunden',(old.max_runtime_ms||10000)/1000,'number');runtime.min='.001';runtime.max='10';runtime.step='.001';runtime.parentElement.classList.add('identity-field');
-  const daily=inputField(fields,id+'_daily_runtime','Tageslimit / Sekunden (UTC, optional)',old.max_daily_runtime_ms==null?'':old.max_daily_runtime_ms/1000,'number');daily.min='.001';daily.max='86400';daily.step='.001';daily.parentElement.classList.add('identity-field');
+  const runtime=editorInput(fields,id+'_runtime','schedMax',(old.max_runtime_ms||10000)/1000,'number');runtime.min='.001';runtime.max='10';runtime.step='.001';runtime.parentElement.classList.add('identity-field');
+  const daily=editorInput(fields,id+'_daily_runtime','schedBudget',old.max_daily_runtime_ms==null?'':old.max_daily_runtime_ms/1000,'number');daily.min='.001';daily.max='86400';daily.step='.001';daily.parentElement.classList.add('identity-field');
   const operation=document.createElement('div');operation.className='operation';fields.append(operation);const protection=document.createElement('p');protection.id=id+'_protection';protection.className='notice protection';fields.append(protection);
   function selected(){return compatible.find(p=>p.id===profile.value);}
   function controls(value){operation.replaceChildren();operationEditors[id]=makeOperationEditor(operation,id,selected(),value);}
@@ -3682,8 +3745,19 @@ function equipmentPayload(){
  const active=orderedPorts(state).filter(c=>el('port_'+c.id+'_active').checked&&!el('port_'+c.id+'_active').disabled),kept=state.equipment.filter(e=>active.some(c=>c.id===e.output)),used=new Set(kept.map(e=>e.id)),free=['dev1','dev2','dev3','dev4','dev5'].filter(id=>!used.has(id)),equipment=[],fan_ports=[];
  for(const c of active){const id='port_'+c.id,profile=state.device_catalog.find(p=>p.id===el(id+'_profile').value);if(!profile)throw Error('Bitte für '+portLabel(c)+' einen Gerätetyp auswählen.');const name=el(id+'_name').value;if(!name.trim()||new TextEncoder().encode(name).length>39)throw Error('Bitte einen gültigen, kürzeren Gerätenamen eingeben.');
    const row={id:kept.find(e=>e.output===c.id)?.id||free.shift(),name,profile:profile.id,output:c.id,...operationEditors[id].read()};if(c.kind==='dc_switch')row.voltage=c.supply_voltage;
-   if(profile.timed){row.max_runtime_ms=Math.round(Number(el(id+'_runtime').value)*1000);if(!Number.isInteger(row.max_runtime_ms)||row.max_runtime_ms<1||row.max_runtime_ms>profile.max_runtime_ms)throw Error('Maximale Laufzeit liegt außerhalb der Schutzgrenze.');if(!row.plan.enabled){row.plan=JSON.parse(JSON.stringify(row.plan));for(const slot of row.plan.slots)slot.runtime_ms=Math.min(slot.runtime_ms,row.max_runtime_ms);if(row.plan.interval)row.plan.interval.runtime_ms=Math.min(row.plan.interval.runtime_ms,row.max_runtime_ms);}if(row.mode!=='automatic'&&row.automation?.pulse_ms>row.max_runtime_ms)row.automation={...row.automation,pulse_ms:row.max_runtime_ms};if(row.plan.slots.some(s=>s.runtime_ms>row.max_runtime_ms)||row.plan.interval?.runtime_ms>row.max_runtime_ms||row.automation?.pulse_ms>row.max_runtime_ms)throw Error('Impuls überschreitet die maximale Laufzeit.');}
-   if(profile.timed&&el(id+'_daily_runtime').value!==''){const ms=Number(el(id+'_daily_runtime').value)*1000;const rounded=Math.round(ms);if(!Number.isFinite(ms)||Math.abs(ms-rounded)>1e-7||rounded<1||rounded>86400000)throw Error('Tageslimit muss zwischen 0,001 und 86400 Sekunden liegen.');row.max_daily_runtime_ms=rounded;}
+   if(profile.timed){
+    row.max_runtime_ms=pulseMilliseconds(el(id+'_runtime'),profile.max_runtime_ms,'schedMaxError');
+    if(!row.plan.enabled){
+     row.plan=JSON.parse(JSON.stringify(row.plan));
+     for(const slot of row.plan.slots)slot.runtime_ms=Math.min(slot.runtime_ms,row.max_runtime_ms);
+     if(row.plan.interval)row.plan.interval.runtime_ms=Math.min(row.plan.interval.runtime_ms,row.max_runtime_ms);
+    }
+    if(row.mode!=='automatic'&&row.automation?.pulse_ms>row.max_runtime_ms)row.automation={...row.automation,pulse_ms:row.max_runtime_ms};
+    if(row.plan.slots.some(s=>s.runtime_ms>row.max_runtime_ms)||row.plan.interval?.runtime_ms>row.max_runtime_ms||
+       row.automation?.pulse_ms>row.max_runtime_ms)throw editorError('schedExcess');
+    const daily=el(id+'_daily_runtime');
+    if(daily.value!==''||daily.validity.badInput)row.max_daily_runtime_ms=pulseMilliseconds(daily,86400000,'schedDailyLimit');
+   }
    const existing=kept.find(e=>e.output===c.id);
    if(row.mode==='automatic'&&existing?.profile===row.profile&&validEquipmentZone(existing))row.zone=existing.zone;
    if(existing?.power_output){row.power_output=existing.power_output;row.power_voltage=existing.power_voltage;}
@@ -3705,7 +3779,7 @@ function equipmentPayload(){
 async function saveEquipment(){
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving||equipmentRevision!==state.equipment_revision)return;
  let payload;
- try{payload=equipmentPayload();}catch(e){el(wizard?'wizardError':'message').textContent=e.message;return;}
+ try{payload=equipmentPayload();}catch(e){showEditorError(wizard?'wizardError':'message',e);return;}
  equipmentSaving=true;gateControls();
  try{
   if(!state.rest_mode.enabled&&!await send({cmd:'set_rest_mode',enabled:true}))return;
@@ -3865,7 +3939,7 @@ function advanceWizard(delta){
  let payload;
  if(next==='review'){
   try{payload=equipmentPayload();}
-  catch(e){el('wizardError').textContent=e.message;return;}
+  catch(e){showEditorError('wizardError',e);return;}
  }
  wizard.step=next;
  renderWizard();
@@ -8123,6 +8197,42 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ schedTitle:["Täglicher Ablauf","Daily schedule"],
+ schedUse:["Zeitplan verwenden","Use schedule"],
+ schedPattern:["Zeitsteuerung","Timing"],
+ schedWindows:["Tägliche Zeiten","Daily windows"],
+ schedInterval:["Wiederkehrendes Intervall","Repeating interval"],
+ schedEvery:["Alle / Minuten","Every / minutes"],
+ schedAnchor:["Täglicher Beginn","Daily start"],
+ schedSeconds:["Laufzeit / Sekunden","Run time / seconds"],
+ schedMinutes:["Laufzeit / Minuten","Run time / minutes"],
+ schedPower:["Leistung / %","Output / %"],
+ schedCatch:["Verpasster Bewässerungstermin","Missed watering time"],
+ schedSkip:["Nicht nachholen","Skip missed watering"],
+ schedDelay:["Einmal bis {minutes} Minuten später","Once up to {minutes} minutes later"],
+ schedOne:["Einmal bis 1 Minute später","Once up to 1 minute later"],
+ schedStart:["Von","From"],
+ schedEnd:["Bis","Until"],
+ schedDuration:["Dauer / Sekunden","Duration / seconds"],
+ schedAddPulse:["Bewässerungszeit hinzufügen","Add watering time"],
+ schedAdd:["Zeitfenster hinzufügen","Add time window"],
+ schedPulseHint:["Ortszeit des Controllers. Der Core holt höchstens den letzten verpassten Termin nach. Ein bereits gestarteter Impuls wird nie wiederholt. Pumpen bleiben nach dem Neustart 10 Minuten gesperrt.","Controller local time. The Core can catch up only the last missed watering. A pulse that already started is never repeated. Pumps remain locked for 10 minutes after restart."],
+ schedHint:["Ortszeit des Controllers. Zwischen den Zeitfenstern bleibt der Ausgang aus. Zeitfenster können über Mitternacht laufen. 00:00 als Ende bedeutet Mitternacht.","Controller local time. The output stays off between windows. Windows can cross midnight. An end time of 00:00 means midnight."],
+ schedInvalidTime:["Bitte eine gültige Uhrzeit eingeben.","Enter a valid time."],
+ schedBadEvery:["Intervall muss 1 bis 1440 Minuten betragen.","Use an interval of 1 to 1440 minutes."],
+ schedBadPulse:["Impulsdauer außerhalb der Schutzgrenze. Nur ganze Millisekunden verwenden.","Pulse duration is out of range. Use whole milliseconds."],
+ schedBadDuration:["Intervall-Laufzeit oder Leistung ungültig.","Invalid interval duration or output."],
+ schedEmpty:["Bitte mindestens eine Zeit hinzufügen.","Add at least one time."],
+ schedDuplicate:["Diese Bewässerungszeit ist doppelt.","Duplicate watering time."],
+ schedBadWindow:["Zeitfenster oder Leistung ungültig.","Invalid time window or output."],
+ schedOverlap:["Zeitfenster dürfen sich nicht überschneiden.","Time windows must not overlap."],
+ schedBadDelay:["Nachholzeit muss zwischen 0 und 60 Minuten liegen.","Catch-up time must be between 0 and 60 minutes."],
+ schedMax:["Maximale Laufzeit / Sekunden","Maximum run time / seconds"],
+ schedBudget:["Tageslimit / Sekunden (UTC, optional)","Daily limit / seconds (UTC, optional)"],
+ schedDailyLimit:["Tageslimit muss zwischen 0,001 und 86400 Sekunden liegen.","Daily limit must be between 0.001 and 86400 seconds."],
+ schedMaxError:["Maximale Laufzeit liegt außerhalb der Schutzgrenze.","Maximum run time is outside the safety limit."],
+ schedExcess:["Impuls überschreitet die maximale Laufzeit.","Pulse exceeds the maximum run time."],
+ schedPulseError:["Impulsdauer oder Mindestpause ungültig.","Invalid pulse duration or cooldown."],
  catLoad:["Profilbibliothek laden","Load profile library"],
  catChoose:["Profil","Profile"],
  catCheck:["Ausgewähltes Profil prüfen","Review selected profile"],

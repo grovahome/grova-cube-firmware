@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .530 Schedule drafts
+
+The controller allows every integer from 0 to 60 minutes for a missed
+watering. The old editor only offered 0, 5, 15, 30 and 60. Other imported
+values could become zero during a later edit. A Chromium round trip now
+covers all 61 values. A seven-minute entry survived reload, both languages
+and reconstruction of the pending configuration.
+
+Daily windows and repeating intervals converted 1.001 seconds to exactly
+1,001 ms. Entering 0.0015 or 0.0009 seconds produced a validation error
+without a command. The language switch preserved an overlapping draft and
+its warning. The same whole-millisecond check applies to automatic pulse
+length, maximum runtime and the optional daily limit.
+
+The Founder S3 build, verified package (2,230,656 application bytes),
+controller and web tests, five HTTP route checks and all 14 browser suites
+passed. No physical output or pump was operated.
+
 ## Founder .529 Portable profile review
 
 Two identical previews could still disagree with the requested profile.

@@ -40,6 +40,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   // Reject overlaps before any request is sent.
   await slots.nth(1).locator('.plan-start').fill('09:00');await page.locator('#saveEquipment').click();assert.equal(packets.length,0);
   assert((await page.locator('#message').innerText()).includes('überschneiden'));
+  const scheduleLanguage=lang=>page.evaluate(value=>setUiLanguage(value),lang);
+  await scheduleLanguage('en');
+  assert.match(await page.locator('#message').innerText(),/must not overlap/);
+  assert.match(await page.locator('#port_OUT12_1_plan_fields').innerText(),/Timing.*From.*Until.*Remove.*Add time window/s);
+  assert.equal(await slots.nth(1).locator('.plan-start').inputValue(),'09:00');
+  assert.equal(packets.length,0);
+  await scheduleLanguage('de');
   await slots.nth(1).locator('.plan-start').fill('12:00');await page.locator('#saveEquipment').click();await idle();
   assert.equal(d.equipment[0].voltage,12);assert.equal(d.equipment[0].plan.slots.length,2);assert.equal(d.equipment[0].plan.slots[1].start_minute,720);assert.equal(packets.at(-1).start_plans,false);assert.equal(d.rest_mode.enabled,true);
   await page.reload();await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
@@ -65,12 +72,55 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(packets.length,beforeBudgetSave);
   }
   await limit.fill('12.345');
+  const pulseField=page.locator('#port_OUT5_1_plan_slots .plan-duration');
+  const pattern=page.locator('#port_OUT5_1_pattern');
+  const catchUp=page.locator('#port_OUT5_1_catchup');
+  await pulseField.fill('0.0015');
+  await page.locator('#saveEquipment').click();
+  assert.match(await page.locator('#message').innerText(),/ganze Millisekunden/);
+  await pulseField.fill('1.001');
+  await pattern.selectOption('interval');
+  const intervalDuration=page.locator('#port_OUT5_1_interval_duration');
+  await intervalDuration.fill('0.0009');
+  await page.locator('#saveEquipment').click();
+  await scheduleLanguage('en');
+  assert.match(await page.locator('#message').innerText(),/whole milliseconds/);
+  assert.equal(await intervalDuration.inputValue(),'0.0009');
+  assert.match(await page.locator('#port_OUT5_1_plan_fields').innerText(),/Run time.*seconds.*Missed watering time/s);
+  assert.equal(packets.length,beforeBudgetSave);
+  await intervalDuration.fill('1.001');
+  assert.equal(await page.evaluate(()=>equipmentPayload().equipment.find(e=>e.profile==='pump').plan.interval.runtime_ms),1001);
+  await scheduleLanguage('de');
+  await pattern.selectOption('windows');
+  assert.equal(await pulseField.inputValue(),'1.001');
   dropSaveReply=true;
   await page.locator('#port_OUT5_1_catchup').selectOption('30');await page.locator('#saveEquipment').click();await idle();
   assert.equal(d.equipment.find(e=>e.profile==='pump').max_daily_runtime_ms,12345);
   assert.equal(d.equipment.find(e=>e.profile==='pump').plan.catch_up_minutes,30);
+  assert.equal(d.equipment.find(e=>e.profile==='pump').plan.slots[0].runtime_ms,1001);
+  // Imported settings allow every integer from 0 to 60, including non-presets.
   await page.reload();await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});await idle();
   assert.equal(await page.locator('#port_OUT5_1_catchup').inputValue(),'30');
+  const delays=await page.evaluate(()=>{
+   const profile=state.device_catalog.find(p=>p.id==='pump'),plan=state.equipment.find(e=>e.profile==='pump').plan;
+   const panel=document.createElement('section');panel.hidden=true;document.body.append(panel);
+   try{
+    const editor=makePlanEditor(panel,'catchUpCheck',profile,plan);
+    return Array.from({length:61},(_,minutes)=>{
+     editor.renderPlan(profile,{...plan,catch_up_minutes:minutes});
+     return readPlan('catchUpCheck',profile).catch_up_minutes;
+    });
+   }finally{panel.remove();}
+  });
+  assert.deepEqual(delays,Array.from({length:61},(_,i)=>i));
+  d.equipment.find(e=>e.profile==='pump').plan.catch_up_minutes=7;
+  await page.reload();await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});await idle();
+  assert.equal(await catchUp.inputValue(),'7');
+  await scheduleLanguage('en');
+  assert.match(await catchUp.locator('option:checked').textContent(),/7 minutes later/);
+  assert.equal(await page.evaluate(()=>equipmentPayload().equipment.find(e=>e.profile==='pump').plan.catch_up_minutes),7);
+  await scheduleLanguage('de');
+  assert.equal(await catchUp.inputValue(),'7');
   assert.equal(await limit.inputValue(),'12.345');
   assert.deepEqual(packets.slice(beforeBudgetSave).map(p=>[p.cmd,p.start_plans]),[['configure_equipment',false]]);
   assert.equal(d.rest_mode.enabled,true);

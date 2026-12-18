@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .530, AUTO-005, CORE-003 and UI-011. Preserve imported watering
+  catch-up times outside the presets. Reject sub-millisecond rounding and
+  translate daily windows, intervals and validation messages.
+
 - Founder .529, PROF-002 and UI-011. Cross-check profile candidates and
   changes against the selected file, bindings and local devices. Translate
   the library, role choices, import review and recovery messages.

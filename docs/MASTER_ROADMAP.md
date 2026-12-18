@@ -4,7 +4,7 @@
 
 ### Software handover on 18 December 2026
 
-**Founder .529.** Development advanced from 108 to 109 of 117 at
+**Founder .530.** Development advanced from 108 to 109 of 117 at
 .510. Fifteen further items reached their hardware milestone with
 prior bench records and data from Board 1 on .336, .521 and .522 and Board 2
 on .327. Both reported Pause during the checks on 18 December.
@@ -13,6 +13,7 @@ and [.522](board-bringup.md#live-ota-progress-and-acceptance-on-founder-522).
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| AUTO-005, CORE-003, UI-011 | The [schedule editor](software-validation.md#founder-530-schedule-drafts) preserves all 61 catch-up values and rejects fractional milliseconds. Loaded cutoff and RTC qualification remain open. |
 | PROF-002, UI-011 | The [portable profile review](software-validation.md#founder-529-portable-profile-review) accepted two compiled host layouts and blocked 22 malformed replies. Applied imports on two physical layouts remain open. |
 | PROF-005, UI-011 | The [phase timer](software-validation.md#founder-528-phase-timer) rejects inconsistent status before offering a transition. Multi-day activity on the bench is still open. |
 | CFG-002, MQTT-005, UI-011 | [Settings and MQTT](software-validation.md#founder-527-settings-and-mqtt) keep files, drafts and warnings during a language change. Invalid input lists block backup and restore. Real broker outages remain open. |
