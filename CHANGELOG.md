@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .542 · OTA-001. On a failed first boot, request one SDK
+  rollback if the previous application, update and saved Pause can be
+  verified. Show the result in the System panel. Require manual release
+  after return. Both applications need compatible recovery support.
+
 - Record the [13 Founder architecture decisions](docs/founder-decisions.md)
   approved on 18 December 2026. The roadmap retains the implementation
   and validation milestones for all 117 items.

@@ -164,6 +164,13 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   d.firmware_ota.state='pending_verify';
   assert.doesNotMatch(await current(),/Anwendung akzeptiert/);
   d.firmware_ota.acceptance='confirmation_failed';
+  d.ota_rollback='request_failed';
+  assert.match(await current(),/Rückkehr fehlgeschlagen. Ausgänge gesperrt/);
+  d.ota_rollback='unavailable';
+  assert.match(await current(),/Rückkehr nicht bestätigt/);
+  d.ota_rollback='returned';
+  assert.doesNotMatch(await current(),/Vorherige Firmware gestartet/);
+  delete d.ota_rollback;
   d.firmware_image_sha256='0'.repeat(64);
   d.firmware_elf_sha256=d.firmware_image_sha256;
   d.boot_nvs.free_entries=254;
@@ -207,8 +214,13 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   assert.match(await current(),/ota_0 · valid/);
   assert(await page.locator('#bootUnavailable').isHidden());
   assert.match(await evidence.innerText(),/Acceptance not reported/);
+  d.ota_rollback='returned';
+  assert.match(await current(),/Update failed. Previous firmware started/);
   await page.evaluate(()=>setBootLanguage('unsupported'));
   assert.match(await evidence.innerText(),/ota_0 · gültig/);
+  assert.match(await evidence.innerText(),/Vorherige Firmware gestartet/);
+  d.ota_rollback='untrusted note';
+  assert.doesNotMatch(await current(),/untrusted note|Vorherige Firmware gestartet/);
   assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);
   console.log('Local boot evidence, progress warnings and diagnostic privacy passed.');

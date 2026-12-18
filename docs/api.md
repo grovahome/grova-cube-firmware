@@ -1796,6 +1796,19 @@ From .511 an unsupported running partition at boot gives
 `state_unavailable` with no slot or SDK state and a null image digest.
 The controller inhibits outputs and keeps Pause across restart.
 
+From .542 the optional top-level `ota_rollback` describes the current boot.
+An ordinary boot omits it. Keep this field separate from `ota_last_error`
+and the running application's `firmware_ota.acceptance`.
+
+| Value | Meaning |
+| --- | --- |
+| `returned` | The previous application matched the [handoff](architecture.md#founder-ota-return) and the SDK slot states agree. It started in Pause. Check current operation separately after manual release. |
+| `unavailable` | The failed start lacks a verified fallback or the return could not be verified. Outputs stay inhibited. |
+| `request_failed` | The SDK rollback call returned to the rejected application. Outputs stay inhibited. |
+
+The field alone cannot establish a physical rollback. Compare the original
+and recovered application digests, settings and observed output states.
+
 `ota_last_error` reports the cause of the latest OTA failure for this boot.
 Transport values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
 From .440 a local refusal at transfer start can also report `PAUSE`

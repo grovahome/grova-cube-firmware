@@ -1,5 +1,37 @@
 # Software validation
 
+## Founder .542 OTA return
+
+OTA-001, 18 December 2026. With a saved Pause, a verified previous slot
+and a driver fault on the candidate's first start, the .541 host path
+made zero rollback requests. The regression expected exactly one.
+
+The .542 controller harness passed 18 existing boot cases with a second
+process reading the paused settings, plus 29 `--ota-return` cases in
+`tests/controller/run_tests.py`. The latter model both slot directions,
+SDK selection and restart in memory. Driver, equipment-read and
+confirmation failures requested a return once. The restored application
+read the unchanged settings, stayed paused with no schedule pending and
+required manual release. The harness also covered a bootloader abort,
+an ambiguous confirmation, a failed SDK call, unreadable or changed
+images, invalid slot assignments, loss of Pause and power-on. Flipping a
+bit in each of the 220 retained bytes individually invalidated the record.
+The publisher mismatch and second use were rejected.
+
+The Founder-S3 application built with 136,828 bytes of RAM and 2,271,901
+bytes of flash reported by PlatformIO. The unsigned and temporary-key
+builds both placed the retained record at `0x50000000`. The staged-image
+callback and reinstall, channel and plan capability checks passed.
+The signed callback accepted the test image and rejected eleven invalid
+transfers. Chromium passed the German and English boot panel checks,
+dashboard transport and diagnostics.
+
+The [return contract](architecture.md#founder-ota-return) requires support
+in both applications. Updating from an earlier sender cannot demonstrate
+it. These tests simulate SDK state transitions. Physical interruption,
+real reset and return with configuration and outputs observed, followed
+by manual release, remain open. No installed build changed.
+
 ## Gateway recovery after retry
 
 API-004, 18 December 2026. Before the fix an acknowledgement on the

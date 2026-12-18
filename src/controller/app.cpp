@@ -24,6 +24,7 @@
 #include "controller/equipment.h"
 #include "controller/ota_identity.h"
 #include "controller/ota_partition.h"
+#include "controller/ota_recovery.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/sensor_offsets.h"
@@ -281,6 +282,12 @@ bool stationChangeAllowed() {
 
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
+#ifdef ARDUINO_ARCH_ESP32
+RTC_NOINIT_ATTR
+#endif
+static founderOta::RetainedRecovery retainedRecovery;
+static founderOta::RecoveryPair bootPair;
+static const char* rollbackStatus = nullptr;
 static char runningImageSha256[65] = {};
 const char* runningImageDigest() { return runningImageSha256; }
 bool requiresExtendedPlanLedger() { return founderEquipment::requiresExtendedPlanLedger(); }
@@ -305,6 +312,50 @@ static void inspectRunningImage() {
   const auto* partition = esp_ota_get_running_partition();
   if (!founderOta::validSlot(partition) || esp_partition_get_sha256(partition, digest) != ESP_OK ||
       !formatDigest(digest, runningImageSha256)) runningImageSha256[0] = 0;
+}
+
+void rememberOtaTransfer() {
+  retainedRecovery.clear();
+  if (!pausedForMaintenance() || !founderOutputs::inhibited() || hasFault() ||
+      !*runningImageSha256 || rapidRestartPause) return;
+  const auto* previous = esp_ota_get_running_partition();
+  const auto* candidate = esp_ota_get_next_update_partition(nullptr);
+  if (!founderOta::separateSlots(previous, candidate) || !founderOta::selectedSlot(candidate) ||
+      !founderOta::slotState(previous, ESP_OTA_IMG_VALID) ||
+      !founderOta::slotState(candidate, ESP_OTA_IMG_NEW)) return;
+  founderOta::RecoveryPair pair{};
+  uint8_t digest[32];
+  if (esp_partition_get_sha256(candidate, digest) != ESP_OK ||
+      !formatDigest(digest, pair.candidate) || !strcmp(pair.candidate, runningImageSha256)) return;
+  pair.previousAddress = previous->address;
+  pair.previousSize = previous->size;
+  pair.candidateAddress = candidate->address;
+  pair.candidateSize = candidate->size;
+  memcpy(pair.previous, runningImageSha256, sizeof(pair.previous));
+  memcpy(pair.publisher, founderOta::RecoveryPublisher, sizeof(founderOta::RecoveryPublisher));
+  retainedRecovery.save(pair, founderOta::Staged);
+}
+
+static void inspectRecovery(const char* reason) {
+  rollbackStatus = nullptr;
+  if (!retainedRecovery.take(bootPair, reason)) {
+    bootPair.format = 0;
+    return;
+  }
+  if (bootPair.format == founderOta::Staged && bootAcceptance == BootAcceptance::Pending) return;
+  const auto* running = esp_ota_get_running_partition();
+  const auto* rejected = esp_ota_get_next_update_partition(nullptr);
+  if (bootAcceptance == BootAcceptance::Normal && founderOta::matchesSlots(bootPair, running, rejected) &&
+      founderOta::selectedSlot(running) && founderOta::slotState(running, ESP_OTA_IMG_VALID) &&
+      founderOta::slotState(rejected, bootPair.format == founderOta::Returning ? ESP_OTA_IMG_INVALID : ESP_OTA_IMG_ABORTED) &&
+      *runningImageSha256 && !memcmp(bootPair.previous, runningImageSha256, sizeof(runningImageSha256))) {
+    rollbackStatus = "returned";
+  } else {
+    // A known transfer cannot use the blank-board exception for missing
+    // otadata. An unverified return must not be allowed to resume.
+    bootAcceptance = BootAcceptance::StateUnavailable;
+    rollbackStatus = "unavailable";
+  }
 }
 
 static BootAcceptance inspectBootAcceptance() {
@@ -429,7 +480,8 @@ void bootSafetyBegin(const char* resetReason) {
   const bool previouslyReleased = restMode_hasSavedRelease();
   bootAcceptance = inspectBootAcceptance();
   inspectRunningImage();
-  bootRequiresPause = rapidRestartPause || bootAcceptanceBlocksOperation() ||
+  inspectRecovery(resetReason);
+  bootRequiresPause = rapidRestartPause || rollbackStatus || bootAcceptanceBlocksOperation() ||
                       !founderEvents::resetAllowsScheduleResume(resetReason);
   bootReleased = previouslyReleased && !bootRequiresPause;
   resumePlans = intentActive = false;
@@ -471,10 +523,34 @@ static bool confirmRunningSlot() {
   return esp_ota_get_state_partition(partition, &state) == ESP_OK && state == ESP_OTA_IMG_VALID;
 }
 
+static void tryBootRollback() {
+  // Never invalidate a slot on an ambiguous SDK acknowledgement or if
+  // the previous application cannot be tied to this exact transfer.
+  rollbackStatus = "unavailable";
+  if (bootPair.format != founderOta::Staged || rapidRestartPause || resumeFailed || !pausedForMaintenance() ||
+      restMode_hasSavedRelease() || restMode_missingSetting() || !*runningImageSha256 ||
+      memcmp(bootPair.candidate, runningImageSha256, sizeof(runningImageSha256))) return;
+  const auto* running = esp_ota_get_running_partition();
+  const auto* previous = esp_ota_get_next_update_partition(nullptr);
+  if (!founderOta::matchesSlots(bootPair, previous, running) || !founderOta::selectedSlot(running) ||
+      !founderOta::slotState(running, ESP_OTA_IMG_PENDING_VERIFY) ||
+      !founderOta::slotState(previous, ESP_OTA_IMG_VALID)) return;
+  uint8_t digest[32];
+  char actual[65];
+  if (esp_partition_get_sha256(previous, digest) != ESP_OK || !formatDigest(digest, actual) ||
+      memcmp(actual, bootPair.previous, sizeof(actual)) || !esp_ota_check_rollback_is_possible()) return;
+  retainedRecovery.save(bootPair, founderOta::Returning);
+  esp_ota_mark_app_invalid_rollback_and_reboot();
+  // Successful SDK rollback never returns. Stay inhibited on any return.
+  retainedRecovery.clear();
+  rollbackStatus = "request_failed";
+}
+
 void finishBootAcceptance() {
   // Web and serial commands can restore a missing record before the first control pass.
   checkPendingRelease();
-  if (bootAcceptance == BootAcceptance::Pending) {
+  const bool pending = bootAcceptance == BootAcceptance::Pending;
+  if (pending) {
     if (!*runningImageSha256 || resumeFailed || !restMode_isEnabled() ||
         !allSettingsReady() || !founderOutputs::ready()) {
       bootAcceptance = BootAcceptance::SafetyFailed;
@@ -488,6 +564,7 @@ void finishBootAcceptance() {
     restMode_setEnabled(true, false);
     founderOutputs::inhibit();
     fan_forceOff();
+    if (pending) tryBootRollback();
   }
 }
 
@@ -850,6 +927,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
       ota["state"] = otaPartitionState(partition);
     }
     if (acceptance) ota["acceptance"] = acceptance;
+    if (rollbackStatus) j["ota_rollback"] = rollbackStatus;
   }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;

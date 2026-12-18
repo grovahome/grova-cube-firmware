@@ -546,6 +546,39 @@ local recovery path and no attached loads. Preserve readable configuration
 through the pending boot. Releases requiring irreversible migration need
 their own migration and recovery procedure before rollout.
 
+### Founder OTA return
+
+Founder .542 implements [decision 3](founder-decisions.md#3-ota-001)
+for a direct software restart between compatible builds. The
+[ESP-IDF rollback states](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-reference/system/ota.html#app-rollback)
+distinguish a new application, first boot pending verification and a
+confirmed application. The [pinned SDK implementation](https://github.com/espressif/esp-idf/blob/v4.4.7/components/app_update/esp_ota_ops.c#L602-L701)
+checks the alternate boot partition before invalidating the running one.
+
+1. On successful ArduinoOTA completion, a healthy, paused source with
+   inhibited outputs checks that its slot is valid and the newly selected
+   slot is new. It records both image digests, partition ranges and the
+   OTA public key identifier (empty for unsigned development) in 220 bytes
+   of retained RTC memory. Both builds must support the same layout and
+   storage contract. Change the format before an incompatible migration.
+2. On a failed first start, keep outputs inhibited. Require a saved Pause,
+   the matching one-use handoff, exactly two separate slots, the selected
+   candidate still pending, a valid previous slot with matching image digest
+   and SDK rollback eligibility. A rapid restart sequence blocks the request.
+   Record the return phase before asking the SDK to roll back once. If
+   that call returns, retain the inhibit and report the failed request.
+3. On return, check the selected, valid previous image and both ranges.
+   The rejected slot must be invalid after the request or aborted if the
+   bootloader returned before the candidate consumed the handoff. Report
+   [the result](api.md) and start in Pause. Resuming needs a separate
+   operator action and the usual readiness checks.
+
+The checksum detects accidental changes. It grants no signing authority.
+Older senders, missing retained bytes, a changed key or a power cycle
+cannot authorize this application request. A rejected start then remains
+in maintenance. The bootloader can independently select another image
+on a later reset. Physical return and power loss require bench evidence.
+
 ## Output authority on the ESP32-S3
 
 | Condition | Authority over the output | What happens on release |

@@ -428,6 +428,13 @@ with build_directory('grova-founder-tests-') as temp:
                        cwd=root, check=True)
         subprocess.run([str(api_binary), '--plan-paused-load', str(post_boot)], cwd=root, check=True)
     print('Founder OTA boot (18 scenarios): acceptance, interlocks and Pause across a second boot passed')
+    for fault in ('driver', 'settings', 'confirm', 'accepted', 'uncertain', 'bad-return', 'record',
+                  'reverse', 'aborted', 'wrong-state', 'source-read',
+                  'lost-pause', 'power', 'unverified-source', 'unselected', 'not-new', 'same-image',
+                  'preflight-empty', 'candidate-changed', 'source-changed', 'source-empty', 'source-invalid',
+                  'missing', 'overlap', 'wrong-boot', 'extra-slot', 'no-state', 'sdk-refused', 'sdk-returned'):
+        subprocess.run([str(api_binary), '--ota-return', str(ota_snapshot), fault], cwd=root, check=True)
+    print('Verified Founder OTA return, recovery exclusions, saved Pause and manual release passed')
 
     for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--auto-clock-loss','--auto-clock-loss-config','--auto-clock-loss-enabled','--backup-integration','--backup-save','--backup-load']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)

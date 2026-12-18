@@ -1,6 +1,7 @@
 #include "controller/app.h"
 #include "controller/dashboard_layout.h"
 #include "controller/output_test.h"
+#include "controller/ota_recovery.h"
 
 #include <Preferences.h>
 #include <WebServer.h>
@@ -2452,6 +2453,16 @@ int main(int argc, char** argv) {
   const bool flippedIntent = !strcmp(mode, "--plan-flipped-intent-load");
   const bool legacyRevision = !strcmp(mode, "--plan-legacy-revision-load");
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
+  const bool otaReturnTest = !strcmp(mode, "--ota-return");
+  if (otaReturnTest) {
+    assert(argc == 4);
+    loadNvs(argv[2]);
+    runningState = ESP_OTA_IMG_VALID;
+    runningStateResult = ESP_OK;
+    otherPartition = &fakeOta1;
+    if (!strcmp(argv[3], "reverse")) std::swap(runningPartition, otherPartition);
+    otherImageByte = 0x72;
+  }
   if (!strcmp(mode, "--history-retention-load") || !strcmp(mode, "--phase-load") ||
       !strcmp(mode, "--usage-meter-load") || !strcmp(mode, "--zone-load") ||
       !strcmp(mode, "--auto-remap-load") || !strcmp(mode, "--auto-reuse-load")) {
@@ -2840,6 +2851,133 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (otaReturnTest) {
+    const std::string fault = argv[3];
+    founderApp::finishBootAcceptance();
+    assert(!founderApp::hasFault() && founderApp::prepareOtaTransfer());
+    const auto paused = testNvs::data;
+    const auto boot = [](const char* reason) {
+      founderApp::bootSafetyBegin(reason);
+      founderApp::settingsBegin();
+      founderOutputs::begin();
+      founderEquipment::begin();
+    };
+    if (fault == "record") {
+      founderOta::RecoveryPair entry{}, received{};
+      founderOta::RetainedRecovery retained{};
+      retained.save(entry, founderOta::Staged);
+      assert(retained.take(received, "SOFTWARE"));
+      assert(!retained.take(received, "SOFTWARE"));
+      for (auto& byte : retained.data) {
+        retained.save(entry, founderOta::Staged);
+        byte ^= 1;
+        assert(!retained.take(received, "SOFTWARE"));
+      }
+      entry.publisher[0] = 'a';
+      retained.save(entry, founderOta::Staged);
+      assert(!retained.take(received, "SOFTWARE"));
+      return 0;
+    }
+    bootPartition = otherPartition;
+    otherState = ESP_OTA_IMG_NEW;
+    if (fault == "unverified-source") runningState = ESP_OTA_IMG_UNDEFINED;
+    if (fault == "unselected") bootPartition = runningPartition;
+    if (fault == "same-image") otherImageByte = imageByte;
+    if (fault == "not-new") otherState = ESP_OTA_IMG_VALID;
+    if (fault == "preflight-empty") otherImageByte = 0;
+    founderApp::rememberOtaTransfer();
+    assert(testNvs::data == paused);
+    if (fault == "aborted" || fault == "wrong-state") {
+      // The bootloader returned before the candidate reached setup().
+      bootPartition = runningPartition;
+      otherState = fault == "aborted" ? ESP_OTA_IMG_ABORTED : ESP_OTA_IMG_NEW;
+      boot("SOFTWARE");
+      founderApp::finishBootAcceptance();
+      assert(!rollbackCalls && restMode_isEnabled() && testNvs::data == paused);
+      const bool verified = fault == "aborted";
+      assert(statusJson()["ota_rollback"] == (verified ? "returned" : "unavailable"));
+      assert(founderApp::setRest(false) == verified);
+      return 0;
+    }
+    // Simulate the SDK selecting the completed application on a warm restart.
+    std::swap(runningPartition, otherPartition);
+    std::swap(imageByte, otherImageByte);
+    bootPartition = runningPartition;
+    otherState = ESP_OTA_IMG_VALID;
+    runningState = ESP_OTA_IMG_PENDING_VERIFY;
+    if (fault == "preflight-empty") imageByte = 0x72;
+    if (fault == "candidate-changed") ++imageByte;
+    if (fault == "source-changed") ++otherImageByte;
+    if (fault == "source-empty") otherImageByte = 0;
+    if (fault == "source-read") otherImageResult = ESP_ERR_NOT_SUPPORTED;
+    if (fault == "source-invalid") otherState = ESP_OTA_IMG_INVALID;
+    if (fault == "missing") otherPartition = nullptr;
+    auto overlap = fakeOta0;
+    overlap.size += 4096;
+    if (fault == "overlap") otherPartition = &overlap;
+    if (fault == "wrong-boot") bootPartition = otherPartition;
+    if (fault == "extra-slot") slotCount = 3;
+    if (fault == "no-state") runningStateResult = ESP_ERR_NOT_FOUND;
+    if (fault == "sdk-refused") canRollback = false;
+    if (fault == "sdk-returned") failRollback = true;
+    if (fault == "lost-pause") testNvs::failReadKey = "vgrow-rest/enabled";
+    if (fault == "settings") testNvs::failBegin = "founder-devices";
+    if (fault == "confirm") confirmResult = ESP_ERR_NOT_SUPPORTED;
+    if (fault == "uncertain") confirmationReadResult = ESP_ERR_NOT_SUPPORTED;
+    failOutputInit = fault != "accepted" && fault != "confirm" && fault != "uncertain" && fault != "settings";
+    boot(fault == "power" ? "POWER_ON" : "SOFTWARE");
+    bool restarted = false;
+    try {
+      founderApp::finishBootAcceptance();
+    } catch (const SimulatedRollback&) {
+      restarted = true;
+    }
+    if (fault == "accepted") {
+      assert(!restarted && !rollbackCalls && confirmCalls == 1);
+      assert(!founderApp::bootAcceptanceBlocksOperation() && restMode_isEnabled());
+      assert(statusJson()["ota_rollback"].isUnbound());
+      return 0;
+    }
+    assert(founderOutputs::inhibited() && restMode_isEnabled() && !founderApp::setRest(false));
+    for (unsigned i = 0; i < 5; ++i) assert(!founderOutputs::applied(i));
+    assert(!fanUnderTest);
+    const bool expected = fault == "driver" || fault == "reverse" || fault == "settings" ||
+                          fault == "confirm" || fault == "bad-return";
+    assert(restarted == expected);
+    founderApp::finishBootAcceptance();
+    assert(rollbackCalls == unsigned(expected || failRollback));
+    if (!expected) {
+      const auto report = statusJson();
+      assert(report["ota_rollback"] == (failRollback ? "request_failed" : "unavailable"));
+      assert(report["warning"] == "OTA_BOOT");
+      assert(!founderApp::prepareOtaTransfer());
+      return 0;
+    }
+    assert(testNvs::data == paused);
+    std::swap(runningPartition, otherPartition);
+    std::swap(imageByte, otherImageByte);
+    bootPartition = runningPartition;
+    runningState = ESP_OTA_IMG_VALID;
+    otherState = ESP_OTA_IMG_INVALID;
+    failOutputInit = false;
+    testNvs::failBegin.clear();
+    if (fault == "bad-return") ++imageByte;
+    boot("SOFTWARE");
+    founderApp::finishBootAcceptance();
+    const auto restored = statusJson();
+    assert(restMode_isEnabled() && !restored["schedule_run_enabled"].as<bool>());
+    assert(!restored["schedule_resume_pending"].as<bool>());
+    assert(rollbackCalls == 1 && testNvs::data == paused);
+    if (fault == "bad-return") {
+      assert(restored["ota_rollback"] == "unavailable");
+      assert(founderOutputs::inhibited() && !founderApp::setRest(false));
+    } else {
+      assert(restored["firmware_ota"]["running_slot"] == (fault == "reverse" ? "ota_1" : "ota_0"));
+      assert(restored["ota_rollback"] == "returned" && restored["healthy"] == true);
+      assert(founderApp::setRest(false));
+    }
+    return 0;
+  }
   if (storageRecovered) {
     const bool blocked = (std::stoul(argv[3]) & 3) == 3;
     founderApp::finishBootAcceptance();

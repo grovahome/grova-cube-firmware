@@ -16,6 +16,7 @@
 #include "controller/ota_channel.h"
 #include "controller/ota_identity.h"
 extern bool otaOutputsInhibited, otaFansStopped, otaBootBlocked;
+extern unsigned otaCompletedTransfers;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
 unsigned long millis() { return now; }
@@ -55,6 +56,7 @@ static void prepareReinstall(const char* current) {
 
 static void checkStage(bool accepted) {
   const auto before = Update.aborts;
+  const auto completions = otaCompletedTransfers;
   const auto size = testOta::image.size();
   Update.announced = size;
   ArduinoOTA.start();
@@ -70,6 +72,7 @@ static void checkStage(bool accepted) {
     const auto evidence = wifiOTA_lastFailedTransfer();
     assert(evidence.totalBytes == size && evidence.writtenBytes == size);
   }
+  assert(otaCompletedTransfers == completions + unsigned(accepted));
 }
 
 static void checkVisibleLayout() {

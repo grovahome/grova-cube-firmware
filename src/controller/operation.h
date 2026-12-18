@@ -7,6 +7,8 @@ bool stationChangeAllowed();
 bool bootAcceptanceBlocksOperation();
 // Inhibit every output before any persistent Pause write.
 bool prepareOtaTransfer();
+// Called only after Update.end() has successfully selected the next slot.
+void rememberOtaTransfer();
 // The digest is verified and cached once at boot. Empty means unavailable.
 const char* runningImageDigest();
 bool requiresExtendedPlanLedger();

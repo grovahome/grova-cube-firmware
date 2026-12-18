@@ -63,8 +63,32 @@ inline unsigned confirmCalls = 0;
 inline unsigned imageChecks = 0;
 inline int imageResult = ESP_OK;
 inline uint8_t imageByte = 0x5a;
+inline const esp_partition_t* otherPartition = nullptr;
+inline const esp_partition_t* bootPartition = nullptr;
+inline esp_ota_img_states_t otherState = ESP_OTA_IMG_UNDEFINED;
+inline uint8_t otherImageByte = 0;
+inline int otherImageResult = ESP_OK;
+inline uint8_t slotCount = 2;
+inline bool canRollback = true, failRollback = false;
+inline unsigned rollbackCalls = 0;
+struct SimulatedRollback {};
+
+inline const esp_partition_t* esp_ota_get_boot_partition() { return bootPartition; }
+inline const esp_partition_t* esp_ota_get_next_update_partition(const esp_partition_t*) { return otherPartition; }
+inline uint8_t esp_ota_get_app_partition_count() { return slotCount; }
+inline bool esp_ota_check_rollback_is_possible() { return canRollback; }
+inline int esp_ota_mark_app_invalid_rollback_and_reboot() {
+  ++rollbackCalls;
+  if (failRollback) return ESP_ERR_NOT_SUPPORTED;
+  throw SimulatedRollback{};
+}
 
 inline int esp_partition_get_sha256(const esp_partition_t* partition, uint8_t* digest) {
+  if (partition && partition == otherPartition) {
+    if (otherImageResult != ESP_OK) return otherImageResult;
+    for (unsigned i = 0; i < 32; ++i) digest[i] = otherImageByte;
+    return ESP_OK;
+  }
   ++imageChecks;
   if (!partition || partition != runningPartition) return ESP_ERR_NOT_SUPPORTED;
   for (unsigned i = 0; i < 32; ++i) digest[i] = imageByte;
@@ -76,6 +100,10 @@ inline const esp_partition_t* esp_ota_get_running_partition() {
 }
 
 inline int esp_ota_get_state_partition(const esp_partition_t* partition, esp_ota_img_states_t* state) {
+  if (partition && partition == otherPartition) {
+    *state = otherState;
+    return ESP_OK;
+  }
   if (partition != runningPartition) return ESP_ERR_NOT_SUPPORTED;
   if (runningStateResult == ESP_OK) *state = runningState;
   return runningStateResult;

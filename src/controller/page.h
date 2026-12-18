@@ -5253,6 +5253,10 @@ const bootCaptions={
  confirmationUnknown:['Startbestätigung nicht prüfbar','Cannot verify boot confirmation'],
  stateUnknown:['Status unbekannt','Status unknown'],safetyFailed:['Startprüfung fehlgeschlagen','Boot check failed'],
  confirmationFailed:['Bestätigung fehlgeschlagen','Confirmation failed'],
+ rollback:['Update-Rückkehr','Update rollback'],
+ rollbackReturned:['Update fehlgeschlagen. Vorherige Firmware gestartet.','Update failed. Previous firmware started.'],
+ rollbackUnavailable:['Rückkehr nicht bestätigt. Ausgänge gesperrt.','Rollback unconfirmed. Outputs blocked.'],
+ rollbackFailed:['Rückkehr fehlgeschlagen. Ausgänge gesperrt.','Rollback failed. Outputs blocked.'],
  elf:['Firmware-Fingerabdruck (ELF SHA-256)','Firmware fingerprint (ELF SHA-256)'],
  image:['Laufendes Image (SHA-256)','Running image (SHA-256)'],
  unavailable:['Nicht verfügbar','Unavailable'],nvs:['NVS beim Start','NVS at boot'],
@@ -5408,6 +5412,14 @@ function renderBootEvidence(d){
    acceptance.get(ota.acceptance)||'confirmationUnknown';
  }
  row(panel,t('check'),t(confirmation));
+ const recovery=new Map([['returned','rollbackReturned'],['unavailable','rollbackUnavailable'],
+  ['request_failed','rollbackFailed']]);
+ if(recovery.has(d.ota_rollback)){
+  const returned=d.ota_rollback==='returned';
+  const consistent=returned?validSlot&&ota.state==='valid'&&confirmation==='unspecified':
+   ['stateUnknown','safetyFailed','confirmationFailed'].includes(confirmation);
+  row(panel,t('rollback'),consistent?t(recovery.get(d.ota_rollback)):t('confirmationUnknown'));
+ }
  const elf=imageDigest(d.firmware_elf_sha256);
  if(elf)row(panel,t('elf'),elf);
  row(panel,t('image'),imageDigest(d.firmware_image_sha256)||t('unavailable'));

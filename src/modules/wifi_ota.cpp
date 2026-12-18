@@ -540,6 +540,7 @@ void wifiOTA_loop() {
       ArduinoOTA.setHostname(activeHostname);
       ArduinoOTA.onProgress(updateTransferProgress);
       ArduinoOTA.onEnd([]() {
+        founderApp::rememberOtaTransfer();
         channelSelection.clear();
         if (observer) observer(OtaTransferEvent::Finished, transferProgress);
         transferProgress = {};
