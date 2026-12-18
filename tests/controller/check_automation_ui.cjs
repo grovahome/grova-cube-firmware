@@ -34,7 +34,8 @@ const {chromium}=require(args['--playwright']||'playwright');
       node:0,source:'SHT4x@ch0/0x44',reason:'available',samples:11,per_minute:-1.5}]:undefined,historical_operands:draft.condition?.lookback_minutes?[{
       node:0,source:'SHT4x@ch0/0x44',reason:'available',value:16,target_uptime_ms:1000,sampled_at_ms:4294966296}]:undefined,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
     if(draft.replay_rule_priority)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
-     history_replay:{minutes:5,interval_s:30,source_policy:{priority:1,sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44']},
+     history_replay:{minutes:5,interval_s:30,source_policy:{priority:1,signal:'climate.temperature_c',quorum:1,max_spread:3,
+      sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44']},
       frames:[{uptime_ms:1500,demand_percent:25,missing_mask:0,winning_rule:0,source_selection:[1,'fallback','STALE']}]}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
@@ -145,6 +146,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await comparisonPanel.getByRole('status').innerText(),/Prognose für 1 Messpunkt.*Ab Messpunkt 3/);
   assert.match(await comparisonPanel.getByRole('status').innerText(),/Ein Messwert fehlt, ist zu alt/);
   assert.match(await comparisonPanel.locator('ol').innerText(),/24 %.*Mit Prognose 29 %.*Ohne Prognose/s);
+  const priorComparisons=previews.length;
+  await page.evaluate(()=>setUiLanguage('en'));
+  assert.match(await comparisonPanel.getByRole('status').innerText(),/Forecast for 1 sample.*Normal control only from sample 3/);
+  assert.match(await comparisonPanel.locator('ol').innerText(),/24 %.*With forecast 29 %.*Without forecast/s);
+  await page.evaluate(()=>setUiLanguage('de'));
+  assert.equal(previews.length,priorComparisons);
   const trial=previews.pop();
   assert.equal(trial.temperature_preview,true);
   assert(!('temperature_preview' in trial.configuration));
@@ -473,6 +480,32 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await previewResult.innerText(),/2 Messpunkte.*1 mit fehlenden Eingängen/);
   await page.getByText('Ergebnisse pro Messpunkt',{exact:true}).click();
   assert.match(await page.locator('#wizardReview ol').innerText(),/Nicht ausgewertet · Messwerte fehlen, Ersatzverhalten · Bedingung: unbekannt.*42 % · Regel 1 · Bedingung: erfüllt/s);
+  const previewCount=previews.length;
+  await language('en');
+  assert.match(await previewResult.innerText(),/2 samples.*1 with missing inputs/);
+  assert.match(await page.locator('#wizardReview ol').innerText(),/Not evaluated.*Condition: unknown.*42 % · Rule 1 · Condition: met/s);
+  await language('de');
+  assert.equal(previews.length,previewCount);
+  const failures=await page.evaluate(()=>{
+   const rule={signal:'climate.temperature_c',source_policy:{sources:['x','y'],quorum:1,max_spread:3}};
+   const draft={condition:{op:'is_valid',rule:0},replay_minutes:5,replay_rule_priority:1};
+   const sample={uptime_ms:0xffffff00,demand_percent:40,winning_rule:0,missing_mask:0,
+    source_selection:[0,'primary','OK'],condition_result:'TRUE',gated_demand_percent:40};
+   const report={minutes:5,interval_s:30,source_policy:{priority:1,signal:rule.signal,...rule.source_policy},
+    frames:[sample,{...sample,uptime_ms:(sample.uptime_ms+30000)>>>0,condition_result:'UNKNOWN',gated_demand_percent:null}]};
+   const check=r=>validAutomationReplay(r,draft,[rule]);
+   if(!check(report))return ['millis wrap'];
+   const faults=[
+    r=>r.minutes=15,r=>r.interval_s=60,r=>r.frames[1].uptime_ms=0xffffff00,r=>r.frames[1].uptime_ms=300001,
+    r=>r.frames[1].gated_demand_percent=0,r=>r.frames[0].gated_demand_percent=39,r=>r.frames[0].condition_result='FALSE',
+    r=>r.frames[0].missing_mask=2,r=>r.frames[0].winning_rule=1,r=>r.frames[0].demand_percent=101,
+    r=>r.frames[0].source_selection[0]=2,r=>r.source_policy.sources.reverse(),r=>r.source_policy.priority=2,
+    r=>r.source_policy.quorum=2,r=>r.source_policy.max_spread=4,r=>r.source_policy.signal='light.lux',
+    r=>r.frames[1].epoch_s=-1,r=>r.temperature_preview={}
+   ];
+   return faults.flatMap((fault,i)=>{const r=structuredClone(report);fault(r);return check(r)?[i]:[];});
+  });
+  assert.deepEqual(failures,[]);
   assert.equal(previews.at(-1).replay_minutes,15);
   assert(!('test_readings' in previews.at(-1)));
   assert.equal(previews.at(-1).condition.op,'and');

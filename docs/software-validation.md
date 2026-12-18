@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .533 Rule simulation and diagnostics
+
+Previously the standard replay accepted arbitrary frames once the duration
+and list type matched. Chromium accepted a 30 s interval over a simulated
+millisecond counter wrap. It rejected 18 altered responses including
+reordered sources, an invalid selected index, time outside the requested
+span, an invalid winner and inconsistent demand for true, false and
+unknown conditions. The existing temperature comparison checks still run.
+
+Switching languages preserved the expanded result list, forecast comparison,
+condition verdicts and open rule diagnosis. The browser showed source age,
+priority and demand in both languages without simulating again. No physical
+actuation or feedback was measured.
+
+The Founder S3 build and package (2,265,392 application bytes), controller
+tests, web checks, five HTTP route checks and 14 Chromium suites passed.
+
 ## Founder .532 Rule and condition drafts
 
 Converting the controller's whole seconds to minutes and back in JavaScript

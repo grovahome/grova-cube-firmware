@@ -4,7 +4,7 @@
 
 ### Software handover on 18 December 2026
 
-**Founder .532.** Development advanced from 108 to 109 of 117 at
+**Founder .533.** Development advanced from 108 to 109 of 117 at
 .510. Fifteen further items reached their hardware milestone with
 prior bench records and data from Board 1 on .336, .521 and .522 and Board 2
 on .327. Both reported Pause during the checks on 18 December.
@@ -13,6 +13,7 @@ and [.522](board-bringup.md#live-ota-progress-and-acceptance-on-founder-522).
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| AUTO-011, AUTO-012, UI-011 | [Simulation and diagnostics](software-validation.md#founder-533-rule-simulation-and-diagnostics) reject inconsistent history points. Rule decisions and comparisons change language without another preview. Physical correlation remains open. |
 | CORE-003, AUTO-002, UI-011 | [Rule and condition drafts](software-validation.md#founder-532-rule-and-condition-drafts) preserve all 86,341 legal cooldown values and nested verdicts in German and English. Physical pump testing remains open. |
 | CFG-001, UI-011 | The [device editor](software-validation.md#founder-531-device-assignment-review) requires the same boot and revision and checks Pause again before saving. Physical power-loss testing remains open. |
 | AUTO-005, CORE-003, UI-011 | The [schedule editor](software-validation.md#founder-530-schedule-drafts) preserves all 61 catch-up values and rejects fractional milliseconds. Loaded cutoff and RTC qualification remain open. |

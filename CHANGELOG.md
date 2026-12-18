@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .533, AUTO-011, AUTO-012 and UI-011. Validate replay frames
+  against the draft, selected policy and condition. Translate simulation
+  results and open diagnostics without making another request.
+
 - Founder .532, CORE-003, AUTO-002 and UI-011. Preserve second-resolution
   pump cooldowns in the minutes editor. Translate source policies, curves,
   rule priorities and nested conditions without resubmitting a simulation.

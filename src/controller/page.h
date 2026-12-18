@@ -3278,7 +3278,12 @@ const deviceReasonsEn={
  WAIT_TIME:'Waiting for a valid clock',OFF:'Off',FAULT:'Fault',AUTO:'Configured rule active',
  SETUP:'Wi-Fi setup active',STARTUP_LOCK:'Locked after restart',DISABLED:'Port disabled',
  TACHO_FAULT:'Fan speed fault',WAIT_EVALUATION:'Not evaluated yet',MISSING:'Sensor unreachable',
- STALE:'Reading stale',INVALID:'Invalid reading',FALLBACK:'Fallback due to another missing reading'
+ STALE:'Reading stale',INVALID:'Invalid reading',FALLBACK:'Fallback due to another missing reading',
+ OK:'Valid',unknown_sample_time:'Measurement time unknown',NONE:'No interlock',DELAY:'Change delayed',
+ SAME_DEMAND:'Equal demand, order decides',SELECTED:'Determines device demand',LOWER_PRIORITY:'Higher priority limit action takes precedence',
+ LOWER_DEMAND:'Another rule requests more output',HIGHER_DEMAND:'Another rule requests less output',
+ NORMAL_PRIORITY:'An earlier active rule takes precedence',CONDITION_FALSE:'Additional condition not met',
+ CONDITION_UNKNOWN:'Additional condition unknown',NORMAL_CONFLICT:'Multiple rules demand output',TARGET_REACHED:'Target range reached'
 };
 function deviceReason(key,labels=reasons){
  const entries=uiLanguage==='en'?deviceReasonsEn:labels;
@@ -4059,7 +4064,14 @@ function loopStagePeaks(timing){
 }
 function unitLabel(unit){return unit==='C'?'°C':unit==='pp'?'Prozentpunkte':unit;}
 function measure(value,unit=''){return value===null||value===undefined?'Kein gültiger Messwert':Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unitLabel(unit):'');}
-function demandText(value,e,p){if(value===null||value===undefined)return 'Nicht ausgewertet';return p?.timed?(value?'Begrenzter Impuls':'Kein Impuls'):['pwm','0_10v'].includes(p?.connection)?value+' %':value?'Ein':'Aus';}
+function demandText(value,e,p){
+ if(value==null)return uiText('simWaiting');
+ if(p?.timed)return uiText(value?'simPulse':'wNoPulse');
+ return ['pwm','0_10v'].includes(p?.connection)?uiMeasure(value,'%'):uiText(value?'simOn':'simOff');
+}
+function conditionLabels(){
+ return {TRUE:uiText('condTrue').toLowerCase(),FALSE:uiText('condFalse').toLowerCase(),UNKNOWN:uiText('condUnknown').toLowerCase()};
+}
 function simulationConditionEditor(parent,rules,clear,initial){
  const panel=document.createElement('details'),title=document.createElement('summary');
  panel.id='draftConditions';
@@ -4328,16 +4340,25 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  result.setAttribute('role','status');
  const inputs=new Map();
  const replay=document.createElement('div');
- const mode=configuration?selectField(parent,'draftReplayMinutes','Messwerte für die Simulation',[
-  ['0','Aktuell oder Testwerte'],['5','Verlauf · 5 Minuten'],['15','Verlauf · 15 Minuten'],
-  ['30','Verlauf · 30 Minuten'],['60','Verlauf · 60 Minuten']
+ const mode=configuration?editorSelect(parent,'draftReplayMinutes','simReadings',[
+  ['0','simNow'],['5','sim5'],['15','sim15'],
+  ['30','sim30'],['60','sim60']
  ],'0'):null;
  const rules=device.automation?.rules||[];
- const policies=rules.flatMap((rule,n)=>rule.source_policy?[[String(n+1),'Regel '+(n+1)+' · '+displaySignalSource(rule.source)]]:[]);
- const replayRule=mode&&policies.length?selectField(parent,'draftReplayRule','Quellenauswahl im Verlauf',[
-  ['0','Ohne Quellendetails'],...policies
+ const policies=rules.flatMap((rule,n)=>rule.source_policy?[[String(n+1),'']]:[]);
+ const replayRule=mode&&policies.length?selectField(parent,'draftReplayRule','',[
+  ['0',''],...policies
  ],policies[0][0]):null;
  if(replayRule){
+  replayRule.before(uiFragment('simSources'));
+  replayRule.dataset.uiNote='';
+  replayRule.translateNote=()=>{
+   for(const option of replayRule.options){
+    const n=Number(option.value);
+    option.textContent=n?uiText('wRule')+' '+n+' · '+displaySignalSource(rules[n-1].source):uiText('simNoDetails');
+   }
+  };
+  replayRule.translateNote();
   replayRule.parentElement.hidden=true;
   replayRule.onchange=()=>{result.textContent='';replay.replaceChildren();};
  }
@@ -4347,7 +4368,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     !rules[0].curve&&!rules[0].source_policy){
   const label=document.createElement('label');
   forecast=document.createElement('input');forecast.type='checkbox';forecast.style.width='auto';
-  label.append(forecast,' Fünf-Minuten-Prognose vergleichen (nur Simulation, höchstens +5 Prozentpunkte)');
+  label.append(forecast,' ',uiFragment('simCompare'));
   parent.append(label);
   const sync=()=>{
    label.hidden=!Number(mode.value)||condition.mode()!=='off';
@@ -4360,16 +4381,17 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  }
  if(configuration&&rules.length){
   const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
-  summary.textContent='Optionale Testmesswerte';
+  editorCaption(summary,'simValues');
   hint.className='sub';
-  hint.textContent='Leere Felder verwenden aktuelle Messwerte. Eingaben gelten nur für die Simulation.';
+  editorCaption(hint,'simHint');
   details.append(summary,hint);
-  const labels=new Map(sensorOptions(true));
   for(const rule of rules){
    const key=rule.source+'|'+rule.signal;
    if(inputs.has(key))continue;
-   const label=labels.get(key)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source);
-   const input=numberField(details,'draftReading'+inputs.size,label,'',-1e9,1e9,'any');
+   const input=numberField(details,'draftReading'+inputs.size,'','',-1e9,1e9,'any');
+   const caption=document.createElement('span');
+   input.before(caption);
+   translatedNote(caption,()=>new Map(sensorOptions(true)).get(key)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source));
    input.addEventListener('input',()=>{result.textContent='';condition?.showVerdicts();});
    inputs.set(key,input);
   }
@@ -4388,7 +4410,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   if(condition.mode()==='save')target.automation.condition=condition.read();
   else delete target.automation.condition;
  }
- const run=button(parent,configuration?'Entwurf simulieren':'Gespeicherte Regeln simulieren',async()=>{
+ const run=editorButton(parent,configuration?'simRun':'simSaved',async()=>{
   const before=state;
   const minutes=Number(mode?.value)||0,draft={slot,configuration};
   if(minutes){
@@ -4408,24 +4430,25 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     if(condition.mode()==='preview')draft.condition=condition.read();
    }
   }catch(e){
-   result.textContent=e.message;
+   if(e.uiKey)uiNote(result,e.uiKey,e.values);else uiNote(result,'simBad');
    return;
   }
   replay.replaceChildren();
   condition?.showVerdicts();
   if(mode)mode.disabled=true;
   if(forecast)forecast.disabled=true;
+  if(replayRule)replayRule.disabled=true;
   if(condition)condition.panel.inert=true;
   run.disabled=true;
   for(const input of inputs.values())input.disabled=true;
-  result.textContent='Vorschau wird berechnet …';
+  uiNote(result,'simBusy');
   try{
    const path='/api/v1/automation/preview';
    const {response,data}=await (configuration
     ?apiRequest(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)})
     :apiRequest(path+'?slot='+slot,{cache:'no-store'}));
    if(!response.ok&&configuration&&response.status===400&&typeof data.message==='string'){
-    result.textContent='Entwurf konnte nicht simuliert werden. '+data.message;
+    uiNote(result,'simBad');
     return;
    }
    if(!response.ok||data.simulation!==true||data.slot!==slot){
@@ -4433,97 +4456,97 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    }
    if(!connected||state?.cube_id!==before?.cube_id||state?.boot_session_id!==before?.boot_session_id||state?.uptime_s<before?.uptime_s||
       data.equipment_revision!==before?.equipment_revision||data.equipment_revision!==state?.equipment_revision){
-    result.textContent='Gerätestand hat sich geändert. Starte die Vorschau erneut.';
+    uiNote(result,'simStale');
     return;
    }
    if(minutes){
     const report=data.history_replay;
-    if(report?.minutes!==minutes||!Array.isArray(report.frames))throw Error('Replay unavailable');
-    if(draft.temperature_preview?!validTemperaturePreview(report):Object.hasOwn(report,'temperature_preview'))
-     throw Error('Invalid comparison');
-    result.textContent=renderAutomationReplay(replay,report,profile,Boolean(draft.condition));
+    if(!validAutomationReplay(report,draft,rules))throw Error('Invalid replay');
+    translatedNote(result,()=>renderAutomationReplay(replay,report,profile,Boolean(draft.condition)));
     return;
    }
    const status=data.automation_status;
-   if(!Number.isFinite(status?.demand_percent))throw Error('Preview unavailable');
-   const winner=Number.isInteger(status.winning_rule)&&status.winning_rule>=0?' · Priorität '+(status.winning_rule+1):'';
-   const pending=(status.rules||[]).flatMap((rule,index)=>Number.isFinite(rule.pending_ms)&&rule.pending_ms>0
-    ?['Regel '+(index+1)+' wartet noch '+measure(rule.pending_ms/1000,'s')]
-    :[]);
-   const reason=pending.length&&status.reason==='TARGET_REACHED'
-    ?pending.join(' · ')
-    :[automationText({...device,automation_status:status}),...pending].join(' · ');
-   result.textContent='Berechnete Anforderung: '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
-    (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
-    ' Ausgänge bleiben unverändert.';
-   const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
-   const timing=draft.condition?data.condition?.calendar_preview:data.calendar_preview;
-   if(timing?.inputs==='fixed'&&isUint32(timing.until_epoch_s)){
-    if(timing.next_epoch_s===null)result.textContent+=' Bei unveränderten Eingangswerten bleibt die Bedingung in den nächsten 24 Stunden gleich.';
-    else if(isUint32(timing.next_epoch_s)&&timing.next_epoch_s<=timing.until_epoch_s&&labels[timing.result]){
-     const date=new Date(timing.next_epoch_s*1000);
-     const zone=state?.schedule_timezone||'UTC';
-     result.textContent+=' Bei unveränderten Eingangswerten wechselt die Bedingung am '+
-      date.toLocaleString('de-DE',{timeZone:zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
-      ' ('+zone+') auf '+labels[timing.result]+'.';
-    }
-   }
-   const pastInputs=(draft.condition?data.condition:data)?.historical_operands;
-   const historyReasons={no_capture:'Kein früherer Erfassungspunkt',source_missing:'Quelle fehlt im Verlauf',
-    sample_missing:'Messwert fehlt im Erfassungspunkt',time_unknown:'Messzeit unbekannt',
-    too_old:'Messwert zu alt',left_unavailable:'Aktueller Messwert oder Messzeit fehlt'};
-   for(const entry of Array.isArray(pastInputs)?pastInputs:[]){
-    if(!Number.isInteger(entry?.node)||typeof entry.source!=='string')continue;
-    let reading=historyReasons[entry.reason];
-    if(entry.reason==='available'&&Number.isFinite(entry.value)&&isUint32(entry.target_uptime_ms)&&isUint32(entry.sampled_at_ms)){
-     const earlier=(entry.target_uptime_ms-entry.sampled_at_ms)>>>0;
-     reading='Messwert '+measure(entry.value)+' · '+measure(earlier/1000,'s')+' vor dem Vergleichszeitpunkt';
-    }
-    if(reading)result.textContent+=' Verlauf für Bedingung '+(entry.node+1)+' · '+entry.source+' · '+reading+'.';
-   }
-   const targetInputs=(draft.condition?data.condition:data)?.target_operands;
-   for(const entry of Array.isArray(targetInputs)?targetInputs:[]){
-    if(Number.isInteger(entry?.right_target_rule)&&Number.isFinite(entry.target)&&Number.isFinite(entry.comparison_value))
-     result.textContent+=' Sollwert von Regel '+(entry.right_target_rule+1)+' · '+measure(entry.target)+
-      ' · Vergleichswert mit Offset '+measure(entry.comparison_value)+'.';
-   }
-   const medians=(draft.condition?data.condition:data)?.medians;
-   for(const entry of Array.isArray(medians)?medians:[]){
-    const reasons={window_incomplete:'Zeitfenster noch unvollständig',sample_gap:'Messlücke im Zeitfenster',...historyReasons};
-    const reading=entry.reason==='available'&&Number.isFinite(entry.value)?measure(entry.value):reasons[entry.reason];
-    if(reading)result.textContent+=' Median ('+entry.samples_required+') · '+entry.source+' · '+reading+
-     (Number.isFinite(entry.raw_value)?' · Rohwert '+measure(entry.raw_value):'')+'.';
-   }
-   const evidence=draft.condition?data.condition:data;
-   for(const [series,mean] of [[evidence?.trends,false],[evidence?.window_means,true]]){
-    for(const entry of Array.isArray(series)?series:[]){
-    const labels={window_incomplete:'Zeitfenster noch unvollständig',sample_gap:'Messlücke im Zeitfenster',...historyReasons};
-     const value=mean?entry?.value:entry?.per_minute;
-     const reading=entry?.reason==='available'&&Number.isFinite(value)
-      ?measure(value)+(mean?'':' pro Minute'):labels[entry?.reason];
-     if(reading&&Number.isInteger(entry?.samples))result.textContent+=(mean?' Zeitmittel · ':' Trend · ')+entry.source+' · '+reading+
-      ' ('+entry.samples+' Messwerte).';
-    }
-   }
-   const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
-   if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);
-   if(labels[status.condition_result])result.textContent+=' Bedingung '+(configuration?'im Entwurf':'der Automatik')+': '+labels[status.condition_result]+'.';
-   if(draft.condition){
-    const group=data.condition;
-    if(!labels[group?.result])throw Error('Condition unavailable');
-    result.textContent+=' Bedingung: '+labels[group.result]+'.';
-    if(Number.isFinite(group.gated_demand_percent)){
-     result.textContent+=' Anforderung mit Bedingung: '+demandText(group.gated_demand_percent,device,profile)+'.';
-    }
-   }
-  }catch(e){
-   result.textContent='Vorschau momentan nicht verfügbar.';
+   if(!isUint32(status?.demand_percent)||status.demand_percent>100)throw Error('Preview unavailable');
+   const zone=state?.schedule_timezone||'UTC';
+   translatedNote(result,()=>previewDescription(data,status,zone));
+   const nodes=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
+   if(Array.isArray(nodes))condition?.showVerdicts(nodes);
+  }catch{
+   replay.replaceChildren();
+   uiNote(result,'simError');
   }finally{
    run.disabled=false;
    for(const input of inputs.values())input.disabled=false;
    if(mode)mode.disabled=false;
+   if(replayRule)replayRule.disabled=false;
    if(forecast)forecast.disabled=false;
    if(condition)condition.panel.inert=false;
+  }
+  function previewDescription(data,status,zone){
+   const winner=Number.isInteger(status.winning_rule)&&status.winning_rule>=0?' · '+uiFormat('rPriority',{n:status.winning_rule+1}):'';
+   const pending=(status.rules||[]).flatMap((rule,index)=>Number.isFinite(rule.pending_ms)&&rule.pending_ms>0
+    ?[uiFormat('simPending',{n:index+1,time:uiMeasure(rule.pending_ms/1000,'s')})]
+    :[]);
+   const reason=pending.length&&status.reason==='TARGET_REACHED'
+    ?pending.join(' · ')
+    :[automationText({...device,automation_status:status}),...pending].join(' · ');
+   let text=uiText('simDemand')+': '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
+    '. '+uiText(data.has_test_readings?'simTest':'simLive')+' '+uiText('simNoChange');
+   const labels=conditionLabels();
+   const timing=draft.condition?data.condition?.calendar_preview:data.calendar_preview;
+   if(timing?.inputs==='fixed'&&isUint32(timing.until_epoch_s)){
+    if(timing.next_epoch_s===null)text+=' '+uiText('simSame');
+    else if(isUint32(timing.next_epoch_s)&&timing.next_epoch_s<=timing.until_epoch_s&&labels[timing.result]){
+     const date=new Date(timing.next_epoch_s*1000);
+     const formatted=date.toLocaleString(eventLanguages[uiLanguage].locale,{timeZone:zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+     text+=' '+uiFormat('simNext',{date:formatted,zone,result:labels[timing.result]});
+    }
+   }
+   const pastInputs=(draft.condition?data.condition:data)?.historical_operands;
+   const historyReasons={no_capture:'simNoCapture',source_missing:'simNoHistory',sample_missing:'simNoSample',
+    time_unknown:'simNoTime',too_old:'simOld',left_unavailable:'simLeft',window_incomplete:'simIncomplete',sample_gap:'simGap'};
+   const reasonText=code=>Object.hasOwn(historyReasons,code)?uiText(historyReasons[code]):'';
+   for(const entry of Array.isArray(pastInputs)?pastInputs:[]){
+    if(!Number.isInteger(entry?.node)||typeof entry.source!=='string')continue;
+    let reading=reasonText(entry.reason);
+    if(entry.reason==='available'&&Number.isFinite(entry.value)&&isUint32(entry.target_uptime_ms)&&isUint32(entry.sampled_at_ms)){
+     const earlier=(entry.target_uptime_ms-entry.sampled_at_ms)>>>0;
+     reading=uiFormat('simEarlier',{value:uiMeasure(entry.value),time:uiMeasure(earlier/1000,'s')});
+    }
+    if(reading)text+=' '+uiText('simPast')+' '+(entry.node+1)+' · '+entry.source+' · '+reading+'.';
+   }
+   const targetInputs=(draft.condition?data.condition:data)?.target_operands;
+   for(const entry of Array.isArray(targetInputs)?targetInputs:[]){
+    if(Number.isInteger(entry?.right_target_rule)&&Number.isFinite(entry.target)&&Number.isFinite(entry.comparison_value))
+     text+=' '+uiText('simRef')+' '+(entry.right_target_rule+1)+' · '+uiMeasure(entry.target)+
+      ' · '+uiText('simOffset')+' '+uiMeasure(entry.comparison_value)+'.';
+   }
+   const medians=(draft.condition?data.condition:data)?.medians;
+   for(const entry of Array.isArray(medians)?medians:[]){
+    const reading=entry.reason==='available'&&Number.isFinite(entry.value)?uiMeasure(entry.value):reasonText(entry.reason);
+    if(reading)text+=' Median ('+entry.samples_required+') · '+entry.source+' · '+reading+
+     (Number.isFinite(entry.raw_value)?' · '+uiText('simRaw')+' '+uiMeasure(entry.raw_value):'')+'.';
+   }
+   const evidence=draft.condition?data.condition:data;
+   for(const [series,mean] of [[evidence?.trends,false],[evidence?.window_means,true]]){
+    for(const entry of Array.isArray(series)?series:[]){
+     const value=mean?entry?.value:entry?.per_minute;
+     const reading=entry?.reason==='available'&&Number.isFinite(value)
+      ?uiMeasure(value)+(mean?'':' '+uiText('simPer')):reasonText(entry?.reason);
+     if(reading&&Number.isInteger(entry?.samples))text+=' '+(mean?uiText('simMean'):'Trend')+' · '+entry.source+' · '+reading+
+      ' ('+entry.samples+' '+uiText('simSamples')+').';
+    }
+   }
+   if(Object.hasOwn(labels,status.condition_result))text+=' '+uiText(configuration?'simDraftResult':'simSavedResult')+': '+labels[status.condition_result]+'.';
+   if(draft.condition){
+    const group=data.condition;
+    if(!Object.hasOwn(labels,group?.result))throw Error('Condition unavailable');
+    text+=' '+uiText('condOne')+': '+labels[group.result]+'.';
+    if(Number.isFinite(group.gated_demand_percent)){
+     text+=' '+uiText('simGated')+': '+demandText(group.gated_demand_percent,device,profile)+'.';
+    }
+   }
+   return text;
   }
  });
  parent.append(result);
@@ -4531,15 +4554,15 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  return applyCondition;
 }
 const forecastReasons={
- no_history:'Noch keine Messpunkte gespeichert.',no_source:'Für diese Quelle fehlen Messwerte.',
- warmup:'Für den Vergleich werden 20 aufeinanderfolgende Messungen benötigt.',
- input_quality:'Ein Messwert fehlt, ist zu alt oder liegt außerhalb des gültigen Bereichs.',
- spacing:'Die Messabstände liegen außerhalb von 25 bis 35 Sekunden.',
- horizon:'Der Vergleichszeitraum weicht um mehr als fünf Sekunden von fünf Minuten ab.',
- prior_fit:'Der frühere Temperaturverlauf erlaubt keine verlässliche Prognose.',
- prior_error:'Die vorige Prognose wich zu stark ab oder war ungenauer als der letzte Messwert.',
- current_fit:'Der aktuelle Temperaturverlauf erlaubt keine verlässliche Prognose.',
- range:'Die Prognose liegt außerhalb des gültigen Temperaturbereichs.'
+ no_history:'fcNoHistory',no_source:'fcNoSource',
+ warmup:'fcWarmup',
+ input_quality:'fcInputQuality',
+ spacing:'fcSpacing',
+ horizon:'fcHorizon',
+ prior_fit:'fcPriorFit',
+ prior_error:'fcPriorError',
+ current_fit:'fcCurrentFit',
+ range:'fcRange'
 };
 function validTemperaturePreview(report){
  const trial=report.temperature_preview,values=trial?.percent,reset=trial?.rollback_index;
@@ -4567,57 +4590,91 @@ function validTemperaturePreview(report){
  return !Object.hasOwn(trial,'reason')||((!qualified||firstLoss!==null)&&
   typeof trial.reason==='string'&&Object.hasOwn(forecastReasons,trial.reason));
 }
+function validAutomationReplay(report,draft,rules){
+ const minutes=draft.replay_minutes,priority=draft.replay_rule_priority;
+ if(![5,15,30,60].includes(minutes)||report?.minutes!==minutes||report.interval_s!==30||
+    !Array.isArray(report.frames)||report.frames.length>120||!rules.length||rules.length>6)return false;
+ const policy=report.source_policy;
+ if(priority){
+  const expected=rules[priority-1]?.source_policy;
+  if(!expected||policy?.priority!==priority||policy.signal!==rules[priority-1].signal||
+     policy.quorum!==expected.quorum||policy.max_spread!==expected.max_spread||
+     !Array.isArray(policy.sources)||JSON.stringify(policy.sources)!==JSON.stringify(expected.sources))return false;
+ }else if(Object.hasOwn(report,'source_policy'))return false;
+ let previous,span=0;
+ for(const frame of report.frames){
+  if(!isUint32(frame?.uptime_ms)||frame.epoch_s!=null&&!isUint32(frame.epoch_s)||
+     !isUint32(frame.demand_percent)||frame.demand_percent>100||
+     !Number.isInteger(frame.winning_rule)||frame.winning_rule< -1||frame.winning_rule>=rules.length||
+     !isUint32(frame.missing_mask)||frame.missing_mask>=(1<<rules.length))return false;
+  if(previous!==undefined){
+   const elapsed=(frame.uptime_ms-previous)>>>0;
+   span+=elapsed;
+   if(elapsed<30000||span>minutes*60000)return false;
+  }
+  previous=frame.uptime_ms;
+  if(draft.condition){
+   const truth=frame.condition_result;
+   if(!['TRUE','FALSE','UNKNOWN'].includes(truth)||
+      frame.gated_demand_percent!==(truth==='TRUE'?frame.demand_percent:truth==='FALSE'?0:null))return false;
+  }else if(Object.hasOwn(frame,'condition_result')||Object.hasOwn(frame,'gated_demand_percent'))return false;
+  if(priority){
+   const tuple=frame.source_selection;
+   if(!Array.isArray(tuple)||tuple.length!==3||typeof tuple[1]!=='string'||typeof tuple[2]!=='string'||
+      tuple[0]!==null&&(!isUint32(tuple[0])||tuple[0]>=policy.sources.length))return false;
+  }else if(Object.hasOwn(frame,'source_selection'))return false;
+ }
+ return draft.temperature_preview?validTemperaturePreview(report):!Object.hasOwn(report,'temperature_preview');
+}
 function renderAutomationReplay(container,report,profile,condition){
- const frames=report.frames;
- if(!frames.length)return 'Im gewählten Zeitraum sind keine Messpunkte gespeichert.';
+ const frames=report.frames,open=container.querySelector('details')?.open;
+ container.replaceChildren();
+ if(!frames.length)return uiText('simEmpty');
  const missing=frames.filter(frame=>frame.missing_mask).length;
  const demandOf=frame=>condition?frame.gated_demand_percent:frame.demand_percent;
  const calls=frames.filter(frame=>demandOf(frame)>0).length;
  const unknown=condition?frames.filter(frame=>frame.condition_result==='UNKNOWN').length:0;
- const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+ const labels=conditionLabels(),trial=report.temperature_preview;
  const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ol');
- summary.textContent='Ergebnisse pro Messpunkt';
+ summary.textContent=uiText('simResults');
+ details.open=!!open;
  for(const frame of frames){
   const row=document.createElement('li');
-  const time=frame.epoch_s?new Date(frame.epoch_s*1000).toLocaleTimeString('de-DE',{
+  const time=frame.epoch_s?new Date(frame.epoch_s*1000).toLocaleTimeString(eventLanguages[uiLanguage].locale,{
    timeZone:state?.schedule_timezone||'Europe/Berlin'
-  }):measure(frame.uptime_ms/1000,'s')+' seit Start';
-  const reason=frame.missing_mask?' · Messwerte fehlen, Ersatzverhalten':
-   frame.winning_rule>=0?' · Regel '+(frame.winning_rule+1):'';
+  }):uiMeasure(frame.uptime_ms/1000,'s')+' '+uiText('simSince');
+  const reason=frame.missing_mask?' · '+uiText('simFallback'):
+   frame.winning_rule>=0?' · '+uiText('wRule')+' '+(frame.winning_rule+1):'';
   const value=demandOf(frame);
-  const demand=profile?.timed&&Number.isFinite(value)?(value>0?'Impuls angefordert':'Kein Impuls angefordert'):
-   demandText(value,null,profile);
-  const verdict=condition?' · Bedingung: '+(labels[frame.condition_result]||'unbekannt'):'';
+  const demand=profile?.timed&&Number.isFinite(value)?uiText(value>0?'simRequested':'simSkipped'):demandText(value,null,profile);
+  const verdict=condition?' · '+uiText('condOne')+': '+labels[frame.condition_result]:'';
   row.textContent=time+' · '+demand+reason+verdict;
-  const trial=report.temperature_preview;
   if(trial){
    const alternate=trial.percent[list.childElementCount];
-   row.textContent+=alternate===null?' · Ohne Prognose':' · Mit Prognose '+measure(alternate,'%');
+   row.textContent+=' · '+(alternate===null?uiText('simWithout'):uiText('simWith')+' '+uiMeasure(alternate,'%'));
   }
   const selection=frame.source_selection,policy=report.source_policy;
-  if(Array.isArray(selection)&&selection.length===3&&Array.isArray(policy?.sources)){
+  if(selection){
    const [index,reason,quality]=selection;
-   const source=Number.isInteger(index)&&typeof policy.sources[index]==='string'?displaySignalSource(policy.sources[index]):'Keine Quelle';
-   row.textContent+=' · Regel '+policy.priority+': '+source+' · '+sourceSelectionText({selection_reason:reason,primary_quality:quality},eventLanguages.de);
+   const source=index===null?uiText('simNoSource'):displaySignalSource(policy.sources[index]);
+   row.textContent+=' · '+uiText('wRule')+' '+policy.priority+': '+source+' · '+
+    sourceSelectionText({selection_reason:reason,primary_quality:quality},eventLanguages[uiLanguage]);
   }
   list.append(row);
  }
  details.append(summary,list);
  container.append(details);
- const trial=report.temperature_preview;
  const covered=trial?.percent.filter(value=>value!==null).length;
- const comparison=trial?' Prognose für '+covered+(covered===1?' Messpunkt.':' Messpunkte.')+
-  (trial.rollback_index===null?'':' Ab Messpunkt '+(trial.rollback_index+1)+' nur normale Regelung.')+
-  (trial.reason?' '+forecastReasons[trial.reason]:'')+
-  ' Kein Eingriff in die Steuerung.':'';
- return frames.length+' Messpunkte · '+calls+' mit Anforderung · '+missing+
-  ' mit fehlenden Eingängen'+(condition?' · '+unknown+' mit unbekannter Bedingung':'')+
-  '. Simulation im '+report.interval_s+'-Sekunden-Raster.'+comparison;
+ const comparison=trial?' '+uiFormat(covered===1?'simOne':'simMany',{n:covered})+
+  (trial.rollback_index===null?'':' '+uiFormat('simReset',{n:trial.rollback_index+1}))+
+  (trial.reason?' '+uiText(forecastReasons[trial.reason]):'')+' '+uiText('simNoControl'):'';
+ return uiFormat('simCounts',{n:frames.length,calls,missing})+(condition?' · '+uiFormat('simUnknown',{n:unknown}):'')+
+  '. '+uiFormat('simInterval',{s:report.interval_s})+comparison;
 }
 const openDiagnoses=new Set();
 function diagnosticShell(parent,id){
  const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
- details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;
+ details.id='diagnosis_'+id;editorCaption(summary,'dxTitle');content.id='diagnosisContent_'+id;
  details.open=openDiagnoses.has(id);
  details.ontoggle=()=>{
   if(!details.isConnected)return;
@@ -4634,21 +4691,51 @@ function renderDiagnostics(e,id,p,applied){
  content.latestReading=[e,p,applied];
  if(content.parentElement.open)drawDiagnostics(content,e,p,applied);
 }
-function drawDiagnostics(content,e,p,applied){content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):status.continuing_without_clock===true?'Sensorregelung bei Uhrausfall aktiv':'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
+function drawDiagnostics(content,e,p,applied){
+ content.replaceChildren();
+ const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');
+ const reason=key=>deviceReason(key,diagnosticLabels)||uiText('condUnknown');
+ const reading=(value,unit)=>Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');
+ headline.className='notice';
+ headline.textContent=(block!=='NONE'?reason(block):uiText(status.continuing_without_clock===true?'dxClock':'dxChoice'))+
+  ' · '+uiText('dxDrive')+': '+demandText(applied,e,p);
+ content.append(headline);
  const evaluated=isUint32(status.evaluated_age_ms);
- row(content,'Geräteanforderung',!evaluated?'Noch nicht ausgewertet':demandText(status.demand_percent,e,p)+(block!=='NONE'?' (letzte Auswertung)':''));
+ row(content,uiText('dxDevice'),!evaluated?uiText('dxWait'):demandText(status.demand_percent,e,p)+
+  (block!=='NONE'?' ('+uiText('dxLast')+')':''));
  if(evaluated){
   const age=status.evaluated_age_ms;
-  const relative=age<1000?measure(age,'ms'):measure(age/1000,'s');
-  const tick=isUint32(status.evaluated_at_ms)?' · Zählerstand '+measure(status.evaluated_at_ms,'ms'):'';
-  row(content,'Letzte Auswertung','vor '+relative+tick);
+  const relative=age<1000?uiMeasure(age,'ms'):uiMeasure(age/1000,'s');
+  const tick=isUint32(status.evaluated_at_ms)?' · '+uiText('dxTick')+' '+uiMeasure(status.evaluated_at_ms,'ms'):'';
+  row(content,uiText('dxWhen'),uiFormat('dxAgo',{age:relative})+tick);
  }
- if(block!=='PUMP_CLOCK_REVERSED'&&status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
- if(!status.rules?.length){const hint=document.createElement('p');hint.className='sub';hint.textContent=e.automation?.rules?.length?'Diagnose wird geladen.':'Keine Sensorregeln eingerichtet.';content.append(hint);return;}
- for(const [n,d] of status.rules.entries()){const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');title.textContent='Priorität '+(n+1)+' · '+(signalNames[d.signal]||d.signal)+(evaluated&&block==='NONE'&&d.selected?' · maßgeblich':'');box.append(title);row(box,'Sensor',d.selection_reason&&!d.selected_source?'Keine Quelle':displaySignalSource(d.selected_source||d.source));if(d.selection_reason)row(box,'Quellenauswahl',sourceSelectionText(d,eventLanguages.de));row(box,'Messwert',measure(d.value,d.unit));row(box,'Messwertalter',d.age_ms===null||d.age_ms===undefined?'Unbekannt':measure(d.age_ms/1000,'s'));row(box,'Messwertstatus',d.input_state==='OK'?'Gültig':diagnosticLabels[d.input_state]||'Unbekannt');row(box,'Zielwert',measure(r.target,d.unit)+' · '+(r.direction==='raise'?'erhöhen':'senken'));
- row(box,'Grenzen',(r.minimum!==undefined?'Min '+measure(r.minimum,d.unit):'Kein Minimum')+' / '+(r.maximum!==undefined?'Max '+measure(r.maximum,d.unit):'Kein Maximum'));row(box,'Normale Anforderung',demandText(d.normal_demand_percent,e,p));
- const limit=d.observed_limit!=='NONE'?d.observed_limit:d.active_limit,action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
- row(box,'Grenzwertaktion',!limit||limit==='NONE'?'Keine aktiv':action===undefined?'Nur Warnung; normale Zielregelung':demandText(action,e,p));row(box,'Regelanforderung',demandText(d.requested_percent,e,p));row(box,'Entscheidung',(diagnosticLabels[d.decision]||d.decision||'Unbekannt')+(d.pending_ms?' · noch '+Math.ceil(d.pending_ms/1000)+' s':''));content.append(box);}
+ if(block!=='PUMP_CLOCK_REVERSED'&&status.cooldown_remaining_s&&!e.remaining_ms)
+  row(content,uiText('dxDelay'),uiFormat('dxRemaining',{n:deviceNumber(status.cooldown_remaining_s)}));
+ if(!status.rules?.length){
+  const hint=document.createElement('p');hint.className='sub';
+  hint.textContent=uiText(e.automation?.rules?.length?'dxLoading':'dxEmpty');content.append(hint);return;
+ }
+ for(const [n,d] of status.rules.entries()){
+  const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');
+  title.textContent=uiFormat('rPriority',{n:n+1})+' · '+uiSignal(d.signal)+
+   (evaluated&&block==='NONE'&&d.selected?' · '+uiText('dxWinner'):'');
+  box.append(title);
+  row(box,'Sensor',d.selection_reason&&!d.selected_source?uiText('simNoSource'):displaySignalSource(d.selected_source||d.source));
+  if(d.selection_reason)row(box,uiText('dxSource'),sourceSelectionText(d,eventLanguages[uiLanguage]));
+  row(box,uiText('rReading'),reading(d.value,d.unit));
+  row(box,uiText('dxAge'),isUint32(d.age_ms)?uiMeasure(d.age_ms/1000,'s'):uiText('condUnknown'));
+  row(box,uiText('dxState'),reason(d.input_state));
+  row(box,uiText('rTarget'),reading(r.target,d.unit)+' · '+uiText(r.direction==='raise'?'pfRaise':'pfLower'));
+  row(box,uiText('dxLimits'),(r.minimum!==undefined?'Min '+reading(r.minimum,d.unit):uiText('dxNoMin'))+
+   ' / '+(r.maximum!==undefined?'Max '+reading(r.maximum,d.unit):uiText('dxNoMax')));
+  row(box,uiText('dxNormal'),demandText(d.normal_demand_percent,e,p));
+  const limit=d.observed_limit&&d.observed_limit!=='NONE'?d.observed_limit:d.active_limit;
+  const action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
+  row(box,uiText('dxAction'),!limit||limit==='NONE'?uiText('dxInactive'):action===undefined?uiText('dxWarn'):demandText(action,e,p));
+  row(box,uiText('dxRule'),demandText(d.requested_percent,e,p));
+  row(box,uiText('dxDecision'),reason(d.decision)+(d.pending_ms?' · '+uiFormat('dxPending',{n:Math.ceil(d.pending_ms/1000)}):''));
+  content.append(box);
+ }
 }
 const warningCaptions={
  title:['Warnungen','Warnings'],status:['Aktueller Boardstand','Latest board status'],
@@ -8137,6 +8224,10 @@ function deviceInfo(node,render){
  node.textContent=render();
 }
 function renderDeviceLanguage(){
+ for(const id of openDiagnoses){
+  const content=el('diagnosisContent_'+id);
+  if(content?.latestReading&&content.parentElement.open)drawDiagnostics(content,...content.latestReading);
+ }
  refreshSensorOptions();
  for(const select of document.querySelectorAll('.rule-source-policy'))refreshSourcePolicy(select);
  el('deviceState').setAttribute('aria-label',deviceText('region'));
@@ -8290,6 +8381,107 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ dxTitle:["Regeldiagnose","Rule diagnostics"],
+ dxClock:["Sensorregelung bei Uhrausfall aktiv","Sensor control active without clock"],
+ dxChoice:["Aktuelle Regelentscheidung","Current rule decision"],
+ dxDrive:["Ansteuerung","Output command"],
+ dxDevice:["Geräteanforderung","Device demand"],
+ dxWait:["Noch nicht ausgewertet","Not yet evaluated"],
+ dxLast:["letzte Auswertung","last evaluation"],
+ dxTick:["Zählerstand","counter"],
+ dxWhen:["Letzte Auswertung","Last evaluation"],
+ dxAgo:["vor {age}","{age} ago"],
+ dxDelay:["Mindestpause","Cooldown"],
+ dxRemaining:["Noch {n} s","{n} s remaining"],
+ dxLoading:["Diagnose wird geladen.","Loading diagnostics."],
+ dxEmpty:["Keine Sensorregeln eingerichtet.","No sensor rules configured."],
+ dxWinner:["maßgeblich","deciding rule"],
+ dxSource:["Quellenauswahl","Source selection"],
+ dxAge:["Messwertalter","Reading age"],
+ dxState:["Messwertstatus","Reading status"],
+ dxLimits:["Grenzen","Limits"],
+ dxNoMin:["Kein Minimum","No minimum"],
+ dxNoMax:["Kein Maximum","No maximum"],
+ dxNormal:["Normale Anforderung","Normal demand"],
+ dxAction:["Grenzwertaktion","Limit action"],
+ dxInactive:["Keine aktiv","None active"],
+ dxWarn:["Nur Warnung, normale Zielregelung","Warning only, normal target control"],
+ dxRule:["Regelanforderung","Rule demand"],
+ dxDecision:["Entscheidung","Decision"],
+ dxPending:["noch {n} s","{n} s remaining"],
+ simWaiting:["Nicht ausgewertet","Not evaluated"],
+ simPulse:["Begrenzter Impuls","Limited pulse"],
+ simOn:["Ein","On"],
+ simOff:["Aus","Off"],
+ simReadings:["Messwerte für die Simulation","Readings for simulation"],
+ simNow:["Aktuell oder Testwerte","Live or test readings"],
+ sim5:["Verlauf · 5 Minuten","History · 5 minutes"],
+ sim15:["Verlauf · 15 Minuten","History · 15 minutes"],
+ sim30:["Verlauf · 30 Minuten","History · 30 minutes"],
+ sim60:["Verlauf · 60 Minuten","History · 60 minutes"],
+ simSources:["Quellenauswahl im Verlauf","Historical source selection"],
+ simNoDetails:["Ohne Quellendetails","No source details"],
+ simCompare:["Fünf-Minuten-Prognose vergleichen (nur Simulation, höchstens +5 Prozentpunkte)","Compare five-minute forecast (simulation only, at most +5 percentage points)"],
+ simValues:["Optionale Testmesswerte","Optional test readings"],
+ simHint:["Leere Felder verwenden aktuelle Messwerte. Eingaben gelten nur für die Simulation.","Blank fields use current readings. Entries apply only to the simulation."],
+ simRun:["Entwurf simulieren","Simulate draft"],
+ simSaved:["Gespeicherte Regeln simulieren","Simulate saved rules"],
+ simBusy:["Vorschau wird berechnet …","Calculating preview …"],
+ simBad:["Entwurf konnte nicht simuliert werden. Prüfe die Eingaben.","Cannot simulate draft. Check the inputs."],
+ simStale:["Gerätestand hat sich geändert. Starte die Vorschau erneut.","Device state changed. Run the preview again."],
+ simError:["Vorschau momentan nicht verfügbar.","Preview temporarily unavailable."],
+ simEmpty:["Im gewählten Zeitraum sind keine Messpunkte gespeichert.","No readings saved in this period."],
+ simResults:["Ergebnisse pro Messpunkt","Results by sample"],
+ simSince:["seit Start","since boot"],
+ simFallback:["Messwerte fehlen, Ersatzverhalten","Missing readings, fallback active"],
+ simRequested:["Impuls angefordert","Pulse requested"],
+ simSkipped:["Kein Impuls angefordert","No pulse requested"],
+ simWithout:["Ohne Prognose","Without forecast"],
+ simWith:["Mit Prognose","With forecast"],
+ simNoSource:["Keine Quelle","No source"],
+ simOne:["Prognose für 1 Messpunkt.","Forecast for 1 sample."],
+ simMany:["Prognose für {n} Messpunkte.","Forecast for {n} samples."],
+ simReset:["Ab Messpunkt {n} nur normale Regelung.","Normal control only from sample {n}."],
+ simNoControl:["Kein Eingriff in die Steuerung.","Control unaffected."],
+ simCounts:["{n} Messpunkte · {calls} mit Anforderung · {missing} mit fehlenden Eingängen","{n} samples · {calls} with demand · {missing} with missing inputs"],
+ simUnknown:["{n} mit unbekannter Bedingung","{n} with unknown condition"],
+ simInterval:["Simulation im {s}-Sekunden-Raster.","Simulation at {s}-second intervals."],
+ simDemand:["Berechnete Anforderung","Calculated demand"],
+ simPending:["Regel {n} wartet noch {time}","Rule {n} waits another {time}"],
+ simTest:["Vorschau mit Testmesswerten.","Preview with test readings."],
+ simLive:["Vorschau anhand aktueller Messwerte.","Preview with live readings."],
+ simNoChange:["Ausgänge bleiben unverändert.","Outputs remain unchanged."],
+ simSame:["Bei unveränderten Eingangswerten bleibt die Bedingung in den nächsten 24 Stunden gleich.","With unchanged inputs the condition stays the same for 24 hours."],
+ simNext:["Bei unveränderten Eingangswerten wechselt die Bedingung am {date} ({zone}) auf {result}.","With unchanged inputs the condition changes to {result} at {date} ({zone})."],
+ simNoCapture:["Kein früherer Erfassungspunkt","No earlier sample"],
+ simNoHistory:["Quelle fehlt im Verlauf","Source missing from history"],
+ simNoSample:["Messwert fehlt im Erfassungspunkt","Reading missing from sample"],
+ simNoTime:["Messzeit unbekannt","Measurement time unknown"],
+ simOld:["Messwert zu alt","Reading too old"],
+ simLeft:["Aktueller Messwert oder Messzeit fehlt","Current reading or timestamp missing"],
+ simEarlier:["Messwert {value} · {time} vor dem Vergleichszeitpunkt","Reading {value} · {time} before comparison"],
+ simPast:["Verlauf für Bedingung","History for condition"],
+ simRef:["Sollwert von Regel","Target for rule"],
+ simOffset:["Vergleichswert mit Offset","Comparison value with offset"],
+ simIncomplete:["Zeitfenster noch unvollständig","Time window incomplete"],
+ simGap:["Messlücke im Zeitfenster","Gap in time window"],
+ simRaw:["Rohwert","Raw reading"],
+ simPer:["pro Minute","per minute"],
+ simMean:["Zeitmittel","Time average"],
+ simSamples:["Messwerte","readings"],
+ simDraftResult:["Bedingung im Entwurf","Draft condition"],
+ simSavedResult:["Bedingung der Automatik","Automatic condition"],
+ simGated:["Anforderung mit Bedingung","Demand with condition"],
+ fcNoHistory:["Noch keine Messpunkte gespeichert.","No readings stored yet."],
+ fcNoSource:["Für diese Quelle fehlen Messwerte.","No readings available for this source."],
+ fcWarmup:["Für den Vergleich werden 20 aufeinanderfolgende Messungen benötigt.","Comparison requires 20 consecutive readings."],
+ fcInputQuality:["Ein Messwert fehlt, ist zu alt oder liegt außerhalb des gültigen Bereichs.","A reading is missing, stale or outside the valid range."],
+ fcSpacing:["Die Messabstände liegen außerhalb von 25 bis 35 Sekunden.","Readings must be 25 to 35 seconds apart."],
+ fcHorizon:["Der Vergleichszeitraum weicht um mehr als fünf Sekunden von fünf Minuten ab.","The comparison period differs from five minutes by more than five seconds."],
+ fcPriorFit:["Der frühere Temperaturverlauf erlaubt keine verlässliche Prognose.","Earlier temperatures do not support a reliable forecast."],
+ fcPriorError:["Die vorige Prognose wich zu stark ab oder war ungenauer als der letzte Messwert.","The previous forecast missed the limit or did worse than the latest reading."],
+ fcCurrentFit:["Der aktuelle Temperaturverlauf erlaubt keine verlässliche Prognose.","Current temperatures do not support a reliable forecast."],
+ fcRange:["Die Prognose liegt außerhalb des gültigen Temperaturbereichs.","The forecast is outside the valid temperature range."],
  condTitle:["Zusätzliche Bedingungen","Additional conditions"],
  condEnabled:["Bedingungen","Conditions"],
  condOff:["Ohne zusätzliche Bedingung","No additional condition"],
