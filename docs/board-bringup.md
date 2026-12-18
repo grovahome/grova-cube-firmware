@@ -1,5 +1,62 @@
 # Board bring-up and acceptance
 
+## TEST-004 bench matrix on 18 December 2026
+
+Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
+Each result covers only the listed fixture and build. Dates below are in 2026.
+The row links lead to the original observations, limits and exceptions.
+
+### Recorded physical observations
+
+| Date and board | Firmware and fitted parts | Instrument and check | Observation and limit of acceptance |
+| --- | --- | --- | --- |
+| 12 Nov · 1 | Pre-flash, H2, R24 and U10 | [USB-only rail readings](#1-power-and-boot), instrument unspecified | H2 pin 1 had 5 V. EN and 3V3 were 0 V. USB-only supply acceptance remains blocked. |
+| 12 Nov · 1 | [ESP32-S3 ROM](#observed-rom-bring-up-2026-11-12), GPIO46 and R58 | USB Serial/JTAG, esptool flash identification | Automatic entry read 16 MB flash. Manual BOOT/RESET entry remains unverified. |
+| 12 Nov · 1 | RV-3032 with battery, [installed application hash](#rgb-status-led-installed--rtc-live-check-2026-11-12) | [Status after a short supply interruption](#rtc-battery-power-interruption-check-2026-11-12), valid RTC used before NTP | Boot flag true at 12 s uptime. No duration or drift qualification. |
+| 7 Dec · 1 | .252, revision 29, two 12 V lights and FAN1 | [VEML7700 and fan tachometer](#board-1-light-and-fan-load-test), separate off/on/off sequences | Both lights returned to 3.23 lx. FAN1 reached 1,095 RPM and coasted to zero. Stall protection under load remains open. |
+| 9 Dec · 1 | .325 to .336, dual OTA slots, revision 31 | [Backup, application hash and local status](#board-1-application-ota-on-9-december-2026), new boot and matching configuration | Accepted in ota_0, Pause, seven reported outputs off, both analog setpoints zero. Normal software reset only. |
+| 14 Dec · 2 | .327, SCD41 on channel 2 and SHT4x on channel 3 | [Archived inventory](#board-2-sensor-stop-and-retry-on-founder-327), two valid sensors required | **Blocked** at 80,406 s with zero valid sensors. No individual fault or bus cause established. |
+| 15–16 Dec · 2 | .327, same sources, Pause | [24-hour retry](#board-2-24-hour-retry-on-15-and-16-december-2026), two sensors and 45 s maximum status gap | Both sources valid in 3,199 samples. Owner accepted the run with two gaps over the limit. Auditor FAIL stands. No repeat planned. |
+
+The [14 December meter report](#manual-output-measurements-on-14-december-2026)
+lacks the board, build, instrument readings and tolerance. Keep it separate
+from the versioned rows above.
+
+### Open physical checks
+
+| Target | Required observation |
+| --- | --- |
+| Power, reset and time | Record corrected supply selection and measured rails, manual recovery with the fitted GPIO46 circuit and RTC retention against an agreed duration and reference clock. |
+| Sensor and bus faults | Document the exact sensor and lane, the supervised intervention, loss and new readings, bus state and elapsed recovery against a predeclared limit. The December stop and retry do not identify the fault. |
+| Actuator and reset behavior | Record independent seven-channel levels through reset and OTA, loaded fan stall response, [pump timing and water stop](#board-1-worksheet-for-core-003-and-analog-outputs) and [analog readings](#offline-analog-worksheet) including return to zero. |
+| Interrupted update | Correlate sender log, output trace, [saved files](#compare-saved-files-before-a-recovery-boot), recovery slot, firmware identity, configuration and Pause. |
+
+Record board, build, actual fixture, instrumentation, uncertainty and
+limits before adding a measured result. Long workload checks remain in
+[Action](MASTER_ROADMAP.md#action-after-development) after 117/117.
+
+### Offline comparison of a sensor interruption
+
+Use three saved local status files from the same paused boot. Select
+the exact physical source and signal. The command only reads local files.
+
+```sh
+python tools/check_sensor_recovery.py before.json loss.json after.json --board-id "$BOARD" --source SHT4x@ch3/0x44 --signal climate.temperature_c
+```
+
+The comparison requires the same hardware, build, slot and equipment
+revision, increasing uptime seconds, saved Pause, zero output duties
+and analog setpoints, unchanged command and cutoff counters and ordered
+root scan counters. A signal must be fresh, then absent, missing, stale
+or invalid, then fresh again. The new sample must be later than the
+entire loss second. A sample time plus its age must resolve to the
+status uptime second. Mixed or ambiguous times need another capture.
+
+The report retains the three scan states. It cannot establish the
+physical cause, continuous output levels or sensor serial continuity.
+Record the fitted serial separately. [Simulated checks](software-validation.md#paused-sensor-recovery-comparison)
+are separate from the observations above.
+
 ## Recorded checkpoints
 
 ### Board 1 same-boot diagnostics on Founder .336

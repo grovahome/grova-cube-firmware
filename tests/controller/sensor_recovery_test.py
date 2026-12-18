@@ -1,0 +1,155 @@
+"""Exercise the offline TEST-004 comparison with synthetic local status files."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from check_ota_test import BOARD, STATUS
+import check_sensor_recovery as recovery
+
+SOURCE = "SHT4x@ch3/0x44"
+SIGNAL = "climate.temperature_c"
+
+
+def status(second, age=250):
+    usage = {"commanded_usage_since_boot": {"on_ms": 0, "starts": 0}}
+    sample = dict(id=SIGNAL, value=21, valid=True, quality="OK", age_ms=age,
+                  sampled_at_ms=(second * 1000 - age) % 2**32)
+    sensor = dict(source=SOURCE, type="SHT4x", channel=3, address=68, ready=True,
+                  valid=True, age_ms=age, signals=[sample])
+    return dict(STATUS, uptime_s=second, boot_session_id="12"*8, firmware_ota={"running_slot": "ota_1"},
+                chip_revision=2, schedule_resume_pending=False, schedule_run_enabled=False, pause_save_failed=False,
+                outputs=[dict(row, voltage_setpoint=0, **deepcopy(usage)) for row in STATUS["outputs"]],
+                fan1=dict(current_pct=0, **usage), fan2=dict(current_pct=0, **deepcopy(usage)),
+                timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0),
+                mux_present=True, devices=[sensor], i2c_root_scan=dict(mux_state="available",
+                    completed_count=4, inventory_age_ms=500, scope_failure_count=0, transport_failure_count=1))
+
+
+def compare(*samples):
+    return recovery.compare(*samples, BOARD, SOURCE, SIGNAL)
+
+
+def check_native(blank, capture, fault):
+    """Combine the host's paused status and its three driver inventories."""
+    base = json.loads(blank)
+    base["firmware_build_env"] = "grova_founder_s3"  # The native executable reports unknown.
+    samples = [dict(base, **json.loads(line)) for line in capture.read_text().splitlines()]
+    for source, signal in ((SOURCE, SIGNAL), ("SCD41@ch2/0x62", "climate.co2_ppm")):
+        report = recovery.compare(*samples, base["cube_id"], source, signal)
+        assert report["loss"] == ("STALE" if fault == "stale" else "ABSENT")
+        first, lost, _ = report["i2c_root_scan"]
+        assert (lost["scope_failure_count"] > first["scope_failure_count"]) == (fault == "mux")
+
+
+class RecoveryTest(unittest.TestCase):
+    def setUp(self):
+        self.first, self.lost, self.last = status(20), dict(status(24), devices=[]), status(28)
+
+    def test_absence_and_reappearance_across_timer_wrap(self):
+        for start in (20, 4294967 - 5):
+            lost = dict(status(start+4), devices=[])
+            lost["i2c_root_scan"]["transport_failure_count"] += 1
+            last = status(start+8)
+            last["i2c_root_scan"]["transport_failure_count"] += 1
+            report = compare(status(start), lost, last)
+            self.assertEqual(report["loss"], "ABSENT")
+            self.assertEqual(report["uptime_s"], [start, start+4, start+8])
+            self.assertTrue(report["idle_counters_unchanged"])
+            self.assertEqual(report["i2c_root_scan"][1]["transport_failure_count"], 2)
+
+    def test_present_signal_stale_invalid_or_missing(self):
+        for quality, age in (("STALE", 10000), ("INVALID", 800), ("MISSING", None)):
+            middle = status(24, age or 0)
+            row = middle["devices"][0]
+            row.update(valid=False, age_ms=age)
+            signal = row["signals"][0]
+            signal.update(quality=quality, value=None, valid=False, age_ms=age)
+            if age is None:
+                signal["sampled_at_ms"] = None
+            self.assertEqual(compare(self.first, middle, self.last)["loss"], quality)
+            signal["value"] = 0
+            with self.assertRaises(ValueError):
+                compare(self.first, middle, self.last)
+
+    def test_cache_age_and_time_order(self):
+        for last in (status(24), status(23), status(28, 3001), status(28, 10000), status(28, 4000)):
+            with self.subTest(last=last["uptime_s"]), self.assertRaises(ValueError):
+                compare(self.first, self.lost, last)
+        compare(self.first, self.lost, status(28, 3000))
+        for changes in (dict(value=True), dict(quality="STALE"), dict(sampled_at_ms=100),
+                        dict(age_ms=False), dict(value=float("nan")), dict(valid=1)):
+            last = status(28)
+            last["devices"][0]["signals"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                compare(self.first, self.lost, last)
+
+    def test_sensor_identity_and_missing_loss(self):
+        for change in (dict(channel=1), dict(address=69), dict(source="SHT4x@ch2/0x44"), dict(type="SCD41"),
+                       dict(ready=False), dict(signals=[])):
+            last = status(28)
+            last["devices"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                compare(self.first, self.lost, last)
+        for middle in (status(24), dict(self.lost, devices=None),
+                       dict(self.lost, devices=self.first["devices"]*2)):
+            with self.assertRaises(ValueError):
+                compare(self.first, middle, self.last)
+
+    def test_physical_root_identity_and_unknown_address(self):
+        for entry in (self.first, self.lost, self.last):
+            entry["mux_present"] = False
+            entry["i2c_root_scan"]["mux_state"] = "absent"
+        for address in (68, 70):
+            source = f"SHT4x@root0/0x{address:02X}"
+            for entry in (self.first, self.last):
+                entry["devices"][0].update(source=source, address=address, channel=-1)
+            args = self.first, self.lost, self.last, BOARD, source, SIGNAL
+            if address == 68:
+                self.assertEqual(recovery.compare(*args)["loss"], "ABSENT")
+            else:
+                with self.assertRaises(ValueError):
+                    recovery.compare(*args)
+
+    def test_identity_pause_and_bus_counter_continuity(self):
+        for change in (dict(cube_id="other"), dict(boot_session_id="ab"*8), dict(equipment_revision=5),
+                       dict(firmware_ota={"running_slot": "ota_0"}), dict(chip_revision=0), dict(rest_mode={}),
+                       dict(firmware_elf_sha256="ab"*32), dict(schedule_run_enabled=True), dict(pause_save_failed=True),
+                       dict(i2c_root_scan=None), dict(i2c_root_scan=dict(self.lost["i2c_root_scan"], completed_count=3)),
+                       dict(i2c_root_scan=dict(self.lost["i2c_root_scan"], transport_failure_count=2)),
+                       dict(i2c_root_scan=dict(self.lost["i2c_root_scan"], mux_state=[]))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                compare(self.first, dict(self.lost, **change), self.last)
+        with self.assertRaises(ValueError):
+            compare(self.first, self.lost, dict(self.last, mux_present=False))
+
+    def test_zero_setpoints_and_unchanged_activity(self):
+        for changes in (dict(percent=100), dict(voltage_setpoint=1),
+                        dict(commanded_usage_since_boot=dict(starts=1, on_ms=0))):
+            lost = deepcopy(self.lost)
+            port = next(row for row in lost["outputs"] if row["id"] == "0_10V_OUT_1")
+            port.update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                compare(self.first, lost, self.last)
+
+    def test_cli_reports_only_selected_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = [Path(temp) / f"{i}.json" for i in range(3)]
+            for path, sample in zip(paths, [self.first, self.lost, self.last]):
+                path.write_text(json.dumps(sample))
+            command = [sys.executable, recovery.__file__, *paths, "--board-id", BOARD,
+                       "--source", SOURCE, "--signal", SIGNAL]
+            result = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout)["source"], SOURCE)
+            self.assertNotIn(STATUS["ip"], result.stdout)
+            paths[1].write_text('{"devices":[],"devices":[]}')
+            bad = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual((bad.returncode, bad.stdout), (2, ""))
+            self.assertNotIn("Traceback", bad.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

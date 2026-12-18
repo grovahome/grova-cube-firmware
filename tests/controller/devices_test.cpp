@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 
 #include <cassert>
+#include <fstream>
 #include <iostream>
 #include <vector>
 
@@ -103,7 +104,9 @@ static void testSharedRuleInputs() {
 }
 
 // A zero count alone cannot distinguish missing hardware from stale samples.
-static void checkCommissionedPair(const char* fault) {
+static void checkCommissionedPair(const char* fault, const char* output) {
+  std::ofstream evidence;
+  if (output) evidence.open(output);
   const bool stalled = !strcmp(fault, "stale");
   const bool isolation = !strcmp(fault, "mux");
   assert(stalled || isolation || !strcmp(fault, "channels"));
@@ -128,6 +131,21 @@ static void checkCommissionedPair(const char* fault) {
       assert(row["ready"] == true && row["valid"] == fresh);
     }
     assert(valid == (fresh ? 2U : 0U));
+    if (output) {
+      const auto scan = founderDevices::rootScanStatus();
+      doc["uptime_s"] = nowMs / 1000;
+      doc["mux_present"] = founderBus::hasMux();
+      auto root = doc["i2c_root_scan"].to<JsonObject>();
+      root["mux_state"] = founderBus::muxStateName();
+      root["completed_count"] = scan.completed;
+      root["scope_failure_count"] = scan.scopeFailures;
+      root["transport_failure_count"] = scan.transportFailures;
+      root["inventory_age_ms"] = nowMs - scan.completedAtMs;
+      std::string line;
+      serializeJson(doc, line);
+      evidence << line << '\n';
+      assert(evidence.good());
+    }
     for (const auto ref : {co2, temp}) {
       const auto reading = founderDevices::readInstance(ref);
       assert((reading.quality == grovaSignal::Quality::Valid) == fresh);
@@ -163,8 +181,8 @@ static void checkCommissionedPair(const char* fault) {
 }
 
 int main(int argc, char** argv) {
-  if (argc == 2) {
-    checkCommissionedPair(argv[1]);
+  if (argc == 2 || argc == 3) {
+    checkCommissionedPair(argv[1], argc == 3 ? argv[2] : nullptr);
     return 0;
   }
   testSharedRuleInputs();

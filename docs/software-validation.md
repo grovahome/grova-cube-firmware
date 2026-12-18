@@ -1,5 +1,26 @@
 # Software validation
 
+## Paused sensor recovery comparison
+
+On 18 December 2026 the native Founder driver tests saved three
+inventories for each of three simulated faults. The paused application
+fixture supplied the output counters and boot context. The test set
+its target name to `grova_founder_s3` because the host reports
+`unknown`. [The comparison](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+recognized all six loss and recovery sequences.
+
+| Simulated fault | SHT4x temperature and SCD41 CO₂ | Root scan evidence |
+| --- | --- | --- |
+| No service for 27 s | Stale, then fresh | No new isolation failure |
+| Both selected mux channels time out | Absent, then fresh | No new isolation failure |
+| Mux isolation fails | Absent, then fresh | Scope failures increased |
+
+All eight Python cases and the full native suite passed. Checks covered
+timer wrap, stale data reuse, time ambiguity, duplicated sensors, changed
+boot or hardware, nonzero setpoints, changed activity and invalid files.
+The comparison establishes no cause for the December 14 sensor loss.
+The existing Board 2 recordings and recorder were unchanged.
+
 ## Pump software acceptance on Founder .510
 
 On 18 December 2026 advancing the calendar by one hour immediately

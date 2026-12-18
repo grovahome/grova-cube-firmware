@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- TEST-004. Index dated physical results in the [bench matrix](docs/board-bringup.md#test-004-bench-matrix-on-18-december-2026).
+  Compare three saved status files offline to distinguish sensor loss
+  from a fresh observation after recovery.
+
 - Founder .510, CORE-003. Keep the full sensor pump cooldown after a
   forward clock correction, Pause or reassignment. Include the remaining
   monotonic wait in the reported cooldown.
