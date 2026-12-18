@@ -314,6 +314,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#checkEquipmentBackup').click();
   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('virtual/000000000000/777'));
   assert.match(await page.locator('#equipmentBackupCheck').innerText(),/virtuellen Sensoren wiederherstellen.*erneut prüfen/);
+  assert(await page.locator('#restoreConfiguration').isDisabled());
+  await page.selectOption('#uiLanguage','en');
+  assert.match(await page.locator('#equipmentBackupCheck').innerText(),/Missing virtual sensor virtual\/000000000000\/777.*check devices/);
+  await page.selectOption('#uiLanguage','de');
   assert.equal(packets.length,0);
   await choose(backup);
   const reviewState=()=>page.evaluate(()=>[
@@ -323,7 +327,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   const selectedBackup=await reviewState();
   assert.equal(selectedBackup[0],'grova-backup.json');
   await page.selectOption('#uiLanguage','en');
-  assert.deepEqual(await reviewState(),selectedBackup);
+  const translated=await reviewState();
+  assert.equal(translated[0],selectedBackup[0]);
+  assert.deepEqual(translated.slice(2),selectedBackup.slice(2));
+  assert.match(translated[1],/grova-backup.json.*Devices 1.*safety limits/);
+  assert.match(await page.locator('#backupItems').textContent(),/Regallicht.*Output 1.*DC light.*Scheduled/);
   await page.selectOption('#uiLanguage','de');
   assert.deepEqual(await reviewState(),selectedBackup);
   assert.equal(packets.length,0);
@@ -340,10 +348,32 @@ const {chromium}=require(args['--playwright']||'playwright');
    await page.locator('#checkEquipmentBackup').click();
    await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('Speicherplatz')&&
     !el('checkEquipmentBackup').disabled);
-   if(initial_budget_entries===6)assert.match(await page.locator('#equipmentBackupCheck').innerText(),/18 Einträge/);
+   if(initial_budget_entries===6){
+    assert.match(await page.locator('#equipmentBackupCheck').innerText(),/18 Einträge/);
+    await page.selectOption('#uiLanguage','en');
+    assert.match(await page.locator('#equipmentBackupCheck').innerText(),/18 entries needed, 17 free/);
+    assert(await page.locator('#restoreConfiguration').isDisabled());
+    await page.selectOption('#uiLanguage','de');
+   }
    assert(await page.locator('#restoreConfiguration').isDisabled());
    assert.equal(packets.length,0);
   }
+  // A failed retry cannot turn a blocked import into a verified one.
+  await page.route('**/configuration/restore/preview',route=>route.abort(),{times:1});
+  await page.locator('#checkEquipmentBackup').click();
+  await page.waitForFunction(()=>!el('checkEquipmentBackup').disabled&&
+   el('equipmentBackupCheck').textContent.includes('fehlgeschlagen'));
+  assert(await page.locator('#restoreConfiguration').isDisabled(),'failed retry cleared the storage block');
+  await page.evaluate(()=>showOffline());
+  await refreshFixture();
+  assert(await page.locator('#restoreConfiguration').isDisabled());
+  previewSpace=undefined;
+  await page.locator('#checkEquipmentBackup').click();
+  await page.waitForFunction(()=>!el('checkEquipmentBackup').disabled&&
+   el('equipmentBackupCheck').textContent.includes('Speicherplatz'));
+  assert(await page.locator('#restoreConfiguration').isDisabled(),'missing storage evidence cleared the block');
+  await page.evaluate(()=>restoreConfiguration());
+  assert.equal(packets.length,0);
   previewSpace={record_bytes:320,initial_budget_entries:6,minimum_entries:18,free_entries:18};
   await page.locator('#checkEquipmentBackup').click();
   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('geprüft.'));
@@ -404,6 +434,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#checkVirtualBackup').click();
   await page.waitForFunction(()=>el('virtualBackupCheck').textContent.includes('geprüft.'));
   const beforeVirtualCheck=packets.length;
+  await page.selectOption('#uiLanguage','en');
+  assert.match(await page.locator('#virtualBackupCheck').innerText(),/Checked against revision/);
+  assert.match(await page.locator('#virtualBackupStatus').innerText(),/Climate sensors.*Restoring pauses operation/);
+  assert.equal(await page.locator('#virtualBackupFile').evaluate(input=>input.files[0].name),'klima.json');
+  await page.selectOption('#uiLanguage','de');
   d.equipment_revision++;
   await refreshFixture();
   assert.equal(await page.locator('#virtualBackupCheck').innerText(),'');
@@ -708,8 +743,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   await selectScope('targets','resetTargets');
   const resetTargetsButton=page.locator('#resetTargets'), beforeTargets=packets.length;
-  page.once('dialog',dialog=>dialog.dismiss());
+  await page.selectOption('#uiLanguage','en');
+  assert.equal(await page.locator('#resetScope').inputValue(),'targets');
+  assert.equal(await resetTargetsButton.innerText(),'Reset climate targets');
+  let resetPrompt='';
+  page.once('dialog',dialog=>{resetPrompt=dialog.message();return dialog.dismiss();});
   await resetTargetsButton.click();
+  assert.match(resetPrompt,/Reset only the climate targets.*23 °C.*65 %/);
+  await page.selectOption('#uiLanguage','de');
   assert.equal(packets.length,beforeTargets);
   page.once('dialog',dialog=>dialog.accept());
   await resetTargetsButton.click();

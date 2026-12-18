@@ -495,43 +495,43 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 </details></section>
 <section class="card"><h3 data-ui="backups">Sicherungen</h3><details>
 <summary data-ui="backupLayout">Layout-Sicherung</summary>
-<button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
-<label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
+<button type="button" onclick="exportDashboardLayout()" data-ui="layoutDownload">Layout herunterladen</button>
+<label><span data-ui="layoutFile">Layoutdatei</span><input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
 <p class="sub" id="dashboardBackupStatus" role="status"></p>
-<button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled>Layout auf dem Core prüfen</button>
-<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
+<button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled data-ui="layoutCheck">Layout auf dem Core prüfen</button>
+<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled data-ui="layoutApply">Layout im Browser übernehmen</button>
 </details></section>
 <section class="card"><h3 data-ui="equipmentBackup">Geräte und Regeln sichern</h3><p class="sub" data-ui="equipmentContents">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()" data-ui="downloadConfig">Konfiguration herunterladen</button><label><span data-ui="chooseBackup">Sicherung auswählen</span><input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary data-ui="savedDevices">Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice" data-ui="restoreWarning">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled data-ui="checkBackup">Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled data-ui="restoreBackup">Ausgewählte Sicherung wiederherstellen</button></section>
 <details class="card" id="resetPanel"><summary data-ui="resetSettings">Einstellungen zurücksetzen</summary>
-<p class="sub">Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.</p>
+<p class="sub" data-ui="resetHelp">Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.</p>
 <fieldset id="resetFields" style="min-width:0;margin:0;padding:0;border:0">
-<label>Bereich auswählen<select id="resetScope" onchange="selectResetScope()">
-<option value="">Bitte auswählen</option><option value="equipment">Geräte, Zeitpläne und Regeln</option>
-<option value="sensors">Benannte Klimasensoren</option><option value="targets">Klimazielwerte</option>
-<option value="layout">Gespeichertes Core-Layout</option></select></label>
+<label><span data-ui="resetPick">Bereich auswählen</span><select id="resetScope" onchange="selectResetScope()">
+<option value="" data-ui="resetChoose">Bitte auswählen</option><option value="equipment" data-ui="resetDevices">Geräte, Zeitpläne und Regeln</option>
+<option value="sensors" data-ui="resetNamed">Benannte Klimasensoren</option><option value="targets" data-ui="resetClimate">Klimazielwerte</option>
+<option value="layout" data-ui="resetLayout">Gespeichertes Core-Layout</option></select></label>
 <div data-reset="equipment" hidden>
-<p class="sub" id="equipmentResetHint">Entfernt alle Geräte, Zeitpläne und zugehörigen Regeln. Beide Lüfteranschlüsse werden deaktiviert. Pumpenjournale und Tageskonten, Sensoren, Lüftergrenzen und Netzwerk bleiben erhalten. Sichere bei Bedarf zuerst die Konfiguration. Speichere oder verwirf offene Entwürfe und pausiere den Betrieb.</p>
-<button type="button" id="resetEquipment" onclick="resetEquipment()" aria-describedby="equipmentResetHint" disabled>Gerätebelegung zurücksetzen</button>
+<p class="sub" id="equipmentResetHint" data-ui="resetDeviceHint">Entfernt alle Geräte, Zeitpläne und zugehörigen Regeln. Beide Lüfteranschlüsse werden deaktiviert. Pumpenjournale und Tageskonten, Sensoren, Lüftergrenzen und Netzwerk bleiben erhalten. Sichere bei Bedarf zuerst die Konfiguration. Speichere oder verwirf offene Entwürfe und pausiere den Betrieb.</p>
+<button type="button" id="resetEquipment" onclick="resetEquipment()" aria-describedby="equipmentResetHint" disabled data-ui="resetDeviceButton">Gerätebelegung zurücksetzen</button>
 </div><div data-reset="sensors" hidden>
-<p class="sub" id="resetVirtualHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
-<button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled>Benannte Klimasensoren zurücksetzen</button>
-<p class="sub">Das Löschen betrifft auch unbestätigte Änderungen. Physische Sensoren bleiben verfügbar.</p>
+<p class="sub" id="resetVirtualHint" data-ui="resetNamedHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
+<button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled data-ui="resetNamedButton">Benannte Klimasensoren zurücksetzen</button>
+<p class="sub" data-ui="resetNamedRisk">Das Löschen betrifft auch unbestätigte Änderungen. Physische Sensoren bleiben verfügbar.</p>
 </div><div data-reset="targets" hidden>
-<p id="targetResetHint" class="sub">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
-<button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled>Klimazielwerte zurücksetzen</button>
+<p id="targetResetHint" class="sub" data-ui="resetTargetHint">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
+<button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled data-ui="resetTargetButton">Klimazielwerte zurücksetzen</button>
 </div><div data-reset="layout" hidden>
-<p class="sub" id="sharedResetHint">Stellt die Standardansicht auf dem Core wieder her. Das Layout in diesem Browser bleibt erhalten. Der Betrieb läuft unverändert weiter.</p>
-<button type="button" id="resetSystemDashboard" onclick="syncDashboardLayout('reset',el('resetLayoutStatus'))" aria-describedby="sharedResetHint" disabled>Core-Layout zurücksetzen</button>
+<p class="sub" id="sharedResetHint" data-ui="resetSharedHint">Stellt die Standardansicht auf dem Core wieder her. Das Layout in diesem Browser bleibt erhalten. Der Betrieb läuft unverändert weiter.</p>
+<button type="button" id="resetSystemDashboard" onclick="syncDashboardLayout('reset',el('resetLayoutStatus'))" aria-describedby="sharedResetHint" disabled data-ui="resetSharedButton">Core-Layout zurücksetzen</button>
 <p id="resetLayoutStatus" role="status" class="sub"></p>
 </div></fieldset></details>
 <details class="card" id="virtualBackupPanel" hidden>
 <summary data-ui="backupClimate">Virtuelle Klimasensoren sichern</summary>
-<p class="sub">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
-<button type="button" id="downloadVirtualBackup" onclick="exportVirtualSensors()" disabled>Klimasensoren herunterladen</button>
-<label>Sicherung der Klimasensoren<input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
+<p class="sub" data-ui="sensorRestoreHelp">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
+<button type="button" id="downloadVirtualBackup" onclick="exportVirtualSensors()" disabled data-ui="downloadNamed">Klimasensoren herunterladen</button>
+<label><span data-ui="chooseNamed">Sicherung der Klimasensoren</span><input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
 <p id="virtualBackupStatus" class="sub" role="status">Noch keine Sicherung ausgewählt.</p>
-<button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled>Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled>Klimasensoren wiederherstellen</button>
-<p class="sub" id="virtualWriteHint" role="status" hidden>Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.</p>
+<button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled data-ui="checkNamed">Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled data-ui="restoreNamed">Klimasensoren wiederherstellen</button>
+<p class="sub" id="virtualWriteHint" role="status" hidden data-ui="namedWriteHint">Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.</p>
 </details>
 <section class="card"><h3>Display</h3><p id="displayStatus" class="sub"></p>
 <details id="panelGuide" ontoggle="renderPanelGuide()"><summary>Menü am Display · OLED menu</summary>
@@ -1139,32 +1139,32 @@ function exportDashboardLayout(){
  const layout=dashboardCardLayout(),status=el('dashboardBackupStatus');
  const backup={format:'grova-dashboard-layout',version:1,layout};
  if(!validDashboardLayout(layout)||new TextEncoder().encode(JSON.stringify(backup)).byteLength>dashboardBackupLimit){
-  status.textContent='Layout überschreitet die Grenzen der Sicherung.';
+  uiNote(status,'layoutBackupLarge');
   return;
  }
  downloadJson(backup,'grova-dashboard-layout.json',dashboardBackupLimit,0);
- status.textContent='Layout heruntergeladen.';
+ uiNote(status,'layoutBackupDone');
 }
 async function previewDashboardLayout(file){
  clearDashboardBackup();
  if(!file||!state?.cube_id)return;
  const generation=dashboardBackupGeneration,status=el('dashboardBackupStatus');
  try{
-  if(file.size>dashboardBackupLimit)throw Error('Layoutdatei ist größer als 12 KiB.');
+  if(file.size>dashboardBackupLimit)return uiNote(status,'layoutBackupFileSize');
   const bytes=await file.arrayBuffer();
   if(generation!==dashboardBackupGeneration)return;
   const saved=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if(saved?.format!=='grova-dashboard-layout'||saved.version!==1||
      Object.keys(saved).length!==3||!validDashboardLayout(saved.layout)){
-   throw Error('Die Datei enthält kein unterstütztes Dashboard-Layout.');
+   return uiNote(status,'layoutBackupBad');
   }
   dashboardBackup=saved.layout;
-  status.textContent='Vorschau · '+saved.layout.sourceCards.length+' Einzelquellen · '+saved.layout.hidden.length
-   +' ausgeblendete Karten · '+saved.layout.sources.length+' feste Messquellen';
+  uiNote(status,'layoutBackupInfo',{cards:saved.layout.sourceCards.length,
+   hidden:saved.layout.hidden.length,sources:saved.layout.sources.length});
   el('applyDashboardBackup').disabled=false;
   gateDashboardLayout();
- }catch(error){
-  if(generation===dashboardBackupGeneration)status.textContent='Layout nicht geladen. '+error.message;
+ }catch{
+  if(generation===dashboardBackupGeneration)uiNote(status,'layoutBackupBad');
  }
 }
 async function checkDashboardBackup(){
@@ -1178,28 +1178,27 @@ async function checkDashboardBackup(){
   const snapshot=await apiRequest('/api/v1/dashboard/layout',{cache:'no-store'});
   if(!current())return;
   const revision=snapshot.data.revision;
-  if(!snapshot.response.ok||!isUint32(revision))throw Error('Core-Layout nicht verfügbar.');
+  if(!snapshot.response.ok||!isUint32(revision))throw Error();
   const {response,data}=await apiRequest('/api/v1/configuration/restore/preview',{method:'POST',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,
     backup:{format:'grova-dashboard-layout',version:1,layout:backup}})});
   if(!current())return;
   if(!response.ok||data.valid!==true||data.scope!=='dashboard_layout'||data.expected_revision!==revision||
-    data.boot_session_id!==boot_session_id)throw Error('Core hat das Layout nicht bestätigt.');
-  const problem=restoreSpaceProblem(data);
-  if(problem)throw Error(problem);
-  label.textContent='Layout auf dem Core bei Revision '+revision+' geprüft.';
- }catch(error){if(current())label.textContent='Prüfung fehlgeschlagen. '+error.message;}
+    data.boot_session_id!==boot_session_id)throw Error();
+  if(restoreSpaceProblem(data,label,backup))return;
+  uiNote(label,'layoutBackupChecked',{revision});
+ }catch{if(current())uiNote(label,'restoreFailed');}
  finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
 function restoreDashboardLayout(){
  if(!dashboardBackup||!state?.cube_id)return;
  applyDashboardCards(dashboardBackup);
- saveDashboardCards();
+ const saved=saveDashboardCards();
  renderSensors(state);
  renderNamedClimate(state.virtual_sensors);
  clearDashboardBackup();
  el('dashboardLayoutFile').value='';
- el('dashboardBackupStatus').textContent='Layout im Browser übernommen.';
+ uiNote('dashboardBackupStatus',saved?'layoutBackupApplied':'layoutBackupUnsaved');
 }
 function saveDashboardCards(){
  if(!state?.cube_id)return false;
@@ -1212,7 +1211,7 @@ let dashboardLayoutBusy=false;
 function selectResetScope(){
  const scope=el('resetScope').value;
  for(const panel of el('resetPanel').querySelectorAll('[data-reset]'))panel.hidden=panel.dataset.reset!==scope;
- el('resetLayoutStatus').textContent='';
+ layoutNote('',el('resetLayoutStatus'));
 }
 function gateDashboardLayout(){
  const disabled=!connected||busy||dashboardLayoutBusy;
@@ -2469,18 +2468,18 @@ function canResetEquipment(){
 async function resetEquipment(){
  if(!canResetEquipment())return;
  const {boot_session_id,equipment_revision:expected_revision}=state;
- if(!confirm('Alle Geräte, Zeitpläne und Regeln entfernen und beide Lüfteranschlüsse deaktivieren? Pumpenjournale und Tageskonten bleiben erhalten. Der Betrieb bleibt pausiert.'))return;
+ if(!confirm(uiText('resetDevicesConfirm')))return;
  const saved=await send({cmd:'reset_equipment',boot_session_id,expected_revision,confirm:true});
  if(!saved&&!lastCommandUncertain)await refresh();
  if(saved&&connected&&state.boot_session_id===boot_session_id&&state.equipment_revision===expected_revision+1&&
     !state.equipment.length&&!state.fan_ports.some(f=>f.enabled)&&confirmedPause(state))
-  el('message').textContent='Gerätebelegung zurückgesetzt. Betrieb bleibt pausiert.';
+  uiNote('message','resetDevicesDone');
 }
 async function resetTargets(){
  if(el('resetTargets').disabled)return;
  const expected_targets={temperature_c:state.targets.temperature_c,humidity_pct:state.targets.humidity_pct};
  const boot_session_id=state.boot_session_id;
- if(confirm('Nur die Klimazielwerte auf 23 °C und 65 % zurücksetzen?'))
+ if(confirm(uiText('resetTargetsConfirm')))
   await send({cmd:'reset_climate_targets',confirm:true,boot_session_id,expected_targets});
 }
 async function repairPumpBudget(){
@@ -2636,10 +2635,10 @@ function gateControls(){
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
  if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;
  const backupCurrent=currentRestoreContext(equipmentBackupContext);
- if(connected&&backupDraft&&!backupCurrent)el('backupPreview').textContent=staleBackupText;
+ if(connected&&backupDraft&&!backupCurrent)uiNote('backupPreview','restoreStale');
  invalidateRestoreCheck('equipment');
  el('checkEquipmentBackup').disabled=busy||!!pendingEquipment||!backupDraft||!backupCurrent||restoreCheckPending.equipment;
- el('restoreConfiguration').disabled=el('checkEquipmentBackup').disabled||!!restoreChecks.equipment?.spaceBlocked;
+ el('restoreConfiguration').disabled=el('checkEquipmentBackup').disabled||blockedRestores.has(backupDraft);
  const zoneOptions=state?.schedule_timezones||[],zoneSelect=el('scheduleZone');
  el('timezoneControls').hidden=!zoneOptions.length;
  const zoneSignature=JSON.stringify([zoneOptions,state?.schedule_timezone]);
@@ -4566,7 +4565,6 @@ function restoreFields(context,virtual){
  return {boot_session_id:context.boot,expected_revision:virtual?context.sensors:context.equipment,
   expected_dependency_revision:virtual?context.equipment:context.sensors};
 }
-const staleBackupText='Core, Boot-Sitzung oder Konfiguration geändert. Sicherung erneut auswählen.';
 function gateVirtualBackup(){
  const registry=state?.virtual_sensors;
  const panel=el('virtualBackupPanel');
@@ -4578,18 +4576,18 @@ function gateVirtualBackup(){
  el('resetVirtualSensors').disabled=!editable||!state?.boot_session_id||registry?.reset_available!==true||(!registry.items?.length&&!registry.write_unverified)||
   registry.items.some(item=>item.rule_input_locks)||!confirmedPause(state);
  const current=currentRestoreContext(virtualBackupDraft?.context);
- if(connected&&virtualBackupDraft&&!current)el('virtualBackupStatus').textContent=staleBackupText;
+ if(connected&&virtualBackupDraft&&!current)uiNote('virtualBackupStatus','restoreStale');
  invalidateRestoreCheck('virtual');
  el('checkVirtualBackup').disabled=!editable||!current||restoreCheckPending.virtual;
- el('restoreVirtualBackup').disabled=el('checkVirtualBackup').disabled||!!restoreChecks.virtual?.spaceBlocked;
+ el('restoreVirtualBackup').disabled=el('checkVirtualBackup').disabled||blockedRestores.has(virtualBackupDraft?.backup);
 }
 async function exportVirtualSensors(){
  if(el('downloadVirtualBackup').disabled)return;
  try{
   const {response,data}=await apiRequest('/api/v1/virtual-sensors/configuration',{cache:'no-store'});
-  if(!response.ok||data.format!=='grova-virtual-climate')throw Error('Sicherung nicht verfügbar.');
+  if(!response.ok||data.format!=='grova-virtual-climate')throw Error();
   downloadJson(data,'grova-klimasensoren.json');
- }catch(error){el('virtualBackupStatus').textContent=error.message;}
+ }catch{uiNote('virtualBackupStatus','restoreUnavailable');}
 }
 let settingDraft=null,settingRead=0;
 const settingNames={
@@ -4684,15 +4682,22 @@ async function applyReviewedSetting(){
 }
 const restoreCheckPending={equipment:false,virtual:false};
 const restoreChecks={equipment:null,virtual:null};
-function restoreSpaceProblem(data){
- if(!('nvs' in data))return ''; // Older releases validate only the document.
+// A failed optional preview stays blocked for that file, including after a retry
+// or a temporary disconnect. A newly selected file has its own review.
+const blockedRestores=new WeakSet(),storageEvidence=new WeakSet();
+function restoreSpaceProblem(data,label,backup){
+ if(!Object.hasOwn(data,'nvs')&&!storageEvidence.has(backup))return false;
+ storageEvidence.add(backup);
  const n=data.nvs,initial=n&&Object.hasOwn(n,'initial_budget_entries');
  if(!n||Object.keys(n).length!==(initial?4:3)||!isUint32(n.record_bytes)||!n.record_bytes||n.record_bytes>16384||
     initial&&(data.scope!=='equipment'||n.initial_budget_entries!==6)||
-    n.minimum_entries!==2+Math.ceil(n.record_bytes/32)+(initial?6:0)||!isUint32(n.free_entries))
-  return 'Speicherplatz auf dem Core nicht prüfbar. Erneut prüfen.';
- return n.free_entries<n.minimum_entries?
-  'Zu wenig Speicherplatz auf dem Core. Mindestens '+n.minimum_entries+' Einträge nötig, '+n.free_entries+' frei.':'';
+    n.minimum_entries!==2+Math.ceil(n.record_bytes/32)+(initial?6:0)||!isUint32(n.free_entries)){
+  uiNote(label,'restoreSpaceUnknown');
+  return true;
+ }
+ if(n.free_entries>=n.minimum_entries)return false;
+ uiNote(label,'restoreSpaceLow',{required:n.minimum_entries,free:n.free_entries});
+ return true;
 }
 function invalidateRestoreCheck(key){
  const check=restoreChecks[key];
@@ -4713,19 +4718,25 @@ async function checkRestoreBackup(virtual){
  const expected=virtual?check.sensors:check.equipment;
  const label=el(virtual?'virtualBackupCheck':'equipmentBackupCheck');
  restoreChecks[key]=check;
+ blockedRestores.add(backup);
  restoreCheckPending[key]=true;gateControls();
- label.textContent='Sicherung wird auf dem Core geprüft …';
+ uiNote(label,'restoreBusy');
  try{
   const {response,data}=await apiRequest('/api/v1/configuration/restore/preview',{method:'POST',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:expected,backup})});
   invalidateRestoreCheck(key);
   if(restoreChecks[key]!==check)return;
-  if(!response.ok||data.valid!==true||data.scope!==scope||data.expected_revision!==expected||data.boot_session_id!==boot)
-   throw Error(typeof data.message==='string'?data.message:'Keine gültige Prüfantwort erhalten.');
-  const problem=restoreSpaceProblem(data);
-  if(problem){check.spaceBlocked=true;throw Error(problem);}
-  label.textContent='Bei Revision '+expected+' geprüft. Vor dem Wiederherstellen die Zuordnung prüfen.';
- }catch(error){if(restoreChecks[key]===check)label.textContent='Prüfung fehlgeschlagen. '+error.message;}
+  if(!response.ok||data?.valid!==true||data.scope!==scope||data.expected_revision!==expected||data.boot_session_id!==boot){
+   const reason=typeof data?.message==='string'?data.message:'';
+   const missing=/^Virtueller Sensor fehlt: (virtual\/[0-9a-fA-F]{12}\/\d+)\./.exec(reason);
+   if(missing)uiNote(label,'restoreMissing',{source:missing[1]});
+   else uiNote(label,reason?'restoreReason':'restoreFailed',{reason});
+   return;
+  }
+  if(restoreSpaceProblem(data,label,backup))return;
+  blockedRestores.delete(backup);
+  uiNote(label,'restoreOk',{revision:expected});
+ }catch{if(restoreChecks[key]===check)uiNote(label,'restoreFailed');}
  finally{restoreCheckPending[key]=false;gateControls();}
 }
 async function previewVirtualBackup(file){
@@ -4734,35 +4745,36 @@ async function previewVirtualBackup(file){
  const status=el('virtualBackupStatus');
  virtualBackupDraft=null;
  gateVirtualBackup();
- if(!file){status.textContent=uiText('noBackup');return;}
+ if(!file)return uiNote(status,'noBackup');
+ if(file.size>8192)return uiNote(status,'restoreLarge',{size:8});
+ uiNote(status,'restoreRead');
  try{
-  if(file.size>8192)throw Error('Datei überschreitet 8 KiB.');
   const backup=JSON.parse(await file.text());
   if(serial!==virtualBackupRequest)return;
   if(backup.format!=='grova-virtual-climate'||![1,2,3,4,5,6].includes(backup.version)||
      'grova-core-'+backup.controller!==state?.cube_id||!Array.isArray(backup.items)||
      backup.items.length>state.virtual_sensors.capacity||
      !backup.items.every(item=>item&&typeof item.name==='string')){
-   throw Error('Dateiformat oder Controller passt nicht.');
+   return uiNote(status,'restoreWrongCore');
   }
-  if(!currentRestoreContext(context))throw Error(staleBackupText);
+  if(!currentRestoreContext(context))return uiNote(status,'restoreStale');
   virtualBackupDraft={backup,context};
-  status.textContent=backup.items.length+' Klimasensoren'+
-   (backup.items.length?' · '+backup.items.map(item=>item.name).join(', '):'')+
-   '. Wiederherstellen pausiert den Betrieb.';
- }catch(error){if(serial===virtualBackupRequest)status.textContent='Nicht geladen. '+error.message;}
+  uiNote(status,'restoreSensorInfo',{count:backup.items.length,
+   names:backup.items.length?' · '+backup.items.map(item=>item.name).join(', '):''});
+ }catch{if(serial===virtualBackupRequest)uiNote(status,'restoreBadFile');}
  gateVirtualBackup();
 }
 async function resetVirtualSensors(){
  if(el('resetVirtualSensors').disabled)return;
  const revision=state.virtual_sensors.revision;
- if(!confirm('Alle benannten Klimasensoren löschen? Gespeicherte Regeln müssen vorher von diesen Quellen gelöst werden.'))return;
+ if(!confirm(uiText('resetNamedConfirm')))return;
  const saved=await send({cmd:'reset_virtual_sensors',confirm:true,boot_session_id:state.boot_session_id,expected_revision:revision});
  if(saved||lastCommandUncertain){
   virtualBackupDraft=null;
   el('virtualBackupFile').value='';
-  el('message').textContent=el('virtualBackupStatus').textContent=saved?'Benannte Klimasensoren zurückgesetzt.':
-   'Antwort fehlt. Prüfe die Sensorliste vor einem weiteren Versuch.';
+  const key=saved?'resetNamedDone':'resetNamedUnknown';
+  uiNote('message',key);
+  uiNote('virtualBackupStatus',key);
  }
  gateVirtualBackup();
 }
@@ -4773,9 +4785,7 @@ async function importVirtualSensors(){
  if(saved||lastCommandUncertain){
   virtualBackupDraft=null;
   el('virtualBackupFile').value='';
-  el('virtualBackupStatus').textContent=saved
-   ? 'Wiederhergestellt. Der Betrieb bleibt pausiert.'
-   : 'Antwort fehlt. Prüfe den aktuellen Stand im Sensorbereich.';
+  uiNote('virtualBackupStatus',saved?'restoreNamedDone':'restoreNamedUnknown');
  }
  gateVirtualBackup();
 }
@@ -5297,7 +5307,15 @@ function downloadDiagnostics(){
  if(Object.keys(usage).length)snapshot.commanded_usage_since_boot=usage;
  if(!downloadJson(snapshot,'grova-diagnose.json',4096,0))showBootMessage('downloadLimit');
 }
-async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
+async function downloadConfiguration(){
+ if(!connected||busy)return;
+ try{
+  const {response,data}=await apiRequest('/api/v1/configuration',{cache:'no-store'});
+  if(!response.ok||data.format!=='grova-core-equipment')throw Error();
+  downloadJson(data,'grova-geraete-regeln.json');
+  uiNote('message','restoreDownloaded');
+ }catch{uiNote('message','restoreUnavailable');}
+}
 let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;
 let catalogEntries=[];
 async function loadProfileCatalog(){
@@ -5688,12 +5706,91 @@ function renderProfileChanges(parent,profile,preview,approve){
  button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
  const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
 }
-async function previewConfiguration(file){el('equipmentBackupCheck').textContent='';const generation=++backupLoadSerial,context=restoreContext();el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;equipmentBackupContext=null;gateControls();if(!file){el('backupPreview').textContent=uiText('noBackup');return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5,6,7,8,9].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');if([c.equipment,c.fan_ports].some((rows,n)=>rows.some(row=>'zone'in row&&(c.schema!==9||!validEquipmentZone(row,n===1)))))throw Error('Ungültige Zonenzuordnung.');if(!currentRestoreContext(context))throw Error(staleBackupText);backupDraft=b;equipmentBackupContext=context;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name+(e.zone?' · Zone '+e.zone:''),(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name+(f.zone?' · Zone '+f.zone:''),'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;equipmentBackupContext=null;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
+function uiNote(target,key,values={}){
+ const node=typeof target==='string'?el(target):target;
+ const note=document.createElement('span');
+ note.dataset.uiNote=key;
+ note.translateNote=()=>{
+  note.lang=uiLanguage;
+  note.textContent=uiText(key).replace(/\{(\w+)\}/g,(_,field)=>values[field]??'');
+ };
+ note.translateNote();
+ node.replaceChildren(note);
+}
+function deviceProfileLabel(id){
+ const labels={switch:'Switched load',pump:'DC pump',valve_pulse:'Normally closed solenoid valve',
+  light_switch:'DC light (on/off)',light_0_10v:'Light with 0–10 V control input',
+  fan_switch:'DC fan (on/off, no tachometer)',fan_0_10v:'Fan with 0–10 V control input'};
+ if(uiLanguage==='en')return Object.hasOwn(labels,id)?labels[id]:id;
+ return state.device_catalog.find(p=>p.id===id)?.label||id;
+}
+function renderBackupItems(){
+ const items=el('backupItems');
+ items.replaceChildren();
+ if(!backupDraft)return;
+ const {equipment,fan_ports}=backupDraft.configuration;
+ const add=(e,description)=>row(items,e.name+(e.zone?' · Zone '+e.zone:''),
+  description+' · '+deviceText(e.mode==='automatic'?'automatic':e.plan?.enabled?'scheduled':'manual'));
+ for(const e of equipment){
+  const port=state.output_capabilities.find(p=>p.id===e.output);
+  add(e,(port?portLabel(port,uiLanguage==='en'?'Output':'Ausgang'):e.output)+' · '+deviceProfileLabel(e.profile));
+ }
+ for(const [n,fan] of fan_ports.entries())if(fan.enabled)add(fan,(uiLanguage==='en'?'PWM fan ':'PWM-Lüfter ')+(n+1));
+}
+async function previewConfiguration(file){
+ el('equipmentBackupCheck').textContent='';
+ const generation=++backupLoadSerial,context=restoreContext();
+ el('backupDetails').hidden=true;
+ el('backupItems').replaceChildren();
+ backupDraft=null;
+ equipmentBackupContext=null;
+ gateControls();
+ const status=(key,values)=>uiNote('backupPreview',key,values);
+ if(!file)return status('noBackup');
+ if(file.size>16384)return status('restoreLarge',{size:16});
+ status('restoreRead');
+ try{
+  const text=await file.text();
+  if(generation!==backupLoadSerial)return;
+  const b=JSON.parse(text),c=b?.configuration;
+  if(b?.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||
+     ![1,2,3,4,5,6,7,8,9].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||
+     !Array.isArray(c.fan_ports)||c.fan_ports.length!==2)return status('restoreHardware');
+  const rows=[...c.equipment,...c.fan_ports];
+  if(!rows.every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&
+     (e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||
+     !c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||
+     !c.fan_ports.every(e=>typeof e.enabled==='boolean'))return status('restoreStructure');
+  if([c.equipment,c.fan_ports].some((entries,n)=>entries.some(item=>'zone'in item&&
+     (c.schema!==9||!validEquipmentZone(item,n===1)))))return status('restoreZone');
+  if(!currentRestoreContext(context))return status('restoreStale');
+  backupDraft=b;
+  equipmentBackupContext=context;
+  renderBackupItems();
+  el('backupDetails').hidden=false;
+  status('restoreEquipmentInfo',{name:file.name,devices:c.equipment.length,fans:c.fan_ports.filter(f=>f.enabled).length,
+   rules:rows.reduce((n,e)=>n+(e.automation?.rules?.length||0),0)});
+ }catch{
+  if(generation!==backupLoadSerial)return;
+  backupDraft=null;
+  equipmentBackupContext=null;
+  el('backupDetails').hidden=true;
+  status('restoreBadFile');
+ }
+ gateControls();
+}
 async function restoreConfiguration(){
  if(el('restoreConfiguration').disabled||!backupDraft||!currentRestoreContext(equipmentBackupContext))return;
  pendingEquipment={expected:equipmentBackupContext.equipment,uncertain:false};
  const saved=await send({cmd:'restore_equipment',...restoreFields(equipmentBackupContext,false),backup:backupDraft});
- if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}
+ if(saved){
+  backupDraft=null;equipmentBackupContext=null;el('backupFile').value='';
+  el('backupDetails').hidden=true;el('backupItems').replaceChildren();
+  uiNote('backupPreview','restoreDevicesDone');
+ }else if(lastCommandUncertain)pendingEquipment.uncertain=true;
+ else{pendingEquipment=null;await refresh();}
+ gateControls();
+}
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
 function seriesKey(s){return s.source+'|'+s.signal;}
 function openHistorySeries(key){
@@ -7804,13 +7901,78 @@ function renderSettingsLanguage(){
  for(const id of ['wifiStatus','clock','rtcToggle','displayStatus'])el(id).lang=uiLanguage;
  if(state)renderConnectionSettings(state);
  else el('rtcToggle').textContent=uiText('rtcToggle');
- // Translate the empty states only. Keep active reviews and their evidence intact.
+ for(const note of document.querySelectorAll('[data-ui-note]'))note.translateNote();
+ const layoutStatus=el('resetLayoutStatus');
+ if(layoutStatus.dataset.layoutNote)layoutNote(layoutStatus.dataset.layoutNote,layoutStatus);
+ if(backupDraft)renderBackupItems();
  for(const [id,key] of [['applicationProfileStatus','noProfile'],['backupPreview','noBackup'],['virtualBackupStatus','noBackup']]){
   const node=el(id);
   if(uiCaptions[key].includes(node.textContent))node.textContent=uiText(key);
  }
 }
 const uiCaptions={
+ layoutDownload:["Layout herunterladen","Download layout"],
+ layoutFile:["Layoutdatei","Layout file"],
+ layoutCheck:["Layout auf dem Core prüfen","Check layout on the Core"],
+ layoutApply:["Layout im Browser übernehmen","Apply layout in this browser"],
+ resetHelp:["Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.","Choose a section and review the consequences. Confirm each step separately. Back up important settings first. Wi-Fi and MQTT settings are kept."],
+ resetPick:["Bereich auswählen","Choose section"],
+ resetChoose:["Bitte auswählen","Select a section"],
+ resetDevices:["Geräte, Zeitpläne und Regeln","Devices, schedules and rules"],
+ resetNamed:["Benannte Klimasensoren","Named climate sensors"],
+ resetClimate:["Klimazielwerte","Climate targets"],
+ resetLayout:["Gespeichertes Core-Layout","Saved Core layout"],
+ resetDeviceHint:["Entfernt alle Geräte, Zeitpläne und zugehörigen Regeln. Beide Lüfteranschlüsse werden deaktiviert. Pumpenjournale und Tageskonten, Sensoren, Lüftergrenzen und Netzwerk bleiben erhalten. Sichere bei Bedarf zuerst die Konfiguration. Speichere oder verwirf offene Entwürfe und pausiere den Betrieb.","Removes all devices, schedules and related rules and disables both fan ports. Pump logs, daily budgets, sensors, fan limits and network settings are kept. Back up the configuration if needed. Save or discard drafts and pause operation."],
+ resetDeviceButton:["Gerätebelegung zurücksetzen","Reset device assignments"],
+ resetNamedHint:["Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.","Pause operation and remove named climate sensors from device and fan rules before resetting."],
+ resetNamedButton:["Benannte Klimasensoren zurücksetzen","Reset named climate sensors"],
+ resetNamedRisk:["Das Löschen betrifft auch unbestätigte Änderungen. Physische Sensoren bleiben verfügbar.","This also deletes unconfirmed changes. Physical sensors remain available."],
+ resetTargetHint:["In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.","In Pause, reset temperature and humidity targets to 23 °C and 65 %."],
+ resetTargetButton:["Klimazielwerte zurücksetzen","Reset climate targets"],
+ resetSharedHint:["Stellt die Standardansicht auf dem Core wieder her. Das Layout in diesem Browser bleibt erhalten. Der Betrieb läuft unverändert weiter.","Restores the default view on the Core. This browser keeps its layout. Operation continues unchanged."],
+ resetSharedButton:["Core-Layout zurücksetzen","Reset Core layout"],
+ sensorRestoreHelp:["Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.","Restore climate sensors first, then import devices and rules."],
+ downloadNamed:["Klimasensoren herunterladen","Download climate sensors"],
+ chooseNamed:["Sicherung der Klimasensoren","Climate sensor backup"],
+ checkNamed:["Klimasicherung auf diesem Core prüfen","Check climate backup on this Core"],
+ restoreNamed:["Klimasensoren wiederherstellen","Restore climate sensors"],
+ namedWriteHint:["Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.","Save unconfirmed. The backup contains the last verified state. A reset also deletes unconfirmed changes."],
+ resetDevicesConfirm:["Alle Geräte, Zeitpläne und Regeln entfernen und beide Lüfteranschlüsse deaktivieren? Pumpenjournale und Tageskonten bleiben erhalten. Der Betrieb bleibt pausiert.","Remove all devices, schedules and rules and disable both fan ports? Pump logs and daily budgets are kept. Operation stays paused."],
+ resetDevicesDone:["Gerätebelegung zurückgesetzt. Betrieb bleibt pausiert.","Device assignments reset. Operation stays paused."],
+ resetTargetsConfirm:["Nur die Klimazielwerte auf 23 °C und 65 % zurücksetzen?","Reset only the climate targets to 23 °C and 65 %?"],
+ resetNamedConfirm:["Alle benannten Klimasensoren löschen? Gespeicherte Regeln müssen vorher von diesen Quellen gelöst werden.","Delete all named climate sensors? First remove these sources from saved rules."],
+ resetNamedDone:["Benannte Klimasensoren zurückgesetzt.","Named climate sensors reset."],
+ resetNamedUnknown:["Antwort fehlt. Prüfe die Sensorliste vor einem weiteren Versuch.","No reply. Check the sensor list before retrying."],
+ restoreNamedDone:["Wiederhergestellt. Der Betrieb bleibt pausiert.","Restored. Operation stays paused."],
+ restoreNamedUnknown:["Antwort fehlt. Prüfe den aktuellen Stand im Sensorbereich.","No reply. Check the current state in Sensors."],
+ restoreDevicesDone:["Wiederhergestellt. Betrieb bleibt pausiert. Zuordnungen prüfen und bei Bedarf fortsetzen.","Restored. Operation stays paused. Check assignments before resuming."],
+ restoreStale:["Core, Boot-Sitzung oder Konfiguration geändert. Sicherung erneut auswählen.","The Core, boot session or configuration changed. Select the backup again."],
+ restoreBusy:["Sicherung wird auf dem Core geprüft …","Checking the backup on the Core …"],
+ restoreOk:["Bei Revision {revision} geprüft. Vor dem Wiederherstellen die Zuordnung prüfen.","Checked against revision {revision}. Review assignments before restoring."],
+ restoreFailed:["Prüfung fehlgeschlagen. Keine gültige Prüfantwort erhalten.","Check failed. No valid response received."],
+ restoreReason:["Prüfung fehlgeschlagen. {reason}","Check failed. Core response · {reason}"],
+ restoreMissing:["Prüfung fehlgeschlagen. Virtueller Sensor fehlt: {source}. Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.","Check failed. Missing virtual sensor {source}. Restore virtual sensors first, then check devices and rules again."],
+ restoreSpaceUnknown:["Prüfung fehlgeschlagen. Speicherplatz auf dem Core nicht prüfbar. Erneut prüfen.","Check failed. Could not verify free space on the Core. Check again."],
+ restoreSpaceLow:["Prüfung fehlgeschlagen. Zu wenig Speicherplatz auf dem Core. Mindestens {required} Einträge nötig, {free} frei.","Check failed. Insufficient space on the Core. At least {required} entries needed, {free} free."],
+ restoreRead:["Sicherung wird geprüft …","Checking the backup …"],
+ restoreLarge:["Nicht geladen. Sicherung ist zu groß (maximal {size} KiB).","Not loaded. Backup exceeds {size} KiB."],
+ restoreBadFile:["Nicht geladen. Datei ist kein gültiges JSON.","Not loaded. The file does not contain valid JSON."],
+ restoreHardware:["Nicht geladen. Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.","Not loaded. File format, version or hardware profile does not match this board."],
+ restoreStructure:["Nicht geladen. Geräte- oder Regelstruktur ist ungültig.","Not loaded. Invalid device or rule structure."],
+ restoreZone:["Nicht geladen. Ungültige Zonenzuordnung.","Not loaded. Invalid zone assignment."],
+ restoreWrongCore:["Nicht geladen. Dateiformat oder Controller passt nicht.","Not loaded. File format or controller does not match."],
+ restoreEquipmentInfo:["{name} · {devices} Geräte · {fans} PWM-Lüfter · {rules} Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.","{name} · Devices {devices} · PWM fans {fans} · Sensor rules {rules}. The Core also checks all output types, voltages and safety limits before saving."],
+ restoreSensorInfo:["{count} Klimasensoren{names}. Wiederherstellen pausiert den Betrieb.","Climate sensors {count}{names}. Restoring pauses operation."],
+ restoreUnavailable:["Sicherung nicht verfügbar.","Backup unavailable."],
+ restoreDownloaded:["Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.","Configuration downloaded. Nothing was saved on the Core."],
+ layoutBackupLarge:["Layout überschreitet die Grenzen der Sicherung.","Layout exceeds the backup limits."],
+ layoutBackupDone:["Layout heruntergeladen.","Layout downloaded."],
+ layoutBackupFileSize:["Layout nicht geladen. Layoutdatei ist größer als 12 KiB.","Layout not loaded. File exceeds 12 KiB."],
+ layoutBackupBad:["Layout nicht geladen. Die Datei enthält kein unterstütztes Dashboard-Layout.","Layout not loaded. Unsupported dashboard layout."],
+ layoutBackupInfo:["Vorschau · {cards} Einzelquellen · {hidden} ausgeblendete Karten · {sources} feste Messquellen","Preview · Individual sources {cards} · Hidden cards {hidden} · Pinned sources {sources}"],
+ layoutBackupChecked:["Layout auf dem Core bei Revision {revision} geprüft.","Layout checked on the Core at revision {revision}."],
+ layoutBackupApplied:["Layout im Browser übernommen.","Layout applied in this browser."],
+ layoutBackupUnsaved:["Layout nur für diese Ansicht übernommen. Im Browser nicht gespeichert.","Layout applied for this view only. Could not save it in the browser."],
  wifiLabel:['WLAN','Wi-Fi'],wifiLink:['WLAN einrichten oder wechseln →','Set up or change Wi-Fi →'],
  directMode:['GROVA-Direktmodus','GROVA direct mode'],linked:['Verbunden','Connected'],unlinked:['Nicht verbunden','Disconnected'],
  timeLabel:['Uhrzeit','Time'],zoneLabel:['Zeitzone für Zeitpläne','Time zone for schedules'],applyZone:['Zeitzone übernehmen','Apply time zone'],

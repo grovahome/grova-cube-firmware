@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .523, CFG-002 and UI-011. Keep a rejected backup blocked
+  through failed retries. Translate file previews, storage checks,
+  reset consequences and confirmation prompts in place.
+
 - Founder .522, OTA-001. Reject contradictory progress and completion
   records in the web monitor. Keep the transfer result separate from
   confirmation of the next boot.

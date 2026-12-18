@@ -673,6 +673,13 @@ A selected dashboard can also be checked using **Layout auf dem Core prüfen**.
 The check reads the shared revision and validates the proposed serialized layout
 against the 8 KiB storage ceiling. Browser-local import remains available.
 
+From .523, after an equipment or virtual sensor preview fails, the selected
+draft stays blocked until a successful check. A retry without a reply
+cannot clear the block. If the Core previously provided storage evidence
+for this draft, the next response must include it too. The browser still
+supports older Cores that only check the document. Replacing the file
+starts a separate review. The Core validates actual writes independently.
+
 To check the controller-managed imports directly from a saved ZIP:
 
 ```text

@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder .523 backup review
+
+On .522 a failed retry after an insufficient storage result enabled the
+equipment restore button. The .523 regression starts with 17 free entries
+against a minimum of 18. An aborted retry, disconnect and reconnect,
+language switch and missing storage evidence leave restore blocked.
+A valid reply with 18 free entries permits the reviewed draft again.
+An initial preview stays optional and older document-only checks remain
+supported. The same guard applies to named climate sensors.
+
+Browser checks cover file names, user device labels, translated modes,
+missing virtual inputs, climate backup status and a checked browser
+layout. The selected file, revision, controls and reset scope survive
+language changes. A canceled English climate reset sends no command.
+The four reset scopes were exercised with simulated responses.
+
+The native controller and 14 Chromium suites passed, as did the five
+HTTP route checks. The Founder S3 package verified with a 2,186,160-byte
+application. The dashboard measured 156,767 compressed and 549,176
+decoded bytes.
+
 ## Founder .522 OTA monitor
 
 With a complete byte count the .521 page accepted a record carrying
