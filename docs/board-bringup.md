@@ -224,6 +224,46 @@ raw safety precedence, missing data, step response and fallback. No
 actuator was driven. Qualify specific loads and physical sensor response
 to imposed changes separately.
 
+## Board 1 operation events and output history
+
+**TEST-002.** On 18 December the .336 Board 1 status, event route,
+live history and 14 aggregate series reads agreed on the same recorded
+operation. Read-only checks bracketed the history with stable boot,
+equipment revision 31, healthy settings, Pause and unchanged commanded
+usage. The output inventory and both history tiers contained
+all seven channels. No command was sent to reproduce the operation.
+
+| Event sequence | Controller uptime in ms | Local date and time in December 2026 |
+| --- | ---: | --- |
+| 1 · BOOT, POWER_ON | 681 | 13 Dec 17:12:32 |
+| 2 · PAUSED | 698 | 13 Dec 17:12:32 |
+| 3 · RELEASED | 97,966,226 | 14 Dec 20:25:19 |
+| 4 · PAUSED | 98,085,553 | 14 Dec 20:27:18 |
+
+The status and events responses contained exactly these four entries
+with no overwrites. During this boot there was one release interval of
+119,327 ms. For each of the two analog ports only one half-hour and
+one hourly bucket contained nonzero commands. Both bins began at
+uptime 97,200,698 ms and covered the entire release interval.
+
+| Commanded output | Starts | Active ms | Peak | Half-hour mean | Hourly mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `0_10V_OUT_1` | 1 | 36,305 | 25% | 0.417% | 0.208% |
+| `0_10V_OUT_2` | 1 | 48,655 | 10% | 0.167% | 0.083% |
+
+All 60 and 120 captures in those bins were valid. The means matched
+one sample at the reported maximum within the export precision.
+For each port all 223 half-hour and 112 hourly buckets were contiguous,
+with no missing values. The other five outputs had zero starts and
+zero history maxima. All seven returned 120 zeros in the recent ring
+and reported zero demand at both status reads.
+
+This closes the selected S3 check for operation, events and commanded
+outputs. Bucket averages cannot establish individual pulse edges or
+electrical voltage. Keep the separate [manual measurements](#manual-output-measurements-on-14-december-2026)
+unattributed. Hardware fault injection and protected loads remain under
+TEST-004.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
