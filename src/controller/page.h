@@ -155,48 +155,48 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button id="onboardingOverview" type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
-<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()">Ansicht bearbeiten</button></div>
+<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()" data-ui="editLayout"></button></div>
 <div class="overview-stack">
-<p class="sub" id="signalConnectionNotice" role="status" hidden>Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.</p>
+<p class="sub" id="signalConnectionNotice" role="status" hidden data-ui="signalConnectionNotice"></p>
 <section class="overview-stack" data-layout-widget="widget.metrics" aria-labelledby="metricsHeading">
-<div class="live-heading"><h3 id="metricsHeading">Live-Messwerte</h3><small id="trendPeriod" hidden>Verlauf · 5 Min.</small></div><div class="grid" id="signals"></div>
+<div class="live-heading"><h3 id="metricsHeading" data-ui="metricsHeading"></h3><small id="trendPeriod" hidden data-ui="trendPeriod"></small></div><div class="grid" id="signals"></div>
 <button id="moreSignals" hidden aria-expanded="false" onclick="toggleMoreSignals()">Weitere Messwerte anzeigen</button>
 </section>
 <section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
-<h3 id="virtualClimateHeading">Berechnetes Raumklima</h3>
-<small>Aus Temperatur und Feuchte</small><small id="climateQuality"></small><div id="virtualClimateValues"></div>
+<h3 id="virtualClimateHeading" data-ui="virtualClimateHeading"></h3>
+<small data-ui="climateNote"></small><small id="climateQuality"></small><div id="virtualClimateValues"></div>
 <details id="climateInputSettings">
-<summary>Messquellen und Berechnung</summary><p class="sub" id="virtualClimateSource"></p><p class="sub">Der Core aktualisiert diese vier Werte alle acht Sekunden. Die Feuchtkugeltemperatur ist eine Schätzung.</p><div id="climateSourceControls">
-<label>Temperatur<select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
-<label>Luftfeuchtigkeit<select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
-<div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled>Messquellen übernehmen</button>
-<button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled>Automatisch wählen</button></div>
+<summary data-ui="climateInputs"></summary><p class="sub" id="virtualClimateSource"></p><p class="sub" data-ui="climateExplanation"></p><div id="climateSourceControls">
+<label><span data-ui="climateTemp"></span><select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
+<label><span data-ui="climateHumidity"></span><select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
+<div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled data-ui="saveClimateSources"></button>
+<button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled data-ui="resetClimateSources"></button></div>
 </div></details>
 </section>
 <section aria-label="Gerätezustände"><div class="heading"><h3>Geräte</h3><button onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p>Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
 <section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
 
 <section class="card" data-layout-widget="widget.resources" aria-labelledby="resourceHeading">
-<h3 id="resourceHeading">Speicherreserven</h3><div id="overviewResources"></div></section>
+<h3 id="resourceHeading" data-ui="resourceHeading"></h3><div id="overviewResources"></div></section>
 <section class="card" data-layout-widget="widget.alerts" aria-labelledby="alertHeading" hidden>
-<h3 id="alertHeading">Letzte Warnung im Protokoll</h3><p id="overviewAlert" class="sub" data-widget-content></p></section>
+<h3 id="alertHeading" data-ui="alertHeading"></h3><p id="overviewAlert" class="sub" data-widget-content></p></section>
 <section class="card" data-layout-widget="widget.profiles" aria-labelledby="profileWidgetHeading" hidden>
-<h3 id="profileWidgetHeading">Profilvorschau</h3><p id="overviewProfile" class="sub" data-widget-content></p></section>
+<h3 id="profileWidgetHeading" data-ui="profileWidgetHeading"></h3><p id="overviewProfile" class="sub" data-widget-content></p></section>
 <section class="card" data-layout-widget="widget.zones" aria-labelledby="zoneWidgetHeading" hidden>
-<h3 id="zoneWidgetHeading">Zonen</h3><ul id="overviewZones" data-widget-content></ul></section>
+<h3 id="zoneWidgetHeading" data-ui="zoneWidgetHeading"></h3><ul id="overviewZones" data-widget-content></ul></section>
 </div></section>
 <dialog id="dashboardSettings" aria-labelledby="editorTitle">
-<div class="heading"><h2 id="editorTitle">Ansicht bearbeiten</h2><button onclick="el('dashboardSettings').close()">Fertig</button></div><p class="sub">Änderungen werden in diesem Browser gespeichert.</p>
-<fieldset><legend>Übersichtsbereiche</legend><div id="dashboardWidgetChoices" class="actions"></div></fieldset>
-<label>Messwertkarten suchen<input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
-<p class="sub" id="dashboardCardSearchEmpty" role="status" hidden>Keine passenden Messwertkarten.</p>
+<div class="heading"><h2 id="editorTitle" data-ui="editLayout"></h2><button onclick="el('dashboardSettings').close()" data-ui="layoutDone"></button></div><p class="sub" data-ui="layoutInfo"></p>
+<fieldset><legend data-ui="layoutWidgets"></legend><div id="dashboardWidgetChoices" class="actions"></div></fieldset>
+<label><span data-ui="layoutSearch"></span><input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
+<p class="sub" id="dashboardCardSearchEmpty" role="status" hidden data-ui="dashboardCardSearchEmpty"></p>
 <div id="dashboardCardChoices"></div>
-<button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled>Standardansicht wiederherstellen</button>
+<button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled data-ui="resetDashboardCards"></button>
 <div class="actions">
-<button type="button" onclick="if(saveDashboardCards())el('dashboardLayoutStatus').textContent='Layout in diesem Browser gespeichert.'">In diesem Browser speichern</button>
-<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled>Layout vom Core laden</button>
-<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled>Layout auf dem Core speichern</button>
-<button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled>Core-Layout zurücksetzen</button>
+<button type="button" onclick="if(saveDashboardCards())layoutNote('localSaved')" data-ui="saveHere"></button>
+<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled data-ui="loadSharedDashboard"></button>
+<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled data-ui="saveSharedDashboard"></button>
+<button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled data-ui="resetSharedDashboard"></button>
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
@@ -1088,7 +1088,7 @@ function loadDashboardCards(cubeId){
   if(cubeId)saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(cubeId))||'[]');
  }catch(e){/* Show the default layout when browser storage is unavailable. */}
  applyDashboardCards(saved);
- el('dashboardLayoutStatus').textContent='';
+ layoutNote('');
  el('dashboardLayoutFile').value='';
  clearDashboardBackup();
 }
@@ -1211,7 +1211,7 @@ function saveDashboardCards(){
  try{
   localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify(dashboardCardLayout()));
   return true;
- }catch(e){el('dashboardLayoutStatus').textContent='Browserspeicher nicht verfügbar. Das Layout gilt für diese Sitzung.';return false;}
+ }catch(e){layoutNote('noStorage');return false;}
 }
 let dashboardLayoutBusy=false;
 function selectResetScope(){
@@ -1228,41 +1228,42 @@ function gateDashboardLayout(){
 }
 async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  if(!connected||!state||busy||dashboardLayoutBusy)return;
- if(action==='reset'&&(!state.boot_session_id||!confirm('Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?')))return;
+ if(action==='reset'&&(!state.boot_session_id||!confirm(uiText('confirmLayout'))))return;
+ const note=key=>layoutNote(key,status);
  const {cube_id,boot_session_id}=state;
  const layout=action==='save'?dashboardCardLayout():undefined;
  dashboardLayoutBusy=true;
  gateDashboardLayout();
- status.textContent=action==='load'?'Layout wird geladen …':'Core-Layout wird aktualisiert …';
+ note(action==='load'?'loading':'updating');
  try{
   const {response,data}=await apiRequest('/api/v1/dashboard/layout',{cache:'no-store'});
   if(!connected||state?.cube_id!==cube_id||state.boot_session_id!==boot_session_id){
-   throw Error('Core-Verbindung hat sich geändert.');
+   throw Error(uiText('changed'));
   }
-  if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error('Core-Layout nicht verfügbar.');
+  if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error(uiText('unavailable'));
   if(action!=='load'){
    const cmd=action==='reset'?'reset_dashboard_layout':'set_dashboard_layout';
    const ok=await send({cmd,layout,expected_layout_revision:data.revision,boot_session_id,confirm:action==='reset'?true:undefined});
-   const done=action==='reset'?'Core-Layout zurückgesetzt.':'Layout auf dem Core gespeichert.';
-   status.textContent=ok?done:el('message').textContent;
+   if(ok)note(action==='reset'?'layoutReset':'layoutSaved');
+   else{note('');status.textContent=el('message').textContent;}
   }else if(data.layout===null){
-   status.textContent='Auf dem Core ist noch kein Layout gespeichert.';
+   note('emptyLayout');
   }else{
    if(!validDashboardLayout(data.layout)){
-    throw Error('Ungültiges Core-Layout.');
+    throw Error(uiText('invalidLayout'));
    }
    applyDashboardCards(data.layout);
    saveDashboardCards();
    renderSensors(state);
    renderNamedClimate(state.virtual_sensors);
-   status.textContent='Layout vom Core übernommen.';
+   note('loaded');
   }
- }catch(error){status.textContent=error.message;}
+ }catch(error){note('');status.textContent=error.message;}
  finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
 function dashboardCardToggle(parent,key,title){
  const shown=visibleSourceCards.has(key);
- const toggle=button(parent,shown?'Vom Dashboard entfernen':'Zum Dashboard hinzufügen',()=>{
+ const toggle=button(parent,shown?uiText('removeCard'):uiText('addCard'),()=>{
   if(shown)visibleSourceCards.delete(key);
   else visibleSourceCards.add(key);
   saveDashboardCards();
@@ -1285,7 +1286,7 @@ function resetDashboardCards(){
  el('dashboardCardSearch').focus();
 }
 function filterDashboardChoices(){
- const terms=el('dashboardCardSearch').value.trim().toLocaleLowerCase('de-DE').split(/\s+/).filter(Boolean);
+ const terms=el('dashboardCardSearch').value.trim().toLocaleLowerCase(eventLanguages[uiLanguage].locale).split(/\s+/).filter(Boolean);
  let found=false;
  for(const item of el('dashboardCardChoices').children){
   item.hidden=!terms.every(term=>item.dataset.searchLabel.includes(term));
@@ -1312,8 +1313,8 @@ function renderStoredZones(){
   if(!validEquipmentZone(row,fan))return;
   if(!zones.has(row.zone))zones.set(row.zone,[]);
   const report=row.automation_status,demand=report?.demand_percent;
-  const status=state.rest_mode?.enabled?'pausiert':report?.execution_block!=='NONE'?'gesperrt oder nicht ausgewertet':
-   Number.isFinite(demand)&&demand>=0&&demand<=100?'Regelbedarf '+measure(demand,'%'):'Bedarf unbekannt';
+  const status=state.rest_mode?.enabled?uiText('paused'):report?.execution_block!=='NONE'?uiText('blocked'):
+   Number.isFinite(demand)&&demand>=0&&demand<=100?uiText('demand')+uiMeasure(demand,'%'):uiText('unknownDemand');
   zones.get(row.zone).push(row.name+' ('+status+')');
  }
  for(const row of state.equipment||[])add(row,false);
@@ -1321,7 +1322,7 @@ function renderStoredZones(){
  for(const [zone,members] of zones){
   const item=document.createElement('li');
   item.dataset.storedZone=zone;
-  item.textContent='Gespeichert · '+zone+' · '+members.join(', ');
+  item.textContent=uiText('stored')+zone+' · '+members.join(', ');
   list.append(item);
  }
 }
@@ -1342,6 +1343,52 @@ function renderFreeMemory(target,d,lang='de'){
    (d[field]/1024).toLocaleString(eventLanguages[lang].locale,{maximumFractionDigits:2})+' KiB');
  }
 }
+function uiSignal(id){
+ const names=eventLanguages[uiLanguage].signals;
+ return Object.hasOwn(names,id)?names[id]:id||uiText('reading');
+}
+function uiUnit(unit){
+ return unit==='C'?'°C':unit==='pp'?eventLanguages[uiLanguage].percentagePoints:unit;
+}
+function uiMeasure(value,unit=''){
+ return Number(value).toLocaleString(eventLanguages[uiLanguage].locale,{maximumFractionDigits:2})+
+  (unit?' '+uiUnit(unit):'');
+}
+function layoutNote(key,status=el('dashboardLayoutStatus')){
+ status.dataset.layoutNote=key;
+ status.textContent=key?uiText(key):'';
+}
+function renderOverviewMemory(d){
+ const resources=el('overviewResources');
+ resources.replaceChildren();
+ renderFreeMemory(resources,d,uiLanguage);
+ if(!resources.childElementCount)resources.textContent=uiText('noMemory');
+}
+function uiFragment(key){
+ const span=document.createElement('span');
+ span.dataset.ui=key;
+ span.textContent=uiText(key);
+ return span;
+}
+function renderOverviewLanguage(){
+ for(const node of document.querySelectorAll('[data-ui]')){
+  node.lang=uiLanguage;
+  node.textContent=uiText(node.dataset.ui);
+ }
+ for(const id of ['dashboardSettings','signals','virtualClimate','overviewResources','overviewProfile','overviewZones','moreSignals'])
+  el(id).lang=uiLanguage;
+ for(const widget of overviewWidgets)
+  widget.label=widget.panel?widget.panel.querySelector('h3').textContent:uiText('mini');
+ el('dashboardWidgetChoices').replaceChildren();
+ el('moreSignals').textContent=uiText(el('signals').classList.contains('expanded')?'less':'more');
+ const note=el('dashboardLayoutStatus');
+ if(note.dataset.layoutNote)layoutNote(note.dataset.layoutNote);
+ if(state){
+  renderOverviewMemory(state);
+  renderReadingCards(state);
+  renderVirtualClimate(state.virtual_climate);
+ }
+}
 function renderOverviewWidgets(){
  const choices=el('dashboardWidgetChoices');
  if(!choices.childElementCount){
@@ -1351,7 +1398,7 @@ function renderOverviewWidgets(){
    input.onchange=()=>{
     if(input.checked)hiddenOverviewSignals.delete(input.value);
     else if(hiddenOverviewSignals.size<64)hiddenOverviewSignals.add(input.value);
-    else{input.checked=true;el('dashboardLayoutStatus').textContent='Maximal 64 ausgeblendete Einträge.';return;}
+    else{input.checked=true;layoutNote('limit');return;}
     saveDashboardCards();
     renderSensors(state);
    };
@@ -1369,20 +1416,20 @@ function renderDashboardChoices(signals,devices){
  const available=signals.filter(signal=>signal.exact||seenOverviewSignals.has(signal.id)||
   hiddenOverviewSignals.has(signal.id)||dashboardCardSources.has(signal.id));
  const ids=available.map(signal=>signal.id);
- const labels=available.map(signal=>signal.label||signalNames[signal.id]||signal.id);
+ const labels=available.map(signal=>signal.label||uiSignal(signal.id));
  const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
  renderOverviewWidgets();
  el('editLayout').hidden=!ids.length&&!overviewWidgets.length;
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  const sourceOptions=ids.map(id=>{
   const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
-   .map(device=>[device.source,device.type+' · '+(device.channel<0?'Systembus':'I²C-Port '+device.channel)+
+   .map(device=>[device.source,device.type+' · '+(device.channel<0?uiText('bus'):uiText('channel')+device.channel)+
     ' · 0x'+device.address.toString(16).toUpperCase()]);
   const pinned=dashboardCardSources.get(id);
-  if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,pinned+' · nicht erkannt']);
+  if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,pinned+uiText('undetected')]);
   return options;
  });
- const signature=JSON.stringify([ids,labels,sourceOptions]);
+ const signature=JSON.stringify([uiLanguage,ids,labels,sourceOptions]);
  if(choices.dataset.signature===signature){
   for(const input of choices.querySelectorAll('input')){
    input.checked=input.dataset.width?wideOverviewSignals.has(input.value):visible(input.value);
@@ -1394,7 +1441,7 @@ function renderDashboardChoices(signals,devices){
  choices.replaceChildren();
  for(const [index,id] of ids.entries()){
   const item=document.createElement('div');item.className='actions';
-  item.dataset.searchLabel=labels[index].toLocaleLowerCase('de-DE');
+  item.dataset.searchLabel=labels[index].toLocaleLowerCase(eventLanguages[uiLanguage].locale);
   const label=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.value=id;input.checked=visible(id);
   input.onchange=()=>{
@@ -1409,7 +1456,7 @@ function renderDashboardChoices(signals,devices){
   };
   label.append(input,' '+labels[index]);
   item.append(label);
-  for(const [offset,text] of [[-1,'Nach oben'],[1,'Nach unten']]){
+  for(const [offset,text] of [[-1,uiText('moveUp')],[1,uiText('moveDown')]]){
    const move=button(item,text,()=>{
     const next=index+offset;
     dashboardCardOrder=[...ids];
@@ -1430,15 +1477,15 @@ function renderDashboardChoices(signals,devices){
    saveDashboardCards();
    renderSensors(state);
   };
-  widthInput.setAttribute('aria-label','Breit: '+labels[index]);
-  widthLabel.append(widthInput,' Breit');
+  widthInput.setAttribute('aria-label',uiText('wide')+': '+labels[index]);
+  widthLabel.append(widthInput,' '+uiText('wide'));
   item.append(widthLabel);
   if(sourceOptions[index].length){
    const sourceLabel=document.createElement('label'),select=document.createElement('select');
-   sourceLabel.textContent='Messquelle';
+   sourceLabel.textContent=uiText('source');
    select.dataset.signal=id;
-   select.setAttribute('aria-label','Messquelle: '+(signalNames[id]||id));
-   select.add(new Option('Automatisch',''));
+   select.setAttribute('aria-label',uiText('source')+': '+(uiSignal(id)));
+   select.add(new Option(uiText('automatic'),''));
    for(const [source,text] of sourceOptions[index])select.add(new Option(text,source));
    select.value=dashboardCardSources.get(id)||'';
    select.onchange=()=>{
@@ -1456,14 +1503,14 @@ function renderDashboardChoices(signals,devices){
 }
 function physicalCardLabel(quantity,source){
  const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
- const connection=match?(match[2]==='root0'?'Systembus':'I²C-Port '+match[2][2]):'';
+ const connection=match?(match[2]==='root0'?uiText('bus'):uiText('channel')+match[2][2]):'';
  const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
- return (signalNames[quantity]||quantity)+' · '+location;
+ return (uiSignal(quantity))+' · '+location;
 }
 function toggleMoreSignals(){
  const expanded=el('signals').classList.toggle('expanded');
  el('moreSignals').setAttribute('aria-expanded',String(expanded));
- el('moreSignals').textContent=expanded?'Weniger Messwerte anzeigen':'Weitere Messwerte anzeigen';
+ el('moreSignals').textContent=expanded?uiText('less'):uiText('more');
 }
 let redundancyRequest=0;
 let confirmedRedundancy=null,previousRedundancy=null;
@@ -1859,7 +1906,7 @@ async function assessSensorReference(useSaved){
    ' · Messzeit '+r.sampled_at_ms+' ms seit Start';
  }catch(error){if(request===referenceRequest&&original===select.value&&entered===input.value)result.textContent=error.message;}
 }
-function renderSensors(d){
+function renderReadingCards(d){
  const cards=el('signals');
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  let focusTarget;
@@ -1868,7 +1915,7 @@ function renderSensors(d){
  const virtualSignals=(d.virtual_sensors?.items||[]).flatMap(item=>
   (item.signals||[]).map(reading=>({...reading,source:item.source,quantity:reading.id,
    id:seriesKey({source:item.source,signal:reading.id}),exact:true,valid:reading.quality==='OK',
-   label:item.name+' · '+(signalNames[reading.id]||reading.id)})));
+   label:item.name+' · '+uiSignal(reading.id)})));
  const physicalSignals=d.devices.flatMap(device=>(device.source?device.signals||[]:[]).map(reading=>({
   ...reading,source:device.source,quantity:reading.id,id:seriesKey({source:device.source,signal:reading.id}),exact:true,
   label:physicalCardLabel(reading.id,device.source)
@@ -1891,20 +1938,20 @@ function renderSensors(d){
   if(valid||signal.quality==='STALE'||pinned||alias.exact||dashboardCardOrder.includes(signal.id)||physicalSignals.some(item=>item.quantity===alias.id))seenOverviewSignals.add(signal.id);
   if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
   const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
-  box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||signalNames[signal.id]||'Messwert';value.className='metric';
-  value.textContent=valid?signal.value.toLocaleString('de-DE',{maximumFractionDigits:1}):'—';
-  if(valid){const unit=document.createElement('small');unit.textContent=' '+unitLabel(signal.unit);value.append(unit);}
+  box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||uiSignal(signal.id);value.className='metric';
+  value.textContent=valid?signal.value.toLocaleString(eventLanguages[uiLanguage].locale,{maximumFractionDigits:1}):'—';
+  if(valid){const unit=document.createElement('small');unit.textContent=' '+uiUnit(signal.unit);value.append(unit);}
   box.append(title,value);
   if(!valid){
    const note=document.createElement('small');note.className='metric-age';
-   note.textContent=signal.quality==='STALE'?'Messwert veraltet':'Kein aktueller Messwert';
+   note.textContent=signal.quality==='STALE'?uiText('stale'):uiText('missing');
    box.append(note);
   }
   if(signal.source){
    const key=seriesKey({source:signal.source,signal:signal.quantity||signal.id});
    const link=document.createElement('a');
-   link.href='#trendSeries';link.textContent='Verlauf';
-   link.setAttribute('aria-label','Verlauf: '+title.textContent);
+   link.href='#trendSeries';link.textContent=uiText('history');
+   link.setAttribute('aria-label',uiText('history')+': '+title.textContent);
    link.dataset.series=key;
    link.hidden=!historyData?.series.some(s=>seriesKey(s)===key);
    link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
@@ -1935,8 +1982,11 @@ function renderSensors(d){
  focusTarget?.focus({preventScroll:true});
  renderDashboardChoices(signals,d.devices);
  if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||virtualSignals.length)?
-  'Keine Messwertkarte sichtbar. Wähle unter „Messwertkarten auswählen“ die gewünschten Karten.':
-  'Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
+  uiText('noCards'):
+  uiText('noReadings');
+}
+function renderSensors(d){
+ renderReadingCards(d);
  const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map();
  const addUse=(map,source,signal,name)=>{
   if(!source)return;
@@ -2059,13 +2109,13 @@ function gateClimateInputs(){
  el('resetClimateSources').disabled=!editable||state.virtual_climate.input_mode!=='fixed'&&!climateSourcesEdited;
 }
 function climateSourceOptions(select,id,selected){
- const options=[['','Messquelle auswählen']];
+ const options=[['',uiText('selectSource')]];
  for(const sensor of state.devices){
   if(sensor.source&&sensor.signals?.some(signal=>signal.id===id)){
-   options.push([sensor.source,sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16)]);
+   options.push([sensor.source,sensor.type+' · '+(sensor.channel<0?uiText('bus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16)]);
   }
  }
- if(selected&&!options.some(([source])=>source===selected))options.push([selected,'Nicht verbunden · '+selected]);
+ if(selected&&!options.some(([source])=>source===selected))options.push([selected,uiText('disconnected')+selected]);
  const signature=JSON.stringify(options);
  if(select.dataset.options!==signature){
   select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));
@@ -2089,21 +2139,19 @@ function renderVirtualClimate(climate){
  const source=el('virtualClimateSource'),values=el('virtualClimateValues');
  const settings=el('climateSourceControls');
  climate=climate||{};
- el('climateQuality').textContent=climate.quality==='STALE'?'Messwert veraltet':climate.quality==='MISSING'?'Kein gültiger Messwert':'';
+ el('climateQuality').textContent=climate.quality==='STALE'?uiText('stale'):climate.quality==='MISSING'?uiText('noValue'):'';
  settings.hidden=!climate.input_mode;
  source.textContent=climate.source||(climate.temperature_source&&climate.humidity_source
-  ? 'Temperatur · '+climate.temperature_source+' / Feuchte · '+climate.humidity_source
-  : 'Warte auf einen Sensor mit Temperatur und Luftfeuchtigkeit.');
+  ? uiText('temperature')+climate.temperature_source+uiText('humidity')+climate.humidity_source
+  : uiText('waitClimate'));
  if(!settings.hidden){
   const temp=el('climateTemperatureSource'),humidity=el('climateHumiditySource');
   climateSourceOptions(temp,'climate.temperature_c',climateSourcesEdited?temp.value:climate.temperature_source);
   climateSourceOptions(humidity,'climate.humidity_pct',climateSourcesEdited?humidity.value:climate.humidity_source);
  }
- const fields=[['Luft-VPD','air_vpd_kpa','kPa'],['Taupunkt','dew_point_c','C'],
-   ['Absolute Luftfeuchtigkeit','absolute_humidity_g_m3','g/m³'],
-   ['Feuchtkugeltemperatur (geschätzt)','wet_bulb_estimated_c','C']];
+ const fields=[['air_vpd_kpa','kPa'],['dew_point_c','C'],['absolute_humidity_g_m3','g/m³'],['wet_bulb_estimated_c','C']];
  values.replaceChildren();
- for(const [label,key,unit] of fields)row(values,label,Number.isFinite(climate[key])&&climate.quality==='OK'?measure(climate[key],unit):'—');
+ for(const [key,unit] of fields)row(values,uiSignal(key==='air_vpd_kpa'?airVpdQuantity:'climate.'+key),Number.isFinite(climate[key])&&climate.quality==='OK'?uiMeasure(climate[key],unit):'—');
 }
 let namedClimateDraft=null;
 function updateNamedClimateImpact(registry,saved){
@@ -2643,10 +2691,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  el('controllerName').textContent=d.cube_id;
  renderOperationStatus('online');
 
- const resources=el('overviewResources');
- resources.replaceChildren();
- renderFreeMemory(resources,d);
- if(!resources.childElementCount)resources.textContent='Keine Speichermessung verfügbar.';
+ renderOverviewMemory(d);
  renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  renderOutputReadings(d);
  renderFans(d);updateDeviceSummaries(d);renderWarnings(d,true);
@@ -5497,10 +5542,10 @@ function renderProfileBindings(parent,status,profile,report,controller){
    return;
   }
   if(!el('overviewProfile').hasChildNodes()){
-   el('overviewProfile').textContent=title.textContent+' · '+profile.version+' · Noch nicht übernommen';
+   el('overviewProfile').append(title.textContent+' · '+profile.version,uiFragment('notApplied'));
    for(const [zone,roles] of Object.entries(profile.zones||{})){
     const item=document.createElement('li');
-    item.textContent='Entwurf · '+zone+' · '+roles.devices.map(id=>profile.device_roles[id].label||id).join(', ');
+    item.append(uiFragment('draft'),zone+' · '+roles.devices.map(id=>profile.device_roles[id].label||id).join(', '));
     el('overviewZones').append(item);
    }
    updateWidgetVisibility();
@@ -5611,11 +5656,11 @@ function updateCardTrends(){
   curve.hidden=!ready;
   if(!ready){
    const count=samples.reduce((sum,_,i)=>sum+Number(Number.isFinite(values?.[i])),0);
-   label.firstElementChild.textContent='Mini-Verlauf sammelt Messpunkte · '+count+' / 11';
+   label.firstElementChild.textContent=uiText('collecting')+count+' / 11';
    continue;
   }
   const change=Number((values[10]-values[0]).toFixed(1));
-  label.firstElementChild.textContent='Ca. 5 min · '+(change>0?'+':'')+measure(change,series.unit==='%'?'Prozentpunkte':series.unit);
+  label.firstElementChild.textContent=uiText('approx')+(change>0?'+':'')+uiMeasure(change,series.unit==='%'?'pp':series.unit);
   const ctx=curve.getContext('2d');
   if(!ctx)continue;
   const low=Math.min(...values),range=Math.max(...values)-low;
@@ -5945,8 +5990,8 @@ function updateCardTargets(){
   label.hidden=!target;
   if(!target)continue;
   const {lower,upper}=target,value=Number(label.dataset.value);
-  const position=value<Number(lower)?'Unterhalb':value>Number(upper)?'Oberhalb':'Im Bereich';
-  label.textContent=position+' · Analysebereich '+measure(lower)+'–'+measure(upper,label.dataset.unit);
+  const position=value<Number(lower)?uiText('below'):value>Number(upper)?uiText('above'):uiText('within');
+  label.textContent=position+uiText('analysisRange')+uiMeasure(lower)+'–'+uiMeasure(upper,label.dataset.unit);
  }
 }
 let lightThreshold=null,historySpikeDelta=null;
@@ -7314,6 +7359,83 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
  start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);appendDeviceRow(el('equipment'),box);}}
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const budget=el(e.id+'_budget');if(budget){budget.textContent=!e.runtime_budget_ready?'Tageslimit: Speicher nicht verfügbar':!Number.isFinite(e.runtime_budget_remaining_ms)?'Tageslimit: gültige Uhrzeit erforderlich':'Heute verfügbar (UTC): '+(e.runtime_budget_remaining_ms/1000).toLocaleString('de-DE')+' s von '+(e.max_daily_runtime_ms/1000).toLocaleString('de-DE')+' s';}const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=!Number.isFinite(e.applied_percent)?'Unbekannt':e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=equipmentReason(d,e);}}
 const uiCaptions={
+ editLayout:['Ansicht bearbeiten','Edit view'],
+ signalConnectionNotice:['Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.','Connection lost. The cards show the last received readings.'],
+ metricsHeading:['Live-Messwerte','Live readings'],
+ trendPeriod:['Verlauf · 5 Min.','History · 5 min'],
+ virtualClimateHeading:['Berechnetes Raumklima','Calculated room climate'],
+ climateNote:['Aus Temperatur und Feuchte','From temperature and humidity'],
+ climateInputs:['Messquellen und Berechnung','Sources and calculation'],
+ climateExplanation:['Der Core aktualisiert diese vier Werte alle acht Sekunden. Die Feuchtkugeltemperatur ist eine Schätzung.','The Core updates these four values every eight seconds. Wet-bulb temperature is estimated.'],
+ climateTemp:['Temperatur','Temperature'],
+ climateHumidity:['Luftfeuchtigkeit','Relative humidity'],
+ saveClimateSources:['Messquellen übernehmen','Apply sources'],
+ resetClimateSources:['Automatisch wählen','Select automatically'],
+ resourceHeading:['Speicherreserven','Available memory'],
+ alertHeading:['Letzte Warnung im Protokoll','Latest logged warning'],
+ profileWidgetHeading:['Profilvorschau','Profile preview'],
+ zoneWidgetHeading:['Zonen','Zones'],
+ layoutDone:['Fertig','Done'],
+ layoutInfo:['Änderungen werden in diesem Browser gespeichert.','Changes are saved in this browser.'],
+ layoutWidgets:['Übersichtsbereiche','Overview widgets'],
+ layoutSearch:['Messwertkarten suchen','Find reading cards'],
+ dashboardCardSearchEmpty:['Keine passenden Messwertkarten.','No matching reading cards.'],
+ resetDashboardCards:['Standardansicht wiederherstellen','Restore default view'],
+ saveHere:['In diesem Browser speichern','Save in this browser'],
+ loadSharedDashboard:['Layout vom Core laden','Load layout from Core'],
+ saveSharedDashboard:['Layout auf dem Core speichern','Save layout to Core'],
+ resetSharedDashboard:['Core-Layout zurücksetzen','Reset Core layout'],
+ more:['Weitere Messwerte anzeigen','Show more readings'],
+ less:['Weniger Messwerte anzeigen','Show fewer readings'],
+ localSaved:['Layout in diesem Browser gespeichert.','Layout saved in this browser.'],
+ noStorage:['Browserspeicher nicht verfügbar. Das Layout gilt für diese Sitzung.','Browser storage unavailable. The layout applies to this session only.'],
+ confirmLayout:['Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?','Reset the layout saved on the Core to the default view?'],
+ loading:['Layout wird geladen …','Loading layout …'],
+ updating:['Core-Layout wird aktualisiert …','Updating Core layout …'],
+ changed:['Core-Verbindung hat sich geändert.','Core connection changed.'],
+ unavailable:['Core-Layout nicht verfügbar.','Core layout unavailable.'],
+ layoutReset:['Core-Layout zurückgesetzt.','Core layout reset.'],
+ layoutSaved:['Layout auf dem Core gespeichert.','Layout saved to Core.'],
+ emptyLayout:['Auf dem Core ist noch kein Layout gespeichert.','No layout saved on the Core yet.'],
+ invalidLayout:['Ungültiges Core-Layout.','Invalid Core layout.'],
+ loaded:['Layout vom Core übernommen.','Applied the layout from the Core.'],
+ removeCard:['Vom Dashboard entfernen','Remove from dashboard'],
+ addCard:['Zum Dashboard hinzufügen','Add to dashboard'],
+ limit:['Maximal 64 ausgeblendete Einträge.','Up to 64 items can be hidden.'],
+ bus:['Systembus','System bus'],
+ channel:['I²C-Port ','I²C port '],
+ undetected:[' · nicht erkannt',' · not detected'],
+ moveUp:['Nach oben','Move up'],
+ moveDown:['Nach unten','Move down'],
+ wide:['Breit','Wide'],
+ source:['Messquelle','Reading source'],
+ automatic:['Automatisch','Automatic'],
+ noCards:['Keine Messwertkarte sichtbar. Wähle unter „Messwertkarten auswählen“ die gewünschten Karten.','No cards visible. Select readings under Edit view.'],
+ noReadings:['Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.','No current readings. Connect sensors and check detection.'],
+ reading:['Messwert','Reading'],
+ stale:['Messwert veraltet','Reading stale'],
+ missing:['Kein aktueller Messwert','No current reading'],
+ noValue:['Kein gültiger Messwert','No valid reading'],
+ noMemory:['Keine Speichermessung verfügbar.','No memory reading available.'],
+ mini:['Mini-Verläufe','Mini charts'],
+ collecting:['Mini-Verlauf sammelt Messpunkte · ','Collecting chart samples · '],
+ approx:['Ca. 5 min · ','About 5 min · '],
+ below:['Unterhalb','Below'],
+ above:['Oberhalb','Above'],
+ within:['Im Bereich','In range'],
+ analysisRange:[' · Analysebereich ',' · Analysis range '],
+ selectSource:['Messquelle auswählen','Select source'],
+ disconnected:['Nicht verbunden · ','Disconnected · '],
+ temperature:['Temperatur · ','Temperature · '],
+ humidity:[' / Feuchte · ',' / Humidity · '],
+ waitClimate:['Warte auf einen Sensor mit Temperatur und Luftfeuchtigkeit.','Waiting for a temperature and humidity sensor.'],
+ paused:['pausiert','paused'],
+ blocked:['gesperrt oder nicht ausgewertet','locked or awaiting evaluation'],
+ demand:['Regelbedarf ','Control demand '],
+ unknownDemand:['Bedarf unbekannt','Demand unknown'],
+ stored:['Gespeichert · ','Saved · '],
+ draft:['Entwurf · ','Draft · '],
+ notApplied:[' · Noch nicht übernommen',' · Not applied yet'],
  navigation:['Hauptnavigation','Main navigation'],skip:['Zum Inhalt springen','Skip to content'],
  content:['Inhalt','Content'],overview:['Übersicht','Overview'],manage:['Geräte','Devices'],
  sensors:['Sensoren','Sensors'],history:['Verlauf','History'],settings:['System','System'],
@@ -7374,6 +7496,7 @@ function setUiLanguage(value,save=false){
  setPeriodLanguage(choice('periodLanguage'),save);
  el('panelGuideLocale').value=choice('panelGuideLocale');
  renderPanelGuide(save);
+ renderOverviewLanguage();
  syncUiLanguage();
  updateOnboarding();
 }

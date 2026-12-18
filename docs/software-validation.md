@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .515 overview and layout
+
+The dashboard uses the selected browser language for measured and
+calculated values, gaps, five-minute changes, profile and zone drafts,
+memory and the layout editor. Exact source identities and user text
+stay intact. Changing the language updates the reading cards without
+rebuilding unrelated editors.
+
+On 18 December the local Chromium checks exercised the overview at 320,
+390, 820 and 1440 pixels. Switching languages preserved card order and
+width, an exact temperature source and the unapplied profile draft.
+The layout checks recorded no control writes. The S3 build used 136,596
+bytes of static RAM and 2,130,953 bytes of flash. The application and
+first-flash package checks, native controller suite and all 14 browser
+suites passed. The two compiled clients each received 144,462 encoded
+bytes. This was a local check. Other editors and physical OLED glyphs
+remain open.
+
 ## Founder .514 reinstall comparison
 
 On 18 December the initial host test changed a byte in the staged

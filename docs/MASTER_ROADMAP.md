@@ -4,75 +4,22 @@
 
 ### Software handover on 18 December 2026
 
-**AI-001 · hardware validated.** The [weekly reference check](board-bringup.md#measured-weekly-temperature-references)
-confirmed both reported values and withheld results. The preceding day
-had lower mean absolute error for all four series. Keep automatic use
-and advice validation open.
+**Founder .515.** Development advanced from 108 to 109 of 117 at
+.510. Ten further items reached their hardware milestone with evidence
+from Board 1 on .336 and Board 2 on .327. Both stayed in Pause during
+the checks on 18 December. Neither board received a firmware update.
 
-**TEST-002 · hardware validated.** [Board 1 operation history](board-bringup.md#board-1-operation-events-and-output-history)
-matched the event and status responses for a recorded release and
-return to Pause on .336. Electrical measurements remain separate.
-
-**Founder .514 · OTA-001 and SEC-004.** [Reinstall comparisons](software-validation.md#founder-514-reinstall-comparison)
-now reject a mismatched body even when the reported digest is unchanged.
-The SDK still checks the full image. Physical recovery and production
-signature enforcement remain open.
-
-**Founder .513 · UI-011.** The [common browser language](software-validation.md#founder-513-common-language-selection)
-passed mobile navigation, mixed preferences and storage failure tests.
-Individual editors and the physical OLED remain open.
-
-**PROF-001 and SENS-005 · hardware validated.** Both boards passed
-[role matching](board-bringup.md#physical-role-candidates-on-18-december)
-and supplied [measured sensor timing](board-bringup.md#median-delay-on-two-paused-s3-boards).
-The [UI-013 parallel reads](board-bringup.md#paired-dashboard-clients-on-board-1)
-used the older .336 transport. Keep the current transfer path open.
-
-**UI-002, UI-003 and INS-002 · hardware validated.** The [dashboard comparison](board-bringup.md#dashboard-load-on-board-1-on-18-december)
-used local .512 browser code against Board 1 on .336. Both S3 boards
-provided [calendar reports](board-bringup.md#calendar-boundaries-on-16-and-17-december)
-from existing RAM history. Neither board was updated.
-
-**CORE-001, HIST-002 and VS-004 · hardware validated.** The
-[two-board comparison](board-bringup.md#founder-services-and-history-on-18-december-2026)
-used Board 1 on .336 and Board 2 on .327. Both stayed in Pause.
-The older HTTP stalls and the separate Action runs remain on record.
-
-**Founder .512 · UI-011.** [German and English diagnostics](software-validation.md#founder-512-diagnostics-in-german-and-english)
-now include the OTA hostname form and output test panel. The S3 build,
-native suite and 14 local browser suites passed. Other local views and
-the physical OLED check remain open.
-
-**Founder .511 · OTA-001 and SEC-004.** The [slot checks](software-validation.md#founder-511-application-slots)
-passed on the host in both update directions. Invalid layouts hold
-Pause on boot or stop the update before activation. Automatic recovery,
-production signing and physical interruption tests remain open.
-
-**TEST-004.** The [bench matrix](board-bringup.md#test-004-bench-matrix-on-18-december-2026)
-links the dated observations to the board, application and measurement
-limits. The [sensor comparison](software-validation.md#paused-sensor-recovery-comparison)
-passed with simulated stale readings, channel timeouts and failed mux
-isolation. Supervised physical sensor and bus recovery remain unverified.
-
-**Founder .510 · CORE-003 software tested.** A clock correction now
-preserves the sensor pump's minimum off time on the slot and port.
-The [five software checks](software-validation.md#pump-software-acceptance-on-founder-510)
-passed in the controller suite. Keep the independent protection decision
-and loaded acceptance open. No board was contacted.
-
-**Founder .509** passed the S3 build, image and first-flash package
-checks, native tests and 14 local browser suites. The .509 checkpoint
-was **108 of 117**. No board was contacted.
-
-- CORE-003 and TEST-004. [Saved pulse timing](software-validation.md#digital-usage-in-pulse-timing-evidence)
-  now checks the reported starts on each digital port. Loaded cutoff,
-  simultaneous traffic and independent water-stop measurements remain open.
-- OTA-001 and SEC-004. [S3 load checks](software-validation.md#s3-load-destinations-and-flash-pages)
-  now cover shared RAM and duplicate flash pages. Physical interruption,
-  recovery and production signature enforcement remain open.
-- UI-011. [OTA progress](software-validation.md#ota-monitor-languages-on-founder-509)
-  follows the boot language. The local OTA hostname form and other web
-  views still need translation. OLED glyph checks remain open.
+| Work | Verified scope and remaining checks |
+| --- | --- |
+| UI-011 | [OTA progress](software-validation.md#ota-monitor-languages-on-founder-509), [diagnostics and hostname](software-validation.md#founder-512-diagnostics-in-german-and-english), [shared language](software-validation.md#founder-513-common-language-selection) and [overview and layout](software-validation.md#founder-515-overview-and-layout) passed local browser tests. Other editors and OLED inspection remain open. |
+| CORE-003 | [Five software checks](software-validation.md#pump-software-acceptance-on-founder-510) include pump cooldown across clock changes. Independent protection and [loaded timing](software-validation.md#digital-usage-in-pulse-timing-evidence) remain open. |
+| TEST-004 | The [bench matrix](board-bringup.md#test-004-bench-matrix-on-18-december-2026) separates [simulated recovery](software-validation.md#paused-sensor-recovery-comparison) from physical sensor and bus faults. |
+| OTA-001, SEC-004 | [S3 destinations](software-validation.md#s3-load-destinations-and-flash-pages), [slot selection](software-validation.md#founder-511-application-slots) and [reinstall contents](software-validation.md#founder-514-reinstall-comparison) passed software checks. Recovery, interruption and production signing remain open. |
+| CORE-001, HIST-002, VS-004, INS-002 | [Service and history comparison](board-bringup.md#founder-services-and-history-on-18-december-2026) and [calendar reports](board-bringup.md#calendar-boundaries-on-16-and-17-december) on both boards. Keep older HTTP stalls and the separate Action runs on record. |
+| UI-002, UI-003 | [Local .512 dashboard and Board 1](board-bringup.md#dashboard-load-on-board-1-on-18-december). The [UI-013 parallel reads](board-bringup.md#paired-dashboard-clients-on-board-1) used .336, leaving the newer transfer path open. |
+| PROF-001, SENS-005 | [Role matching](board-bringup.md#physical-role-candidates-on-18-december) and [sensor timing](board-bringup.md#median-delay-on-two-paused-s3-boards) on both boards. |
+| TEST-002 | [Board 1 operation history](board-bringup.md#board-1-operation-events-and-output-history) confirmed a recorded release and return to Pause. Electrical acceptance remains separate. |
+| AI-001 | [Weekly reference](board-bringup.md#measured-weekly-temperature-references) reproduced on both boards. The preceding day had lower mean absolute error in all four series. Advice and automatic use remain open. |
 
 ### Software handover on 17 December 2026
 
@@ -2040,7 +1987,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | UI-008 | P1 | Software tested · H | The chart overlays retained events within its uptime window, refreshes markers when status changes and correlates entries with the event log and JSON export using their sequence number. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers unknown clock time, repeated events and marker alignment. | HIST-006, UI-007 | event IDs and time alignment in existing lists/charts | Event and measurement share a bounded timeline; unknown time handled | null date, repeated events, markers | Compare sensor disconnection to recorded timeline |
 | UI-009 | P1 | Software tested | Acceptance complete for Overview, Devices, Sensors, History and System navigation and the shared operation and warning banners. Browser tests verify 320, 390 and 1180 px, keyboard navigation, warning links and offline recovery. [Validation](software-validation.md#founder-navigation-and-shared-banners) | UI-012, UI-006, PROF-003 | shared banners outside the active view | Pause/warning state visible throughout and responsive | Viewport navigation, focus and offline states passed | — |
 | UI-010 | P1 | Software tested · H | `.185` saves and restores the direct AP choice and supports a later home WLAN trial with rollback to direct on failure. Local dashboard, history, and paused control pass host checks. `.186` links those checks to device assignment, optional profile review and explicit release. Physical phone acceptance remains open. | NET-001, NET-003, PROF-003, SEC-001 | Link existing screens with optional profile, explicit safety review and a choice between direct local access and home WLAN. Persist the chosen mode. Keep the ESP32 access point active in direct mode and apply the local access policy to the operating UI. Let users add home WLAN from Settings and switch off the access point only after a successful connection. Keep direct access available if the connection attempt fails. | A new board completes onboarding with or without a profile. Direct mode supports setup, dashboard, sensor history, device settings and local automation without a router, internet or cloud account, including after reboot. Adding a working home WLAN switches access to that network and turns off the ESP32 access point. | Skip WLAN, restart in direct mode, verify local functions, retry invalid credentials, add working WLAN and verify handover | Real phone and Dev board |
-| UI-011 | P2 | Partially implemented · H, S | The event log with [central warnings](software-validation.md#warning-language-on-founder-493), [period history](software-validation.md#history-by-period-on-founder-489) and [boot diagnostics](software-validation.md#boot-and-update-languages-on-founder-482) support a [common language and individual overrides](software-validation.md#founder-513-common-language-selection), localized numbers and readable fallbacks. Browser checks cover persisted choices, filters, offline state and zero control writes. [Founder .467](software-validation.md#founder-467-oled-languages) adds a tested OLED catalog and a browser guide with shared caption IDs. [Founder .502](software-validation.md#live-analysis-languages-on-founder-502) adds localized statistics and reference checks. [Founder .512](software-validation.md#founder-512-diagnostics-in-german-and-english) adds system diagnostics, OTA naming and the output test panel. Remaining web views and physical glyph checks stay open. | UI-009, PERF-001 | bounded catalog with locale/number formats, shared stable IDs | English/German covered and fallback text clear | locale switch, missing keys, firmware size | OLED glyph/spacing check |
+| UI-011 | P2 | Partially implemented · H, S | The event log with [central warnings](software-validation.md#warning-language-on-founder-493), [period history](software-validation.md#history-by-period-on-founder-489) and [boot diagnostics](software-validation.md#boot-and-update-languages-on-founder-482) support a [common language and individual overrides](software-validation.md#founder-513-common-language-selection), localized numbers and readable fallbacks. Browser checks cover persisted choices, filters, offline state and zero control writes. [Founder .467](software-validation.md#founder-467-oled-languages) adds a tested OLED catalog and a browser guide with shared caption IDs. [Founder .502](software-validation.md#live-analysis-languages-on-founder-502) adds localized statistics and reference checks. [Founder .512](software-validation.md#founder-512-diagnostics-in-german-and-english) adds system diagnostics, OTA naming and the output test panel. [Founder .515](software-validation.md#founder-515-overview-and-layout) adds the overview and reading card editor. Remaining web views and physical glyph checks stay open. | UI-009, PERF-001 | bounded catalog with locale/number formats, shared stable IDs | English/German covered and fallback text clear | locale switch, missing keys, firmware size | OLED glyph/spacing check |
 | UI-012 | P1 | Software tested · H | ARIA labels, keyboard map, responsive layouts and mobile tests exist. A browser regression verifies keyboard focus stays on a history link during dashboard refresh. A central rule warning opens and focuses the selected device diagnosis across status refreshes. A keyboard skip link goes directly to the current content region. Browser checks cover shared navigation, pause and warning text contrast in both themes. A populated mobile accessibility fixture checks five views and the release dialog. Hands-on screen-reader and phone checks remain open. | — | audit contrast/focus and fit; encode status as text | Keyboard, touch, screenreader and contrast acceptance | automated accessibility and manual interaction checks | Real phone navigation |
 | UI-013 | P1 | Software tested · H | Periodic requests and follow-on history reads skip hidden tabs. On return, controls wait for a fresh status response and the boot session also detects restarts when uptime has increased. Closed rule diagnostics defer DOM construction until opened and show the latest sample immediately. The event log also defers its rows while closed or off screen. The dashboard serves a precompressed page to browsers that offer gzip. Two pending page transfers share one nonblocking write per loop. Two concurrent Chromium contexts loaded the compiled response from loopback and received simulated status. [Three simulated clients](software-validation.md#dashboard-downloads-during-a-timed-pulse) exercised the independent cutoff, overload and recovery. [Paired clients](board-bringup.md#paired-dashboard-clients-on-board-1) met heap and loop limits on Board 1 with .336. The .384 and later transfer path still needs an S3 measurement. [Validation](software-validation.md#founder-dashboard-background-polling) | PERF-002, HIST-004 | profile polling, payload and UI redraw; transports only after measurement | Concurrent UI does not delay cutoff or exceed heap/latency budgets | slow-link/device load, DOM churn, reconnect | Measure controller loop under clients |
 | OLED-001 | P1 | Software tested · H | Fixed home, climate/network/devices/service pages. Climate includes calculated readings and one page per saved named sensor. Carousel users can select individual pages and add calculated air values. | VS-008, DIAG-001 | extend current menu with bounded page presets and supported signal metadata | Selected pages persist and degrade cleanly on missing inputs | page config, large labels, unsupported signals | 128×64 landscape and portrait/readability |

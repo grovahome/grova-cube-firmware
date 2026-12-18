@@ -194,6 +194,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#nav-overview').click();
   assert((await page.locator('#overviewProfile').innerText()).includes(unicodeName));
   assert.match(await page.locator('#overviewZones').innerText(),/north · Exhaust fan/);
+  const beforeLanguage=packets.length;
+  await page.evaluate(()=>setUiLanguage('en',true));
+  assert.match(await page.locator('#overviewProfile').innerText(),/Not applied yet/);
+  assert((await page.locator('#overviewProfile').innerText()).includes(unicodeName));
+  assert.match(await page.locator('#overviewZones').innerText(),/Draft · north · Exhaust fan/);
+  await page.evaluate(()=>setUiLanguage('de',true));
+  assert.match(await page.locator('#overviewProfile').innerText(),/Noch nicht übernommen/);
+  assert.equal(packets.length,beforeLanguage);
   const savedFans=d.fan_ports;
   d.fan_ports=savedFans.map((fan,i)=>({...fan,name:i?'Air B':'Air A',enabled:true,mode:'automatic',
    zone:i?'south':'north',automation_status:{execution_block:'NONE',demand_percent:i?20:70,rules:[]}}));

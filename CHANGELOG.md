@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .515, UI-011. Translate overview cards and dashboard layout
+  controls while keeping the selected sensors and pending profile draft.
+
 - AI-001. Replay the controller's weekly reference offline and compare
   it with the previous day on the same measured intervals.
 
