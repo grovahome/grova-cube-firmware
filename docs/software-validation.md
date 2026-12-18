@@ -1,5 +1,17 @@
 # Software validation
 
+## Rejected application in recovery evidence
+
+The optional [failed boot comparison](board-bringup.md#board-1-ota-handoff-from-founder-451)
+matched synthetic preflight, failed and recovered boots against a backup
+and two application files. The CLI distinguished a safety failure from
+failed confirmation, including a later valid SDK reading. It retained
+`previous_image_running` as the recovery result. The check rejected
+reused boot IDs, swapped files, mismatched identities and contradictory
+fault, listener, Pause and output reports. All six targeted offline tests
+passed. Boot order, electrical state and automatic rollback still need
+independent evidence.
+
 ## Founder .536 recovery slot protection
 
 On .535 the native application returned success from `prepareOtaTransfer()`

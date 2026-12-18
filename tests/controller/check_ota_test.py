@@ -2095,6 +2095,67 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(check(profile_phase=dict(empty, count=0), usage_meters=dict(empty, items=[]),
                                local_records=dict.fromkeys(status["local_records"], [0, 0]))[0], 0)
 
+    def test_recovery_with_failed_boot_on_the_other_slot(self):
+        directory = self.image.parent
+        archive, before, recovered = (directory / name for name in ("backup.zip", "before.json", "recovered.json"))
+        candidate, failed = directory / "candidate.bin", directory / "failed.json"
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\x00"))
+        candidate.write_bytes(ota_image(elf=b"\x73"*32, identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00"))
+        status = dict(STATUS, boot_session_id="01"*8, chip_revision=0, firmware_version="v1.0.0",
+                      firmware_image_sha256=self.image.read_bytes()[-32:].hex(),
+                      firmware_ota=dict(running_slot="ota_0", state="valid"),
+                      healthy=True, settings_ok=True, schedule_resume_pending=False, schedule_run_enabled=False,
+                      pause_save_failed=False, virtual_sensors=dict(settings_ok=True, revision=4),
+                      outputs=[dict(row, voltage_setpoint=0) for row in STATUS["outputs"]])
+        equipment = dict(format="grova-core-equipment", version=1, hardware_profile=status["hardware_profile"],
+                         firmware_version="v1.0.0", configuration=dict(revision=0, equipment=[], fan_ports=[]))
+        virtual = dict(format="grova-virtual-climate", version=1, controller=BOARD.removeprefix("grova-core-"),
+                       next_id=1, items=[])
+        code, output, error = self.run_check(status, "--require-valid-slot", "--require-healthy",
+            "--require-zero-analog-setpoints", "--require-running-image", "--application", str(self.image),
+            "--configuration-backup", str(archive), equipment=equipment, virtual=virtual,
+            dashboard=dict(version=1, revision=0, layout=None))
+        self.assertEqual(code, 0, error)
+        before.write_text(output)
+        recovered.write_text(json.dumps(dict(json.loads(output), boot_session_id="03"*8)))
+        ota = dict(running_slot="ota_1", state="pending_verify", acceptance="confirmation_failed")
+        rejected = dict(status, firmware_version="v1.1.0", firmware_elf_sha256="73"*32,
+                        firmware_image_sha256=candidate.read_bytes()[-32:].hex(), boot_session_id="02"*8,
+                        firmware_ota=ota, ota_ready=False, healthy=False, warning="OTA_BOOT", active_faults=["OTA_BOOT"])
+        cli = [sys.executable, Path(check_ota.__file__).with_name("verify_soak_update.py"), archive, recovered,
+               self.image, "--board-id", BOARD, "--expect-slot", "ota_0", "--capture-receipt", before]
+
+        def check(snapshot, image=candidate):
+            failed.write_text(json.dumps(snapshot))
+            return subprocess.run([*cli, "--verify-recovery", "--failed-boot", failed, image],
+                                  text=True, capture_output=True)
+
+        result = check(rejected)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["outcome"], "previous_image_running")
+        self.assertEqual(report["failed_boot"]["application_sha256"], hashlib.sha256(candidate.read_bytes()).hexdigest())
+        self.assertEqual(report["failed_boot"]["boot_session_id"], "02"*8)
+        self.assertNotIn("rollback", report)
+        for observation in (dict(ota, state="valid"), dict(ota, acceptance="safety_failed")):
+            result = check(dict(rejected, firmware_ota=observation))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["failed_boot"]["state"], observation["state"])
+        self.assertEqual(check(rejected, self.image).returncode, 1)
+        for change in (dict(cube_id="wrong"), dict(chip_revision=1), dict(boot_session_id="01"*8),
+                       dict(boot_session_id="03"*8), dict(firmware_ota=dict(ota, running_slot="ota_0")),
+                       dict(firmware_ota=dict(ota, acceptance="accepted")), dict(firmware_elf_sha256=ELF_SHA256),
+                       dict(firmware_image_sha256=status["firmware_image_sha256"]), dict(ota_ready=True),
+                       dict(healthy=True), dict(active_faults=[]), dict(pause_save_failed=True),
+                       dict(firmware_ota=dict(ota, acceptance="safety_failed", state="valid")),
+                       dict(fan2=dict(current_pct=1)), dict(outputs=STATUS["outputs"])):
+            with self.subTest(change=change):
+                result = check(dict(rejected, **change))
+                self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        misuse = subprocess.run([*cli, "--failed-boot", failed, candidate], text=True, capture_output=True)
+        self.assertEqual(misuse.returncode, 2)
+
     def test_strict_handoff_and_previous_image_are_distinct_cli_results(self):
         archive = self.image.with_suffix(".zip")
         before = self.image.with_name("before.json")

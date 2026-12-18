@@ -30,6 +30,10 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**OTA-001 · Offline recovery.** The [failed boot comparison](software-validation.md#rejected-application-in-recovery-evidence)
+matched a separate rejected candidate to the other slot in synthetic
+data. A return to the original application alone cannot prove rollback.
+
 **Founder .536 · OTA-001.** [Recovery slot protection](software-validation.md#founder-536-recovery-slot-protection)
 blocked another transfer in all 17 simulated failed boots. Station
 connectivity remained available in the Wi-Fi fixture. Physical interruption

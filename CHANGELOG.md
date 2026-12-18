@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Optionally compare a saved failed boot and its candidate
+  binary alongside the original and recovered applications. Keep the
+  SDK state, application decision and return to the original slot distinct.
+
 - Founder .536, OTA-001. Keep the previous application slot available
   for recovery by blocking new OTA transfers while boot acceptance is
   pending or has failed. Station networking remains available.

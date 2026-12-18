@@ -2884,6 +2884,24 @@ partition digests and a normal boot of the original valid slot. Retain
 independent evidence of the failed boot and bootloader choice to assess
 rollback. A manual restore or an ordinary restart can yield the same result.
 
+If a rejected application still served local status, the optional
+`--failed-boot` check can include its saved **raw** `/api/v1/status`
+JSON and standalone candidate image. A failed .536 boot keeps OTA
+closed, so a normal OTA-ready receipt cannot represent this observation.
+The comparison runs entirely on local files.
+
+~~~sh
+python tools/verify_soak_update.py before.zip recovered.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --verify-recovery --failed-boot failed-status.json candidate.bin
+~~~
+
+The separate `failed_boot` result requires a third boot ID on the
+other slot, the same Core and chip revision, and a candidate matching
+the version, ELF and running digest. It checks `OTA_BOOT`, closed OTA,
+saved Pause, seven zero duties and both zero analog setpoints. It records
+the application decision separately from the SDK state. Missing image
+identity or unavailable status leaves this comparison open. The files
+alone establish neither the order of boots nor the cause of the return.
+
 An original .451 image cannot supply the partition digest for this check.
 Keep the local recovery file, serial boot evidence and valid-slot receipt
 separately. Record the running digest as unavailable, even if the original

@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 import zlib
 
+from bench_identity import read_status
 from check_ota import (RESET_REASONS, boot_nvs, check_founder_target, checked_progress, failure_evidence,
                        idle_counters, local_record_evidence, preflight_evidence, saved_diagnostics)
 from configuration_backup import (
@@ -16,7 +17,8 @@ from configuration_backup import (
 )
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
                             running_image_evidence, verify_ota_image, verify_ota_image_data)
-from record_soak import BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings
+from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings,
+                         reported_analog_setpoints, reports_all_outputs_off)
 from select_ota_release import (CHANNELS, check_plan_reader, check_recovery_application, check_reinstall, check_same_release,
                                 release_transition, release_version, verify_release_bundle)
 
@@ -299,6 +301,45 @@ def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_rese
     return result
 
 
+def failed_boot_evidence(recovery, status_path, application):
+    """Tie a rejected candidate to a recovery comparison without inferring boot order or cause."""
+    status = read_status(status_path)
+    if not isinstance(status, dict) or status.get("cube_id") != recovery["cube_id"]:
+        raise ValueError("Failed boot must identify the recovered Core")
+    check_founder_target(status)
+    boot = status.get("boot_session_id")
+    if (not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or
+            boot in (recovery["preflight_boot_session_id"], recovery["boot_session_id"])):
+        raise ValueError("Failed boot needs a third distinct boot ID")
+    ota = status.get("firmware_ota")
+    if (not isinstance(ota, dict) or "sdk_only" in ota or ota.get("running_slot") not in OTA_SLOTS or
+            ota["running_slot"] == recovery["running_slot"]):
+        raise ValueError("Failed boot must run from the other application slot")
+    # Confirmation may fail even when a later status read reports a valid SDK slot.
+    if not ((ota.get("acceptance") == "safety_failed" and ota.get("state") == "pending_verify") or
+            (ota.get("acceptance") == "confirmation_failed" and
+             ota.get("state") in ("pending_verify", "valid", "unavailable", "not_recorded"))):
+        raise ValueError("Expected a rejected pending boot or failed confirmation")
+    faults = status.get("active_faults")
+    if (status.get("healthy") is not False or status.get("ota_ready") is not False or
+            status.get("warning") != "OTA_BOOT" or not isinstance(faults, list) or faults[:1] != ["OTA_BOOT"]):
+        raise ValueError("Missing OTA boot fault or OTA listener still available")
+    rest = status.get("rest_mode")
+    pause = pause_evidence(status)
+    if (not isinstance(rest, dict) or rest.get("enabled") is not True or
+            not {"schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"} <= pause.keys() or
+            not reports_all_outputs_off(status) or
+            not exact_zero_readings(reported_analog_setpoints(status), FOUNDER_ANALOG_OUTPUT_IDS)):
+        raise ValueError("Failed boot lacks saved Pause, seven zero duties or both zero analog setpoints")
+    image = verify_postflight_image(application, status, require_chip_revision=True, require_running_image=True)
+    if (image["checked_chip_revision"] != recovery["checked_chip_revision"] or
+            not image.get("firmware_version") or status.get("firmware_version") != image["firmware_version"] or
+            status.get("firmware_elf_sha256") != image["firmware_elf_sha256"]):
+        raise ValueError("Failed boot silicon, version or ELF differs from the expected candidate")
+    return {**image, "boot_session_id": boot, "running_slot": ota["running_slot"], "state": ota["state"],
+            "acceptance": ota["acceptance"], "paused": True, "all_outputs_off": True, "ota_ready": False}
+
+
 def signed_release_evidence(bundle, publisher_key, channel, before, image, *, allow_switch=False):
     """Recheck the signed bytes and channel policy against the two locally verified inputs."""
     if publisher_key is None:
@@ -344,6 +385,8 @@ if __name__ == "__main__":
                       help="Verify a new normal boot with the original slot, application and configuration")
     mode.add_argument("--failed-transfer-image", type=Path, metavar="CANDIDATE.bin",
                       help="Compare one partial transfer on the original boot. The positional application stays current.")
+    parser.add_argument("--failed-boot", nargs=2, type=Path, metavar=("STATUS.json", "CANDIDATE.bin"),
+                        help="With --verify-recovery, check a separate failed boot from saved local status and image")
     parser.add_argument("--release-bundle", type=Path, help="Recheck a signed OTA ZIP against the accepted application")
     parser.add_argument("--publisher-key", type=Path, help="Independently trusted OpenSSH Ed25519 public key")
     parser.add_argument("--channel", choices=CHANNELS, help="Intended channel in the signed bundle")
@@ -361,6 +404,8 @@ if __name__ == "__main__":
     if any(release) and not (args.require_handoff and all(release)):
         parser.error("Signed release checks require --require-handoff, --release-bundle, --publisher-key and --channel")
     strict = args.require_handoff or args.verify_recovery
+    if args.failed_boot and not args.verify_recovery:
+        parser.error("--failed-boot requires --verify-recovery")
     if args.failed_transfer_image and (not args.capture_receipt or args.require_new_boot or args.require_slot_change):
         parser.error("--failed-transfer-image requires --capture-receipt and the same boot and slot")
     if args.recovery_application and not args.require_handoff:
@@ -397,6 +442,8 @@ if __name__ == "__main__":
             result = verify_handoff(manifest, before, post, image, args.board_id,
                                     args.expect_slot, expected_reset=args.expect_reset_reason, recovery=args.verify_recovery,
                                     allow_switch=args.allow_channel_switch)
+            if args.failed_boot:
+                result["failed_boot"] = failed_boot_evidence(result, *args.failed_boot)
             omitted = result["backup_scopes"]["omitted"]
             if args.require_all_backup_scopes and omitted:
                 raise ValueError("Missing backup scopes: " + ", ".join(omitted))
