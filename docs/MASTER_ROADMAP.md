@@ -5,12 +5,13 @@
 ### Software handover on 18 December 2026
 
 **Founder .517.** Development advanced from 108 to 109 of 117 at
-.510. Eleven further items reached their hardware milestone with evidence
+.510. Twelve further items reached their hardware milestone with evidence
 from Board 1 on .336 and Board 2 on .327. Both stayed in Pause during
 the checks on 18 December. Neither board received a firmware update.
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| AUTO-004 | [Two-board comparison](board-bringup.md#cross-port-condition-preview-on-two-boards) confirmed skew, offsets, historical expiry and unit rejection without applying a draft. |
 | INS-009, INS-004 | [Review on both installations](board-bringup.md#sensor-reference-review-on-two-installations) confirmed two current suggestions in 22 summaries. [Browser checks](software-validation.md#founder-516-sensor-review) cover contradictory evidence and rounding. Confirmed sensor faults remain open. |
 | UI-011 | [OTA progress](software-validation.md#ota-monitor-languages-on-founder-509), [diagnostics and hostname](software-validation.md#founder-512-diagnostics-in-german-and-english), [shared language](software-validation.md#founder-513-common-language-selection) and [overview and layout](software-validation.md#founder-515-overview-and-layout) passed local browser tests. Other editors and OLED inspection remain open. |
 | CORE-003 | [Five software checks](software-validation.md#pump-software-acceptance-on-founder-510) include pump cooldown across clock changes. Independent protection and [loaded timing](software-validation.md#digital-usage-in-pulse-timing-evidence) remain open. |
@@ -86,14 +87,14 @@ physical long runs count only toward [Action](#action-after-development).
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
-| Hardware validated | 17 | 14.5% |
-| Software tested | 92 | 78.6% |
+| Hardware validated | 18 | 15.4% |
+| Software tested | 91 | 77.8% |
 | Partially implemented | 7 | 6.0% |
 | Not started | 1 | 0.9% |
 
-**37 of 117 items (31.6%) have reached their final listed validation milestone.**
-These are the seventeen hardware-validated items and twenty software-tested items with
-no separate bench check. The other 72 software-tested items carry the **H**
+**38 of 117 items (32.5%) have reached their final listed validation milestone.**
+These are the eighteen hardware-validated items and twenty software-tested items with
+no separate bench check. The other 71 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, three are hardware validated, 21 are software tested and
@@ -1929,7 +1930,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | AUTO-001 | P1 | Software tested · H | Existing simple rules and optional versioned advanced conditions share the equipment output and safety path. The browser can add or remove the condition independently. | CORE-002, VS-003 | automation/equipment; extend versioned semantics and keep current simple configuration intact | Old configuration behaves identically; both modes use same output ownership and safety path | golden decisions and migration, UI mode switching | Representative actuator regressions |
 | AUTO-002 | P2 | Software tested | Acceptance complete for bounded nested AND/OR/NOT groups in preview, replay and stored equipment rules. The parser compiles up to four levels and 15 nodes. Host tests cover three-valued truth tables, trace parity, malformed trees, both limit boundaries, storage round-trip and safety precedence. The wizard can save, reopen, edit and remove stored groups within the paused save workflow. A paused board checkpoint confirmed nested save and reopen. [Validation](software-validation.md#acceptance-of-bounded-automation-conditions) | AUTO-001, CORE-006 | bounded condition AST, typed predicates, explicit unknown policy | Nested groups deterministic and bounded including unknown operands | truth tables, malformed AST, depth limits | — |
 | AUTO-003 | P2 | Software tested | Saved, draft and replay conditions share numeric tolerance, inclusive range, availability, target and measured trend predicates. History-backed rates require observed coverage of the selected window. | AUTO-002, SENS-001 | typed comparators with unit-aware epsilon and availability/trend operators | Finite comparisons and uncertain data behave explicitly | threshold equality, near zero, invalid input, trend coverage | — |
-| AUTO-004 | P2 | Software tested · H | Saved and draft conditions compare two same-quantity readings with optional offset. Live and replay evaluation reject excessive skew. A saved numeric comparison can use an exact-source historical operand with bounded age. Configured target operands resolve the target installed by a profile, with matching quantity and optional offset. The physical cross-port check remains open. | AUTO-003, VS-003, PROF-001 | typed left/right source resolver with units and offsets | Source-to-source and historical comparisons reject mismatched or stale inputs | units, skew, unavailable operands | Cross-port readings under skew |
+| AUTO-004 | P2 | Hardware validated | Saved and draft conditions compare two same-quantity readings with optional offset. Live and replay evaluation reject excessive skew. A saved numeric comparison can use an exact-source historical operand with bounded age. Configured target operands resolve the target installed by a profile, with matching quantity and optional offset. [Physical previews](board-bringup.md#cross-port-condition-preview-on-two-boards) confirmed skew, offsets and stale history on both port layouts. | AUTO-003, VS-003, PROF-001 | typed left/right source resolver with units and offsets | Source-to-source and historical comparisons reject mismatched or stale inputs | units, skew, unavailable operands | Board 1 .336 and Board 2 .327, paused draft evaluation |
 | AUTO-005 | P1 | Software tested · H, A | Daily windows and intervals, time sync, selectable schedule timezone and monotonic safety cutoffs already exist. Advanced groups accept daily local time windows through the API and wizard, including selected weekdays, overnight and unknown clock states, plus inclusive Gregorian date ranges. | NET-003, CORE-003 | schedule_policy/clock; add calendar/event/phase conditions before optional solar events | DST, RTC/NTP jumps and missing time do not repeat timed activation | midnight, forward/back clock, power loss, DST | RTC retention and synchronization correction |
 | AUTO-006 | P2 | Software tested · H | [Local typed actions](software-validation.md#founder-456-local-action-groups) validate all manual targets, then apply stops, continuous demands and at most one journalled pulse. Remote requests and automated owners are excluded. Saved rules retain one owner per output. | CORE-002, AUTO-002, API-004 | typed action intents routed through existing coordinator, journal and protocol boundaries | Invalid targets or unauthorized actions rejected; compound actions deterministic | action/permission matrix, mixed targets, replay | Representative timed and PWM controls |
 | AUTO-007 | P2 | Software tested · H, A | Hysteresis, proportional demand, pulses, ramp/startup handling and schedules exist. Custom linear curve demand is available through the configuration API. A [PID policy](software-validation.md#founder-465-pid-replay) with anti-windup, rate limits, transfer tracking and input guards can be exercised in read-only history replay. Live PID actuation remains gated on load qualification. | CORE-002, CORE-003, AUTO-008 | controller policies; introduce curves first, PID only for qualified actuators | Controller honors bounds, anti-windup, valid input and bumpless mode changes | step response, saturation, rate, invalid measurement | Plant identification and real actuator/load qualification |

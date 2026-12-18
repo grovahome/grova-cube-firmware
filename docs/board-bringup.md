@@ -348,6 +348,56 @@ No fault was induced or independently confirmed (INS-004). The offline
 meter review remains a software test. Physical power and flow comparisons
 belong to INS-008.
 
+## Cross-port condition preview on two boards
+
+On 18 December 2026, AUTO-004 used the read-only
+[draft simulation](api.md#calendar-dependent-preview) on Board 1
+(.336, revision 31) and Board 2 (.327, revision 0). Both were in
+Pause. No configuration or control command was sent. The draft used
+slot 5, disabled plan starts, zero fallback and two temperature rules
+with 35 °C targets. All demands stayed at zero. The SHT4x and SCD41
+occupied channels 2 and 3 on Board 1 and 3 and 2 on Board 2.
+
+At 09:05 CET each board returned two exact-source live histories with
+sample ages and two one-hour replays. The 120 capture timestamps on each
+board matched across the histories and both replays. The condition was
+SHT4x temperature greater than SCD41 temperature plus the given offset.
+
+| Board | Offset °C | True | False | Unknown | Minimum to maximum skew (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 79 | 0 | 41 | 117 to 4,544 |
+| 1 | 1.25 | 0 | 79 | 41 | 117 to 4,544 |
+| 2 | 0 | 47 | 36 | 37 | 17 to 4,670 |
+| 2 | 1.25 | 0 | 83 | 37 | 17 to 4,670 |
+
+All 156 comparisons over 2,000 ms returned unknown and null gated demand.
+The other 324 agreed with a separate calculation using exported values.
+Seven zero-offset comparisons on Board 2 were within 0.001 °C of the
+boundary, so the rounded export alone cannot confirm their full-precision
+ordering. Six additional current previews used offsets of 0, +1.25 and
+−1.25 °C on both boards. All matched the reported readings and ages.
+One had 3,245 ms skew and returned unknown. Both boards rejected a
+temperature versus humidity condition with HTTP 400.
+
+Current previews with a historical right operand at 1, 5 and 59 minutes
+matched all six SCD41 capture times, measured ages and values to export
+precision. A separate hour replay at 09:07 CET used a five-minute lookback
+and +1.25 °C offset. For every SHT4x reading, subtract its measured age
+and five minutes from its capture time. Select the latest SCD41 capture
+at or before that target. Ignore it if the measurement at that capture
+was more than 30 seconds older than the target.
+
+| Board | Usable, false | Too old, unknown | No earlier capture, unknown |
+| --- | ---: | ---: | ---: |
+| 1 | 37 | 72 | 11 |
+| 2 | 42 | 67 | 11 |
+
+All 240 verdicts and gated demands agreed. Boot, equipment, control
+counters, output levels and fan targets stayed unchanged. The current
+native tests separately cover 2,000 and 2,001 ms across uptime wrap.
+This comparison qualifies sensor operands. Actuation and contention
+under load remain separate.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
