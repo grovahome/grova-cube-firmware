@@ -1,5 +1,43 @@
 # Software validation
 
+## OTA monitor languages on Founder .509
+
+On 18 December 2026 Chromium switched between English and German
+at 1,024 of 2,048 bytes. The same mock stream stayed open, the progress
+bar remained at 50% and its accessible label changed. The browser
+checked the saved language after reload, the busy and waiting states,
+completion checks, success, failure, interruption and cancellation.
+Monitoring sent no control writes. All 14 browser suites passed,
+including two clients reading the compiled dashboard (486521 bytes
+plain and 137600 gzip). The Founder S3 build and both native suites
+passed. The simulated OTA callback accepted the 2102448-byte .509
+application. A physical transfer and restart remain open.
+
+## Digital usage in pulse timing evidence
+
+On 18 December 2026 the analyzer accepted a 4 µs timer lag despite
+two expirations and only one start. The offline comparison now withholds
+the timing result for inconsistent, regressing or unpaired digital
+usage. An already active pulse may finish without another start.
+All 19 trace tests passed. The electrical verdict remained independent
+of the timer comparison. No physical output was measured.
+
+## S3 load destinations and flash pages
+
+On 18 December 2026 the offline reader accepted five invalid load
+ranges and two collisions between the IRAM and DRAM views of shared
+memory. It also accepted two separate payloads on the same virtual
+flash page in both DROM and IROM, with or without an intervening
+64 KiB gap. The fixtures had valid checksums and recomputed digests.
+The reader now uses the Founder SDK's S3 memory regions and shared
+RAM offsets and checks each mapped page, including the last page of
+a multi-page payload. The local .509 application and first-flash
+package passed verification against the application file hash.
+Across the trace, OTA, update comparison and packaging suites, 216
+tests passed. Windows skipped one symbolic link case (error 1314).
+Production signing, interruption and recovery still need separate
+evidence.
+
 ## Forecast statistics from the same capture window
 
 On 17 December 2026 correct predictions still passed when seven

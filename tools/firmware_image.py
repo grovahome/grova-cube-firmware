@@ -10,10 +10,16 @@ import struct
 
 
 ESP32S3_IMAGE_CHIP_ID = 9
-# Pinned esptool ESP32S3ROM instruction regions for Founder binaries.
-S3_CODE_RANGES = ((0x40370000, 0x403E0000), (0x42000000, 0x44000000), (0x600FE000, 0x60100000))
-# ESP32S3ROM DROM/IROM maps and ESP32S3FirmwareImage.IROM_ALIGN.
-S3_FLASH_RANGES = ((0x3C000000, 0x3E000000), (0x42000000, 0x44000000))
+# Founder SDK esp32s3/soc/soc.h and soc_memory_types.h. The upper IRAM
+# window aliases the start of DRAM at the same offset within shared RAM.
+S3_IRAM = (0x40370000, 0x403E0000)
+S3_DRAM = (0x3FC88000, 0x3FD00000)
+S3_DIRAM_IRAM_LOW = 0x40378000
+S3_RTC_RAM = (0x600FE000, 0x60100000)
+S3_IROM = (0x42000000, 0x44000000)
+S3_CODE_RANGES = (S3_IRAM, S3_IROM, S3_RTC_RAM)
+S3_FLASH_RANGES = ((0x3C000000, 0x3E000000), S3_IROM)
+S3_LOAD_RANGES = (*S3_FLASH_RANGES, S3_IRAM, S3_DRAM, S3_RTC_RAM, (0x50000000, 0x50002000))
 S3_PAGE_BYTES = 65536
 IMAGE_HEADER_SIZE = 24
 SEGMENT_HEADER = struct.Struct("<II")
@@ -150,6 +156,8 @@ def verify_image_segments(data, footer_limit, label):
     checksum = 0xef
     entry = int.from_bytes(data[4:8], "little")
     loaded = []
+    destinations = []
+    mapped_pages = set()
     for index in range(data[1]):
         start = cursor + SEGMENT_HEADER.size
         if start >= footer_limit:
@@ -168,16 +176,29 @@ def verify_image_segments(data, footer_limit, label):
                 raise ValueError(f"Nonzero {label} padding segment at index {index}")
         elif size:
             end = address + size
-            if end > 2**32:
-                raise ValueError(f"Invalid {label} load range at index {index}")
-            if any(address < right and left < end for left, right in loaded):
+            ranges = [(address, end)]
+            shared_start = max(address, S3_DIRAM_IRAM_LOW)
+            if shared_start < end <= S3_IRAM[1]:
+                offset = S3_DIRAM_IRAM_LOW - S3_DRAM[0]
+                ranges.append((shared_start - offset, end - offset))
+            if any(a < right and left < b for a, b in ranges for left, right in destinations):
                 raise ValueError(f"{label} load ranges overlap at index {index}")
             # Founder bootloader and OTA slot bases are page aligned. A
             # flash mapping preserves the payload offset within its page.
             for low, high in S3_FLASH_RANGES:
-                if address < high and low < end and (
-                        not low <= address < end <= high or address % S3_PAGE_BYTES != start % S3_PAGE_BYTES):
+                if address >= high or end <= low:
+                    continue
+                if not low <= address < end <= high or address % S3_PAGE_BYTES != start % S3_PAGE_BYTES:
                     raise ValueError(f"Invalid {label} flash mapping at index {index}")
+                # esptool rejects separate sections in one virtual flash page.
+                # Include the final page of a segment spanning a page boundary.
+                pages = range(address // S3_PAGE_BYTES, (end - 1) // S3_PAGE_BYTES + 1)
+                if not mapped_pages.isdisjoint(pages):
+                    raise ValueError(f"Duplicate {label} flash page at index {index}")
+                mapped_pages.update(pages)
+            if not any(low <= address < end <= high for low, high in S3_LOAD_RANGES):
+                raise ValueError(f"Invalid {label} load range at index {index}")
+            destinations.extend(ranges)
             loaded.append((address, end))
         if index == 0:
             first_segment = segment

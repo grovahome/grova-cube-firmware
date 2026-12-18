@@ -2381,25 +2381,42 @@ async function repairPumpBudget(){
  if(!confirm('Pumpen-Laufzeitkonto prüfen und reparieren? Lesbare Reservierungen bleiben erhalten. Bei Datenverlust werden alle drei Schaltausgänge für Pumpen mit Tageslimit bis zum nächsten UTC-Tag vollständig reserviert.'))return;
  await send({cmd:'repair_pump_budget',confirm:true,boot_session_id:state.boot_session_id,expected_revision:revision});
 }
-let otaWatch=null;
+let otaWatch=null,otaWatchMessage='';
+function showOtaWatchMessage(key){
+ otaWatchMessage=key;
+ const note=el('otaWatchStatus'),bar=el('otaBytes');
+ if(key!=='watchProgress'){note.textContent=key?bootText(key):'';return;}
+ const {locale,of}=eventLanguages[bootLanguage];
+ note.textContent=bar.value.toLocaleString(locale)+of+bar.max.toLocaleString(locale)+bootText('written')+'.'+
+  (bar.value===bar.max?' '+bootText('watchChecking'):'');
+}
+function renderOtaWatchLanguage(){
+ const panel=el('otaWatchPanel');
+ panel.lang=bootLanguage;
+ panel.querySelector('summary').textContent=bootText('watchTitle');
+ panel.querySelector('.sub').textContent=bootText('watchHelp');
+ el('otaBytes').setAttribute('aria-label',bootText('watchBytes'));
+ showOtaWatchMessage(otaWatchMessage);
+ gateOtaWatch();
+}
 function gateOtaWatch(){
  const available=state?.ota_ready===true&&typeof state.boot_session_id==='string'&&state.boot_session_id.length===16;
  el('otaWatchPanel').hidden=!available&&!otaWatch&&!el('otaWatchStatus').textContent;
  el('otaWatch').disabled=!otaWatch&&(!available||!connected||coreChanged||!controlCore);
- el('otaWatch').textContent=otaWatch?'Anzeige beenden':'Anzeige starten';
+ el('otaWatch').textContent=bootText(otaWatch?'watchStop':'watchStart');
 }
 async function toggleOtaWatch(){
  if(otaWatch){otaWatch.abort();return;}
  if(el('otaWatch').disabled)return;
  const watch=otaWatch=new AbortController(),boot=state.boot_session_id;
- const note=el('otaWatchStatus'),bar=el('otaBytes');
- bar.hidden=true;note.textContent='Verbindung wird aufgebaut…';gateOtaWatch();
+ const bar=el('otaBytes');
+ bar.hidden=true;showOtaWatchMessage('watchConnecting');gateOtaWatch();
  let expired=false,ready=false,received=0,total=0,written=0;
  const timer=setTimeout(()=>{expired=true;watch.abort();},125000);
  try{
   const response=await fetch('/api/v1/ota/progress',{cache:'no-store',redirect:'error',signal:watch.signal,
    headers:{'X-GROVA-Core':controlCore}});
-  if(response.status===503){note.textContent='Anzeige belegt oder OTA nicht verfügbar.';return;}
+  if(response.status===503){showOtaWatchMessage('watchBusy');return;}
   if(!response.ok||response.headers.get('Content-Type')!=='application/x-ndjson')throw Error();
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
   let buffer='';
@@ -2414,23 +2431,23 @@ async function toggleOtaWatch(){
     const event=JSON.parse(line);
     if(!ready){
      if(event.state!=='ready'||event.boot!==boot)throw Error();
-     ready=true;note.textContent='Warte auf OTA-Übertragung…';continue;
+     ready=true;showOtaWatchMessage('watchWaiting');continue;
     }
-    if(event.state==='failed'){note.textContent='Übertragung fehlgeschlagen. OTA-Diagnose prüfen.';return;}
+    if(event.state==='failed'){showOtaWatchMessage('watchFailed');return;}
     if(!Number.isSafeInteger(event.written)||event.written<written||!Number.isSafeInteger(event.total)||
        event.total<=0||event.total>16777216||event.written>event.total||(total&&event.total!==total))throw Error();
     if(event.state==='finished'){
      if(!total||written!==total||event.written!==total)throw Error();
-     note.textContent='Übertragung abgeschlossen. Nach dem Neustart Firmware und Boot-Status prüfen.';return;
+     showOtaWatchMessage('watchFinished');return;
     }
     if(event.state!=='progress'||(!total&&event.written!==0))throw Error();
     written=event.written;total=event.total;
     bar.max=total;bar.value=written;bar.hidden=false;
-    note.textContent=written+' von '+total+' Bytes geschrieben. '+(written===total?'Abschluss wird geprüft.':'');
+    showOtaWatchMessage('watchProgress');
    }
   }
  }catch{
-  note.textContent=watch.signal.aborted&&!expired?'Anzeige beendet.':'Anzeige unterbrochen. Update-Status am Core prüfen.';
+  showOtaWatchMessage(watch.signal.aborted&&!expired?'watchStopped':'watchInterrupted');
  }finally{
   clearTimeout(timer);watch.abort();otaWatch=null;gateOtaWatch();
  }
@@ -4454,6 +4471,21 @@ function imageDigest(value){
 }
 const bootCaptions={
  language:['Sprache für Start, Timer und Update','Boot, timer and update language'],
+ watchTitle:['OTA-Übertragung beobachten','Monitor OTA transfer'],
+ watchHelp:['Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.',
+  'Open before updating. The monitor waits up to two minutes. Start the transfer separately.'],
+ watchStart:['Anzeige starten','Start monitoring'],
+ watchStop:['Anzeige beenden','Stop monitoring'],
+ watchBytes:['Übertragene Firmware','Firmware transferred'],
+ watchConnecting:['Verbindung wird aufgebaut…','Connecting…'],
+ watchBusy:['Anzeige belegt oder OTA nicht verfügbar.','Monitor busy or OTA unavailable.'],
+ watchWaiting:['Warte auf OTA-Übertragung…','Waiting for OTA transfer…'],
+ watchChecking:['Abschluss wird geprüft.','Checking completion.'],
+ watchFailed:['Übertragung fehlgeschlagen. OTA-Diagnose prüfen.','Transfer failed. Check OTA diagnostics.'],
+ watchFinished:['Übertragung abgeschlossen. Nach dem Neustart Firmware und Boot-Status prüfen.',
+  'Transfer complete. After restart, check the firmware and boot status.'],
+ watchInterrupted:['Anzeige unterbrochen. Update-Status am Core prüfen.','Monitoring interrupted. Check update status on the Core.'],
+ watchStopped:['Anzeige beendet.','Monitoring stopped.'],
  resumeWait:['Automatischer Wiederanlauf wartet','Automatic restart pending'],
  cutoff:['Digitale Zeitabschaltungen','Timed digital cutoffs'],
  timerLag:['Firmware-Timerverzögerung (zuletzt / Maximum)','Firmware timer lag (last / peak)'],
@@ -4516,6 +4548,7 @@ function setBootLanguage(value,save=false){
  el('bootLanguageBar').lang=bootLanguage;
  el('bootLanguageLabel').textContent=bootText('language');
  el('bootUnavailable').textContent=bootText('offline');
+ renderOtaWatchLanguage();
  if(save){try{localStorage.setItem('grova.bootLanguage',bootLanguage);}catch{}}
  if(connected&&state&&el('bootEvidence'))renderBootEvidence(state);
 }

@@ -286,6 +286,25 @@ class TraceTest(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertIn("unavailable", cutoff_observation(before, invalid, "OUT12_1"))
 
+    def test_deadlines_require_consistent_digital_usage_when_reported(self):
+        def sample(count, starts, on_ms=0):
+            timing = dict(deadline_count=count, last_lag_us=4, max_lag_us=4)
+            return dict(cube_id="fixture", boot_session_id="01"*8, firmware_version="founder-dev.20261217.508",
+                        firmware_elf_sha256="ab"*32, uptime_s=30,
+                        timed_digital_cutoff=dict(timing, outputs={"OUT5_1": timing}),
+                        outputs=[dict(id="OUT5_1", commanded_usage_since_boot=dict(starts=starts, on_ms=on_ms))])
+
+        # A pulse may already be active at the first read.
+        before, after = sample(1, 2, 3), sample(2, 2, 8)
+        self.assertEqual(cutoff_observation(before, after, "OUT5_1")["count_delta"], 1)
+        for left, right in ((sample(1, 0), after), (before, sample(2, 1)), (before, sample(2, 2, 2)),
+                            (sample(1, 3), after), (before, sample(2, True)), (before, sample(2, 2**32-1)),
+                            (before, dict(after, outputs=after["outputs"]*2)), (before, dict(after, outputs=[])),
+                            (before, dict(after, outputs=after["outputs"] + [
+                                dict(id="OUT12_1", commanded_usage_since_boot=dict(starts=0, on_ms=1))]))):
+            with self.subTest(left=left, right=right):
+                self.assertIn("unavailable", cutoff_observation(left, right, "OUT5_1"))
+
     def test_lag_limit_uses_one_new_port_deadline_independently_of_scope_width(self):
         def timing(count, latest, peak):
             return dict(deadline_count=count, last_lag_us=latest, max_lag_us=peak)
@@ -320,7 +339,8 @@ class TraceTest(unittest.TestCase):
                 self.assertEqual(compare(limit), {"required_max_us": limit, "measured_us": 4, "passed": limit == 4})
             self.assertTrue(compare(0, lag=0)["passed"])
             for changes in (dict(count=1, lag=90), dict(count=3), dict(other=True),
-                            dict(boot_session_id="02"*8), dict(lag=2**32-1)):
+                            dict(boot_session_id="02"*8), dict(lag=2**32-1),
+                            dict(outputs=[dict(id="OUT5_1", commanded_usage_since_boot=dict(starts=1, on_ms=5))])):
                 with self.subTest(changes=changes):
                     check = compare(2**32-1, **changes)
                     self.assertIn("unavailable", check)

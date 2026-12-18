@@ -2,6 +2,22 @@
 
 ## Übergabe für den nächsten Chat
 
+### Software handover on 18 December 2026
+
+**Founder .509** passed the S3 build, image and first-flash package
+checks, native tests and 14 local browser suites. Development stays at
+**108 of 117**. No board was contacted.
+
+- CORE-003 and TEST-004. [Saved pulse timing](software-validation.md#digital-usage-in-pulse-timing-evidence)
+  now checks the reported starts on each digital port. Loaded cutoff,
+  simultaneous traffic and independent water-stop measurements remain open.
+- OTA-001 and SEC-004. [S3 load checks](software-validation.md#s3-load-destinations-and-flash-pages)
+  now cover shared RAM and duplicate flash pages. Physical interruption,
+  recovery and production signature enforcement remain open.
+- UI-011. [OTA progress](software-validation.md#ota-monitor-languages-on-founder-509)
+  follows the boot language. The local OTA hostname form and other web
+  views still need translation. OLED glyph checks remain open.
+
 ### Software handover on 17 December 2026
 
 **Founder .508** passed the S3 build, embedded image inspection and
@@ -56,7 +72,7 @@ fixture caused the timeout in PR build #1110. The correction in
 | INS-008, INS-009, TEST-005 | Reviews check [image identity](software-validation.md#digital-usage-windows-and-running-image-identity), [cumulative usage](software-validation.md#digital-usage-totals-over-multiple-windows) and [meter precision for each interval](software-validation.md#cumulative-meter-precision-in-variable-load-reviews). Physical calibration remains separate. |
 | AI-002, AI-003, INS-007 | Read-only evaluation covers [forecast rollback](software-validation.md#temperature-comparison-rollback-on-founder-483), [target timing](software-validation.md#forecast-target-timing-on-founder-490), [fit replay](software-validation.md#independent-temperature-fit-replay), [shared measurements](software-validation.md#shared-observations-across-forecast-windows) and [review records](software-validation.md#temperature-review-receipt-consistency). No predictive output control was enabled. |
 
-### Status summary on 17 December 2026
+### Status summary on 18 December 2026
 
 **Development progress is 108 of 117 items (92.3%).** Each feature counts
 once when its software has been tested or its hardware validated. The

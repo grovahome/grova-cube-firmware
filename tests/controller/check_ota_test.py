@@ -992,6 +992,26 @@ class CheckOtaTest(unittest.TestCase):
             with self.subTest(address=address, entry=entry), self.assertRaisesRegex(ValueError, error):
                 check(address, entry)
 
+    def test_s3_load_regions_and_shared_instruction_data_ram(self):
+        def check(first, code=0x40378000):
+            data = bytearray(ota_image()[:-32])
+            struct.pack_into("<I", data, 24, first)
+            struct.pack_into("<I", data, 4, code)
+            struct.pack_into("<I", data, 24 + 8 + 256, code)
+            self.image.write_bytes(data + hashlib.sha256(data).digest())
+            return verify_ota_image(self.image)
+
+        # The 256-byte data payload can abut the code through either alias.
+        for address in (0x3fc88004, 0x3fcfff00, 0x50001f00, 0x600fff00):
+            check(address)
+        check(0x3fc88000, 0x40378100)
+        for address in (0x1000, 0x40000000, 0x3fcfff04, 0x50001f04, 0x600fff04):
+            with self.subTest(address=address), self.assertRaisesRegex(ValueError, "load range"):
+                check(address)
+        for code in (0x40378000, 0x403780fc):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, "overlap"):
+                check(0x3fc88000, code)
+
     def test_flash_mapped_segments_match_their_file_page_offsets(self):
         def check(drom, irom):
             data = bytearray(ota_image()[:-32])
@@ -1008,6 +1028,32 @@ class CheckOtaTest(unittest.TestCase):
                            (0x3bfffffc, 0x42020128), (0x3dfffffc, 0x42020128)):
             with self.subTest(drom=drom, irom=irom), self.assertRaisesRegex(ValueError, "flash mapping"):
                 check(drom, irom)
+
+    def test_distinct_payloads_cannot_claim_one_s3_flash_page(self):
+        def check(region, gap, page, extra=0):
+            raw = ota_image(identity=bytes(extra))
+            data = bytearray(raw[:24 + 8 + 256 + extra + 8 + 4])
+            if region == 0x42000000:
+                struct.pack_into("<I", data, 4, region + 0x128)
+                struct.pack_into("<I", data, 24 + 8 + 256 + extra, region + 0x128)
+            if gap:
+                data[1] += 1
+                data.extend(struct.pack("<II", 0, gap - 8) + bytes(gap - 8))
+            # Preserve the intra-page offset. A zero payload leaves the XOR intact.
+            data[1] += 1
+            data.extend(struct.pack("<II", region + page * 65536 + 0x134, 4) + bytes(4))
+            data = data.ljust(len(data) | 15, b"\x00") + raw[-33:-32]
+            self.image.write_bytes(data + hashlib.sha256(data).digest())
+            verify_ota_image(self.image)
+
+        for region in (0x3c000000, 0x42000000):
+            check(region, 65536, 1)
+            for gap in (0, 65536):
+                with self.subTest(region=region, gap=gap), self.assertRaisesRegex(ValueError, "flash page"):
+                    check(region, gap, 0)
+        # The first DROM payload starts on page zero and ends on page one.
+        with self.assertRaisesRegex(ValueError, "flash page"):
+            check(0x3c000000, 65536, 1, extra=65536)
 
     def test_nonzero_ota_checksum_padding_fails_with_matching_digest(self):
         data = bytearray(ota_image()[:-32])

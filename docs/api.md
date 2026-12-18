@@ -1822,6 +1822,12 @@ Anzeige starten** before starting the transfer separately. The progress
 button opens a read-only connection. Closing it ends only the observation.
 Regular status polling may time out while ArduinoOTA owns the main loop.
 
+From .509 the boot language selector under **Diagnose & Ausgangstests**
+also controls this monitor. It translates the instructions, controls,
+progress label and current result in place. Switching between German
+and English reformats the counters and keeps the same stream open.
+The numeric counts on the wire are unchanged.
+
 `GET /api/v1/ota/progress` needs a matching `X-GROVA-Core` header.
 A mismatched or missing ID returns 409. The setup interface and
 foreign browser origins get 403. A second client or unavailable OTA

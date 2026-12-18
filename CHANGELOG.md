@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .509, UI-011. The OTA monitor follows the browser's boot
+  language, including progress, errors and the accessible progress label.
+  Switching languages keeps the transfer observation open.
+- CORE-003 and TEST-004. Withhold the timer comparison when saved digital
+  usage contradicts the expiration counters. Keep the electrical verdict separate.
+- OTA-001 and SEC-004. Reject offline S3 images with out-of-range loads,
+  overlapping instruction and data RAM aliases or duplicate flash pages.
+
 - PERF-003 and TEST-004. The owner accepted the [Board 2 24-hour retry](docs/board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
   on Founder .327 with two documented status timeouts. The auditor recorded FAIL.
   The [72-hour, 7-day and 30-day runs](docs/MASTER_ROADMAP.md#action-after-development)

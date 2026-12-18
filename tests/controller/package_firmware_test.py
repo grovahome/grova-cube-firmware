@@ -444,6 +444,7 @@ class PackageFirmwareTest(unittest.TestCase):
         for offset, value, expected in (
             (1, 0, "Invalid bootloader segment count"),
             (4, 4, "bootloader entry"),
+            (27, 0x20, "bootloader load range"),
             (28, 0xff, "bootloader segment extends beyond the image data"),
             (28, 5, "bootloader segment length"),
             (len(payload) - 2, 0xff, "bootloader checksum padding"),

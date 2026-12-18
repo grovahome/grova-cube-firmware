@@ -109,6 +109,8 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   await page.getByText('Erweitert',{exact:true}).click();
   await page.getByText('Diagnose & Ausgangstests',{exact:true}).click();
   assert.equal(await language.inputValue(),'en');
+  assert.equal(await page.locator('#otaWatchPanel').getAttribute('lang'),'en');
+  assert.equal(await page.locator('#otaWatch').textContent(),'Start monitoring');
   assert.match(await evidence.innerText(),/Application accepted/);
   for(const pair of [null,[3],[true,0],[3,-1],[1,76],[0,7],[4,12]]){
    d.pump_records.scheduled_runs=pair;

@@ -1554,8 +1554,12 @@ agreed maximum in microseconds. Read `cutoff_lag_check` separately from
 the electrical verdict. It compares the latest lag with the inclusive
 limit only for one new deadline on the commissioned port and none on
 the other ports. A missing comparison or saturated lag yields
-`unavailable` without a `passed` field. Confirm that the saved pair
-brackets the intended pulse. This counter cannot establish the time
+`unavailable` without a `passed` field. If a digital port reports
+`commanded_usage_since_boot`, both snapshots must include its valid
+totals. Starts and on-time must never decrease. Each expiration
+requires a recorded start on that port. A start may precede the first
+snapshot. Older pairs without usage remain readable. Confirm that
+the saved pair brackets the intended pulse. This counter cannot establish the time
 of the electrical edge or water stop.
 
 When either status carries `hardware_profile`, `equipment_revision` or
@@ -2078,8 +2082,11 @@ from Founder `.236` onward. Use `--require-embedded-version` when the
 preflight expects a recent image. Offline application and first-flash
 bootloader checks reject overlapping or wrapping load ranges. The entry
 point must fall in a loaded segment within a Founder S3 instruction
-region. A flash-mapped segment must fit entirely within the S3 DROM
-or IROM range and preserve the payload offset within its 64 KiB page.
+region. Each nonempty load must fit one S3 memory region. The shared
+parts of IRAM and DRAM count as the same RAM when checking overlap.
+Each flash-mapped segment must fit entirely within DROM or IROM and
+preserve the payload offset within its 64 KiB page. Two segments
+cannot claim the same virtual flash page.
 The pinned build tools zero-fill both the zero-address alignment
 segments and the gap before the checksum. Both areas are checked
 even when the digest matches. These structural checks cannot

@@ -8,8 +8,8 @@ import json
 import re
 from pathlib import Path
 
-from bench_identity import paired_identity, read_status
-from record_soak import UINT32_MAX, cutoff_timing
+from bench_identity import check_usage_totals, paired_identity, read_status
+from record_soak import UINT32_MAX, command_usage, cutoff_timing
 
 
 def number(value):
@@ -167,6 +167,30 @@ def port_counters(status):
     return rows
 
 
+def digital_usage(status, counters):
+    """Legacy extracts may omit usage. Each supplied total must explain its port's deadlines."""
+    outputs = status.get("outputs", [])
+    if not isinstance(outputs, list):
+        raise ValueError("Invalid local output list")
+    seen = set()
+    usage = {}
+    for row in outputs:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] in seen:
+            raise ValueError("Invalid or duplicate local output")
+        name = row["id"]
+        seen.add(name)
+        if name not in PORTS or "commanded_usage_since_boot" not in row:
+            continue
+        values = command_usage(row["commanded_usage_since_boot"])
+        if not values or values["starts"] == UINT32_MAX:
+            raise ValueError(f"Invalid or saturated command counters at {name}")
+        check_usage_totals(**values)
+        if counters.get(name, {}).get("deadline_count", 0) > values["starts"]:
+            raise ValueError(f"Timed expirations exceed recorded starts at {name}")
+        usage[name] = values
+    return usage
+
+
 def cutoff_observation(before, after, port, *, application=None):
     result = {"port": port}
     try:
@@ -175,6 +199,12 @@ def cutoff_observation(before, after, port, *, application=None):
         if not build or int(build[1]) < 352:
             raise ValueError("Firmware with known per-port counter support required")
         first, last = map(port_counters, (before, after))
+        prior, current = digital_usage(before, first), digital_usage(after, last)
+        if prior.keys() != current.keys():
+            raise ValueError("Digital usage missing from one snapshot")
+        for name, values in prior.items():
+            if any(current[name][key] < value for key, value in values.items()):
+                raise ValueError(f"Command counters regressed at {name}")
         deltas = {}
         for name in PORTS:
             old, new = first.get(name, {}), last.get(name, {})
