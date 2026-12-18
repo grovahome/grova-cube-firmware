@@ -4,9 +4,9 @@ const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=proce
 const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[],scoreRequests=[];
- let scoreCoverage=true,periodReads=0;
+ let scoreCoverage=true,periodReads=0,alterScore=null,recipeRequests=0;
  const pidRequests=[];
- let pidForeign=false,holdPid;
+ let pidForeign=false,holdPid,alterRecipe=null,alterPid=null;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  const namedSource='virtual/000000000000/1';
  let calendarReady=true,calendarSamples=1700,previousSamples=1500;
@@ -102,6 +102,7 @@ const {chromium}=require(args['--playwright']||'playwright');
       inside_s:minutes*24,outside_s:minutes*12,unknown_s:minutes*24}}:{}),...summaryOverride}});
    }
    if(url.pathname==='/api/v1/history/recipe'){
+    ++recipeRequests;
     assert.equal(req.method(),'POST');
     const payload=req.postDataJSON();
     if(payload.result==='zero')return route.fulfill({status:400,json:{error:'DIVISION_BY_ZERO',uptime_ms:0}});
@@ -110,25 +111,33 @@ const {chromium}=require(args['--playwright']||'playwright');
      return route.fulfill({json:{schema:1,signal:payload.result,unit:'C',
       capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[null,null,21]}});
     }
-    return route.fulfill({json:{schema:1,signal:'messwert',unit:'C',
-     capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[0,21,null]}});
+    const report={schema:1,signal:payload.result,unit:'C',
+     capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[0,21,null]};
+    alterRecipe?.(report);
+    return route.fulfill({json:report});
    }
    if(url.pathname==='/api/v1/history/pid'){
     assert.equal(req.method(),'POST');
     const q=req.postDataJSON();pidRequests.push(q);
     if(holdPid)await holdPid;
-    return route.fulfill({json:{simulation:true,cube_id:d.cube_id,boot_session_id:pidForeign?'old':d.boot_session_id,
-     signal:q.signal,source:q.source,percent:[30,35,null,30],uptimes_ms:[10,30010,60010,90010],gaps:1,tracked:2,limited:0}});
+    const report={simulation:true,cube_id:d.cube_id,boot_session_id:pidForeign?'old':d.boot_session_id,
+     signal:q.signal,source:q.source,percent:[30,35,null,30],uptimes_ms:[10,30010,60010,90010],gaps:1,tracked:2,limited:0};
+    alterPid?.(report);
+    return route.fulfill({json:report});
    }
    if(url.pathname==='/api/v1/history/climate-score'){
     assert.equal(req.method(),'POST');
     const payload=req.postDataJSON();scoreRequests.push(payload);
-    return route.fulfill({json:{score_percent:scoreCoverage?87.5:null,minimum_coverage_percent:75,
-     components:payload.components.map((_,index)=>({
+    const report={window_min:payload.window_min,current:true,latest_uptime_ms:60000,
+     score_percent:scoreCoverage?87.5:null,minimum_coverage_percent:75,
+     components:payload.components.map((component,index)=>({...component,unit:index?'kPa':'C',
       weight_percent:index===0?75:25,coverage_percent:scoreCoverage||index===0?75:30,
+      observed_s:scoreCoverage||index===0?675:270,inside_s:index===0?675:scoreCoverage?337.5:90,
       in_range_percent:index===0?100:scoreCoverage?50:null,points:index===0?75:scoreCoverage?12.5:null,
       reason:scoreCoverage||index===0?'OK':'INSUFFICIENT_COVERAGE'
-     }))}});
+     }))};
+    alterScore?.(report);
+    return route.fulfill({json:report});
    }
    if(url.pathname==='/api/v1/history'&&url.searchParams.get('identity')==='1'){
     historyRequests++;
@@ -175,12 +184,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
   await page.click('#nav-history');
   const recipe=page.locator('#historyRecipe'),recipeInput=recipe.locator('textarea');
+  const changeLanguage=language=>page.locator('#trendLanguage').selectOption(language);
   await recipe.locator('summary').click();
   await page.waitForFunction(()=>el('historyRecipeInput').value.length>0);
   assert.equal(JSON.parse(await recipeInput.inputValue()).schema,1);
   await recipe.getByRole('button').click();
   await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('2 von 3'));
   assert.match(await recipe.getByRole('status').innerText(),/Letzter Messpunkt: unbekannt.*Minimum: 0/);
+  const originalRecipe=await recipeInput.inputValue();
+  await changeLanguage('en');
+  assert.equal(await recipe.getByLabel('Expression (JSON)').inputValue(),originalRecipe);
+  assert.match(await recipe.getByRole('status').innerText(),/Last reading: unknown.*Valid readings: 2 of 3/);
+  assert.equal(recipeRequests,1);
+  await changeLanguage('de');
   await recipeInput.fill(JSON.stringify({schema:2,definitions:{filtered:{
    source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',median_samples:3}},result:'filtered'}));
   await recipe.getByRole('button').click();
@@ -192,6 +208,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   await recipeInput.fill('x'.repeat(8193));
   await recipe.getByRole('button').click();
   assert.match(await recipe.getByRole('status').innerText(),/höchstens 8192 Byte/);
+  await changeLanguage('en');
+  assert.match(await recipe.getByRole('status').innerText(),/up to 8192 bytes/);
+  await changeLanguage('de');
+  assert.equal(recipeRequests,3);
+  await recipeInput.fill(originalRecipe);
+  for(const change of [r=>r.signal='other',r=>r.uptimes_ms[1]=10,r=>r.uptimes_ms.reverse()]){
+   alterRecipe=change;await page.evaluate(()=>calculateHistoryRecipe());
+   assert.equal(await recipe.getByRole('status').innerText(),'Auswertung nicht verfügbar.');
+  }
+  alterRecipe=r=>r.uptimes_ms=[0xfffffff0,30000,60000];
+  await page.evaluate(()=>calculateHistoryRecipe());
+  assert.match(await recipe.getByRole('status').innerText(),/2 von 3/);
+  alterRecipe=null;
   await recipe.locator('summary').click();
   const climateScore=page.locator('#climateScore'),scoreButton=climateScore.getByRole('button',{name:'Klimabewertung berechnen'});
   await climateScore.locator('summary').click();
@@ -219,10 +248,31 @@ const {chromium}=require(args['--playwright']||'playwright');
    {source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',lower:1,upper:1.4,weight:1}
   ]});
   assert.match(await climateScore.locator('ul').innerText(),/Gewicht 25 % · Abdeckung 75 % · 50 % im Zielbereich · 12,5 Punkte/);
+  await changeLanguage('en');
+  assert.equal(await climateScore.getByLabel('Evaluation period').inputValue(),'15');
+  assert.equal(await secondScore.getByRole('combobox',{name:'Series',exact:true}).inputValue(),'SHT4x@ch0/0x44|climate.air_vpd_kpa');
+  assert.equal(await secondScore.getByLabel('Target range to').inputValue(),'1.4');
+  assert.match(await page.locator('#climateScoreResult').innerText(),/Climate score 87\.5 %/);
+  assert.match(await climateScore.locator('ul').innerText(),/Weight 25 % · Coverage 75 % · 50 % in range · 12\.5 points/);
+  await changeLanguage('de');
+  assert.equal(scoreRequests.length,1);
+  for(const change of [r=>r.components.reverse(),r=>r.components[1].source='other',r=>r.components[0].unit='%',
+   r=>r.components[0].upper=25,r=>r.components[1].weight=7,r=>r.components[1].weight_percent=26,
+   r=>r.components[0].inside_s=676,r=>r.components[1].coverage_percent=90,r=>r.components[1].reason='STALE',
+   r=>r.components[1].points=20,r=>r.current=false,r=>r.minimum_coverage_percent=1,r=>r.window_min=5,r=>r.score_percent=100]){
+   alterScore=change;
+   await page.evaluate(()=>calculateClimateScore());
+   assert.equal(await page.locator('#climateScoreResult').innerText(),'Klimabewertung konnte nicht geladen werden.');
+   assert(await climateScore.locator('ul').isHidden());
+  }
+  alterScore=null;await page.evaluate(()=>calculateClimateScore());
   scoreCoverage=false;
   await scoreButton.click();
   await page.waitForFunction(()=>el('climateScoreResult').textContent.includes('nicht verfügbar'));
   assert.match(await climateScore.locator('ul').innerText(),/Abdeckung 30 % · zu wenige gültige Messwerte/);
+  await changeLanguage('en');
+  assert.match(await climateScore.locator('ul').innerText(),/Coverage 30 % · too few valid readings/);
+  await changeLanguage('de');
   await secondScore.getByRole('button',{name:'Messgröße entfernen'}).click();
   assert(await climateScore.locator('ul').isHidden());
   await page.setViewportSize({width:390,height:850});
@@ -300,7 +350,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   summaryOverride={};
   await page.evaluate(()=>refreshHistorySummary());
   assert.match(await review.innerText(),/Referenzmessung prüfen.*7 °C.*2 °C/);
-  const changeLanguage=language=>page.locator('#trendLanguage').selectOption(language);
   const reviewState=()=>page.evaluate(()=>[historySummaryRequest,activeSpikeReview,spikeExpiresAt]);
   const beforeLanguage=await reviewState();
   await changeLanguage('en');
@@ -408,6 +457,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   await pid.locator('#pidSamples summary').click();
   assert.match(await pid.locator('li').nth(2).innerText(),/Messlücke/);
   assert.equal(await pid.locator('li').count(),4);
+  await changeLanguage('en');
+  assert.match(await pid.getByRole('status').innerText(),/3 output values/);
+  assert.match(await pid.locator('li').nth(2).innerText(),/30 s before end · Reading gap/);
+  assert.equal(await pid.getByLabel('PID setpoint in the unit of the series').inputValue(),'25');
+  assert.equal(pidRequests.length,1);
+  await changeLanguage('de');
+  assert.equal(await pid.locator('li').count(),4);
+  for(const change of [r=>r.uptimes_ms[1]=10,r=>r.uptimes_ms[3]=3600011]){
+   alterPid=change;await page.evaluate(()=>calculatePidPreview());
+   assert(await pid.locator('#pidSamples').isHidden());
+   assert.match(await pid.getByRole('status').innerText(),/Keine passende/);
+  }
+  alterPid=null;
   await pid.locator('[name=ki]').fill('0.2');
   assert(await pid.locator('#pidSamples').isHidden());
   pidForeign=true;await runPid.click();

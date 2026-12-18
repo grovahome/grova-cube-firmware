@@ -236,39 +236,39 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="submit" data-chart-en="Save reference in this browser">Referenz im Browser speichern</button>
 <button type="button" data-chart-en="Remove reference" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
 <p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
-<details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary data-ui="recipe">Eigene Messgröße</summary>
+<details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary data-chart-en="Custom measurement">Eigene Messgröße</summary>
 <form onsubmit="event.preventDefault();calculateHistoryRecipe()">
-<label>Rechenvorschrift (JSON)<textarea id="historyRecipeInput" rows="7" required spellcheck="false" oninput="clearHistoryRecipe()"></textarea></label>
-<button type="submit">Verlauf auswerten</button>
+<label><span data-chart-en="Expression (JSON)">Rechenvorschrift (JSON)</span><textarea id="historyRecipeInput" rows="7" required spellcheck="false" oninput="clearHistoryRecipe()"></textarea></label>
+<button type="submit" data-chart-en="Evaluate history">Verlauf auswerten</button>
 <p id="historyRecipeResult" role="status"></p>
 </form></details>
-<details id="pidPreview" ontoggle="syncPidPreview()"><summary data-ui="pidPreview">PID-Vorschau</summary>
-<p>Simulation mit den aufgezeichneten Messwerten. Kein Ausgang wird geschaltet. Wie die Anlage reagieren würde, lässt sich daraus nicht ableiten.</p>
+<details id="pidPreview" ontoggle="syncPidPreview()"><summary data-chart-en="PID preview">PID-Vorschau</summary>
+<p data-chart-en="This simulation uses recorded readings. It does not switch any outputs or predict how the equipment will respond.">Simulation mit den aufgezeichneten Messwerten. Kein Ausgang wird geschaltet. Wie die Anlage reagieren würde, lässt sich daraus nicht ableiten.</p>
 <p id="pidSource" class="sub"></p>
 <form id="pidForm" oninput="clearPidPreview()" onsubmit="event.preventDefault();calculatePidPreview()">
-<label>Wirkung bei mehr Leistung<select name="direction"><option value="raise">Messwert steigt</option><option value="lower">Messwert sinkt</option></select></label>
-<label>PID-Sollwert in der Einheit der Messreihe<input name="target" type="number" min="-1000000" max="1000000" step="any" required></label>
-<label>Proportionalanteil Kp<input name="kp" type="number" min="0" max="10000" value="2" step="any" required></label>
-<label>Integralanteil Ki pro Sekunde<input name="ki" type="number" min="0" max="10000" value="0.1" step="any" required></label>
-<label>Differentialanteil Kd in Sekunden<input name="kd" type="number" min="0" max="10000" value="0" step="any" required></label>
-<label>Filterzeit für D (s)<input name="filter_s" type="number" min="0" max="600" value="10" step="any" required></label>
-<label>Kleinster Stellwert (%)<input name="min_percent" type="number" min="0" max="100" value="0" step="any" required></label>
-<label>Größter Stellwert (%)<input name="max_percent" type="number" min="0" max="100" value="100" step="any" required></label>
-<label>Startwert je Abschnitt (%)<input name="initial_percent" type="number" min="0" max="100" value="30" step="any" required></label>
-<label>Maximale Änderung (Prozentpunkte je Sekunde)<input name="rate_pct_s" type="number" min="0" max="100" value="1" step="any" required></label>
-<button type="submit" id="pidSubmit" disabled>PID simulieren</button>
+<label><span data-chart-en="Effect of higher output">Wirkung bei mehr Leistung</span><select name="direction"><option value="raise" data-chart-en="Reading rises">Messwert steigt</option><option value="lower" data-chart-en="Reading falls">Messwert sinkt</option></select></label>
+<label><span data-chart-en="PID setpoint in the unit of the series">PID-Sollwert in der Einheit der Messreihe</span><input name="target" type="number" min="-1000000" max="1000000" step="any" required></label>
+<label><span data-chart-en="Proportional gain Kp">Proportionalanteil Kp</span><input name="kp" type="number" min="0" max="10000" value="2" step="any" required></label>
+<label><span data-chart-en="Integral gain Ki per second">Integralanteil Ki pro Sekunde</span><input name="ki" type="number" min="0" max="10000" value="0.1" step="any" required></label>
+<label><span data-chart-en="Derivative gain Kd in seconds">Differentialanteil Kd in Sekunden</span><input name="kd" type="number" min="0" max="10000" value="0" step="any" required></label>
+<label><span data-chart-en="Derivative filter time (s)">Filterzeit für D (s)</span><input name="filter_s" type="number" min="0" max="600" value="10" step="any" required></label>
+<label><span data-chart-en="Minimum output (%)">Kleinster Stellwert (%)</span><input name="min_percent" type="number" min="0" max="100" value="0" step="any" required></label>
+<label><span data-chart-en="Maximum output (%)">Größter Stellwert (%)</span><input name="max_percent" type="number" min="0" max="100" value="100" step="any" required></label>
+<label><span data-chart-en="Initial output per segment (%)">Startwert je Abschnitt (%)</span><input name="initial_percent" type="number" min="0" max="100" value="30" step="any" required></label>
+<label><span data-chart-en="Maximum change (percentage points per second)">Maximale Änderung (Prozentpunkte je Sekunde)</span><input name="rate_pct_s" type="number" min="0" max="100" value="1" step="any" required></label>
+<button type="submit" id="pidSubmit" disabled data-chart-en="Simulate PID">PID simulieren</button>
 <p id="pidResult" role="status"></p>
-<details id="pidSamples" hidden><summary>Simulierte Stellgrößen</summary><ol></ol></details>
+<details id="pidSamples" hidden><summary data-chart-en="Simulated outputs">Simulierte Stellgrößen</summary><ol></ol></details>
 </form></details>
-<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary data-ui="score">Klimabewertung</summary>
+<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary data-chart-en="Climate score">Klimabewertung</summary>
 <form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
-<label>Bewertungszeitraum<select id="climateScoreWindow">
-<option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option>
-<option value="15" selected>Letzte 15 Minuten</option><option value="30">Letzte 30 Minuten</option>
-<option value="60">Letzte Stunde</option></select></label>
+<label><span data-chart-en="Evaluation period">Bewertungszeitraum</span><select id="climateScoreWindow">
+<option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option>
+<option value="15" selected data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option>
+<option value="60" data-chart-en="Last hour">Letzte Stunde</option></select></label>
 <div id="climateScoreInputs"></div>
-<button type="button" id="climateScoreAdd" onclick="addClimateScoreComponent(true)" disabled>Messgröße hinzufügen</button>
-<button type="submit" id="climateScoreSubmit" disabled>Klimabewertung berechnen</button>
+<button type="button" id="climateScoreAdd" onclick="addClimateScoreComponent(true)" disabled data-chart-en="Add measurement">Messgröße hinzufügen</button>
+<button type="submit" id="climateScoreSubmit" disabled data-chart-en="Calculate climate score">Klimabewertung berechnen</button>
 <p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
 </form></details></details>
 <details class="card" id="historyRetention" hidden><summary>Speicherdauer auf dem Core</summary>
@@ -643,8 +643,8 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  if(wasConnected)interruptRedundancy();
  if(periodStatus!=='offline')clearPeriodHistory('offline',true);
  trendAggregateAt=-Infinity;
- if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
- if(wasConnected&&el('historyRecipe').open)clearHistoryRecipe('Board nicht erreichbar.');
+ if(wasConnected&&el('climateScore').open){clearClimateScore('toolOffline');syncClimateScore();}
+ if(wasConnected&&el('historyRecipe').open)clearHistoryRecipe('toolOffline');
  if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=sensorOfflineText();
@@ -5826,22 +5826,120 @@ async function refreshHistory(){
   if(session!==historySession)refreshHistory();
  }
 }
+let recipeReport=null,pidReport=null,scoreReport=null;
+function renderRecipe(){
+ if(!recipeReport)return;
+ const r=recipeReport,t=chartText,m=periodMeasure,result=el('historyRecipeResult');
+ if(r.error){
+  result.textContent=t(r.error)+(isUint32(r.tick)?t('atTick').replace('{tick}',r.tick):'')+'.';
+  return;
+ }
+ result.textContent=r.signal+' · '+t('recipeLast')+(Number.isFinite(r.last)?m(r.last,r.unit):t('recipeUnknown'))+
+  ' · '+t('recipeValid')+r.count+t('ofTotal')+r.total+
+  (r.count?' · Minimum: '+m(r.min,r.unit)+' · Maximum: '+m(r.max,r.unit):'');
+}
+function renderPidReport(){
+ if(!pidReport)return;
+ const {percent:values,uptimes_ms:ticks,gaps,tracked,limited}=pidReport,t=chartText;
+ const list=el('pidSamples').querySelector('ol');
+ list.replaceChildren();
+ for(const [i,value] of values.entries()){
+  const item=document.createElement('li');
+  item.textContent=Math.round(((ticks.at(-1)-ticks[i])>>>0)/1000)+t('pidAgo')+' · '+
+   (value===null?t('pidGap'):periodMeasure(value,'%'));
+  list.append(item);
+ }
+ el('pidSamples').hidden=false;
+ el('pidResult').textContent=(gaps===values.length?t('pidEmpty'):values.length-gaps+t('pidValues'))+
+  ' · '+gaps+t('pidGaps')+' · '+tracked+t('pidStarts')+' · '+limited+t('pidLimits');
+}
+function chartCaption(node,key){
+ node.dataset.chartKey=key;
+ node.textContent=chartText(key);
+ return node;
+}
+function scoreInput(parent,key,value,min,max,step){
+ const input=numberField(parent,'','',value,min,max,step);
+ input.before(chartCaption(document.createElement('span'),key));
+ return input;
+}
+function validAnalysisTicks(ticks,count,span=0x7fffffff){
+ if(!Array.isArray(ticks)||ticks.length!==count||!ticks.every(isUint32))return false;
+ let elapsed=0;
+ for(let i=1;i<count;i++){
+  const gap=(ticks[i]-ticks[i-1])>>>0;
+  elapsed+=gap;
+  if(!gap||elapsed>span)return false;
+ }
+ return true;
+}
+function validClimateScore(data,minutes,components,selected){
+ if(data?.window_min!==minutes||data.minimum_coverage_percent!==75||!isUint32(data.latest_uptime_ms)||
+    typeof data.current!=='boolean'||!Array.isArray(data.components)||data.components.length!==components.length)return false;
+ // ArduinoJson rounds decimals. Preserve the sign and scale of small bounds.
+ const same=(n,target)=>Number.isFinite(n)&&Math.abs(n-target)<=1e-8*Math.abs(target);
+ const percentMatches=(n,target)=>Number.isFinite(n)&&n>=0&&n<=100&&Math.abs(n-target)<=1e-6;
+ const total=components.reduce((sum,c)=>sum+c.weight,0),seconds=minutes*60;
+ let points=0,complete=true;
+ for(const [i,c] of components.entries()){
+  const r=data.components[i],fraction=c.weight/total;
+  if(r?.source!==c.source||r.signal!==c.signal||r.weight!==c.weight||
+     !same(r.lower,c.lower)||!same(r.upper,c.upper)||!percentMatches(r.weight_percent,100*fraction)||
+     !Number.isFinite(r.observed_s)||r.observed_s<0||r.observed_s>seconds||
+     !Number.isFinite(r.inside_s)||r.inside_s<0||r.inside_s>r.observed_s||
+     !percentMatches(r.coverage_percent,100*r.observed_s/seconds))return false;
+  if(r.reason==='SERIES_MISSING'){
+   if(r.unit!==null||r.observed_s!==0)return false;
+  }else{
+   const reason=!data.current?'STALE':r.observed_s*100<seconds*75?'INSUFFICIENT_COVERAGE':'OK';
+   if(r.reason!==reason||r.unit!==selected[i].unit||(!data.current&&r.observed_s!==0))return false;
+  }
+  if(r.reason==='OK'){
+   const percent=100*r.inside_s/r.observed_s;
+   if(!percentMatches(r.in_range_percent,percent)||!percentMatches(r.points,percent*fraction))return false;
+   points+=percent*fraction;
+  }else{
+   if(r.in_range_percent!==null||r.points!==null)return false;
+   complete=false;
+  }
+ }
+ return complete?percentMatches(data.score_percent,Math.min(100,points)):data.score_percent===null;
+}
+function renderClimateScore(){
+ if(!scoreReport)return;
+ const {data,selected}=scoreReport,m=periodMeasure,t=chartText;
+ el('climateScoreResult').textContent=(Number.isFinite(data.score_percent)?t('scoreLabel')+m(data.score_percent,'%'):
+  t('scoreIncomplete')+m(data.minimum_coverage_percent,'%')+'.')+' · '+m(data.window_min,'min');
+ const reasons={SERIES_MISSING:'scoreAbsent',STALE:'scoreStale',INSUFFICIENT_COVERAGE:'scoreInsufficient'};
+ const breakdown=el('climateScoreBreakdown');
+ breakdown.replaceChildren();
+ data.components.forEach((item,index)=>{
+  const li=document.createElement('li');
+  li.textContent=periodLabel(selected[index])+' · '+t('scoreWeight')+' '+m(item.weight_percent,'%')+
+   ' · '+t('scoreCoverage')+m(item.coverage_percent,'%')+
+   (Number.isFinite(item.points)?' · '+m(item.in_range_percent,'%')+t('scoreRange')+' · '+m(item.points)+t('scorePoints'):
+    ' · '+t(reasons[item.reason]));
+  breakdown.append(li);
+ });
+ breakdown.hidden=false;
+}
 let climateScoreGeneration=0,climateScoreBusy=false;
 function climateScoreSeries(){return (historyData?.series||[]).filter(s=>s.kind==='sensor'&&s.signal.startsWith('climate.'));}
 function clearClimateScore(message=''){
  ++climateScoreGeneration;
- el('climateScoreResult').textContent=message;
+ scoreReport=null;
+ analysisNote(el('climateScoreResult'),message);
  const breakdown=el('climateScoreBreakdown');breakdown.replaceChildren();breakdown.hidden=true;
 }
 function syncClimateScore(){
  if(!el('climateScore').open)return;
  const series=climateScoreSeries(),inputs=el('climateScoreInputs');
- const choices=series.map(s=>[seriesKey(s),seriesLabel(s)+' ('+unitLabel(s.unit)+')']);
- const signature=JSON.stringify(choices);
+ const choices=series.map(s=>[seriesKey(s),periodLabel(s)+' ('+unitLabel(s.unit)+')']);
+ const signature=JSON.stringify([periodLanguage,choices]);
  for(const select of inputs.querySelectorAll('select')){
   if(select.dataset.choices===signature)continue;
   const current=select.value;
-  select.replaceChildren(new Option('Messgröße auswählen',''),...choices.map(([key,label])=>new Option(label,key)));
+  select.replaceChildren(new Option(chartText('scoreChoose'),''),...choices.map(([key,label])=>new Option(label,key)));
   if(choices.some(([key])=>key===current))select.value=current;
   else if(current)clearClimateScore();
   select.dataset.choices=signature;
@@ -5854,61 +5952,64 @@ function addClimateScoreComponent(focus=false){
  const inputs=el('climateScoreInputs');
  if(inputs.childElementCount>=3)return;
  const component=document.createElement('fieldset'),legend=document.createElement('legend');
- legend.textContent='Messgröße';
+ chartCaption(legend,'scoreTitle');
  const label=document.createElement('label'),select=document.createElement('select');
- label.textContent='Messreihe';select.required=true;label.append(select);component.append(legend,label);
+ label.append(chartCaption(document.createElement('span'),'scoreSeries'));select.required=true;label.append(select);component.append(legend,label);
  const fields=document.createElement('div');fields.className='grid';component.append(fields);
- const lower=numberField(fields,'','Zielbereich von','','','','any'),upper=numberField(fields,'','Zielbereich bis','','','','any');
- const weight=numberField(fields,'','Gewicht',1,1,100);
+ const lower=scoreInput(fields,'scoreLower','','','','any'),upper=scoreInput(fields,'scoreUpper','','','','any');
+ const weight=scoreInput(fields,'scoreWeight',1,1,100);
  [lower,upper,weight].forEach(input=>{input.required=true;});
- const remove=button(component,'Messgröße entfernen',()=>{
+ const remove=button(component,'',()=>{
   component.remove();clearClimateScore();syncClimateScore();inputs.querySelector('select')?.focus();
- });remove.type='button';
+ });remove.type='button';chartCaption(remove,'scoreRemove');
  inputs.append(component);clearClimateScore();syncClimateScore();
  if(focus)select.focus();
 }
 let recipeGeneration=0;
 function clearHistoryRecipe(message=''){
  recipeGeneration++;
- el('historyRecipeResult').textContent=message;
+ recipeReport=null;
+ analysisNote(el('historyRecipeResult'),message);
 }
 function openHistoryRecipe(){
  const input=el('historyRecipeInput'),series=selectedHistorySeries()[0]||historyData?.series?.find(s=>s.kind==='sensor');
  if(!input.value&&series){
   const {source,signal}=series;
-  input.value=JSON.stringify({schema:1,definitions:{messwert:{source,signal}},result:'messwert'},null,2);
+  const result=periodLanguage==='en'?'reading':'messwert';
+  input.value=JSON.stringify({schema:1,definitions:{[result]:{source,signal}},result},null,2);
  }
 }
 async function calculateHistoryRecipe(){
  const input=el('historyRecipeInput'),result=el('historyRecipeResult'),body=input.value;
  clearHistoryRecipe();
- if(!connected){result.textContent='Board nicht erreichbar.';return;}
- if(new TextEncoder().encode(body).length>8192){result.textContent='Die Rechenvorschrift darf höchstens 8192 Byte belegen.';return;}
+ if(!connected){analysisNote(result,'toolOffline');return;}
+ if(new TextEncoder().encode(body).length>8192){analysisNote(result,'recipeLength');return;}
  const generation=recipeGeneration,session=historySession,cube=state?.cube_id,boot=state?.boot_session_id;
- result.textContent='Verlauf wird ausgewertet …';
+ analysisNote(result,'recipeLoading');
  try{
   const {response,data}=await apiRequest('/api/v1/history/recipe',{method:'POST',headers:{'Content-Type':'application/json'},body});
   if(generation!==recipeGeneration||session!==historySession||!connected)return;
+  analysisNote(result);
   if(!response.ok){
-   const reasons={DIVISION_BY_ZERO:'Division durch null',NUMERIC_RANGE:'Zahlenbereich überschritten',INVALID_RECIPE:'Rechenvorschrift, Einheit oder Messreihe ungültig'};
-   result.textContent=(reasons[data?.error]||'Auswertung fehlgeschlagen')+
-     (isUint32(data?.uptime_ms)?' bei '+data.uptime_ms+' ms Laufzeit.':'.');return;
+   const reasons={DIVISION_BY_ZERO:'divisionZero',NUMERIC_RANGE:'numberRange',INVALID_RECIPE:'invalidRecipe'};
+   recipeReport={error:Object.hasOwn(reasons,data?.error)?reasons[data.error]:'recipeFailed',tick:data?.uptime_ms};
+   renderRecipe();return;
   }
   if(!cube||!boot||cube!==data?.capture?.cube_id||boot!==data?.capture?.boot_session_id||
-     data.schema!==1||typeof data.signal!=='string'||typeof data.unit!=='string'||
-     !Array.isArray(data.values)||data.values.length>120||!Array.isArray(data.uptimes_ms)||
-     data.uptimes_ms.length!==data.values.length||!data.uptimes_ms.every(isUint32)||
+     data.schema!==1||typeof data.signal!=='string'||data.signal!==JSON.parse(body).result||typeof data.unit!=='string'||
+     !Array.isArray(data.values)||data.values.length>120||!validAnalysisTicks(data.uptimes_ms,data.values.length)||
      !data.values.every(v=>v===null||Number.isFinite(v)))throw Error();
-  const valid=data.values.filter(Number.isFinite),last=data.values.at(-1);
-  result.textContent=data.signal+' · Letzter Messpunkt: '+(Number.isFinite(last)?measure(last,data.unit):'unbekannt')+
-   ' · Gültige Messpunkte: '+valid.length+' von '+data.values.length+
-   (valid.length?' · Minimum: '+measure(Math.min(...valid),data.unit)+' · Maximum: '+measure(Math.max(...valid),data.unit):'');
- }catch(error){if(generation===recipeGeneration)result.textContent='Auswertung nicht verfügbar.';}
+  const valid=data.values.filter(Number.isFinite);
+  recipeReport={signal:data.signal,unit:data.unit,last:data.values.at(-1),total:data.values.length,
+   count:valid.length,min:Math.min(...valid),max:Math.max(...valid)};
+  renderRecipe();
+ }catch(error){if(generation===recipeGeneration)analysisNote(result,'analysisFailed');}
 }
 let pidGeneration=0,pidBusy=false,pidContext='';
 function clearPidPreview(){
  ++pidGeneration;
- el('pidResult').textContent='';
+ pidReport=null;
+ analysisNote(el('pidResult'));
  el('pidSamples').hidden=true;
  el('pidSamples').querySelector('ol').replaceChildren();
 }
@@ -5918,8 +6019,8 @@ function syncPidPreview(){
  const context=source?JSON.stringify([state.cube_id,state.boot_session_id,state.equipment_revision,
   state.virtual_sensors?.revision,seriesKey(source),el('trendRange').value,historyData.samples.at(-1)?.uptime_ms]):'';
  if(context!==pidContext){pidContext=context;clearPidPreview();}
- el('pidSource').textContent=source?seriesLabel(source)+' · '+el('trendRange').selectedOptions[0].textContent:
-  'Wähle eine Messreihe aus dem Live-Verlauf bei bestehender Verbindung.';
+ el('pidSource').textContent=source?periodLabel(source)+' · '+el('trendRange').selectedOptions[0].textContent:
+  chartText('pidSelect');
  el('pidSubmit').disabled=!source||pidBusy;
  return source;
 }
@@ -5932,10 +6033,10 @@ async function calculatePidPreview(){
  for(const [key,value] of new FormData(el('pidForm')))q[key]=key==='direction'?value:Number(value);
  if(!(q.min_percent<q.max_percent&&q.initial_percent>=q.min_percent&&q.initial_percent<=q.max_percent&&
       q.rate_pct_s>0&&(q.kp>0||q.ki>0))){
-  result.textContent='Prüfe Grenzen, Startwert und Änderungsrate. Kp oder Ki muss positiv sein.';return;
+  analysisNote(result,'pidInvalid');return;
  }
  pidBusy=true;syncPidPreview();
- result.textContent='Simulation läuft …';
+ analysisNote(result,'pidBusy');
  try{
   const {response,data}=await apiRequest('/api/v1/history/pid',{
    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)
@@ -5944,22 +6045,15 @@ async function calculatePidPreview(){
   const values=data?.percent,ticks=data?.uptimes_ms;
   if(!response.ok||data?.simulation!==true||data.cube_id!==state.cube_id||data.boot_session_id!==state.boot_session_id||
      data.source!==q.source||data.signal!==q.signal||!Array.isArray(values)||!values.length||values.length>120||
-     !Array.isArray(ticks)||ticks.length!==values.length||!ticks.every(isUint32)||
+     !validAnalysisTicks(ticks,values.length,q.minutes*60000)||
      values.some(v=>v!==null&&(!Number.isFinite(v)||v<q.min_percent-1e-5||v>q.max_percent+1e-5))||
      values.filter(v=>v===null).length!==data.gaps||!isUint32(data.tracked)||!isUint32(data.limited)||
      data.tracked+data.gaps+data.limited>values.length)throw Error();
-  const list=el('pidSamples').querySelector('ol');
-  for(const [i,value] of values.entries()){
-   const item=document.createElement('li');
-   item.textContent=Math.round(((ticks.at(-1)-ticks[i])>>>0)/1000)+' s vor Ende · '+
-    (value===null?'Messlücke':measure(value,'%'));
-   list.append(item);
-  }
-  el('pidSamples').hidden=false;
-  result.textContent=(data.gaps===values.length?'Keine gültigen Messwerte':values.length-data.gaps+' Stellwerte')+
-   ' · '+data.gaps+' Lücken · '+data.tracked+' Starts · '+data.limited+' begrenzt';
+  pidReport=data;
+  analysisNote(result);
+  renderPidReport();
  }catch(e){
-  if(generation===pidGeneration)result.textContent='Keine passende Simulation verfügbar.';
+  if(generation===pidGeneration)analysisNote(result,'pidFailed');
  }finally{pidBusy=false;syncPidPreview();}
 }
 function openClimateScore(){
@@ -5972,7 +6066,7 @@ async function calculateClimateScore(){
  const series=climateScoreSeries(),fields=[...el('climateScoreInputs').children];
  const selected=fields.map(field=>series.find(s=>seriesKey(s)===field.querySelector('select').value));
  if(selected.some(s=>!s)||new Set(selected.map(seriesKey)).size!==selected.length){
-  clearClimateScore('Wähle für jede Messgröße eine eigene Messreihe.');return;
+  clearClimateScore('scoreDistinct');return;
  }
  const components=fields.map((field,index)=>{
   const [lower,upper,weight]=[...field.querySelectorAll('input')].map(input=>input.valueAsNumber);
@@ -5980,33 +6074,22 @@ async function calculateClimateScore(){
  });
  if(components.some(({lower,upper,weight})=>!Number.isFinite(lower)||!Number.isFinite(upper)||
     lower>upper||!Number.isInteger(weight)||weight<1||weight>100)){
-  clearClimateScore('Prüfe die Grenzen und wähle ein ganzzahliges Gewicht von 1 bis 100.');return;
+  clearClimateScore('scoreInvalid');return;
  }
  const window_min=Number(el('climateScoreWindow').value),generation=climateScoreGeneration;
  climateScoreBusy=true;syncClimateScore();
- const result=el('climateScoreResult');result.textContent='Klimabewertung wird berechnet …';
+ const result=el('climateScoreResult');analysisNote(result,'scoreBusy');
  try{
   const {response,data}=await apiRequest('/api/v1/history/climate-score',{
    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({window_min,components})
   });
   if(generation!==climateScoreGeneration||!connected)return;
-  if(!response.ok||!Array.isArray(data.components)||data.components.length!==components.length)throw Error();
-  result.textContent=(Number.isFinite(data.score_percent)?'Klimabewertung '+measure(data.score_percent,'%'):
-   'Klimabewertung nicht verfügbar. Benötigte Abdeckung je Messgröße: '+measure(data.minimum_coverage_percent,'%')+'.')
-   +' · '+measure(window_min,'min');
-  const reasons={SERIES_MISSING:'Messreihe fehlt',STALE:'Verlauf veraltet',INSUFFICIENT_COVERAGE:'zu wenige gültige Messwerte'};
-  const breakdown=el('climateScoreBreakdown');
-  data.components.forEach((item,index)=>{
-   const li=document.createElement('li');
-   li.textContent=seriesLabel(selected[index])+' · Gewicht '+measure(item.weight_percent,'%')+
-    ' · Abdeckung '+measure(item.coverage_percent,'%')+
-    (Number.isFinite(item.points)?' · '+measure(item.in_range_percent,'%')+' im Zielbereich · '+measure(item.points)+' Punkte':
-     ' · '+(reasons[item.reason]||'nicht auswertbar'));
-   breakdown.append(li);
-  });
-  breakdown.hidden=false;
+  if(!response.ok||!validClimateScore(data,window_min,components,selected))throw Error();
+  scoreReport={data,selected};
+  analysisNote(result);
+  renderClimateScore();
  }catch{
-  if(generation===climateScoreGeneration)result.textContent='Klimabewertung konnte nicht geladen werden.';
+  if(generation===climateScoreGeneration)clearClimateScore('scoreFailed');
  }finally{climateScoreBusy=false;syncClimateScore();}
 }
 let historySummaryRequest=0, historyTargetKey='', historyTarget=null;
@@ -6919,6 +7002,33 @@ function downloadCsv(rows,filename){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 const chartCaptions={
+ toolOffline:['Board nicht erreichbar.','Controller unavailable.'],
+ recipeLength:['Die Rechenvorschrift darf höchstens 8192 Byte belegen.','The expression may use up to 8192 bytes.'],
+ recipeLoading:['Verlauf wird ausgewertet …','Evaluating history …'],
+ divisionZero:['Division durch null','Division by zero'],numberRange:['Zahlenbereich überschritten','Numeric range exceeded'],
+ invalidRecipe:['Rechenvorschrift, Einheit oder Messreihe ungültig','Invalid expression, unit or series'],
+ recipeFailed:['Auswertung fehlgeschlagen','Evaluation failed'],atTick:[' bei {tick} ms Laufzeit',' at {tick} ms uptime'],
+ recipeLast:['Letzter Messpunkt: ','Last reading: '],recipeValid:['Gültige Messpunkte: ','Valid readings: '],
+ recipeUnknown:['unbekannt','unknown'],
+ pidSelect:['Wähle eine Messreihe aus dem Live-Verlauf bei bestehender Verbindung.','Connect and choose a live history series.'],
+ pidInvalid:['Prüfe Grenzen, Startwert und Änderungsrate. Kp oder Ki muss positiv sein.',
+  'Check the limits, initial value and rate of change. Kp or Ki must be positive.'],
+ pidBusy:['Simulation läuft …','Running simulation …'],pidAgo:[' s vor Ende',' s before end'],
+ pidGap:['Messlücke','Reading gap'],pidEmpty:['Keine gültigen Messwerte','No valid readings'],
+ pidValues:[' Stellwerte',' output values'],pidGaps:[' Lücken',' gaps'],pidStarts:[' Starts',' starts'],pidLimits:[' begrenzt',' limited'],
+ pidFailed:['Keine passende Simulation verfügbar.','No matching simulation available.'],
+ scoreChoose:['Messgröße auswählen','Select a measurement'],scoreTitle:['Messgröße','Measurement'],
+ scoreSeries:['Messreihe','Series'],scoreLower:['Zielbereich von','Target range from'],scoreUpper:['Zielbereich bis','Target range to'],
+ scoreWeight:['Gewicht','Weight'],scoreRemove:['Messgröße entfernen','Remove measurement'],
+ scoreDistinct:['Wähle für jede Messgröße eine eigene Messreihe.','Choose a different series for each measurement.'],
+ scoreInvalid:['Prüfe die Grenzen und wähle ein ganzzahliges Gewicht von 1 bis 100.','Check the limits and choose a whole number from 1 to 100 for the weight.'],
+ scoreBusy:['Klimabewertung wird berechnet …','Calculating climate score …'],
+ scoreLabel:['Klimabewertung ','Climate score '],
+ scoreIncomplete:['Klimabewertung nicht verfügbar. Benötigte Abdeckung je Messgröße: ','Climate score unavailable. Required coverage per measurement: '],
+ scoreAbsent:['Messreihe fehlt','Series missing'],scoreStale:['Verlauf veraltet','History stale'],
+ scoreInsufficient:['zu wenige gültige Messwerte','too few valid readings'],scoreCoverage:['Abdeckung ','Coverage '],
+ scoreRange:[' im Zielbereich',' in range'],scorePoints:[' Punkte',' points'],
+ scoreFailed:['Klimabewertung konnte nicht geladen werden.','Could not load the climate score.'],
  customRange:['Eigener Analysebereich.','Custom range.'],
  conflictRange:['Die Automatikregeln verwenden unterschiedliche Warngrenzen. Gib einen eigenen Bereich ein.','Automation rules use different warning limits. Enter a custom range.'],
  ruleRange:['Warngrenzen aus der Automatik: ','Automation warning limits '],
@@ -7057,6 +7167,13 @@ function translateChart(){
    else if(!option.value)option.textContent=chartText('noCompare');
   }
  }
+ for(const id of ['historyRecipe','pidPreview','climateScore'])el(id).lang=periodLanguage;
+ for(const node of panel.querySelectorAll('[data-chart-key]'))node.textContent=chartText(node.dataset.chartKey);
+ syncClimateScore();
+ syncPidPreview();
+ renderRecipe();
+ renderPidReport();
+ renderClimateScore();
  if(state)drawHistory();
 }
 const periodCaptions={
@@ -7644,7 +7761,6 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
- recipe:['Eigene Messgröße','Custom measurement'],pidPreview:['PID-Vorschau','PID preview'],score:['Klimabewertung','Climate score'],
  wifiLabel:['WLAN','Wi-Fi'],wifiLink:['WLAN einrichten oder wechseln →','Set up or change Wi-Fi →'],
  directMode:['GROVA-Direktmodus','GROVA direct mode'],linked:['Verbunden','Connected'],unlinked:['Nicht verbunden','Disconnected'],
  timeLabel:['Uhrzeit','Time'],zoneLabel:['Zeitzone für Zeitpläne','Time zone for schedules'],applyZone:['Zeitzone übernehmen','Apply time zone'],

@@ -1,5 +1,31 @@
 # Software validation
 
+## Founder .520 history tools
+
+The browser test switches the chart language while editing expressions,
+PID simulations and climate scores. It checks the local labels, selected
+signals, errors and results without submitting a second request. Duplicate
+or backward sample times fail validation. A forward step across the
+32-bit uptime wrap remains valid.
+
+The .519 dashboard displayed 87.5% for a fixture whose component order
+did not match the request. The .520 check compares each source, signal,
+unit, bounds and weight with the submitted row. It recalculates coverage,
+points and total from the reported durations and suppresses inconsistent
+scores. The browser regression includes fourteen malformed responses.
+
+On 18 December, read-only climate score queries on Board 1 (.336) and
+Board 2 (.327) used windows of 1, 5, 15, 30 and 60 minutes. Each request
+combined SHT temperature and humidity with SCD temperature. Local replay
+accepted all ten responses and rejected all ten copies with the order of
+the components reversed. Neither board ran .520. No output or setting
+changed.
+
+The Founder S3 build and package verification passed with a 2,168,416-byte
+application. The native controller suite passed, including 262 shared
+recipe checks. All 14 Chromium suites passed. The compiled page measured
+152,736 bytes compressed and 535,462 bytes decoded.
+
 ## Founder .519 primary views
 
 The initial views now include German and English headings for the port

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .520, UI-011 and INS-003. Translate the history expression,
+  climate score and PID tools. Verify contributions and totals before
+  showing a score and reject inconsistent sample sequences.
+
 - Founder .519, UI-011. Translate sensor cards, the port diagram, clock
   confirmations and primary settings without clearing a selected backup.
 
