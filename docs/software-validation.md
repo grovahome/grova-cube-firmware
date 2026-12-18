@@ -1,5 +1,23 @@
 # Software validation
 
+## History clock conflicts across separate imports
+
+HIST-004, 18 December 2026. Offline replay used private copies of the
+[two .522 windows](board-bringup.md#board-1-history-and-memory-on-founder-522).
+The first contained 120 SHT4x temperatures. For the second import,
+subtracting 30 seconds from the observed epochs of 120 humidity points
+simulated a clock correction. The controller and original files stayed
+unchanged. Before the fix both imports succeeded, leaving 119 epochs
+with two distinct capture uptimes on the same boot.
+
+The archive now checks the epoch prefix of its primary key once per
+identified capture inside the write transaction. The conflicting replay
+failed with all 120 original points intact. The unmodified humidity retry
+inserted all 120 points and the eight-series replay still matched 968
+distinct points. All 42 archive and actuation history tests passed,
+including rollback of expiry and partial inserts across timer wrap and
+a separate boot with its own timeline.
+
 ## Sensor identity during offline recovery
 
 TEST-004 and SENS-001, 18 December 2026. The [offline comparison](board-bringup.md#offline-comparison-of-a-sensor-interruption)

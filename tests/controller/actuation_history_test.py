@@ -451,6 +451,41 @@ class ActuationHistoryTest(unittest.TestCase):
                                   "WHERE uptime=30000 ORDER BY source").fetchall()
                 self.assertEqual(rows, [(other, 18, 45, "C", now - 570), (SENSOR, None, None, "C", now - 570)])
 
+    def test_separate_pulls_cannot_assign_one_epoch_to_two_ticks_in_the_same_boot(self):
+        cube, boot = "grova-core-001122334455", "0123456789abcdef"
+        now = 1700001000
+        oldest = now - 86400
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "live.sqlite"
+            configure(path, cube, 1, now)
+
+            def read(data, clock, session=boot):
+                data["capture"] = {"cube_id": cube, "boot_session_id": session}
+                row = data["series"][0]
+                with patch("archive_history.time.time", return_value=clock), patch(
+                        "archive_history.request_json", return_value=data):
+                    return pull(path, "fixture", cube, [(row["source"], row["signal"])], sample_ages=True)
+
+            original = snapshot(UINT32_MAX - 60000)
+            original["series"] = original["series"][:1]
+            original["series"][0]["sample_age_ms"] = [10] * 11
+            original["samples"][0]["epoch_s"] = oldest
+            original["samples"][2]["epoch_s"] = oldest + 60
+            self.assertEqual(read(original, now)["inserted"], 2)
+
+            later = snapshot(UINT32_MAX)
+            later["series"] = [dict(later["series"][0], signal="climate.humidity_pct",
+                                    unit="%", sample_age_ms=[10] * 11)]
+            later["samples"][0]["epoch_s"] = oldest + 30
+            later["samples"][1]["epoch_s"] = oldest + 60
+            with self.assertRaisesRegex(ValueError, "distinct capture uptimes"):
+                read(later, now + 1)
+            # Expiry and the first humidity point must both roll back.
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT epoch,signal FROM points ORDER BY epoch").fetchall(),
+                                 [(oldest, QUANTITY), (oldest + 60, QUANTITY)])
+            self.assertEqual(read(later, now + 1, "ab"*8)["inserted"], 2)
+
     def test_archive_replay_persisted_retention_and_conflict_rollback(self):
         now = 1700000000
         history = snapshot()

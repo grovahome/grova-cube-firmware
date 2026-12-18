@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004. Reject conflicting capture uptimes at the same wall-clock
+  second across separate identified imports from one boot, even when
+  each pull selects a different series.
+
 - TEST-004 and SENS-001. Validate the selected quantity and reported
   units against physical sensor capabilities during recovery comparison.
   Optionally match saved SHT4x and SCD41 serials and replacement counts

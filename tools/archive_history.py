@@ -204,6 +204,7 @@ def store_series(path, controller, now, capture, batches, undated):
         apply_saved_limit(db)
         migrate_points(db)
         counts["expired_points"] = expire(db, days, now)
+        checked_captures = set()
         for row, ticks, epochs in batches:
             ages = row.get("sample_age_ms", [None] * len(ticks))
             for epoch, tick, value, age in zip(epochs, ticks, row["values"], ages):
@@ -214,6 +215,14 @@ def store_series(path, controller, now, capture, batches, undated):
                     continue
                 if epoch > now:
                     raise ValueError("Observed history timestamp is in the future")
+                # The point key includes the source and signal. A later pull
+                # of a different series can otherwise hide a clock rollback.
+                # Probe the primary key's epoch prefix once per capture.
+                if capture and (epoch, tick) not in checked_captures:
+                    if db.execute("SELECT 1 FROM points WHERE epoch=? AND cube_id=? AND boot_session_id=? "
+                                  "AND uptime IS NOT ? LIMIT 1", (epoch, *provenance, tick)).fetchone():
+                        raise ValueError("Conflicting timestamp across distinct capture uptimes in one boot")
+                    checked_captures.add((epoch, tick))
                 if type(value) is int:
                     # Bind the REAL column directly, including exact values beyond SQLite's signed integer range.
                     measurement = float(value)

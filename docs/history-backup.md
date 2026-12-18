@@ -877,7 +877,10 @@ tick, they must agree on that neighbour's uptime too. A shifted window
 may omit a neighbour at its boundary. A conflicting sequence stops the
 pull before any rows expire or enter the archive.
 A wall-clock rollback that assigns one epoch to two distinct ticks aborts the
-transaction. A subsequent pull can add
+transaction. For identified imports this also checks retained rows from
+earlier pulls of other sources or signals in the same controller boot.
+Anonymous rows and other boots cannot establish that shared timeline.
+A subsequent pull can add
 ages to existing points originally imported from bulk history. Unavailable ages
 stay null. Example for the Board 1 temperature port:
 
