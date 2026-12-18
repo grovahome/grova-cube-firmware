@@ -7,7 +7,7 @@ p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_arg
 p.add_argument('--ota-application', type=Path, action='append', default=[],
                help='Also exercise the final OTA callback with a compiled Founder application')
 p.add_argument('--save-app-harness', type=Path, help='Keep a new native executable for cross-version tests')
-p.add_argument('--check-ha-discovery', action='store_true', help='Render Home Assistant VPD templates with Jinja2')
+p.add_argument('--check-ha-discovery', action='store_true', help='Render Home Assistant climate templates with Jinja2')
 a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests'))
@@ -285,10 +285,13 @@ with build_directory('grova-founder-tests-') as temp:
     snapshot=Path(temp)/'nvs-snapshot.bin'
     for args in [('--virtual-climate',),('--named-virtual',),('--named-vpd-fan',),('--virtual-recovery',),('--virtual-scope-reset',),('--dew-graph',),('--leaf-vpd',),('--climate-comparison',),('--co2-comparison',),('--drying-potential',),('--vpd-fan',),('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
         if a.check_ha_discovery and args[0] == '--named-vpd-fan':
-            from ha_discovery_test import check_discovery
+            from ha_discovery_test import check_discovery, check_climate_signals
             capture = Path(temp) / 'vpd.jsonl'
             subprocess.run([str(api_binary), *args, str(capture)], cwd=root, check=True)
             check_discovery(capture)
+            climate = Path(temp) / 'climate.jsonl'
+            subprocess.run([str(api_binary), '--ha-signals', str(climate)], cwd=root, check=True)
+            check_climate_signals(climate)
         else:
             subprocess.run([str(api_binary),*args],cwd=root,check=True)
     sensor_snapshot = Path(temp) / 'bound-sensor.bin'

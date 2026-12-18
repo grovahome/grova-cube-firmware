@@ -1,5 +1,21 @@
 # Software validation
 
+## Named climate discovery on Founder .545
+
+VS-008. The discovery generator rejected `climate.dew_point_c` from
+a named source because its only selection option accepted VPD. The
+new [climate option](api.md#named-climate-signals-in-home-assistant)
+covers all 14 quantities. The original VPD option and five defaults stay intact.
+
+The native `--ha-signals` test compares each MQTT signal array with
+HTTP status for three sensors. It exercises both leaf temperature and
+pressure modes. The Jinja2 test renders 28 source and quantity pairs
+from these packets, checks signed differences and units, clears expired
+samples at ten seconds and restores the readings after fresh input.
+It also rejects incorrect units, duplicate selections and unknown IDs.
+Two loopback Mosquitto tests cover default discovery and the optional
+subscription. Live Home Assistant and physical fan tests remain open.
+
 ## Founder .545 late status after a lost command reply
 
 TEST-003, 18 December 2026. [PR run 1226](https://github.com/grovahome/grova-cube-firmware/actions/runs/50399252254)

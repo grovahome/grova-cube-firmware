@@ -3203,7 +3203,8 @@ for this boot. None of these counters measures load current or water flow.
 ### Founder Home Assistant discovery
 
 The default configuration includes five environmental measurements.
-For named virtual VPD, see [the optional selection](#named-vpd-in-home-assistant).
+For named virtual signals, see [VPD](#named-vpd-in-home-assistant) and
+[other climate quantities](#named-climate-signals-in-home-assistant).
 
 Generate the optional Mosquitto ACL with `python tools/founder_mqtt_acl.py --home-assistant grova-core-001122334455`, listing all commissioned cube IDs. Provision the generated users. Configure the Home Assistant MQTT integration with `founder-homeassistant`, the default discovery prefix and birth/last-will messages disabled for this read-only account. Use `founder-discovery` for provisioning. The controller continues to publish its existing telemetry and availability.
 
@@ -3230,7 +3231,28 @@ python tools/founder_ha_discovery.py grova-core-001122334455 discovery.json --vp
 python tools/founder_mqtt_acl.py --home-assistant --ha-virtual-signals grova-core-001122334455 grova-core-001122334455
 ```
 
-The example authorizes the Home Assistant reader for this Core's
+#### Named climate signals in Home Assistant
+
+Use `--virtual-signal SOURCE QUANTITY` for any of the three VPD IDs
+above or the following signals. Copy each pair from the same snapshot
+item. Repeat the option for additional entities. Both options share a
+limit of eight distinct sources and reject duplicate pairs.
+
+| Quantity | Snapshot unit | Display unit |
+| --- | --- | --- |
+| `climate.dew_point_c`, `climate.wet_bulb_estimated_c` | C | °C |
+| `climate.absolute_humidity_g_m3` | g/m³ | g/m³ |
+| `climate.temperature_difference_k`, `climate.dew_point_margin_k` | K | K |
+| `climate.humidity_difference_pp` | pp | pp |
+| `climate.co2_difference_ppm` | ppm | ppm |
+| `climate.drying_potential_g_kg`, `climate.drying_potential_estimated_g_kg` | g/kg | g/kg |
+| `climate.saturation_vapor_pressure_kpa`, `climate.vapor_pressure_kpa` | kPa | kPa |
+
+```sh
+python tools/founder_ha_discovery.py grova-core-001122334455 discovery.json --vpd virtual/12AB34CD56EF7890/1 climate.air_vpd_kpa --virtual-signal virtual/12AB34CD56EF7890/1 climate.dew_point_c
+```
+
+The `--ha-virtual-signals` ACL example above authorizes the Home Assistant reader for this Core's
 **entire** `virtual-signals` snapshot, including other named signals.
 Selection affects which entities appear. Keep the existing full list
 of controllers and other options when generating the broker ACL.
@@ -3238,7 +3260,7 @@ Grant this extra subscription only on selected Cores. The tools generate
 local output. Provision the topics through the existing workflow above.
 
 Each entity uses the Core, stable source and quantity for its unique ID.
-The template passes through the controller's kPa value. Ambiguous rows,
+The template passes through the controller's numeric value. Unit mismatches, ambiguous rows,
 missing sources, unavailable settings and non-OK or expired samples
 produce `None`, which [Home Assistant maps to unknown](https://www.home-assistant.io/integrations/sensor.mqtt/#state_topic).
 The sensor expires after 30 seconds without a snapshot. An omitted

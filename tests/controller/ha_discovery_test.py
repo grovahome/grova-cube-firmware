@@ -1,11 +1,52 @@
-"""Render discovery templates against the controller's own VPD packets."""
+"""Render discovery templates against the controller's own climate packets."""
 
 import json
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from founder_ha_discovery import discovery_payload
+from founder_ha_discovery import VIRTUAL_SIGNALS, discovery_payload
+
+
+def check_climate_signals(capture):
+    from jinja2 import StrictUndefined
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    cube = "grova-core-001122334455"
+    first, stale, recovered = map(json.loads, capture.read_text(encoding="utf-8").splitlines())
+    expected = {(item["source"], signal["id"]): signal
+                for item in first["items"] for signal in item["signals"]}
+    assert {quantity for source, quantity in expected} == set(VIRTUAL_SIGNALS)
+    assert len(expected) == 28 and len(VIRTUAL_SIGNALS) == 14
+    assert any(sample["value"] < 0 for sample in expected.values())
+    config = discovery_payload(cube, virtual_signals=expected)["components"]
+    assert len(config) == len({entry["unique_id"] for entry in config.values()}) == 5 + len(expected)
+    env = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
+    for (source, quantity), signal in expected.items():
+        key = source.replace("/", "_") + "_" + quantity.split(".")[1]
+        entry = config[key]
+        unit = signal["unit"]
+        assert entry["unit_of_measurement"] == ("°C" if unit == "C" else unit)
+        assert entry["unique_id"] == f"{cube}_{key}"
+        assert entry["state_topic"] == f"grova/v1/cubes/{cube}/virtual-signals"
+        if "estimated" in quantity:
+            assert "estimated" in entry["name"]
+        view = env.from_string(entry["value_template"])
+        assert float(view.render(value_json=first)) == signal["value"]
+        assert view.render(value_json=stale) == "None"
+        assert float(view.render(value_json=recovered)) == signal["value"]
+        wrong = dict(signal, unit="°C" if unit == "C" else "C")
+        assert view.render(value_json=dict(first, items=[dict(source=source, signals=[wrong])])) == "None"
+    source = first["items"][0]["source"]
+    vpd = (source, "climate.air_vpd_kpa")
+    assert discovery_payload(cube, [vpd]) == discovery_payload(cube, virtual_signals=[vpd])
+    for selection in ([vpd], [(source, "climate.unknown")], [(source, "climate.temperature_c")]):
+        try:
+            discovery_payload(cube, [vpd], virtual_signals=selection)
+        except ValueError:
+            continue
+        raise AssertionError(selection)
+    print("Home Assistant discovery: 14 quantities, 28 source bindings, expiry, recovery and unit checks passed")
 
 
 def check_discovery(capture):
@@ -71,3 +112,5 @@ def check_discovery(capture):
 
 if __name__ == "__main__":
     check_discovery(Path(sys.argv[1]))
+    if len(sys.argv) > 2:
+        check_climate_signals(Path(sys.argv[2]))

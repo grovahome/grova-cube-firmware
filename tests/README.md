@@ -39,7 +39,8 @@ python tests/controller/http_routes_test.py
 For the VS-008 discovery check install `Jinja2==3.1.6` in the test
 environment and add `--check-ha-discovery` to the controller runner.
 It renders the generated Home Assistant templates with packets from
-the native fan rule test. The MQTT ACL suite checks the optional
+the native fan rule and climate tests. All 14 named quantities are
+checked for units, expiry and recovery. The MQTT ACL suite checks the optional
 subscription on a temporary loopback broker.
 
 The host runners require a C++17 compiler (`g++` by default). For Zig use

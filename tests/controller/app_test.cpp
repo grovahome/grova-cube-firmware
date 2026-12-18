@@ -9445,6 +9445,52 @@ int main(int argc, char** argv) {
     std::cout << "Virtual sensor recovery: migration, guarded restore and bound reset protection passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--ha-signals")) {
+    assert(argc == 3);
+    using founderVirtualSensors::Quantity;
+    static_assert(static_cast<unsigned>(Quantity::Count) == 14, "Extend discovery coverage for new signals");
+    const auto publish = []() {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+      signalRegistry_publish(SIGNAL_CLIMATE_CO2_PPM, 535, "SCD41@ch1/0x62");
+      signalRegistry_publish(SIGNAL_CLIMATE_PRESSURE_HPA, 900, "BME280@ch2/0x76");
+      founderDevices::secondClimateSample = founderDevices::secondCo2Sample = nowMs;
+    };
+    publish();
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Reference",
+      "temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Measured inputs",
+      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+      "comparison_reference_id":1,
+      "margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c",
+                "dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"},
+      "co2_comparison":{"source":"SCD41@ch1/0x62","reference_source":"SCD41@ch2/0x62"},
+      "drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch2/0x76",
+                          "reference_pressure_source":"BME280@ch2/0x76"},
+      "leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"name":"Estimated inputs",
+      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+      "comparison_reference_id":1,"drying_potential":{"pressure_mode":"standard"},
+      "leaf_vpd":{"mode":"estimated","offset_k":-2}})"));
+    std::ofstream capture(argv[2]);
+    for (unsigned pass = 0; pass < 3; ++pass) {
+      if (pass) nowMs += founderAutomation::InputMaxAgeMs;
+      if (pass == 2) publish();
+      String packet;
+      JsonDocument mqtt;
+      assert(founderVirtualSensors::telemetry(packet) && !deserializeJson(mqtt, packet));
+      const auto http = statusJson();
+      assert(mqtt["items"].size() == 3);
+      for (unsigned slot = 0; slot < 3; ++slot) {
+        const auto item = http["virtual_sensors"]["items"][slot];
+        assert(mqtt["items"][slot]["source"] == item["source"]);
+        assert(mqtt["items"][slot]["signals"].as<JsonArrayConst>() == item["signals"].as<JsonArrayConst>());
+      }
+      capture << packet.c_str() << '\n';
+      assert(capture);
+    }
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--named-vpd-fan")) {
     const char* first = "SHT4x@ch0/0x44";
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);

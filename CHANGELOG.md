@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- VS-008. Generate Home Assistant discovery entries for all 14 named
+  climate quantities with `--virtual-signal`. Existing `--vpd` selections
+  and default entities stay unchanged.
+
 - Founder .545 · TEST-003. Discard status responses requested before
   a lost command acknowledgement. Keep the dashboard offline until
   a fresh status arrives. No automatic command retry.
