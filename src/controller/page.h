@@ -271,33 +271,33 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="submit" id="climateScoreSubmit" disabled data-chart-en="Calculate climate score">Klimabewertung berechnen</button>
 <p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
 </form></details></details>
-<details class="card" id="historyRetention" hidden><summary>Speicherdauer auf dem Core</summary>
-<p class="sub">Messwerte bleiben nur bis zum Neustart im Arbeitsspeicher. Gespeichert wird die Obergrenze. Die letzte Stunde bleibt für Regeln verfügbar.</p>
-<label>Verläufe aufbewahren<select id="retentionLimit" onchange="gateHistoryRetention()">
-<option value="live">Nur die letzte Stunde</option>
-<option value="daily">Bis zu 24 Stunden</option>
-<option value="weekly">Bis zu 7 Tage</option>
-<option value="monthly">Bis zu 30 Tage</option>
+<details class="card" id="historyRetention" hidden><summary data-period-en="History retention on the Core">Speicherdauer auf dem Core</summary>
+<p class="sub" data-period-en="Only the limit is saved. Readings stay in memory until restart. Rules retain access to the last hour.">Messwerte bleiben nur bis zum Neustart im Arbeitsspeicher. Gespeichert wird die Obergrenze. Die letzte Stunde bleibt für Regeln verfügbar.</p>
+<label><span data-period-en="Keep history">Verläufe aufbewahren</span><select id="retentionLimit" onchange="gateHistoryRetention()">
+<option value="live" data-period-en="Last hour only">Nur die letzte Stunde</option>
+<option value="daily" data-period-en="Up to 24 hours">Bis zu 24 Stunden</option>
+<option value="weekly" data-period-en="Up to 7 days">Bis zu 7 Tage</option>
+<option value="monthly" data-period-en="Up to 30 days">Bis zu 30 Tage</option>
 </select></label>
 <p class="sub" id="retentionStatus" role="status"></p>
-<button type="button" id="saveRetention" onclick="saveHistoryRetention()" disabled>Obergrenze in Pause speichern</button>
+<button type="button" id="saveRetention" onclick="saveHistoryRetention()" disabled data-period-en="Save limit in Pause">Obergrenze in Pause speichern</button>
 </details>
-<details class="card" id="usageMeters" hidden><summary>Verbrauch schätzen</summary>
-<p class="sub">Für Lasten mit festem Verbrauch je Einschaltzeit. Die Schätzung beruht auf Schaltbefehlen.
+<details class="card" id="usageMeters" hidden><summary data-period-en="Estimate consumption">Verbrauch schätzen</summary>
+<p class="sub" data-period-en="For loads with a fixed rate while on. Estimates use switching commands. The alert does not switch off the load. Save in Pause and resume counting after a restart. Unsaved time is lost on restart.">Für Lasten mit festem Verbrauch je Einschaltzeit. Die Schätzung beruht auf Schaltbefehlen.
 Der Hinweis schaltet nichts ab. In Pause speichern und nach einem Neustart die Zählung erneut starten.
 Ungespeicherte Zeit geht beim Neustart verloren.</p>
-<label>Schaltausgang<select id="meterOutput" onchange="gateUsageMeters()"></select></label>
+<label><span data-period-en="Switched output">Schaltausgang</span><select id="meterOutput" onchange="gateUsageMeters()"></select></label>
 <p id="meterStatus" role="status"></p>
 <div id="meterSetup">
-<label>Schätzung<select id="meterUnit" onchange="changeMeterUnit()">
-<option value="Wh">Stromverbrauch in Wh</option><option value="mL">Fördermenge in ml</option></select></label>
+<label><span data-period-en="Estimate">Schätzung</span><select id="meterUnit" onchange="changeMeterUnit()">
+<option value="Wh" data-period-en="Energy in Wh">Stromverbrauch in Wh</option><option value="mL" data-period-en="Volume in mL">Fördermenge in ml</option></select></label>
 <label><span id="meterRateLabel">Leistung in W</span><input id="meterRate" inputmode="decimal" maxlength="11" oninput="gateUsageMeters()"></label>
 <label><span id="meterLimitLabel">Hinweis ab Wh</span><input id="meterLimit" inputmode="decimal" maxlength="11" oninput="gateUsageMeters()"></label>
 </div>
-<button type="button" id="meterStart" onclick="meterCommand('start')" disabled>Ab jetzt zählen</button>
-<button type="button" id="meterResume" onclick="meterCommand('resume')" disabled>Ab jetzt weiterzählen</button>
-<button type="button" id="meterSave" onclick="meterCommand('save')" disabled>Zählerstand speichern</button>
-<button type="button" id="meterClear" onclick="meterCommand('clear')" disabled>Zähler entfernen</button>
+<button type="button" id="meterStart" onclick="meterCommand('start')" disabled data-period-en="Start counting now">Ab jetzt zählen</button>
+<button type="button" id="meterResume" onclick="meterCommand('resume')" disabled data-period-en="Resume counting now">Ab jetzt weiterzählen</button>
+<button type="button" id="meterSave" onclick="meterCommand('save')" disabled data-period-en="Save meter reading">Zählerstand speichern</button>
+<button type="button" id="meterClear" onclick="meterCommand('clear')" disabled data-period-en="Remove meter">Zähler entfernen</button>
 </details>
 <details class="card" id="dailyHistory"><summary data-period-en="History by period">Verlauf nach Zeitraum</summary>
 <label><span data-period-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span>
@@ -6872,9 +6872,22 @@ function changeMeterUnit(){
  el('meterRate').value=el('meterLimit').value='';
  gateUsageMeters();
 }
+function validMeterEstimate(row,load){
+ if(!validMeterWindow(row)||!Number.isFinite(row.estimated)||row.estimated<0||!load||
+    !['Wh','mL'].includes(row.unit)||row.unit==='mL'&&load.profile!=='pump'||
+    ![row.rate_milli,row.threshold_milli].every(n=>isUint32(n)&&n>0))return false;
+ const interval=row.unit==='mL'?1000:3600000;
+ const amount=row.on_ms/interval*(row.rate_milli/1000);
+ // Compare the integer inputs exactly, even when the scaled Wh limit exceeds 2^53.
+ const reached=BigInt(row.on_ms)*BigInt(row.rate_milli)>=BigInt(row.threshold_milli)*BigInt(interval);
+ return row.threshold_reached===reached&&Math.abs(row.estimated-amount)<=1e-8*amount;
+}
 function gateUsageMeters(){
+ const t=periodText;
  const m=state?.usage_meters,selector=el('meterOutput'),label=el('meterStatus');
- const available=m?.settings_ok===true&&Array.isArray(m.items);
+ const available=m?.settings_ok===true&&Array.isArray(m.items)&&m.items.length<=3&&
+  m.items.every((item,i,items)=>['OUT5_1','OUT12_1','OUT12_2'].includes(item?.output)&&
+   items.findIndex(other=>other?.output===item.output)===i);
  const equipment=(state?.equipment||[]).filter(d=>['OUT5_1','OUT12_1','OUT12_2'].includes(d.output));
  const ports=available?[...new Set([...equipment,...m.items].map(d=>d.output))]:[];
  el('usageMeters').hidden=!m||available&&!ports.length;
@@ -6886,11 +6899,15 @@ function gateUsageMeters(){
   for(const port of ports){
    const option=document.createElement('option');
    option.value=port;
-   option.textContent=port+' · '+(equipment.find(d=>d.output===port)?.name||'Nicht zugeordnet');
    selector.append(option);
   }
   if(ports.includes(before))selector.value=before;
   meterSelection='';
+ }
+ for(const option of selector.options){
+  const name=equipment.find(d=>d.output===option.value)?.name||t('meterUnassigned');
+  const text=option.value+' · '+name;
+  if(option.textContent!==text)option.textContent=text;
  }
  const port=selector.value,row=available&&m.items.find(item=>item.output===port);
  const load=equipment.find(d=>d.output===port);
@@ -6901,12 +6918,11 @@ function gateUsageMeters(){
  }
  const flow=el('meterUnit').value==='mL';
  el('meterUnit').options[1].disabled=load?.profile!=='pump';
- el('meterRateLabel').textContent=flow?'Förderrate in ml/s':'Leistung in W';
- el('meterLimitLabel').textContent=flow?'Hinweis ab ml':'Hinweis ab Wh';
+ el('meterRateLabel').textContent=t(flow?'meterRate':'meterPower');
+ el('meterLimitLabel').textContent=t('meterAlert')+(flow?'mL':'Wh');
  const ok=available&&!!port&&connected&&!coreChanged&&!busy&&confirmedPause(state)&&!!state.boot_session_id&&
-  isUint32(m.revision)&&isUint32(state.equipment_revision);
- const estimate=validMeterWindow(row)&&Number.isFinite(row.estimated)&&row.estimated>=0&&['Wh','mL'].includes(row.unit)&&
-  [row.rate_milli,row.threshold_milli].every(n=>isUint32(n)&&n>0);
+  isUint32(m.revision)&&m.revision!==0xffffffff&&isUint32(state.equipment_revision);
+ const estimate=validMeterEstimate(row,load);
  const counting=estimate&&row.state==='counting',saved=estimate&&row.state==='saved';
  el('meterSetup').hidden=!!row||!load;
  el('meterStart').hidden=!!row||!load;
@@ -6915,15 +6931,16 @@ function gateUsageMeters(){
  el('meterSave').hidden=!counting;
  el('meterSave').disabled=!ok||!counting||row.on_ms===row.saved_on_ms&&row.starts===row.saved_starts;
  el('meterClear').hidden=!row;el('meterClear').disabled=!ok||!row;
- if(!available)label.textContent='Zählerspeicher nicht lesbar.';
- else if(!row)label.textContent='Positive Werte mit bis zu drei Nachkommastellen eingeben.';
- else if(!saved&&!counting)label.textContent='Belegung oder Zählerstand passt nicht mehr. Schätzung gesperrt.';
+ if(!connected)label.textContent=t('offline');
+ else if(!available)label.textContent=t('meterUnreadable');
+ else if(!row)label.textContent=t('meterInput');
+ else if(!saved&&!counting)label.textContent=t('meterLocked');
  else{
-  const number=x=>x.toLocaleString('de-DE',{maximumFractionDigits:3});
-  label.textContent=(saved?'Gespeichert · Zählung aus':'Zählung aktiv')+' · '+number(row.on_ms/1000)+' s · '+
-   row.starts+' Starts · geschätzt '+number(row.estimated)+' '+row.unit+' bei '+number(row.rate_milli/1000)+
-   (row.unit==='Wh'?' W':' ml/s')+' · Hinweis ab '+number(row.threshold_milli/1000)+' '+row.unit+
-   (row.threshold_reached?' · Schwelle erreicht':'');
+  const number=x=>x.toLocaleString(eventLanguages[periodLanguage].locale,{maximumFractionDigits:3});
+  label.textContent=t(saved?'meterSaved':'meterActive')+' · '+number(row.on_ms/1000)+' s · '+
+   number(row.starts)+t('meterAmount')+number(row.estimated)+' '+row.unit+t('meterAt')+number(row.rate_milli/1000)+
+   (row.unit==='Wh'?' W':' mL/s')+' · '+t('meterAlert')+number(row.threshold_milli/1000)+' '+row.unit+
+   (row.threshold_reached?t('meterReached'):'');
  }
 }
 function meterCommand(action){
@@ -6935,7 +6952,7 @@ function meterCommand(action){
   expected_revision:state.usage_meters.revision,expected_equipment_revision:state.equipment_revision};
  if(action==='start')Object.assign(request,{unit:el('meterUnit').value,rate_milli:meterMilli('meterRate'),
   threshold_milli:meterMilli('meterLimit')});
- if(confirm(output+' · '+el(buttons[action]).textContent+'? Die Ausgänge bleiben in Pause.'))return send(request);
+ if(confirm(output+' · '+el(buttons[action]).textContent+periodText('meterConfirm')))return send(request);
 }
 function gateHistoryRetention(){
  const policy=state?.history_retention,panel=el('historyRetention'),picker=el('retentionLimit');
@@ -6965,10 +6982,10 @@ function gateHistoryRetention(){
   if(first&&el('dailyHistory').open)refreshDailyHistory();
  }
  const saved=[...picker.options].find(option=>option.value===policy.limit);
- const available=[...el('historyTier').options].filter(option=>!option.disabled).map(option=>option.dataset.periodDe.split(' · ')[0]);
- status.textContent=!connected?'Core nicht erreichbar.':!saved||!policy.settings_ok?
-  'Einstellung unbestätigt. Obergrenze in Pause neu wählen.':
-  'Gespeichert: '+saved.textContent+'. Zusätzliche Verläufe im RAM: '+(available.join(', ')||'keine')+'.';
+ const available=[...el('historyTier').options].filter(option=>!option.disabled).map(option=>option.textContent.split(' · ')[0]);
+ status.textContent=!connected?periodText('offline'):!saved||!policy.settings_ok?
+  periodText('retentionUnknown'):periodText('retentionStored')+saved.textContent+
+  periodText('retentionAvailable')+(available.join(', ')||periodText('retentionNone'))+'.';
  picker.disabled=coreChanged||!connected||busy||!state.boot_session_id;
  save.disabled=picker.disabled||!confirmedPause(state)||!picker.value||picker.value===policy.limit;
 }
@@ -6976,7 +6993,7 @@ async function saveHistoryRetention(){
  gateHistoryRetention();
  if(el('saveRetention').disabled)return;
  const limit=el('retentionLimit').value,expected_limit=state.history_retention.limit,boot_session_id=state.boot_session_id;
- if(!confirm('Obergrenze speichern? Abgewählte Verläufe werden sofort gelöscht. Bei unbestätigtem Speichern können alle längeren Verläufe entfallen.'))return;
+ if(!confirm(periodText('retentionConfirm')))return;
  await send({cmd:'set_history_retention',expected_limit,limit,boot_session_id,confirm:true});
 }
 function bucketHistoryPath(tier=el('historyTier').value){
@@ -7177,6 +7194,25 @@ function translateChart(){
  if(state)drawHistory();
 }
 const periodCaptions={
+ meterUnassigned:['Nicht zugeordnet','Unassigned'],
+ meterRate:['Förderrate in ml/s','Flow rate in mL/s'],
+ meterPower:['Leistung in W','Power in W'],
+ meterAlert:['Hinweis ab ','Alert at '],
+ meterUnreadable:['Zählerspeicher nicht lesbar.','Cannot read meter storage.'],
+ meterInput:['Positive Werte mit bis zu drei Nachkommastellen eingeben.','Enter positive values with up to three decimal places.'],
+ meterLocked:['Belegung oder Zählerstand passt nicht mehr. Schätzung gesperrt.','Assignment or reading inconsistent. Estimate unavailable.'],
+ meterSaved:['Gespeichert · Zählung aus','Saved · Counting stopped'],
+ meterActive:['Zählung aktiv','Counting'],
+ meterAmount:[' Starts · geschätzt ',' starts · estimated '],
+ meterAt:[' bei ',' at '],
+ meterReached:[' · Schwelle erreicht',' · Threshold reached'],
+ meterConfirm:['? Die Ausgänge bleiben in Pause.','? Outputs will stay in Pause.'],
+ retentionUnknown:['Einstellung unbestätigt. Obergrenze in Pause neu wählen.','Setting unconfirmed. Select a new limit in Pause.'],
+ retentionStored:['Gespeichert: ','Saved: '],
+ retentionAvailable:['. Zusätzliche Verläufe im RAM: ','. Additional history in RAM: '],
+ retentionNone:['keine','none'],
+ retentionConfirm:['Obergrenze speichern? Abgewählte Verläufe werden sofort gelöscht. Bei unbestätigtem Speichern können alle längeren Verläufe entfallen.',
+  'Save limit? Deselected history will be deleted immediately. If saving is unconfirmed, all longer histories may be lost.'],
  loading:['Verlauf wird geladen …','Loading history …'],
  unavailable:['Verlauf nicht verfügbar.','History unavailable.'],
  empty:['Noch keine Messwerte im Verlauf.','No readings yet.'],
@@ -7231,13 +7267,16 @@ function periodLabel(series){
 function setPeriodLanguage(value,save=false){
  periodLanguage=value==='en'?'en':'de';
  if(save)syncUiLanguage();
- const panel=el('dailyHistory');
- panel.lang=periodLanguage;
  el('periodLanguage').value=periodLanguage;
- for(const label of panel.querySelectorAll('[data-period-en]')){
-  label.dataset.periodDe??=label.textContent;
-  label.textContent=periodLanguage==='en'?label.dataset.periodEn:label.dataset.periodDe;
+ for(const id of ['dailyHistory','historyRetention','usageMeters']){
+  const panel=el(id);
+  panel.lang=periodLanguage;
+  for(const label of panel.querySelectorAll('[data-period-en]')){
+   label.dataset.periodDe??=label.textContent;
+   label.textContent=periodLanguage==='en'?label.dataset.periodEn:label.dataset.periodDe;
+  }
  }
+ if(state){gateHistoryRetention();gateUsageMeters();}
  if(save){try{localStorage.setItem('grova.periodLanguage',periodLanguage);}catch{}}
  translateChart();
  for(const [i,series] of dailyCatalog.entries())el('dailySeries').options[i].textContent=periodLabel(series);

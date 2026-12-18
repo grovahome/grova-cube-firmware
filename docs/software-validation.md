@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder .521 retention and meters
+
+The .520 browser offered to save a reading that denied the threshold
+alert at exactly 0.25 mL. For the .521 regression the simulated pump
+ran for 100 ms at 2.5 mL/s. The dashboard now recomputes the estimate
+and checks the alert using integer products of milliseconds and the
+scaled rate. This also covers the largest Wh limit just before and at
+3,600,000 ms, when its scaled value exceeds JavaScript's safe integer
+range. Duplicate outputs, malformed alerts and inconsistent estimates
+cannot be saved or resumed. Settings remain locked while offline.
+
+Switching between German and English preserves the pending duration,
+output, rate and threshold. Browser checks include the warning before
+deleting history, canceled confirmation prompts, comma input, decimal
+display, missing storage and a loss of connectivity. Exactly three
+commands reached the fixture, one each for the confirmed limit change,
+meter start and save. These are command-based estimates. Actual energy
+and flow require physical reference meters.
+
+The Founder S3 build and package verification passed with a 2,172,592-byte
+application. The native suite, 27 digital usage checks, five HTTP route
+tests and all 14 Chromium suites passed. The compiled dashboard measured
+153,709 bytes compressed and 538,669 bytes decoded.
+
 ## Founder .520 history tools
 
 The browser test switches the chart language while editing expressions,

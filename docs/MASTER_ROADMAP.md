@@ -4,13 +4,14 @@
 
 ### Software handover on 18 December 2026
 
-**Founder .520.** Development advanced from 108 to 109 of 117 at
+**Founder .521.** Development advanced from 108 to 109 of 117 at
 .510. Thirteen further items reached their hardware milestone with
 prior bench records and data from Board 1 on .336 and Board 2 on .327.
 Both stayed in Pause during the checks on 18 December. Neither board received a firmware update.
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| UI-011, INS-008 | [Retention and meters](software-validation.md#founder-521-retention-and-meters) preserve unsaved inputs across language changes and reject inconsistent estimates and alerts. Physical meter comparisons remain open. |
 | UI-011, INS-003 | [History tools](software-validation.md#founder-520-history-tools) preserve drafts and results in German and English. All ten recorded scores passed, all ten reordered responses were rejected. |
 | VS-002 | The [two named input pairs](board-bringup.md#named-climate-pairs-and-physical-vpd-series) passed on 29 November. Independent recalculation on 18 December matched 480 physical VPD readings. |
 | AUTO-004 | [Two-board comparison](board-bringup.md#cross-port-condition-preview-on-two-boards) confirmed skew, offsets, historical expiry and unit rejection without applying a draft. |

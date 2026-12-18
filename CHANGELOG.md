@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .521, UI-011 and INS-008. Translate history retention and
+  consumption settings. Check the estimate and threshold against the
+  reported rate and duration before saving or resuming a meter.
+
 - Founder .520, UI-011 and INS-003. Translate the history expression,
   climate score and PID tools. Verify contributions and totals before
   showing a score and reject inconsistent sample sequences.
