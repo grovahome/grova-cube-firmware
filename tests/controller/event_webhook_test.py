@@ -19,7 +19,8 @@ BOOT = "01" * 8
 
 
 def status(kinds, boot=BOOT):
-    events = [dict(type=kind, sequence=i, severity="warning" if kind in ("INPUT_LOST", "NORMAL_CONFLICT") else "info",
+    warnings = {"INPUT_LOST", "NORMAL_CONFLICT", "FALLBACK_ACTIVE"}
+    events = [dict(type=kind, sequence=i, severity="warning" if kind in warnings else "info",
                    device="dev1", name="private operator label") for i, kind in enumerate(kinds, 1)]
     return dict(cube_id=CUBE, hardware_profile="grova_founder_s3", boot_session_id=boot,
                 event_log=dict(total=len(events), count=min(64, len(events)), events=events[:-65:-1]))
@@ -31,6 +32,7 @@ class GatewayTest(unittest.TestCase):
         self.state = status(["INPUT_LOST"])
         self.posts = []
         self.code = 204
+        self.outage = None
         case = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -41,9 +43,13 @@ class GatewayTest(unittest.TestCase):
                 if self.path != "/api/v1/status":
                     self.send_error(404)
                     return
+                if case.outage == "unavailable":
+                    return self.send_error(503)
+                body = json.dumps(case.state).encode()
                 self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(json.dumps(case.state).encode())
+                self.wfile.write(body[:len(body) // 2] if case.outage == "truncated" else body)
 
             def do_POST(self):
                 if self.path != "/notify":
@@ -87,6 +93,78 @@ class GatewayTest(unittest.TestCase):
         self.now += 60
         self.state = status(["INPUT_LOST"] * 72)
         self.assertEqual(self.tick(), "no_events")
+
+    def test_controller_outage_preserves_baseline_and_pending_delivery_across_restarts(self):
+        self.outage = "unavailable"
+        with self.assertRaisesRegex(ValueError, "HTTP 503"):
+            self.tick()
+        self.outage = None
+        self.assertEqual(self.tick(), "baseline")
+        self.state = status(["INPUT_LOST", "INPUT_RECOVERED"])
+        self.outage = "truncated"
+        with self.assertRaisesRegex(ValueError, "body_length"):
+            self.tick()
+        self.assertEqual(self.posts, [])
+        self.outage = None
+        self.code = 503
+        self.assertEqual(self.tick(), "delivery_failed")
+        self.assertEqual([e["sequence"] for e in json.loads(self.posts[0][1])["events"]], [2])
+
+        # The receiver recovers while status is still unavailable.
+        self.outage = "unavailable"
+        self.code = 204
+        self.now += 60
+        self.assertEqual(self.tick(), "acknowledged")
+        self.assertEqual(self.posts, [self.posts[0]] * 2)
+        self.now += 60
+        with self.assertRaisesRegex(ValueError, "HTTP 503"):
+            self.tick()
+        self.state = status(["INPUT_LOST", "INPUT_RECOVERED", "INPUT_LOST", "INPUT_RECOVERED"])
+        self.outage = None
+        self.assertEqual(self.tick(), "acknowledged")
+        self.assertEqual([e["sequence"] for e in json.loads(self.posts[-1][1])["events"]], [3, 4])
+        self.assertNotEqual(self.posts[0][0], self.posts[-1][0])
+        self.now += 60
+        self.assertEqual(self.tick(), "no_events")
+        self.assertEqual(len(self.posts), 3)
+
+    def test_ack_on_last_attempt_releases_the_next_batch_after_one_minute(self):
+        self.assertEqual(self.tick(), "baseline")
+        self.state = status(["INPUT_LOST", "FALLBACK_ACTIVE"])
+        self.code = 503
+        for delay in (60, 120, 240):
+            self.assertEqual(self.tick(), "delivery_failed")
+            self.now += delay - 1
+            self.assertEqual(self.tick(), "cooldown")
+            self.now += 1
+        self.code = 204
+        self.assertEqual(self.tick(), "acknowledged")
+        self.assertEqual(self.posts, [self.posts[0]] * 4)
+        self.state = status(["INPUT_LOST", "FALLBACK_ACTIVE", "FALLBACK_ENDED"])
+        self.now += 59
+        self.assertEqual(self.tick(), "cooldown")
+        self.now += 1
+        self.assertEqual(self.tick(), "acknowledged")
+        self.assertEqual([e["sequence"] for e in json.loads(self.posts[-1][1])["events"]], [3])
+        self.assertNotEqual(self.posts[0][0], self.posts[-1][0])
+
+    def test_late_ack_does_not_shorten_a_newer_retry_reservation(self):
+        self.assertEqual(self.tick(), "baseline")
+        self.state = status(["INPUT_LOST", "INPUT_RECOVERED"])
+        from founder_event_webhook import post
+        def late_reply(url, body):
+            self.now += 60
+            with patch("founder_event_webhook.post", return_value=False):
+                self.assertEqual(self.tick(), "delivery_failed")
+            return post(url, body)
+
+        with patch("founder_event_webhook.post", side_effect=late_reply):
+            self.assertEqual(self.tick(), "acknowledged")
+        self.now += 119
+        self.assertEqual(self.tick(), "cooldown")
+        self.now += 1
+        self.assertEqual(self.tick(), "acknowledged")
+        self.assertEqual(self.posts, [self.posts[0]] * 2)
 
     def test_failed_delivery_is_bounded_and_identical_after_restart(self):
         self.assertEqual(self.tick(), "baseline")

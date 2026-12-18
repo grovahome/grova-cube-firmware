@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- API-004. Resume the one-minute event delivery interval after a
+  successful retry. Keep the longer delay for failed attempts.
+
 - HIST-004. Reject conflicting capture uptimes at the same wall-clock
   second across separate identified imports from one boot, even when
   each pull selects a different series.

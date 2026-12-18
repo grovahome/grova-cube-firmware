@@ -1,5 +1,32 @@
 # Software validation
 
+## Gateway recovery after retry
+
+API-004, 18 December 2026. Before the fix an acknowledgement on the
+second or fourth attempt left the next batch waiting for 120 or 480
+seconds respectively. Two regression tests reproduced the extra delay.
+An acknowledgement now resets only its own delivery reservation to the
+normal one-minute interval from send time. Failure and uncertain delivery
+retain the existing backoff and idempotency key.
+
+Twelve unit and loopback tests passed. With a controlled clock the
+fourth attempt succeeded after 60, 120 and 240 s retry intervals. The
+next recovery was blocked at 59 s and delivered at 60 s. A late reply
+left the newer reservation intact. Failed and incomplete status reads
+preserved the cursor. An already queued batch could retry while status
+was unavailable. The separate `event_webhook_interop.py` run used real
+cooldown intervals and a fresh process per poll. Its loopback receiver
+accepted exactly one warning and one recovery with distinct keys.
+
+In a separate test, a local adapter forwarded two status GETs to Board 1
+on .522 at uptimes 39,919 and 39,920 s. It simulated HTTP 503 before
+baseline, then a short body and HTTP 503 between the successful reads.
+Five fresh CLI processes returned error, baseline, error, error and
+`no_events`. The saved cursor stayed at sequence 2 after baseline.
+There were no warnings and the isolated local receiver saw zero POSTs.
+The adapter simulated the interruption. No installed LAN, controller or
+broker was taken offline.
+
 ## History clock conflicts across separate imports
 
 HIST-004, 18 December 2026. Offline replay used private copies of the
@@ -121,6 +148,8 @@ failed in `soak_update_test.py`. The synthetic local image omitted
 `application_bytes`, causing ten errors. With the verified file length
 in the fixture all 33 tests passed locally. A regression also checks
 that a smaller length in a receipt cannot override an oversized file.
+[PR run 1216](https://github.com/grovahome/grova-cube-firmware/actions/runs/50376699995)
+passed on `fc847b66ee392070937bb913adf75dc810922d38`.
 
 ## Founder .541 expired sensor samples
 

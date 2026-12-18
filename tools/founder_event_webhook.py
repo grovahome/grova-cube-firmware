@@ -132,15 +132,19 @@ def poll(db, origin, cube, url, now=time.time, *, device=None, warnings_only=Fal
                                    omitted_sequences=missing, events=events), separators=(",", ":")).encode()
             attempts = 0
         attempts += 1
-        db.execute("UPDATE delivery SET due=?,attempts=?,body=?", (math.ceil(now()) + COOLDOWN_S * 2**(attempts-1),
-                                                                   attempts, body))
+        reserved_at = math.ceil(now())
+        retry_at = reserved_at + COOLDOWN_S * 2**(attempts - 1)
+        db.execute("UPDATE delivery SET due=?,attempts=?,body=?", (retry_at, attempts, body))
     try:
         acknowledged = post(url, body)
     except (HTTPException, OSError):
         acknowledged = False
     if acknowledged:
         with db:
-            db.execute("UPDATE delivery SET attempts=0,body=NULL WHERE body=? AND attempts=?", (body, attempts))
+            # Only failed or uncertain attempts need exponential backoff.
+            # A late reply must not change a newer reservation.
+            db.execute("UPDATE delivery SET due=?,attempts=0,body=NULL WHERE body=? AND attempts=? AND due=?",
+                       (reserved_at + COOLDOWN_S, body, attempts, retry_at))
         return "acknowledged"
     return "delivery_failed"
 

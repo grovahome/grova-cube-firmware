@@ -973,13 +973,17 @@ A gap beyond the 64 retained events appears as
 `omitted_sequences`, counting all missed events before filtering.
 
 The gateway sends at most one batch per minute per subscription. HTTP 2xx
-acknowledges the batch. Other results retry after 60, 120 and 240 seconds.
+acknowledges the batch and restores the normal 60-second interval measured
+from the start of the successful attempt. Other results retry after 60,
+120 and 240 seconds. A late reply cannot shorten a newer retry reservation.
 After four unsuccessful attempts, the next eligible poll reports
 `unacknowledged` and releases the batch. Monitor nonzero exit codes for
 failed delivery or invalid input. Restarts preserve pending deliveries.
 A receiver that deduplicates the `Idempotency-Key` can suppress repeats
-after a lost response. The gateway follows no redirects. A long outage
-can outlast the controller's volatile ring or span an unobserved boot.
+after a lost response. An unavailable or incomplete status response leaves
+the cursor unchanged. A pending batch can retry while the controller is
+offline. The gateway follows no redirects. A long outage can outlast the
+controller's volatile ring or span an unobserved boot.
 
 Run `python tests/controller/event_webhook_test.py` for the loopback
 HTTP acceptance with synthetic Founder status and an isolated receiver.
