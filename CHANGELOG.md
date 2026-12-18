@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 and SEC-004. Check the complete transfer size for a signed
+  receiver when comparing offline handoff and rejected boot records.
+
 - Founder .541, SENS-001 and TEST-004. Keep expired physical readings
   unavailable across a full millisecond timer cycle. Reject backwards
   sample times in saved sensor recovery evidence.

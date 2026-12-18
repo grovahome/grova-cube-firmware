@@ -30,6 +30,11 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**OTA-001 and SEC-004 · Offline transfer size.** Both [handoff and rejected
+boot comparisons](software-validation.md#signature-space-in-ota-boot-evidence)
+now include the signed receiver's trailer when checking the candidate
+against slot capacity. This does not establish physical rollback.
+
 **Founder .541 · SENS-001 and TEST-004.** The [sensor rollover test](software-validation.md#founder-541-expired-sensor-samples)
 kept expired values out of rules and climate readings until new samples
 arrived. The offline comparison rejected time moving backwards during

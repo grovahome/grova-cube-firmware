@@ -2809,6 +2809,12 @@ command for these targets.
 python tools/verify_soak_update.py before.zip after.json selected.bin --board-id BOARD_ID --expect-slot OTHER_SLOT --capture-receipt before.json --require-handoff
 ~~~
 
+For a receiver with a pinned OTA publisher, the standalone candidate
+and its 64-byte signature must fit in the 0x640000-byte application
+slot. The offline handoff and rejected boot checks apply this limit
+to the incoming candidate. They do not add a signature to the
+already installed recovery image.
+
 For a supervised restart expected to remain idle, save the first
 postflight receipt with `check_ota.py --require-idle-counters`. Add
 `--require-idle-since-boot` to the offline `verify_soak_update.py`

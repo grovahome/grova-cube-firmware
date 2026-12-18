@@ -17,7 +17,7 @@ from configuration_backup import (
 )
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, publisher_evidence,
                             read_ota_image, receipt_chip_revision,
-                            running_image_evidence, verify_ota_image, verify_ota_image_data)
+                            running_image_evidence, transfer_size, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings,
                          reported_analog_setpoints, reports_all_outputs_off)
 from select_ota_release import (CHANNELS, check_plan_reader, check_recovery_application, check_reinstall, check_same_release,
@@ -286,6 +286,9 @@ def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_rese
         result.pop("recording_args")
         result["outcome"] = "previous_image_running"
     else:
+        # Only the incoming application had to fit with the receiver's
+        # signature trailer. Recovery reuses the already installed slot.
+        transfer_size(receipt, image)
         # A pre-channel label establishes literal equality only. Once the
         # source has a channel, enforce the selector's numeric order.
         before, after = receipt["firmware_version"], image["firmware_version"]
@@ -337,8 +340,7 @@ def failed_boot_evidence(recovery, status_path, application):
             not exact_zero_readings(reported_analog_setpoints(status), FOUNDER_ANALOG_OUTPUT_IDS)):
         raise ValueError("Failed boot lacks saved Pause, seven zero duties or both zero analog setpoints")
     image = verify_postflight_image(application, status, require_chip_revision=True, require_running_image=True)
-    if publisher_evidence(recovery):
-        publisher_evidence(recovery, application=image)
+    transfer_size(recovery, image)
     if (image["checked_chip_revision"] != recovery["checked_chip_revision"] or
             not image.get("firmware_version") or status.get("firmware_version") != image["firmware_version"] or
             status.get("firmware_elf_sha256") != image["firmware_elf_sha256"]):

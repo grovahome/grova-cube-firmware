@@ -1,5 +1,18 @@
 # Software validation
 
+## Signature space in OTA boot evidence
+
+OTA-001 and SEC-004, 18 December 2026. Two synthetic comparisons
+previously accepted a 6,553,552-byte candidate for a signed receiver.
+Its 64-byte trailer would exceed the 6,553,600-byte slot by 16 bytes.
+The accepted handoff and the rejected boot comparison now reject
+that candidate. Both accept the 6,553,536-byte boundary fixture.
+The original slot is not retransmitted during recovery.
+
+Nine selected `check_ota_test.py` cases passed for handoff, failed
+boot, partial transfers and postflight evidence. These checks establish
+size compatibility only. No board, transfer or reboot was involved.
+
 ## Founder .541 expired sensor samples
 
 SENS-001 and TEST-004, 18 December 2026. The native `rollover` case

@@ -702,6 +702,50 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "slot"):
             check_reinstall(dict(too_large, transition="upgrade"), prior, None)
 
+    def test_signed_handoff_includes_signature_in_slot_limit(self):
+        from firmware_image import FOUNDER_OTA_SLOT_BYTES, OTA_SIGNATURE_BYTES
+        from verify_soak_update import failed_boot_evidence, verify_handoff
+
+        pin = "9a" * 32
+        _, prior, _, candidate = self.partial_transfer_files(pin)
+        manifest, *_ = bundles.read_verified_backup(self.image.parent / "backup.zip")
+        prior.update(chip_revision=0, checked_chip_revision=0, schedule_resume_pending=False,
+                     schedule_run_enabled=False, pause_save_failed=False)
+        identity = b"\x1eGROVA-FOUNDER-S3:v1.1.0\0GROVA-PLAN:3\0GROVA-OTA:1:" + pin.encode() + b"\0"
+        base = len(ota_image(identity=identity))
+
+        def write_candidate(room):
+            data = ota_image(identity=identity + bytes(FOUNDER_OTA_SLOT_BYTES - room - base))
+            self.assertEqual(len(data), FOUNDER_OTA_SLOT_BYTES - room)
+            candidate.write_bytes(data)
+            post = dict(prior, boot_session_id="02"*8, firmware_version="v1.1.0",
+                        application_sha256=hashlib.sha256(data).hexdigest(), firmware_image_sha256=data[-32:].hex(),
+                        firmware_ota=dict(running_slot="ota_1", state="valid", acceptance="accepted"))
+            return post
+
+        def handoff(post):
+            image = verify_postflight_image(candidate, post, require_chip_revision=True, require_running_image=True)
+            return verify_handoff(manifest, prior, post, image, BOARD, "ota_1")
+
+        def rejected_boot(post):
+            status = dict(STATUS, **post)
+            status.update(firmware_ota=dict(running_slot="ota_1", state="pending_verify", acceptance="safety_failed"),
+                          outputs=[dict(row, voltage_setpoint=0) for row in STATUS["outputs"]],
+                          ota_ready=False, healthy=False, warning="OTA_BOOT", active_faults=["OTA_BOOT"])
+            failed = candidate.with_suffix(".json")
+            failed.write_text(json.dumps(status))
+            recovery = dict(prior, boot_session_id="03"*8, preflight_boot_session_id=prior["boot_session_id"],
+                            running_slot="ota_0")
+            return failed_boot_evidence(recovery, failed, candidate)
+
+        fits = write_candidate(OTA_SIGNATURE_BYTES)
+        self.assertEqual(handoff(fits)["outcome"], "new_boot_accepted")
+        self.assertEqual(rejected_boot(fits)["acceptance"], "safety_failed")
+        over = write_candidate(OTA_SIGNATURE_BYTES - 16)
+        for check in (handoff, rejected_boot):
+            with self.subTest(check=check.__name__), self.assertRaisesRegex(ValueError, "slot"):
+                check(over)
+
     def partial_transfer_files(self, pin=None):
         folder = self.image.parent
         archive, before, after = folder / "backup.zip", folder / "before.json", folder / "after.json"
