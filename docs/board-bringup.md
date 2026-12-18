@@ -590,7 +590,11 @@ and analog setpoints, unchanged command and cutoff counters and ordered
 root scan counters. A signal must be fresh, then absent, missing, stale
 or invalid, then fresh again. The new sample must be later than the
 entire loss second. A sample time plus its age must resolve to the
-status uptime second. Mixed or ambiguous times need another capture.
+status uptime second. The comparison reconstructs the sample time
+from that second and the reported age, including across a timer wrap.
+A sample cannot predate boot. A retained measurement at loss may be
+the same as the earlier measurement or newer. A timestamp that goes
+backwards fails the comparison.
 
 The report retains the three scan states. It cannot establish the
 physical cause, continuous output levels or sensor serial continuity.

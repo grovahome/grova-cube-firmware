@@ -3,6 +3,7 @@
 #include <Wire.h>
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -180,7 +181,60 @@ static void checkCommissionedPair(const char* fault, const char* output) {
   std::cout << "Commissioned sensor pair: " << fault << " gave zero valid sources and recovered\n";
 }
 
+static void checkSampleRollover() {
+  // Start near the end of one millis() cycle, then keep both lanes offline.
+  nowMs = UINT32_MAX - 18000U;
+  founderBus::begin();
+  signalRegistry_begin();
+  Wire.sht[3] = Wire.scd = true;
+  founderDevices::begin();
+  advance(15000);
+  const founderDevices::SignalRef temp{"SHT4x@ch3/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const founderDevices::SignalRef co2{"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM};
+  using grovaSignal::Quality;
+  Wire.failMask = true;
+  nowMs = 20;
+  founderDevices::loop();
+  for (const auto ref : {temp, co2}) {
+    const auto fresh = founderDevices::readInstance(ref);
+    assert(fresh.quality == Quality::Valid && fresh.ageMs < founderAutomation::InputMaxAgeMs);
+  }
+  advance(27000);
+  const auto savedTemp = founderDevices::readInstance(temp);
+  const auto savedCo2 = founderDevices::readInstance(co2);
+  assert(savedTemp.quality == Quality::Stale && savedCo2.quality == Quality::Stale);
+  assert(savedTemp.sampledAtMs > UINT32_MAX - founderAutomation::InputMaxAgeMs);
+  assert(savedCo2.sampledAtMs > UINT32_MAX - founderAutomation::InputMaxAgeMs);
+  assert(!signalRegistry_read(temp.quantity).valid && !signalRegistry_read(co2.quantity).valid);
+  // The low 32 bits now coincide with the old samples. No new read succeeded.
+  nowMs = std::max(savedTemp.sampledAtMs, savedCo2.sampledAtMs);
+  for (const auto ref : {temp, co2}) {
+    assert(founderDevices::readInstance(ref).quality == Quality::Missing);
+    assert(founderDevices::readClimate(ref.source).quality == Quality::Missing);
+  }
+  founderDevices::loop();
+  for (const auto ref : {temp, co2}) {
+    assert(founderDevices::readInstance(ref).quality == Quality::Missing);
+    assert(!founderDevices::readSignal(ref.quantity, ref.source).valid);
+    assert(!signalRegistry_read(ref.quantity).valid);
+    assert(founderDevices::readClimate(ref.source).quality == Quality::Missing);
+  }
+  Wire.failMask = false;
+  nowMs = 100;
+  advance(15000);
+  for (const auto ref : {temp, co2}) {
+    assert(founderDevices::readInstance(ref).quality == Quality::Valid);
+    assert(founderDevices::readClimate(ref.source).quality == Quality::Valid);
+    assert(signalRegistry_read(ref.quantity).valid);
+  }
+  std::cout << "Physical sensor cache survived rollover, stayed expired and accepted new samples\n";
+}
+
 int main(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "rollover")) {
+    checkSampleRollover();
+    return 0;
+  }
   if (argc == 2 || argc == 3) {
     checkCommissionedPair(argv[1], argc == 3 ? argv[2] : nullptr);
     return 0;

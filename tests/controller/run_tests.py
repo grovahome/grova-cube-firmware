@@ -439,6 +439,7 @@ with build_directory('grova-founder-tests-') as temp:
     device_command+=['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Isrc','-Iinclude','tests/controller/devices_test.cpp','src/controller/devices.cpp','src/controller/i2c_bus.cpp','src/modules/signal_registry.cpp','-o',str(device_binary)]
     subprocess.run(device_command,cwd=root,check=True)
     subprocess.run([str(device_binary)],cwd=root,check=True)
+    subprocess.run([str(device_binary), 'rollover'],cwd=root,check=True)
     from sensor_recovery_test import check_native
     for fault in ("stale", "channels", "mux"):
         capture = Path(temp) / (fault + ".jsonl")

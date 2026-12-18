@@ -1068,7 +1068,13 @@ Each device signal reports `quality` (`OK`, `MISSING`, `STALE` or `INVALID`),
 since boot, useful for comparing readings from the same boot. A reading with no
 sample has null age and sample time. Readings outside the freshness window
 keep their original age and sample time but report a null `value` and
-`valid: false`. The inventory lists currently detected devices. An absent
+`valid: false`. From .541 a physical sample that has gone stale cannot
+become fresh again when its 32-bit age wraps. If its age appears to
+return to the freshness window, the cache reports `MISSING` with null
+timing until a new sample succeeds. The ordinary ten-second freshness
+window spans a rollover of the uptime counter.
+
+The inventory lists currently detected devices. An absent
 source may leave the inventory while existing rule bindings still reference it.
 
 The sensor comparison panel can download a saved browser reference. In another

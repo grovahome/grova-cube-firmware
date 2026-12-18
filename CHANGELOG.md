@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .541, SENS-001 and TEST-004. Keep expired physical readings
+  unavailable across a full millisecond timer cycle. Reject backwards
+  sample times in saved sensor recovery evidence.
+
 - Founder .540, OTA-001 and SEC-004. Reject an incompatible chip ID,
   inconsistent segment count or entry point outside the loaded code
   before restoring the OTA header. Compare the full header on reinstall.

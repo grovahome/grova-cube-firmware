@@ -33,7 +33,7 @@ struct Device {
   bool present = false, ready = false, valid = false;
   uint32_t sampled = 0, probeAt = 0, vemlStarted = 0, scdPolledAt = 0;
   bool probed = false, isBmp = false;
-  bool shtPending = false;
+  bool shtPending = false, expired = false;
   uint32_t shtStarted = 0;
   AhtPhase ahtPhase = AhtPhase::Idle;
   VemlPhase vemlPhase = VemlPhase::Idle;
@@ -278,6 +278,7 @@ static void saveSample(Device& d, float t, float h, float x, uint32_t sampledAt)
   d.extra = x;
   d.climate = grovaClimate::airValues(t, h);
   d.sampled = sampledAt;
+  d.expired = false;
   d.valid = true;
 }
 
@@ -424,8 +425,13 @@ static bool samplingDue(const Device& d) {
   if (d.type == VEML && uint32_t(millis()) - d.vemlStarted < 200) return false;
   return sampleAgeMs(d) >= 2000;
 }
+// A stale sample cannot become fresh by wrapping its 32-bit age. Keep
+// reporting STALE while the age is meaningful, then discard the sample.
+static bool hasSample(const Device& d, uint32_t now) {
+  return d.valid && (!d.expired || sampleAgeMs(d, now) >= founderAutomation::InputMaxAgeMs);
+}
 static bool usable(const Device& d, uint32_t now) {
-  return d.valid && sampleAgeMs(d, now) < founderAutomation::InputMaxAgeMs;
+  return d.valid && !d.expired && sampleAgeMs(d, now) < founderAutomation::InputMaxAgeMs;
 }
 static void publish() {
   const uint32_t now = millis();
@@ -438,8 +444,13 @@ static void publish() {
   auto rank = [](const Device& d) {
     return d.type == SHT ? 0 : d.type == AHT ? 1 : d.type == SCD ? 2 : 3;
   };
-  for (const Device& d : devices) {
-    if (usable(d, now)) {
+  for (Device& d : devices) {
+    if (!d.valid) continue;
+    if (sampleAgeMs(d, now) >= founderAutomation::InputMaxAgeMs) {
+      d.expired = true;
+    } else if (d.expired) {
+      d.valid = false;
+    } else {
       if (isfinite(d.temperature) && (!bestT || rank(d) < rank(*bestT))) {
         bestT = &d;
       }
@@ -639,7 +650,7 @@ bool supportsReference(SignalRef ref) {
   return false;
 }
 static SignalSample readMeasurement(const Device& device, SignalId quantity, uint32_t now) {
-  if (!device.valid) {
+  if (!hasSample(device, now)) {
     return {};
   }
   SignalSample sample;
@@ -695,7 +706,7 @@ SignalSample readInstance(SignalRef ref, uint32_t now) {
 
 static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32_t now) {
   founderVirtualClimate::Reading reading;
-  if (!device.valid) {
+  if (!hasSample(device, now)) {
     return reading;
   }
   reading.sampledAtMs = device.sampled;
@@ -897,7 +908,7 @@ bool appendJson(String& output, uint32_t now) {
       j += " ,\"valid\":";
       j += fresh ? "true" : "false";
       j += " ,\"age_ms\":";
-      if (d.valid) {
+      if (hasSample(d, now)) {
         j += sampleAgeMs(d, now);
       } else {
         j += "null";

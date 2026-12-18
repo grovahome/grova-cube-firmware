@@ -1,5 +1,33 @@
 # Software validation
 
+## Founder .541 expired sensor samples
+
+SENS-001 and TEST-004, 18 December 2026. The native `rollover` case
+started with SHT4x temperature and SCD41 CO₂ readings just before
+the 32-bit millisecond counter wrapped. Both stayed usable across
+zero within their ten-second window. A simulated mux fault prevented
+new readings. The cached samples went stale. Advancing simulated time
+to the old timestamps one timer cycle later made a stale reading valid
+again on .540.
+
+On .541 the driver remembers expiry. Both sources reported missing
+measurements and climate values at the repeated timestamps, before
+and after the next driver loop. Neither rule input nor the shared
+registry reported a valid value. New samples restored both sources
+after mux recovery. The normal device suite also passed.
+
+The [offline comparison](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+previously accepted a sample before boot and a retained sample one
+millisecond older than the previous reading. All nine tests now pass,
+including the same timestamp and one millisecond newer on either side
+of timer rollover. The native driver inventories and an existing
+paused host status passed all six [recovery comparisons](#paused-sensor-recovery-comparison).
+
+The .541 Founder S3 build used 136,604 bytes of static RAM, unchanged
+from .540. The 2,269,648-byte application passed standalone, staged
+image, channel, reinstall and journal checks. The timer jumps were
+simulated. No physical fault, continuous uptime or long run was tested.
+
 ## Founder .540 staged entry point
 
 OTA-001 and SEC-004, 18 December 2026. The .539 host callback failed

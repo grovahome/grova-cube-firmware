@@ -71,8 +71,14 @@ def reading(status, source, signal):
         raise ValueError("Invalid measurement time")
     # Only use unambiguous captures. A status assembled across a second
     # boundary can be sampled again, without inferring a new measurement.
-    if ((stamp + age - status["uptime_s"] * 1000) & UINT32_MAX) >= 1000:
+    second = status["uptime_s"] * 1000
+    offset = (stamp + age - second) & UINT32_MAX
+    if offset >= 1000:
         raise ValueError("Sample and age do not resolve to the reported uptime second")
+    # Use the non-wrapping uptime to put all three samples on one timeline.
+    sampled = second + offset - age
+    if sampled < 0:
+        raise ValueError("Sample predates this boot")
     if quality == "OK":
         if (target.get("ready") is not True or target.get("valid") is not True or sample.get("valid") is not True
                 or age >= FRESH_MS or type(value) not in (float, int) or not math.isfinite(value)):
@@ -81,7 +87,7 @@ def reading(status, source, signal):
           or (quality == "STALE" and target.get("valid") is not False)
           or (quality == "STALE") != (age >= FRESH_MS)):
         raise ValueError("Conflicting signal quality and sample age")
-    return quality, stamp
+    return quality, sampled
 
 
 def compare(before, lost, after, board, source, signal):
@@ -113,14 +119,14 @@ def compare(before, lost, after, board, source, signal):
     first, fault, last = [reading(s, source, signal) for s in samples]
     if first[0] != "OK" or fault[0] == "OK" or last[0] != "OK":
         raise ValueError("Expected a valid signal, its loss and a valid signal again")
-    # A reused cached value is not a recovery. Status uptime is whole seconds,
-    # while physical sample timestamps wrap at 2**32 milliseconds.
+    if fault[1] is not None and fault[1] < first[1]:
+        raise ValueError("Loss sample predates the previous measurement on this source")
+    # Exclude the whole loss second and retain the single-cycle capture limit.
     elapsed = (times[2] - times[1]) * 1000
-    delta = (last[1] - times[1] * 1000) & UINT32_MAX
-    if elapsed + 1000 > UINT32_MAX or not 1000 <= delta < elapsed + 1000:
+    if elapsed + 1000 > UINT32_MAX or last[1] < (times[1] + 1) * 1000:
         raise ValueError("Recovery sample must demonstrably follow the loss")
     return {**identity, "uptime_s": times, "source": source, "signal": signal, "loss": fault[0],
-            "recovered_sample_ms": last[1], "idle_counters_unchanged": True, "i2c_root_scan": scans}
+            "recovered_sample_ms": last[1] & UINT32_MAX, "idle_counters_unchanged": True, "i2c_root_scan": scans}
 
 
 def main():

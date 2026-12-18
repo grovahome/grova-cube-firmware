@@ -63,6 +63,7 @@ class RecoveryTest(unittest.TestCase):
 
     def test_present_signal_stale_invalid_or_missing(self):
         for quality, age in (("STALE", 10000), ("INVALID", 800), ("MISSING", None)):
+            first = status(14, 0)
             middle = status(24, age or 0)
             row = middle["devices"][0]
             row.update(valid=False, age_ms=age)
@@ -70,10 +71,29 @@ class RecoveryTest(unittest.TestCase):
             signal.update(quality=quality, value=None, valid=False, age_ms=age)
             if age is None:
                 signal["sampled_at_ms"] = None
-            self.assertEqual(compare(self.first, middle, self.last)["loss"], quality)
+            self.assertEqual(compare(first, middle, self.last)["loss"], quality)
             signal["value"] = 0
             with self.assertRaises(ValueError):
-                compare(self.first, middle, self.last)
+                compare(first, middle, self.last)
+
+    def test_loss_cannot_rewind_the_last_sample(self):
+        for start in (20, 4294960):
+            first = status(start, 250)
+            last = status(start + 14)
+            for age in (10249, 10250, 10251):
+                lost = status(start + 10, age)
+                row = lost["devices"][0]
+                row["valid"] = False
+                row["signals"][0].update(quality="STALE", value=None, valid=False)
+                with self.subTest(start=start, age=age):
+                    if age > 10250:
+                        with self.assertRaisesRegex(ValueError, "predates"):
+                            compare(first, lost, last)
+                    else:
+                        report = compare(first, lost, last)
+                        self.assertEqual(report["recovered_sample_ms"], (1000 * (start + 14) - 250) % 2**32)
+        with self.assertRaisesRegex(ValueError, "boot"):
+            compare(status(1, 1001), self.lost, self.last)
 
     def test_cache_age_and_time_order(self):
         for last in (status(24), status(23), status(28, 3001), status(28, 10000), status(28, 4000)):
