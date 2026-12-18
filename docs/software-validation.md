@@ -1,5 +1,31 @@
 # Software validation
 
+## Founder .540 staged entry point
+
+OTA-001 and SEC-004, 18 December 2026. The .539 host callback failed
+to abort a test image with entry point zero. Only the entry address
+changed before the test recomputed the embedded digest and signed the
+image with its temporary key. The offline helper rejected it. The host
+test stops at the callback and cannot establish SDK activation or boot.
+
+Both .540 receivers now check the [held header](architecture.md#founder-ota-channel-selection).
+The native Wi-Fi test in `--staged` mode rejected wrong magic, a change
+in either S3 chip ID byte, inconsistent segment counts and entry points
+in data, outside loaded code or exactly at the end of a code segment.
+It accepted the first and last aligned instruction addresses in the
+fixture. All ten injected slot read failures kept the image blocked.
+The `--reinstall` test rejected a change in each of the 16 held bytes
+individually and accepted the original again.
+
+The standard S3 build passed standalone verification, staging, channel,
+reinstall and journal checks with a 2,269,568-byte application.
+`python tests/controller/check_signed_ota.py --platformio pio` built
+the optional S3 profile, accepted its signed 2,382,864-byte application
+and rejected eleven invalid transfers including the correctly signed
+zero-entry image. Failures reported `IMAGE` with Pause and output
+inhibits retained. No board was contacted. Physical interruption,
+rollback and production key decisions remain open.
+
 ## Founder .539 OTA buffer cleanup
 
 OTA-001, 18 December 2026. The pinned Arduino updater allocated a

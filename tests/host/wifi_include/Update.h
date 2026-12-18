@@ -11,5 +11,5 @@ struct FakeUpdater {
 };
 inline FakeUpdater Update;
 constexpr int ENCRYPTED_BLOCK_SIZE = 16;
-inline const uint8_t fakeHeader[ENCRYPTED_BLOCK_SIZE]{};
+inline uint8_t fakeHeader[ENCRYPTED_BLOCK_SIZE]{};
 inline const uint8_t* grovaOtaHeldHeader = fakeHeader;

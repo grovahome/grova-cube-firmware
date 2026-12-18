@@ -245,6 +245,12 @@ record. The callback reads an in-memory copy with the first 16 bytes
 withheld. The test also checks a second copy with no ELF fingerprint.
 No firmware is sent.
 
+To isolate the staged-image checks, run the native Wi-Fi test binary
+with `--staged` followed by zero or more standalone Founder application
+paths. The fixture keeps bytes 0–15 in RAM and reads the remaining
+bytes from the simulated slot. The separate `--reinstall` mode checks
+each supplied image against an in-memory copy of the installed image.
+
 The native runner saves the gzip response headers next to the body as
 `dashboard.html.gz.headers`. Regenerate the pair together. The loopback
 transport test uses them for top-level and embedded browser navigation.

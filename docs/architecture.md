@@ -458,10 +458,17 @@ content and a nonzero digest field. It uses sixteen range slots and
 reads padding in blocks of at most 128 bytes. All-zero trailing bytes
 before the checksum may also represent an empty alignment segment.
 
-Arduino Update withholds bytes 0–15 until finalization. Only the SDK
-can check the declared count and entry point on this path. It verifies
-the complete image after restoring those bytes. This cannot authenticate the publisher or
-guarantee a specific new build. Verify the source, digest and independent
+From .540 both Founder receivers read bytes 0–15 from the [updater
+buffer](#founder-ota-buffer-lifetime) before finalization. They require the
+ESP image magic, S3 chip ID and one to sixteen declared segments. The
+declared count determines where checksum padding begins. The entry
+point must fall inside an executable segment of this image. A reinstall
+also compares the held bytes with the running header. A mismatch
+aborts with `IMAGE` while the header is still absent from flash.
+
+The SDK verifies the complete image after restoring those bytes.
+Layout checks cannot authenticate the publisher or guarantee a
+specific new build. Verify the source, digest and independent
 [postflight evidence](board-bringup.md#board-1-ota-handoff-from-founder-451).
 Hardware rollback and production trust remain OTA-001 and SEC-004 work.
 

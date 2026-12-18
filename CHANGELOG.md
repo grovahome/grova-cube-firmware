@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .540, OTA-001 and SEC-004. Reject an incompatible chip ID,
+  inconsistent segment count or entry point outside the loaded code
+  before restoring the OTA header. Compare the full header on reinstall.
+
 - Founder .539, OTA-001. Release the 16-byte image header with the
   sector buffer after an aborted update. Both Founder receivers use
   the same buffered header through the final progress callback.

@@ -67,10 +67,13 @@ def exercise(directory, args):
             prepare_transfer(image, detached, public, refused)
         check.assertFalse(refused.exists())
 
-    # Supply even correctly signed developer builds and a different pin
-    # independently to the production callback, bypassing the offline tool.
+    # A signature and intact digest cannot make a wrong entry point safe.
+    # Preserve every other field, including the valid publisher capability.
+    wrong_entry = data[:4] + bytes(4) + data[8:-32]
+    wrong_entry += hashlib.sha256(wrong_entry).digest()
     rejected = []
-    for payload, signer in ((fixture(b""), key),
+    for payload, signer in ((wrong_entry, key),
+                            (fixture(b""), key),
                             (fixture(PUBLISHER_TAG + b"1" * 64 + b"\0"), key),
                             (data, other)):
         image.write_bytes(payload)

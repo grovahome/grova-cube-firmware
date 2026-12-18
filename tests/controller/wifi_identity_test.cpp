@@ -19,11 +19,19 @@ extern bool otaOutputsInhibited, otaFansStopped, otaBootBlocked;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
 unsigned long millis() { return now; }
+
+static void setEntry(uint32_t entry) { memcpy(fakeHeader + 4, &entry, sizeof(entry)); }
+
 static void prepareStage(size_t bytes, size_t marker = 340, std::string version = "founder-dev.20261216.452") {
   auto& image = testOta::image;
   image.assign(bytes, 0xff);  // Updater still withholds the first 16 bytes.
   image.at(23) = 1;
   const uint32_t data = 0x3c000020, code = 0x40378000;
+  memset(fakeHeader, 0, sizeof(fakeHeader));
+  fakeHeader[0] = 0xe9;
+  fakeHeader[1] = 2;
+  fakeHeader[12] = 9;
+  setEntry(code);
   const uint32_t first = 920;
   assert(bytes >= 1024 && bytes % 16 == 0);
   const uint32_t second = bytes - 1000;
@@ -42,8 +50,7 @@ static void prepareStage(size_t bytes, size_t marker = 340, std::string version 
 static void prepareReinstall(const char* current) {
   prepareStage(1024, 795, current);
   testOta::installed = testOta::image;
-  testOta::installed[0] = 0xe9;
-  testOta::installed[1] = 2;
+  memcpy(testOta::installed.data(), fakeHeader, sizeof(fakeHeader));
 }
 
 static void checkStage(bool accepted) {
@@ -68,6 +75,23 @@ static void checkStage(bool accepted) {
 static void checkVisibleLayout() {
   auto& image = testOta::image;
   const auto put = [&](size_t offset, uint32_t value) { memcpy(image.data() + offset, &value, 4); };
+  prepareStage(1024);
+  for (unsigned pos : {0U, 12U, 13U}) {
+    fakeHeader[pos] ^= 1;
+    checkStage(false);
+    fakeHeader[pos] ^= 1;
+  }
+  for (uint8_t count : {0, 1, 3, 17}) {
+    fakeHeader[1] = count;
+    checkStage(false);
+  }
+  fakeHeader[1] = 2;
+  for (uint32_t entry : {0U, 0x3c000020U, 0x40377fffU, 0x40378018U, 0x42000020U}) {
+    setEntry(entry);  // Empty, data, before code, just past code, unmapped code.
+    checkStage(false);
+  }
+  setEntry(0x40378014);
+  checkStage(true);
   for (const uint32_t address : {0U, 0x1000U, 0x3c000024U, 0x3fcfff00U, 0xfffffffcU}) {
     prepareStage(1024);
     put(24, address);
@@ -80,17 +104,21 @@ static void checkVisibleLayout() {
     checkStage(false);
   }
   put(952, 0x420003c0);  // IROM mapped at the payload's file offset.
+  setEntry(0x420003c0);
   checkStage(true);
   put(24, 0x42000020);  // Separate bytes on an already mapped page.
   checkStage(false);
   put(952, 0x420103c0);
+  setEntry(0x420103c0);
   checkStage(true);
   put(24, 0x3fc88000);
   put(952, 0x40378000 + 920);
+  setEntry(0x40378000 + 920);
   checkStage(true);
   put(952, 0x40378000 + 916);  // Four bytes shared with DRAM.
   checkStage(false);
   put(24, 0x40377ffc);  // Cross into shared IRAM from below.
+  setEntry(0x40377ffc);
   put(952, 0x3fc88000);
   checkStage(false);
   put(952, 0x40378000);
@@ -120,6 +148,7 @@ static void checkVisibleLayout() {
 
   for (uint32_t count : {16U, 17U}) {
     prepareStage(1536);
+    fakeHeader[1] = count;
     size_t cursor = 952;
     constexpr size_t footer = 1536 - 32;
     for (unsigned index = 2; index < count; ++index) {
@@ -135,6 +164,7 @@ static void checkVisibleLayout() {
     checkStage(false);
   }
   prepareStage(1536);
+  fakeHeader[1] = 3;
   put(952, 0);
   put(956, 260);
   memset(image.data() + 960, 0, 260);
@@ -261,6 +291,7 @@ static void checkStagedImages(int argc, char** argv) {
     assert(file);
     image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     assert(image.size() > 1024);
+    memcpy(fakeHeader, image.data(), sizeof(fakeHeader));
     memset(image.data(), 0xff, 16);
     testOta::reads = 0;
     checkStage(true);
@@ -444,7 +475,7 @@ static void checkPlanCapability(int argc, char** argv) {
     return esp_partition_read(&testOta::slot, offset, out, count) == ESP_OK;
   };
   const auto accepts = [&](bool required) {
-    return founderOta::stagedRelease(image.size(), read, read, choice, "v1.0.0", nullptr, required);
+    return founderOta::stagedRelease(image.size(), fakeHeader, read, read, choice, "v1.0.0", nullptr, required);
   };
   constexpr char identity[] = "\x1eGROVA-FOUNDER-S3:v1.1.0";
   for (size_t next : {400U, 795U, 800U, 805U}) {
@@ -471,7 +502,7 @@ static void checkPlanCapability(int argc, char** argv) {
     assert(file);
     image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     char label[32];
-    assert(founderOta::stagedIdentity(image.size(), read, label, true));
+    assert(founderOta::stagedIdentity(image.size(), image.data(), read, label, true));
   }
   std::cout << "Pump journal capability and segment bounds passed\n";
 }
@@ -494,7 +525,7 @@ static void checkReinstall(int argc, char** argv) {
     return esp_partition_read(&testOta::slot, offset, out, count) == ESP_OK;
   };
   auto accepts = [&](const char* current, const char* digest) {
-    return founderOta::stagedRelease(image.size(), read, installed, choice, current, digest);
+    return founderOta::stagedRelease(image.size(), fakeHeader, read, installed, choice, current, digest);
   };
   for (const char* current : {"v1.10.0", "founder-dev.20261216.452"}) {
     prepareReinstall(current);
@@ -523,7 +554,7 @@ static void checkReinstall(int argc, char** argv) {
     original[1] = 2;
     for (uint32_t length : {1U, 32U, UINT32_MAX - 3}) {
       memcpy(original.data() + 956, &length, sizeof(length));
-      assert(!founderOta::installedLengthMatches(image.size(), installed));
+      assert(!founderOta::installedLengthMatches(image.size(), fakeHeader, installed));
     }
     prepareReinstall(current);
     image.resize(1040, 0xff);
@@ -554,14 +585,21 @@ static void checkReinstall(int argc, char** argv) {
     assert(file);
     testOta::image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     char label[32];
-    assert(founderOta::stagedIdentity(image.size(), read, label));
+    assert(founderOta::stagedIdentity(image.size(), image.data(), read, label));
     original = image;
+    memcpy(fakeHeader, original.data(), sizeof(fakeHeader));
     memset(image.data(), 0xff, 16);
     std::string digest;
     for (size_t j = image.size() - 32; j < image.size(); ++j) {
       char pair[3];
       snprintf(pair, sizeof(pair), "%02x", unsigned(image[j]));
       digest += pair;
+    }
+    assert(accepts(label, digest.c_str()));
+    for (auto& byte : fakeHeader) {
+      byte ^= 1;
+      assert(!accepts(label, digest.c_str()));
+      byte ^= 1;
     }
     assert(accepts(label, digest.c_str()));
     image[image.size() - 33] ^= 1;
@@ -655,6 +693,17 @@ static void checkChannelSelection() {
 }
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && !strcmp(argv[1], "--staged")) {
+    strcpy(testLegacySsid, "fixture");
+    strcpy(testLegacyPassword, "test-only");
+    restMode_begin();
+    wifiOTA_begin();
+    WiFi.link = WL_CONNECTED;
+    wifiOTA_loop();
+    assert(wifiOTA_otaReady() && restMode_setEnabled(true, true));
+    checkStagedImages(argc - 1, argv + 1);
+    return 0;
+  }
   if (argc >= 2 && !strcmp(argv[1], "--plan-capability")) {
     checkPlanCapability(argc, argv);
     return 0;

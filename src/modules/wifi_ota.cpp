@@ -83,7 +83,7 @@ static uint32_t targetAddress = 0, targetSize = 0;
 
 // The Founder build of Update owns the withheld bytes until end() or
 // abort(). Referencing this symbol also prevents linking an unadapted SDK.
-static_assert(ENCRYPTED_BLOCK_SIZE == 16, "Review Update header handling");
+static_assert(ENCRYPTED_BLOCK_SIZE == founderOta::HeldBytes, "Review Update header handling");
 extern const uint8_t* grovaOtaHeldHeader;
 
 static size_t otaApplicationSize(size_t total) {
@@ -114,10 +114,12 @@ static bool stagedFounderImage(unsigned bytes) {
 #ifdef GROVA_SIGNED_OTA
   if (!founderOta::verifySignature(bytes, grovaOtaHeldHeader, read)) return false;
 #endif
-  return founderOta::stagedRelease(otaApplicationSize(bytes), read, [running](size_t offset, uint8_t* out, size_t count) {
+  auto installed = [running](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(running, offset, out, count) == ESP_OK;
-  }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest(),
-     founderApp::requiresExtendedPlanLedger());
+  };
+  return founderOta::stagedRelease(otaApplicationSize(bytes), grovaOtaHeldHeader, read, installed,
+      channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest(),
+      founderApp::requiresExtendedPlanLedger());
 }
 
 static void updateTransferProgress(unsigned written, unsigned total) {

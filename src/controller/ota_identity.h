@@ -16,8 +16,10 @@
 
 namespace founderOta {
 // Pinned S3 application layout, shared with tools/firmware_image.py.
-// Update keeps bytes 0..15 out of flash until end(). The SDK checks the
-// image header, silicon compatibility and checksum during activation.
+// Update keeps bytes 0..15 in RAM until end(). Check the target, segment
+// count and entry point before the SDK restores the header for activation.
+constexpr size_t HeldBytes = 16;
+constexpr uint16_t S3ChipId = 9;
 constexpr size_t MaxBytes = 0x640000;
 constexpr size_t DescriptorStart = 32;
 constexpr size_t DescriptorEnd = DescriptorStart + 256;
@@ -61,26 +63,28 @@ struct LoadRange {
   }
 };
 
-// Walk only the visible segment headers, alignment fill and trailer. The
-// SDK still needs the withheld count, entry point and complete image.
+// Follow the declared count, including zero-address alignment segments.
 template<class Read>
-bool stagedLayout(size_t bytes, Read read, uint32_t firstAddress, uint32_t firstLength) {
+bool stagedLayout(size_t bytes, const uint8_t* header, Read read, uint32_t firstAddress, uint32_t firstLength) {
   if (!plausibleSize(bytes) || bytes % 16 || !firstAddress || firstLength < 256) return false;
+  if (!header || header[0] != 0xe9 || !header[1] || header[1] > 16 ||
+      (uint16_t(header[12]) | uint16_t(header[13]) << 8) != S3ChipId) return false;
+  const uint32_t entry = little32(header + 4);
   LoadRange ranges[16];
   unsigned loaded = 0;
-  bool code = false;
+  bool entryLoaded = false;
   const size_t footer = bytes - DigestBytes;
   size_t offset = DescriptorStart;
   uint32_t address = firstAddress, length = firstLength;
   uint8_t block[128];
-  for (unsigned segment = 0; segment < 16; ++segment) {
+  for (unsigned segment = 0; segment < header[1]; ++segment) {
     if (length % 4 || length >= footer - offset) return false;
     if (address && length) {
       LoadRange range{address, uint32_t(address + length)};
       if (!range.valid(offset)) return false;
       for (unsigned i = 0; i < loaded; ++i) if (range.conflicts(ranges[i])) return false;
       ranges[loaded++] = range;
-      code |= range.executable();
+      if (range.executable() && entry >= range.start && entry < range.end) entryLoaded = true;
     } else if (!address) {
       for (size_t n = 0; n < length;) {
         const size_t count = length - n < sizeof(block) ? length - n : sizeof(block);
@@ -91,18 +95,13 @@ bool stagedLayout(size_t bytes, Read read, uint32_t firstAddress, uint32_t first
     }
     offset += length;
     const size_t remaining = footer - offset;
-    if (remaining <= 16) {
-      // A small final segment can share the checksum block. Only zero
-      // fill before the checksum can end the visible segment list here.
-      if (!read(offset, block, remaining)) return false;
-      bool padding = true;
-      for (size_t i = 0; i + 1 < remaining; ++i) padding &= !block[i];
-      if (padding) {
-        if (!code || !read(footer, block, DigestBytes)) return false;
-        uint8_t digest = 0;
-        for (size_t i = 0; i < DigestBytes; ++i) digest |= block[i];
-        return digest != 0;
-      }
+    if (segment + 1 == header[1]) {
+      if (!entryLoaded || remaining > 16 || !read(offset, block, remaining)) return false;
+      for (size_t i = 0; i + 1 < remaining; ++i) if (block[i]) return false;
+      if (!read(footer, block, DigestBytes)) return false;
+      uint8_t digest = 0;
+      for (size_t i = 0; i < DigestBytes; ++i) digest |= block[i];
+      return digest != 0;
     }
     if (remaining <= 8 || !read(offset, block, 8)) return false;
     address = little32(block);
@@ -113,17 +112,17 @@ bool stagedLayout(size_t bytes, Read read, uint32_t firstAddress, uint32_t first
 }
 
 template<class Read>
-bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlanV3 = false) {
+bool stagedIdentity(size_t bytes, const uint8_t* header, Read read, char (&label)[32], bool requirePlanV3 = false) {
 #ifdef GROVA_SIGNED_OTA
   // An authorized update must retain both the ledger reader and the same publisher.
   requirePlanV3 = true;
 #endif
   if (!plausibleSize(bytes)) return false;
   uint8_t block[512];
-  if (!read(16, block, DescriptorEnd - 16)) return false;
+  if (!read(HeldBytes, block, DescriptorEnd - HeldBytes)) return false;
   const uint32_t first = little32(block + 12);
   if (block[7] != 1 || memcmp(block + 16, "\x32\x54\xcd\xab", 4) ||
-      !stagedLayout(bytes, read, little32(block + 8), first)) return false;
+      !stagedLayout(bytes, header, read, little32(block + 8), first)) return false;
   uint8_t elf = 0;
   for (unsigned i = 0; i < DigestBytes; ++i) elf |= block[16 + 144 + i];
   if (!elf) return false;
@@ -174,13 +173,13 @@ bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlan
   return found;
 }
 
-// Update withholds the first 16 bytes, including the segment count. Use
-// the verified running header for the length of a same-version image.
-// Neither the staged size nor the unused remainder of a slot defines it.
+// Compare the withheld bytes and independently determine the installed
+// length from the running header, never from the unused slot remainder.
 template<class ReadInstalled>
-bool installedLengthMatches(size_t bytes, ReadInstalled installed) {
+bool installedLengthMatches(size_t bytes, const uint8_t* candidate, ReadInstalled installed) {
   uint8_t header[24];
-  if (!plausibleSize(bytes) || !installed(0, header, sizeof(header)) ||
+  if (!plausibleSize(bytes) || !candidate || !installed(0, header, sizeof(header)) ||
+      memcmp(candidate, header, HeldBytes) ||
       header[0] != 0xe9 || !header[1] || header[1] > 16 || header[23] != 1) return false;
   size_t cursor = sizeof(header);
   const size_t footer = bytes - DigestBytes;
@@ -197,10 +196,10 @@ bool installedLengthMatches(size_t bytes, ReadInstalled installed) {
 }
 
 template<class Read, class ReadInstalled>
-bool stagedRelease(size_t bytes, Read read, ReadInstalled installed, const ChannelSelection& choice,
+bool stagedRelease(size_t bytes, const uint8_t* header, Read read, ReadInstalled installed, const ChannelSelection& choice,
                    const char* current, const char* runningDigest, bool requirePlanV3 = false) {
   char label[32];
-  if (!stagedIdentity(bytes, read, label, requirePlanV3) || !choice.accepts(current, label)) return false;
+  if (!stagedIdentity(bytes, header, read, label, requirePlanV3) || !choice.accepts(current, label)) return false;
   if (strcmp(label, current)) return true;
   uint8_t trailer[DigestBytes];
   if (!runningDigest || strlen(runningDigest) != 2 * DigestBytes ||
@@ -211,11 +210,10 @@ bool stagedRelease(size_t bytes, Read read, ReadInstalled installed, const Chann
     present |= trailer[i];
     if (runningDigest[2 * i] != hex[trailer[i] >> 4] || runningDigest[2 * i + 1] != hex[trailer[i] & 15]) return false;
   }
-  if (!present || !installedLengthMatches(bytes, installed)) return false;
-  // Compare every visible byte, including padding and digest. The SDK
-  // validates the complete image after Update restores the withheld header.
+  if (!present || !installedLengthMatches(bytes, header, installed)) return false;
+  // Compare the remaining bytes, including padding and digest.
   uint8_t original[256], candidate[256];
-  for (size_t offset = 16; offset < bytes;) {
+  for (size_t offset = HeldBytes; offset < bytes;) {
     const size_t count = bytes - offset < sizeof(original) ? bytes - offset : sizeof(original);
     if (!installed(offset, original, count) || !read(offset, candidate, count) ||
         memcmp(original, candidate, count)) return false;

@@ -33,6 +33,11 @@ static void stage(std::vector<uint8_t> data, bool accepted, bool header = true, 
   grovaOtaHeldHeader = header ? data.data() : nullptr;
   ArduinoOTA.progress(data.size(), data.size());
   grovaOtaHeldHeader = nullptr;
+  if (!accepted && Update.aborts == before) {
+    uint32_t entry;
+    memcpy(&entry, data.data() + 4, sizeof(entry));
+    std::cerr << "Expected IMAGE rejection for entry point 0x" << std::hex << entry << "\n";
+  }
   assert(Update.aborts == before + !accepted && otaOutputsInhibited && otaFansStopped);
   if (accepted) {
     ArduinoOTA.finish();
