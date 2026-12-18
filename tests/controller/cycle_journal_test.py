@@ -121,6 +121,31 @@ class CycleJournalTest(unittest.TestCase):
         self.assertEqual(private, self.cli("summary"))
         self.assertEqual(json.loads(self.cli("summary", "--share")), {**share, "state": "closed", "duration_s": 60})
 
+    def test_review_share_compares_exact_file_and_never_echoes_private_text(self):
+        self.cli("start", "--title", "Private pilot", "--epoch", "100")
+        self.cli("observe", "note", "--epoch", "110", "--note", "private details",
+                 "--attachment", "private.jpg", "--event-id", "private-1")
+        candidate = self.path.with_suffix(".json")
+        old = self.cli("summary", "--share").strip()
+        for newline in ("", "\n", "\r\n"):
+            data = (old + newline).encode("ascii")
+            candidate.write_bytes(data)
+            report = json.loads(self.cli("review-share", candidate))
+            self.assertEqual(report, dict(sha256=hashlib.sha256(data).hexdigest(), summary=json.loads(old)))
+            self.assertEqual(candidate.read_bytes(), data)
+        self.cli("finish", "--epoch", "150")
+        final = self.cli("summary", "--share").strip()
+        for bad in (old, self.cli("summary"), final + " private", final + "\n" + final,
+                    final.replace('"note": 1', '"note": true'), final.replace('"note": 1', '"note": 0, "note": 1'),
+                    final.replace('"duration_s": 50', '"duration_s": 51'), "private" * 10000):
+            candidate.write_text(bad, encoding="ascii")
+            result = subprocess.run([sys.executable, TOOL, "review-share", self.path, candidate],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual((result.returncode, result.stdout), (1, ""))
+            self.assertNotIn("private", result.stderr.lower())
+        candidate.write_text(final, encoding="ascii")
+        self.assertEqual(json.loads(self.cli("review-share", candidate))["summary"]["duration_s"], 50)
+
     def test_inconsistent_cycle_times_never_generate_an_export(self):
         self.cli("start", "--title", "Private", "--epoch", "100")
         self.cli("observe", "opening", "--epoch", "120", "--note", "private")

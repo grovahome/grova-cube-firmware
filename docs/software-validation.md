@@ -1,5 +1,19 @@
 # Software validation
 
+## Local cycle file review
+
+HUB-006, 18 December 2026. All eleven journal tests passed. The
+`review-share` command accepted the current aggregate export with
+no newline, LF or CRLF. It refused the private summary, an obsolete
+open-cycle export, a changed duration, duplicate keys, a boolean count,
+extra content, a second document and oversized input. Rejections printed
+no report or candidate contents. The check reads at most three bytes
+past the expected JSON length and writes neither file.
+
+A synthetic 60-second cycle with one watering produced the same file
+digest in the CLI and in PowerShell. The [pilot worksheet](cycle-pilot.md)
+still needs a real participant and a real cycle.
+
 ## Signature space in OTA boot evidence
 
 OTA-001 and SEC-004, 18 December 2026. Two synthetic comparisons

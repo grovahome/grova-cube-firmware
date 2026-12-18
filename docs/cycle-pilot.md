@@ -1,0 +1,62 @@
+# Pilotprüfung für einen Zyklusbericht
+
+**HUB-006 · Ziel** Eine Person prüft an einem eigenen Zyklus, ob Dauer
+und Ereigniszahlen stimmen und ob sie genau diese Angaben teilen würde.
+Die Prüfung läuft lokal. Sie benötigt weder ein Board noch einen Upload.
+
+## Eigene Angaben abgleichen
+
+Im Firmware-Verzeichnis den Pfad zum eigenen Journal einsetzen.
+Die Ausgabe des ersten Befehls enthält private Angaben. Sie bleibt lokal.
+
+```powershell
+$journal = 'C:\Pfad\zum\Zyklus.sqlite'
+python tools/cycle_journal.py summary $journal
+```
+
+1. Start, Ende und die Einträge mit den eigenen Aufzeichnungen vergleichen.
+   Öffnungen, Bewässerungen und Notizen getrennt zählen.
+2. Bei einem abgeschlossenen Zyklus die Sekunden zwischen Start und Ende
+   prüfen. Pausen zählen zur Gesamtdauer. Bei einem offenen Zyklus muss
+   die Dauer im Bericht als `null` erscheinen.
+3. Einen freien Dateinamen wählen. Die folgenden Befehle erzeugen den
+   Vorschlag und prüfen die gespeicherte Datei.
+
+```powershell
+$datei = 'Zyklusbericht.json'
+python tools/cycle_journal.py summary $journal --share | Out-File -FilePath $datei -Encoding ascii -NoClobber
+python tools/cycle_journal.py review-share $journal $datei
+```
+
+## Über den Vorschlag entscheiden
+
+Bei Erfolg zeigt die Prüfung den SHA-256 der Datei und die erwartete
+Zusammenfassung. Die Datei selbst enthält nur Schema, Zustand, Dauer
+und die drei Zähler. Titel, Board-ID, Zeitpunkte, Phasen, Notiztexte,
+Ereignis-IDs und Dateipfade bleiben im privaten Journal.
+
+Stimmen die Werte mit der eigenen Zählung überein? Würden diese
+Angaben allein schon etwas verraten, das privat bleiben soll?
+Auch ein technisch korrekter Bericht kann aus diesem Grund abgelehnt werden.
+
+Die Prüfung akzeptiert die unveränderte Ausgabe mit oder ohne abschließenden
+Zeilenumbruch. Bei einer Abweichung die Datei zurückhalten, das Journal
+prüfen und bei Bedarf unter neuem Dateinamen erneut exportieren. Nach
+Änderungen am Journal oder an der Datei die Prüfung wiederholen.
+Gleiche Summen können zu verschiedenen Zyklen gehören. Die Auswahl des
+richtigen Journals bleibt Teil der Prüfung. Kein Befehl versendet Daten.
+
+## Lokales Prüfprotokoll
+
+| Prüfschritt | Ergebnis zum Eintragen |
+| --- | --- |
+| Datum und getesteter Softwarestand | |
+| Eigener Zyklus offen oder abgeschlossen | |
+| Dauer und alle drei Zähler stimmen | ja / nein |
+| Dateiprüfung erfolgreich | ja / nein |
+| Inhalt für die Person verständlich | ja / nein |
+| Entscheidung der Person | würde teilen / bleibt privat / unentschieden |
+| Abweichung oder Verbesserungsvorschlag ohne private Inhalte | |
+
+Ein ausgefülltes Protokoll belegt den Pilotversuch. Ein automatisierter
+Testlauf und ein leeres Protokoll lassen die Pilotabnahme offen.

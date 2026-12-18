@@ -206,6 +206,24 @@ def summary(path, *, share=False):
         return result
 
 
+def review_share(path, candidate):
+    """Review the exact local file proposed for sharing without displaying its contents."""
+    expected = summary(path, share=True)
+    encoded = json.dumps(expected, ensure_ascii=True).encode("ascii")
+    # No parsing of user-selected text. Extra fields, duplicate keys, a second
+    # document or any private payload must fail, even if a JSON reader ignores it.
+    try:
+        if not candidate.is_file():
+            raise ValueError("Select a regular summary file")
+        with candidate.open("rb") as stream:
+            data = stream.read(len(encoded) + 3)
+    except OSError:
+        raise ValueError("Cannot read the proposed summary file") from None
+    if data not in (encoded, encoded + b"\n", encoded + b"\r\n"):
+        raise ValueError("File differs from the current summary --share output")
+    return {"sha256": hashlib.sha256(data).hexdigest(), "summary": expected}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -213,11 +231,13 @@ def main():
     add = commands.add_parser("observe")
     end = commands.add_parser("finish")
     export = commands.add_parser("summary")
+    review = commands.add_parser("review-share", help="Compare a proposed local file with summary --share")
     phase = commands.add_parser("phase", help="Explicitly change the phase cursor in this local journal")
     phase.add_argument("--expected-revision", type=int, required=True)
     current = commands.add_parser("phase-status", help="Inspect the phase at a specified UTC epoch")
-    for cmd in (start, add, end, export, current, phase):
+    for cmd in (start, add, end, export, current, phase, review):
         cmd.add_argument("journal", type=Path)
+    review.add_argument("candidate", type=Path, help="Unedited output of summary --share")
     phase.add_argument("action", choices=("next", "pause", "resume"))
     start.add_argument("--title", required=True)
     start.add_argument("--cube-id", help="Pin this cycle to one controller for history comparisons")
@@ -248,6 +268,8 @@ def main():
             print(json.dumps(change_phase(args.journal, args.action, args.epoch, args.expected_revision)))
         elif args.command == "finish":
             finish(args.journal, args.epoch)
+        elif args.command == "review-share":
+            print(json.dumps(review_share(args.journal, args.candidate)))
         else:
             print(json.dumps(summary(args.journal, share=args.share), ensure_ascii=True))
     except (OSError, ValueError, OverflowError, sqlite3.Error) as error:

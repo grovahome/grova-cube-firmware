@@ -30,6 +30,11 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**HUB-006 · Pilot preparation.** The [local review](cycle-pilot.md)
+compares the proposed file with the current aggregate export and
+shows its digest. [CLI tests](software-validation.md#local-cycle-file-review)
+passed. A pilot participant still needs to review a real cycle.
+
 **OTA-001 and SEC-004 · Offline transfer size.** Both [handoff and rejected
 boot comparisons](software-validation.md#signature-space-in-ota-boot-evidence)
 now include the signed receiver's trailer when checking the candidate

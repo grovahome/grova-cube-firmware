@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HUB-006. Add a local pilot worksheet and `review-share` to check
+  the proposed cycle summary against the private journal before sharing.
+
 - OTA-001 and SEC-004. Check the complete transfer size for a signed
   receiver when comparing offline handoff and rejected boot records.
 
