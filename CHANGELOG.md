@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .517, OTA-001 and SEC-004. Reject invalid staged S3 load
+  ranges, duplicate flash pages and damaged alignment before finalization.
+
 - Founder .516, INS-004 and INS-009. Check the evidence behind a sensor
   reference suggestion and distinguish small deviations from their
   thresholds in both browser languages.

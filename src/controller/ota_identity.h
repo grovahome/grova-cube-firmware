@@ -21,16 +21,99 @@ inline bool plausibleSize(size_t bytes) {
   return bytes > DescriptorEnd + DigestBytes && bytes <= MaxBytes;
 }
 
+inline uint32_t little32(const uint8_t* p) {
+  return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+
+struct LoadRange {
+  uint32_t start, end;
+
+  bool within(uint32_t low, uint32_t high) const { return start >= low && end <= high; }
+  bool overlaps(LoadRange other) const { return start < other.end && other.start < end; }
+  bool mapped() const {
+    return within(0x3c000000, 0x3e000000) || within(0x42000000, 0x44000000);
+  }
+  bool executable() const {
+    return within(0x40370000, 0x403e0000) || within(0x42000000, 0x44000000) ||
+           within(0x600fe000, 0x60100000);
+  }
+  bool valid(size_t offset) const {
+    if (end <= start) return false;
+    if (mapped()) return uint16_t(start) == uint16_t(offset);
+    return executable() || within(0x3fc88000, 0x3fd00000) || within(0x50000000, 0x50002000);
+  }
+  bool aliases(LoadRange other) const {
+    // The upper S3 IRAM window and the start of DRAM share the same bytes.
+    if (end <= 0x40378000 || end > 0x403e0000) return false;
+    constexpr uint32_t offset = 0x40378000 - 0x3fc88000;
+    return other.overlaps({(start < 0x40378000 ? 0x40378000 : start) - offset, end - offset});
+  }
+  bool conflicts(LoadRange other) const {
+    if (overlaps(other) || aliases(other) || other.aliases(*this)) return true;
+    return mapped() && other.mapped() && (start >> 16) <= ((other.end - 1) >> 16) &&
+           (other.start >> 16) <= ((end - 1) >> 16);
+  }
+};
+
+// Walk only the visible segment headers, alignment fill and trailer. The
+// SDK still needs the withheld count, entry point and complete image.
+template<class Read>
+bool stagedLayout(size_t bytes, Read read, uint32_t firstAddress, uint32_t firstLength) {
+  if (!plausibleSize(bytes) || bytes % 16 || !firstAddress || firstLength < 256) return false;
+  LoadRange ranges[16];
+  unsigned loaded = 0;
+  bool code = false;
+  const size_t footer = bytes - DigestBytes;
+  size_t offset = DescriptorStart;
+  uint32_t address = firstAddress, length = firstLength;
+  uint8_t block[128];
+  for (unsigned segment = 0; segment < 16; ++segment) {
+    if (length % 4 || length >= footer - offset) return false;
+    if (address && length) {
+      LoadRange range{address, uint32_t(address + length)};
+      if (!range.valid(offset)) return false;
+      for (unsigned i = 0; i < loaded; ++i) if (range.conflicts(ranges[i])) return false;
+      ranges[loaded++] = range;
+      code |= range.executable();
+    } else if (!address) {
+      for (size_t n = 0; n < length;) {
+        const size_t count = length - n < sizeof(block) ? length - n : sizeof(block);
+        if (!read(offset + n, block, count)) return false;
+        for (size_t i = 0; i < count; ++i) if (block[i]) return false;
+        n += count;
+      }
+    }
+    offset += length;
+    const size_t remaining = footer - offset;
+    if (remaining <= 16) {
+      // A small final segment can share the checksum block. Only zero
+      // fill before the checksum can end the visible segment list here.
+      if (!read(offset, block, remaining)) return false;
+      bool padding = true;
+      for (size_t i = 0; i + 1 < remaining; ++i) padding &= !block[i];
+      if (padding) {
+        if (!code || !read(footer, block, DigestBytes)) return false;
+        uint8_t digest = 0;
+        for (size_t i = 0; i < DigestBytes; ++i) digest |= block[i];
+        return digest != 0;
+      }
+    }
+    if (remaining <= 8 || !read(offset, block, 8)) return false;
+    address = little32(block);
+    length = little32(block + 4);
+    offset += 8;
+  }
+  return false;
+}
+
 template<class Read>
 bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlanV3 = false) {
   if (!plausibleSize(bytes)) return false;
   uint8_t block[512];
   if (!read(16, block, DescriptorEnd - 16)) return false;
-  // Hash appended, valid first segment size and SDK application descriptor.
-  const uint32_t first = uint32_t(block[12]) | uint32_t(block[13]) << 8 |
-                         uint32_t(block[14]) << 16 | uint32_t(block[15]) << 24;
-  if (block[7] != 1 || first % 4 || first < 256 || first >= bytes - DescriptorStart - DigestBytes ||
-      memcmp(block + 16, "\x32\x54\xcd\xab", 4)) return false;
+  const uint32_t first = little32(block + 12);
+  if (block[7] != 1 || memcmp(block + 16, "\x32\x54\xcd\xab", 4) ||
+      !stagedLayout(bytes, read, little32(block + 8), first)) return false;
   uint8_t elf = 0;
   for (unsigned i = 0; i < DigestBytes; ++i) elf |= block[16 + 144 + i];
   if (!elf) return false;
@@ -95,8 +178,7 @@ bool installedLengthMatches(size_t bytes, ReadInstalled installed) {
     uint8_t data[8];
     if (footer - cursor <= sizeof(data) || !installed(cursor, data, sizeof(data))) return false;
     cursor += sizeof(data);
-    const uint32_t length = uint32_t(data[4]) | uint32_t(data[5]) << 8 |
-                            uint32_t(data[6]) << 16 | uint32_t(data[7]) << 24;
+    const uint32_t length = little32(data + 4);
     if (length % 4 || length >= footer - cursor) return false;
     cursor += length;
   }

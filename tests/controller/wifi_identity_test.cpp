@@ -23,8 +23,15 @@ static void prepareStage(size_t bytes, size_t marker = 340, std::string version 
   auto& image = testOta::image;
   image.assign(bytes, 0xff);  // Updater still withholds the first 16 bytes.
   image.at(23) = 1;
+  const uint32_t data = 0x3c000020, code = 0x40378000;
   const uint32_t first = 920;
+  assert(bytes >= 1024 && bytes % 16 == 0);
+  const uint32_t second = bytes - 1000;
+  memcpy(image.data() + 24, &data, 4);
   memcpy(image.data() + 28, &first, 4);
+  memcpy(image.data() + 952, &code, 4);
+  memcpy(image.data() + 956, &second, 4);
+  memset(image.data() + bytes - 40, 0, 7);
   memcpy(image.data() + 32, "\x32\x54\xcd\xab", 4);
   const auto record = "\x1eGROVA-FOUNDER-S3:" + version;
   assert(marker + record.size() < bytes);
@@ -34,8 +41,6 @@ static void prepareStage(size_t bytes, size_t marker = 340, std::string version 
 
 static void prepareReinstall(const char* current) {
   prepareStage(1024, 795, current);
-  const uint32_t second = 24;
-  memcpy(testOta::image.data() + 956, &second, sizeof(second));
   testOta::installed = testOta::image;
   testOta::installed[0] = 0xe9;
   testOta::installed[1] = 2;
@@ -58,6 +63,94 @@ static void checkStage(bool accepted) {
     const auto evidence = wifiOTA_lastFailedTransfer();
     assert(evidence.totalBytes == size && evidence.writtenBytes == size);
   }
+}
+
+static void checkVisibleLayout() {
+  auto& image = testOta::image;
+  const auto put = [&](size_t offset, uint32_t value) { memcpy(image.data() + offset, &value, 4); };
+  for (const uint32_t address : {0U, 0x1000U, 0x3c000024U, 0x3fcfff00U, 0xfffffffcU}) {
+    prepareStage(1024);
+    put(24, address);
+    checkStage(false);
+    assert(otaOutputsInhibited && otaFansStopped);
+  }
+  prepareStage(1024);
+  for (const uint32_t address : {0U, 0x3fc88000U, 0x403dfff0U, 0x420003c4U, 0xfffffff0U}) {
+    put(952, address);
+    checkStage(false);
+  }
+  put(952, 0x420003c0);  // IROM mapped at the payload's file offset.
+  checkStage(true);
+  put(24, 0x42000020);  // Separate bytes on an already mapped page.
+  checkStage(false);
+  put(952, 0x420103c0);
+  checkStage(true);
+  put(24, 0x3fc88000);
+  put(952, 0x40378000 + 920);
+  checkStage(true);
+  put(952, 0x40378000 + 916);  // Four bytes shared with DRAM.
+  checkStage(false);
+  put(24, 0x40377ffc);  // Cross into shared IRAM from below.
+  put(952, 0x3fc88000);
+  checkStage(false);
+  put(952, 0x40378000);
+  checkStage(false);
+  prepareStage(1024);
+  for (uint32_t size : {0U, 23U, 32U, 0xfffffffcU}) {
+    put(956, size);
+    checkStage(false);
+  }
+  put(956, 24);
+  image[990] = 1;
+  checkStage(false);
+  image[990] = 0;
+  memset(image.data() + 992, 0, 32);
+  checkStage(false);
+  image.back() = 1;
+  checkStage(true);
+  image.pop_back();
+  checkStage(false);
+  // A tiny final code segment can start within the checksum block.
+  prepareStage(1024);
+  put(28, 944);
+  put(976, 0x40378000);
+  put(980, 4);
+  memset(image.data() + 988, 0, 3);
+  checkStage(true);
+
+  for (uint32_t count : {16U, 17U}) {
+    prepareStage(1536);
+    size_t cursor = 952;
+    constexpr size_t footer = 1536 - 32;
+    for (unsigned index = 2; index < count; ++index) {
+      put(cursor, 0);
+      put(cursor + 4, 4);
+      put(cursor + 8, 0);
+      cursor += 12;
+    }
+    put(cursor, 0x40378000);
+    put(cursor + 4, uint32_t(footer - cursor - 16));
+    checkStage(count == 16);
+    image[960] = 1;  // Corrupt alignment payload.
+    checkStage(false);
+  }
+  prepareStage(1536);
+  put(952, 0);
+  put(956, 260);
+  memset(image.data() + 960, 0, 260);
+  put(1220, 0x40378000);
+  put(1224, 268);
+  testOta::reads = 0;
+  checkStage(true);
+  const auto reads = testOta::reads;
+  for (unsigned fault = 1; fault <= reads; ++fault) {
+    testOta::reads = 0;
+    testOta::failRead = fault;
+    checkStage(false);
+  }
+  testOta::failRead = 0;
+  checkStage(true);
+  std::cout << "S3 staged load layout, shared RAM, flash pages, padding and " << reads << " read faults passed\n";
 }
 
 static void checkStagedImages(int argc, char** argv) {
@@ -95,17 +188,12 @@ static void checkStagedImages(int argc, char** argv) {
     image[offset] ^= 1;
     checkStage(false);
   }
+  checkVisibleLayout();
   prepareStage(1024);
   memset(image.data() + 176, 0, 32);
   checkStage(false);
   image[207] = 1;
   checkStage(true);
-  for (unsigned fault = 1; fault <= 3; ++fault) {
-    testOta::reads = 0;
-    testOta::failRead = fault;
-    checkStage(false);
-  }
-  testOta::failRead = 0;
   const auto destination = testOta::slot;
   const auto rejectBeforeWrite = [&] {
     const auto before = Update.aborts, reads = testOta::reads;
@@ -453,8 +541,9 @@ static void checkReinstall(int argc, char** argv) {
     }
     readable = false;
     assert(!accepts(current, digest.c_str()));
-    assert(accepts(current[0] == 'v' ? "v1.9.9" : "founder-dev.20261216.451", ""));
+    assert(!accepts(current[0] == 'v' ? "v1.9.9" : "founder-dev.20261216.451", ""));
     readable = true;
+    assert(accepts(current[0] == 'v' ? "v1.9.9" : "founder-dev.20261216.451", ""));
     memset(testOta::image.data() + image.size() - 32, 0, 32);
     assert(!accepts(current, std::string(64, '0').c_str()));
   }
@@ -676,13 +765,13 @@ int main(int argc, char** argv) {
   assert(wifiOTA_lastFailedTransfer().writtenBytes == 4096 && wifiOTA_lastFailedTransfer().totalBytes == 12345);
   assert(!strcmp(wifiOTA_lastError(), "RECEIVE"));
   ArduinoOTA.start();
-  prepareStage(4321);
-  ArduinoOTA.progress(4321, 4321);
-  assert(Serial.written.find("OTA written 4321/4321 bytes\n") != std::string::npos);
+  prepareStage(4320);
+  ArduinoOTA.progress(4320, 4320);
+  assert(Serial.written.find("OTA written 4320/4320 bytes\n") != std::string::npos);
   wifiOTA_setUsbProgress(false);
   Serial.written.clear();
   ArduinoOTA.error(OTA_END_ERROR);
-  assert(wifiOTA_lastFailedTransfer().writtenBytes == 4321 && wifiOTA_lastFailedTransfer().totalBytes == 4321);
+  assert(wifiOTA_lastFailedTransfer().writtenBytes == 4320 && wifiOTA_lastFailedTransfer().totalBytes == 4320);
   assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 5);
   ArduinoOTA.error(OTA_END_ERROR);
   assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 6);

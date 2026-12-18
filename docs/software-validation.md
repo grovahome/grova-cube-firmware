@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder .517 staged load layout
+
+An invalid first load address passed the .516 transfer callback in the
+host harness. The fixture stopped before SDK finalization. On .517 the
+same callback rejected the layout, held Pause and kept outputs inhibited.
+The [visible segment checks](architecture.md#founder-ota-channel-selection)
+also exercised overflow, later load ranges, missing executable content,
+shared RAM in both directions, flash offsets and repeated pages. Further
+cases covered a tiny final code segment, sixteen and seventeen segments,
+nonzero fill, a missing digest and all ten read faults of the padded
+fixture. The retry passed. All seven compiled applications from .511 to
+.517 passed staged and reinstall checks.
+
+The Founder S3 build used 136,596 bytes of static RAM and 2,133,637
+bytes of flash. The 2,134,000-byte application and first-flash package
+passed verification. The native suite, 25 lifecycle and 23 Wi-Fi
+scenarios, 95 OTA and 13 restore tests passed. Of 70 packaging tests
+69 passed and one Windows symbolic-link test lacked the required OS
+privilege. SDK validation, signer qualification and recovery from a
+physical interruption remain separate. No OTA transfer was performed.
+
 ## Founder .516 sensor review
 
 An unexpected spike report passed the .515 browser check. The browser

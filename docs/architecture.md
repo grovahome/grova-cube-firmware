@@ -386,7 +386,16 @@ the unused tail of the partition. The comparison reads both slots in
 update in Pause. Measure the extra flash read time before qualifying
 reinstallation on the bench.
 
-Arduino Update withholds bytes 0–15 until finalization. The SDK verifies
+From .517 the receiving application also walks the visible segment
+headers before accepting a new version or a reinstall. Its pinned S3
+ranges follow the offline image verifier. It checks load destinations,
+shared IRAM and DRAM, mapped flash pages, alignment bytes, executable
+content and a nonzero digest field. It uses sixteen range slots and
+reads padding in blocks of at most 128 bytes. All-zero trailing bytes
+before the checksum may also represent an empty alignment segment.
+
+Arduino Update withholds bytes 0–15 until finalization. Only the SDK
+can check the declared count and entry point on this path. It verifies
 the complete image after restoring those bytes. This cannot authenticate the publisher or
 guarantee a specific new build. Verify the source, digest and independent
 [postflight evidence](board-bringup.md#board-1-ota-handoff-from-founder-451).
