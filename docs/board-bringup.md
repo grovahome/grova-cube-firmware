@@ -1,5 +1,34 @@
 # Board bring-up and acceptance
 
+## Live OTA progress and acceptance on Founder .522
+
+**OTA-001 and TEST-004, 18 December.** Board 1 was in Pause on .521,
+ota_1, revision 31. The preflight matched all 42 fields of the earlier
+full .521 receipt. The version 9 ZIP and original .521 recovery image
+matched that installation. The pre-upload check repeated the comparison.
+
+The [Chromium monitor](software-validation.md#founder-522-ota-monitor)
+used the locally built .522 page with the .521 stream at the real
+controller origin. It confirmed readiness on that boot. During the
+separate ArduinoOTA transfer it displayed all eleven progress bands,
+from 0 to 2,173,456 bytes, followed by the completion callback. The
+application SHA-256 was
+`8d25731cdef2b0d242e0012ab1fbc45c493bf11313b3113a8f04913b2b03a9c8`.
+
+After the software reset, the .522 slot ota_0 was valid and accepted.
+The offline handoff check verified the different boot, slot change,
+application and running image digests, ELF and S3 revision 2. All
+eleven settings scopes matched. OLED language, local records, saved
+progress and pump journals matched too. NVS had 275 entries in use and
+355 free on each boot. The Core reported healthy settings, saved Pause,
+zero OTA failures, both analog setpoints at zero and no commanded
+activity on any of the seven outputs since boot. A new read-only
+stream opened on .522 and stopped without a transfer.
+
+The backup and image check confirms the files for recovery. No transfer
+was interrupted and no rollback, physical output test or power failure
+was exercised.
+
 ## Board 1 OTA to Founder .521
 
 On 18 December Board 1 moved from .336 in ota_0 to .521 in ota_1.
@@ -488,6 +517,7 @@ The row links lead to the original observations, limits and exceptions.
 
 | Date and board | Firmware and fitted parts | Instrument and check | Observation and limit of acceptance |
 | --- | --- | --- | --- |
+| 18 Dec · 1 | .521 to .522, revision 31 | [Browser progress and strict handoff](#live-ota-progress-and-acceptance-on-founder-522) | Eleven progress bands, accepted ota_0, eleven matching backup scopes, idle counters. No forced fault. |
 | 18 Dec · 1 | .336 to .521, revision 31 | [Normal OTA and verification](#board-1-ota-to-founder-521) | Accepted ota_1, same settings and Pause. No interruption or forced rollback. |
 | 12 Nov · 1 | Pre-flash, H2, R24 and U10 | [USB-only rail readings](#1-power-and-boot), instrument unspecified | H2 pin 1 had 5 V. EN and 3V3 were 0 V. USB-only supply acceptance remains blocked. |
 | 12 Nov · 1 | [ESP32-S3 ROM](#observed-rom-bring-up-2026-11-12), GPIO46 and R58 | USB Serial/JTAG, esptool flash identification | Automatic entry read 16 MB flash. Manual BOOT/RESET entry remains unverified. |
