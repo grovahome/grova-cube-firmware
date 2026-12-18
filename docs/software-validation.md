@@ -203,7 +203,9 @@ the optional S3 profile, accepted its signed 2,382,864-byte application
 and rejected eleven invalid transfers including the correctly signed
 zero-entry image. Failures reported `IMAGE` with Pause and output
 inhibits retained. No board was contacted. Physical interruption,
-rollback and production key decisions remain open.
+rollback and production key provisioning remain open. The subsequent
+[SEC-004 decision](founder-decisions.md#2-sec-004) defines the publisher
+and key management policy.
 
 ## Founder .539 OTA buffer cleanup
 

@@ -49,21 +49,21 @@ can also send commands. Controllers read their command topic and publish
 their state. External publishers can write only the assigned input topic.
 Those broker permissions do not grant or restrict HTTP access.
 
-## Proposed roles for an owner decision
+## Approved local roles
 
-This proposal is inactive. It changes no route, saved setting or
-commissioning step. If the owner chooses individual authorization, the
-decision must cover command intent as well as HTTP method.
+The owner approved [SEC-001](founder-decisions.md#1-sec-001) on 18 December
+2026 for future individually authorized devices. Development devices keep
+the current LAN access above. The roles are inactive in Founder .541.
 
-| Proposed role | Intended scope | Acceptance example |
+| Role | Approved scope | Acceptance example |
 | --- | --- | --- |
-| Read | Status, signals, history, events and dashboards | Read trends while a control command leaves settings and outputs unchanged. |
-| Operator | Read access, previews and approved operation of configured equipment | Pause or stop equipment. Reject changes to wiring, access and network settings. |
-| Administrator | Operator access, configuration export and restore, commissioning and update management | Check the intended Core and the current revision. Preserve Pause on restore. |
+| Viewer | Status, readings and history | Show trends and reject operating commands. |
+| Operator | Viewer access plus operation of configured equipment, Pause and Resume | Allow explicit Resume only when all interlocks permit it. Reject edits to rules and safety limits. |
+| Administrator | Operator access plus automation, safety limits, network and firmware management | Check the intended Core and the current revision. Preserve Pause during configuration restore. |
 
-Before adopting roles, decide who can resume operation, change automation
-limits and recover a lost administrator account offline. Both the web and
-MQTT command paths need the same decision for each operation. Verify that
-an unauthenticated request cannot change state and that legitimate access
-and local USB recovery still work. Pairing and session management remain
-deferred.
+Apply permissions to the operation behind each web or MQTT command.
+For example, a shared control endpoint can receive both a Resume request
+and a settings change. Verify that unauthenticated requests cannot change
+state. Account recovery must work offline with physical access to the
+device. Preserve local USB recovery. Pairing and session management
+remain deferred.

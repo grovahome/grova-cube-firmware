@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Record the [13 Founder architecture decisions](docs/founder-decisions.md)
+  approved on 18 December 2026. The roadmap retains the implementation
+  and validation milestones for all 117 items.
+
 - API-004. Resume the one-minute event delivery interval after a
   successful retry. Keep the longer delay for failed attempts.
 
