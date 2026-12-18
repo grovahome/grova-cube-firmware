@@ -1307,6 +1307,11 @@ another named entry.
 
 Omitting `margin` preserves the assignment. Use `margin: null` to remove it.
 Status reports `dew_point_margin_k` and `dew_point_margin_quality`.
+From Founder .546 the surface, air temperature and humidity timestamps
+must all fit in the same 2000 ms window. A wider span between otherwise
+valid samples gives `INVALID` and a null margin. The oldest input still
+determines the age. The separate dew point remains available if its own
+two inputs are usable.
 The history signal is `climate.dew_point_margin_k` in K. Backups with a margin
 export version 2 if no leaf VPD is configured.
 
@@ -1594,6 +1599,12 @@ null. Unknown sources, malformed expressions and incompatible units return
 HTTP 400. A zero divisor or out-of-range calculation returns HTTP 400 with
 the affected uptime. Oversized bodies return HTTP 413. The read-only preview
 uses the same schema as the [offline evaluator](software-validation.md#typed-virtual-signal-recipes).
+
+From Founder .546, recipes accept `climate.humidity_difference_pp` in
+`pp` and both `climate.drying_potential_g_kg` and
+`climate.drying_potential_estimated_g_kg` in `g/kg`. Use the exact
+source from history. Percentage points and percent are distinct units.
+The mixing ratio in g/kg and absolute humidity in g/m³ are also distinct.
 
 Founder .341 also accepts schema-2 recipes. Add `"median_samples": 3` or
 `5` to a source/signal node to use the trailing median as an operand.

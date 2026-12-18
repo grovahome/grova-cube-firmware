@@ -10,6 +10,8 @@ struct Reading {
   grovaSignal::Quality quality = grovaSignal::Quality::Missing;
   uint32_t sampledAtMs = 0;
   uint32_t ageMs = UINT32_MAX;
+  // ageMs is the oldest input. Keep the other end for dependent readings.
+  uint32_t newestAgeMs = UINT32_MAX;
 };
 
 inline founderDevices::SignalSample pairTiming(const founderDevices::SignalSample& a,
@@ -43,6 +45,24 @@ inline founderDevices::SignalSample difference(const founderDevices::SignalSampl
     if (!isfinite(result.value)) {
       result.quality = grovaSignal::Quality::Invalid;
     }
+  }
+  return result;
+}
+
+inline founderDevices::SignalSample dewPointMargin(const founderDevices::SignalSample& surface,
+                                                  const Reading& air) {
+  using grovaSignal::Quality;
+  founderDevices::SignalSample dewPoint;
+  dewPoint.value = air.values.dewPointC;
+  dewPoint.quality = air.quality;
+  dewPoint.ageMs = air.ageMs;
+  dewPoint.sampledAtMs = air.sampledAtMs;
+  auto result = difference(surface, dewPoint);
+  // difference checks the surface against the older air input. An earlier
+  // surface must also be close enough to the more recent air input.
+  if (result.quality == Quality::Valid && result.ageMs - air.newestAgeMs > MaxInputSkewMs) {
+    result.quality = Quality::Invalid;
+    result.value = NAN;
   }
   return result;
 }
@@ -108,6 +128,7 @@ inline Reading evaluate(const founderDevices::SignalSample& temperature,
   if (reading.quality != Quality::Valid) {
     return reading;
   }
+  reading.newestAgeMs = temperature.ageMs < humidity.ageMs ? temperature.ageMs : humidity.ageMs;
   reading.values = grovaClimate::airValues(temperature.value, humidity.value);
   reading.quality = isfinite(reading.values.vpdKpa) ? Quality::Valid : Quality::Invalid;
   return reading;

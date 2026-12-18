@@ -734,6 +734,7 @@ static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32
   }
   reading.sampledAtMs = device.sampled;
   reading.ageMs = now - device.sampled;
+  reading.newestAgeMs = reading.ageMs;
   reading.quality = grovaSignal::classify(device.climate.vpdKpa, true, reading.ageMs,
                                          founderAutomation::InputMaxAgeMs);
   if (reading.quality == grovaSignal::Quality::Valid) {

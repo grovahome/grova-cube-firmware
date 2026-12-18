@@ -66,6 +66,18 @@ int main() {
   assert(reading.quality == Quality::Valid && reading.ageMs == 2200 &&
          reading.sampledAtMs == t.sampledAtMs);
   near(reading.values.vpdKpa, 1.166720f);
+  auto surface = t;
+  const auto aligned = founderVirtualClimate::dewPointMargin(surface, reading);
+  assert(aligned.quality == Quality::Valid && aligned.ageMs == 2200);
+  near(aligned.value, 10.738893f);
+  --surface.sampledAtMs;
+  ++surface.ageMs;
+  const auto tooEarly = founderVirtualClimate::dewPointMargin(surface, reading);
+  assert(tooEarly.quality == Quality::Invalid && isnan(tooEarly.value));
+  assert(tooEarly.ageMs == 2201 && tooEarly.sampledAtMs == surface.sampledAtMs);
+  surface.quality = Quality::Stale;
+  assert(founderVirtualClimate::dewPointMargin(surface, reading).quality == Quality::Stale);
+  assert(founderVirtualClimate::dewPointMargin({}, reading).quality == Quality::Missing);
   assert(founderVirtualClimate::evaluate(t, {}).quality == Quality::Missing);
   ++h.sampledAtMs;
   assert(founderVirtualClimate::evaluate(t, h).quality == Quality::Invalid);

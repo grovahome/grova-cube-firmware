@@ -18,7 +18,7 @@ MAX_BYTES = 8192
 MAX_NODES = 32
 MAX_DEPTH = 8
 MAX_DEFINITIONS = 8
-UNITS = {"C", "K", "%", "lx", "ppm", "hPa", "kPa", "g/m³", "1"}
+UNITS = {"C", "K", "%", "pp", "lx", "ppm", "hPa", "kPa", "g/m³", "g/kg", "1"}
 OPERATORS = {"min": min, "max": max, "mean": lambda a, b: (a + b) / 2,
              "difference": operator.sub, "ratio": operator.truediv, "scale": operator.mul}
 

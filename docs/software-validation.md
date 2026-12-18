@@ -1,5 +1,42 @@
 # Software validation
 
+The local Founder-S3 build for VS-003 and VS-007 used 137,308 bytes of
+RAM and 2,280,269 bytes of flash. The image check identified
+`founder-dev.20261219.546`, 2,280,640 application bytes and SHA-256
+`cf0a63830f80b1e2426fc4cd921b901dca5ef9497ac63edfffda48f10de2fca4`.
+No board was queried or updated.
+
+## Founder .546 dew point timing
+
+VS-003. On the host a surface reading preceded the two air readings by
+1,000 and 2,001 ms. The previous code compared the surface only with the
+older air timestamp. It reported an OK margin and commanded 44% in the
+test fan rule. The air reading now retains its newest input age as well.
+A sensor that captures both air measurements together uses one timestamp.
+
+The native `--dew-graph` regression checks both orders of air temperature
+and humidity. At 2,000 ms the rule uses 44%. At 2,001 ms the dew point is
+still usable but the margin becomes null with quality INVALID and the rule
+uses its configured 25% fallback. Fresh inputs restore 44%. The climate
+unit test repeats the boundary across the 32-bit timer wrap and checks
+that stale and missing inputs keep their respective quality. These are
+simulated fan values. Physical update latency remains unmeasured.
+
+## Founder .546 climate recipes
+
+VS-007. Four valid retained series returned HTTP 400 before the fix.
+Two had humidity differences in pp and two held drying potential in g/kg
+with measured or standard pressure. The offline evaluator also rejected
+these units. Both evaluators now accept them for series and constants.
+
+`compare_recipe_api.py` passed 298 general requests and 40 requests over
+28 named series covering all 14 quantities. The latter include signed
+differences, three-sample means, a gap and recovery. Mixing pp with % or
+g/kg with g/m³ is rejected. Exported inputs are rounded to three decimals,
+so these comparisons allow 0.000501 absolute error. The 32-node, 120-sample
+capacity test and six offline tests passed. The History browser test checked
+the signed values and unit labels using simulated responses.
+
 ## Named climate discovery on Founder .545
 
 VS-008. The discovery generator rejected `climate.dew_point_c` from
@@ -6900,6 +6937,7 @@ Use the exact source and signal IDs from the export.
 The result carries each original uptime, a value or null at each capture,
 the output unit and any recorded controller/boot identity. Supported units
 are `C`, `K`, `%`, `lx`, `ppm`, `hPa`, `kPa`, `g/m³` and dimensionless `1`.
+Founder .546 adds [pp and g/kg](#founder-546-climate-recipes).
 Binary min, max, mean, difference and ratio require identical units. A
 Celsius difference yields kelvin. Ratios yield a dimensionless value.
 Scale accepts a dimensionless second operand. Ratios and scaling reject

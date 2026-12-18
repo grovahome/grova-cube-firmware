@@ -109,7 +109,7 @@ class Recipe {
     return true;
   }
   static bool supported(const char* unit) {
-    if (unit) for (const char* item : {"C","K","%","lx","ppm","hPa","kPa","g/m³","1"})
+    if (unit) for (const char* item : {"C","K","%","pp","lx","ppm","hPa","kPa","g/m³","g/kg","1"})
       if (!strcmp(unit, item)) return true;
     return false;
   }

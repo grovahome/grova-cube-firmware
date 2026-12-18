@@ -2146,6 +2146,33 @@ static void checkTemperatureFeedback() {
   assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled());
 }
 
+static void publishNamedClimate() {
+  signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+  signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+  signalRegistry_publish(SIGNAL_CLIMATE_CO2_PPM, 535, "SCD41@ch1/0x62");
+  signalRegistry_publish(SIGNAL_CLIMATE_PRESSURE_HPA, 900, "BME280@ch2/0x76");
+  founderDevices::secondClimateSample = founderDevices::secondCo2Sample = nowMs;
+}
+
+static void configureNamedClimate() {
+  publishNamedClimate();
+  assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Reference",
+    "temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+  assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Measured inputs",
+    "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+    "comparison_reference_id":1,
+    "margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c",
+              "dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"},
+    "co2_comparison":{"source":"SCD41@ch1/0x62","reference_source":"SCD41@ch2/0x62"},
+    "drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch2/0x76",
+                        "reference_pressure_source":"BME280@ch2/0x76"},
+    "leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}})"));
+  assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"name":"Estimated inputs",
+    "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+    "comparison_reference_id":1,"drying_potential":{"pressure_mode":"standard"},
+    "leaf_vpd":{"mode":"estimated","offset_k":-2}})"));
+}
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   if (!strcmp(mode, "--dashboard-transfer")) {
@@ -3678,24 +3705,35 @@ int main(int argc, char** argv) {
     std::cout << "Founder recipe capacity: 32 nodes, 120 captures, " << bytes << " response bytes; OOM recovery passed\n";
     return 0;
   }
-  if (!strcmp(mode, "--history-recipe")) {
+  if (!strcmp(mode, "--history-recipe") || !strcmp(mode, "--history-recipe-climate")) {
+    const bool climate = !strcmp(mode, "--history-recipe-climate");
+    if (climate) configureNamedClimate();
     founderHistory::begin();
     founderWeb::begin();
     const auto stored = testNvs::data;
     const auto writes = outputDriverWrites;
     auto& server = *testWeb::started;
     server.requestHeaders["Content-Type"] = "application/json";
-    // Place the five readings across the end of the physical history ring.
-    for (unsigned n = 0; n < founderHistory::Capacity - 2; ++n) {
+    if (climate) {
+      for (unsigned n = 0; n < 5; ++n) {
+        if (n && n != 3) publishNamedClimate();  // Leave one expired sample before recovery.
+        founderVirtualSensors::loop();
+        founderHistory::loop();
+        nowMs += 30000;
+      }
+    } else {
+      // Place the five readings across the end of the physical history ring.
+      for (unsigned n = 0; n < founderHistory::Capacity - 2; ++n) {
+        founderHistory::loop();
+        nowMs += 30000;
+      }
+      for (auto temperature : {24.0f, 0.0f, 21.0f, 19.0f, 25.0f}) {
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "climate-probe");
+        founderHistory::loop();
+        nowMs += 30000;
+      }
       founderHistory::loop();
-      nowMs += 30000;
     }
-    for (auto temperature : {24.0f, 0.0f, 21.0f, 19.0f, 25.0f}) {
-      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "climate-probe");
-      founderHistory::loop();
-      nowMs += 30000;
-    }
-    founderHistory::loop();
     String history;
     assert(founderHistory::liveJson(history, founderApp::deviceId(), founderApp::bootSession()) == 200);
     std::cout << history.c_str() << '\n';
@@ -9236,7 +9274,34 @@ int main(int argc, char** argv) {
     nowMs += 250;
     founderApp::loop();
     assert(manualFans[0] == 44 && margin().quality == grovaSignal::Quality::Valid);
-    std::cout << "Virtual dew point graph: cycles, depth, skew, 249 burst updates over wrap, fallback and recovery passed\n";
+    // Both air readings are individually close to the older dew point timestamp.
+    // The surface and the newest air reading still have to fit the same window.
+    const auto checkSpan = [&](bool humidityLast, uint32_t span) {
+      founderDevices::secondClimateSample = nowMs;
+      nowMs += 1000;
+      signalRegistry_publish(humidityLast ? SIGNAL_CLIMATE_TEMPERATURE_C : SIGNAL_CLIMATE_HUMIDITY_PCT,
+                             humidityLast ? 20 : 50, climateSource);
+      nowMs += span - 1000;
+      signalRegistry_publish(humidityLast ? SIGNAL_CLIMATE_HUMIDITY_PCT : SIGNAL_CLIMATE_TEMPERATURE_C,
+                             humidityLast ? 50 : 20, climateSource);
+      founderApp::loop();
+      const auto snapshot = statusJson();
+      const auto items = snapshot["virtual_sensors"]["items"];
+      assert(items[0]["dew_point_c"].is<float>());
+      if (span == 2000) {
+        assert(manualFans[0] == 44 && margin().quality == grovaSignal::Quality::Valid);
+        assert(margin().ageMs == span && items[1]["dew_point_margin_quality"] == "OK");
+      } else {
+        assert(manualFans[0] == 25 && margin().quality == grovaSignal::Quality::Invalid);
+        assert(items[1]["dew_point_margin_quality"] == "INVALID" && items[1]["dew_point_margin_k"].isNull());
+      }
+    };
+    for (bool humidityLast : {true, false}) {
+      checkSpan(humidityLast, 2000);
+      checkSpan(humidityLast, 2001);
+    }
+    checkSpan(true, 2000);
+    std::cout << "Virtual dew point graph: cycles, depth, three-input skew, 249 burst updates over wrap, fallback and recovery passed\n";
     return 0;
   }
   if (sensorSave || !strcmp(mode, "--virtual-recovery") || !strcmp(mode, "--virtual-scope-reset") ||
@@ -9449,33 +9514,11 @@ int main(int argc, char** argv) {
     assert(argc == 3);
     using founderVirtualSensors::Quantity;
     static_assert(static_cast<unsigned>(Quantity::Count) == 14, "Extend discovery coverage for new signals");
-    const auto publish = []() {
-      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
-      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
-      signalRegistry_publish(SIGNAL_CLIMATE_CO2_PPM, 535, "SCD41@ch1/0x62");
-      signalRegistry_publish(SIGNAL_CLIMATE_PRESSURE_HPA, 900, "BME280@ch2/0x76");
-      founderDevices::secondClimateSample = founderDevices::secondCo2Sample = nowMs;
-    };
-    publish();
-    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Reference",
-      "temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
-    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Measured inputs",
-      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
-      "comparison_reference_id":1,
-      "margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c",
-                "dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"},
-      "co2_comparison":{"source":"SCD41@ch1/0x62","reference_source":"SCD41@ch2/0x62"},
-      "drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch2/0x76",
-                          "reference_pressure_source":"BME280@ch2/0x76"},
-      "leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}})"));
-    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"name":"Estimated inputs",
-      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
-      "comparison_reference_id":1,"drying_potential":{"pressure_mode":"standard"},
-      "leaf_vpd":{"mode":"estimated","offset_k":-2}})"));
+    configureNamedClimate();
     std::ofstream capture(argv[2]);
     for (unsigned pass = 0; pass < 3; ++pass) {
       if (pass) nowMs += founderAutomation::InputMaxAgeMs;
-      if (pass == 2) publish();
+      if (pass == 2) publishNamedClimate();
       String packet;
       JsonDocument mqtt;
       assert(founderVirtualSensors::telemetry(packet) && !deserializeJson(mqtt, packet));

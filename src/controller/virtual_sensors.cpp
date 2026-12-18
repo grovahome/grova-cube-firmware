@@ -737,13 +737,7 @@ void loop(uint32_t now) {
     const unsigned dependency = graph.dependency[i];
     if (dependency < Capacity) {
       const auto surface = read(stored.margins[i].surface, SIGNAL_CLIMATE_TEMPERATURE_C);
-      const auto& source = readings[dependency];
-      founderDevices::SignalSample dewPoint;
-      dewPoint.value = source.values.dewPointC;
-      dewPoint.quality = source.quality;
-      dewPoint.ageMs = source.ageMs;
-      dewPoint.sampledAtMs = source.sampledAtMs;
-      margins[i] = founderVirtualClimate::difference(surface, dewPoint);
+      margins[i] = founderVirtualClimate::dewPointMargin(surface, readings[dependency]);
     } else {
       margins[i] = {};
     }

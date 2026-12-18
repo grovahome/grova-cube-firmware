@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .546 · VS-003, VS-007. Reject a dew point margin when the three
+  inputs span more than two seconds. History recipes now accept humidity
+  differences in `pp` and both drying potential signals in `g/kg`.
+
 - VS-008. Generate Home Assistant discovery entries for all 14 named
   climate quantities with `--virtual-signal`. Existing `--vpd` selections
   and default entities stay unchanged.

@@ -212,6 +212,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await recipe.getByRole('status').innerText(),/up to 8192 bytes/);
   await changeLanguage('de');
   assert.equal(recipeRequests,3);
+  for(const [signal,unit,value,label] of [
+   ['climate.humidity_difference_pp','pp',-25,'-25 Prozentpunkte'],
+   ['climate.drying_potential_g_kg','g/kg',-14.594,'-14,59 g/kg'],
+   ['climate.drying_potential_estimated_g_kg','g/kg',-12.891,'-12,89 g/kg']
+  ]){
+   await recipeInput.fill(JSON.stringify({schema:1,definitions:{delta:{source:namedSource,signal}},result:'delta'}));
+   alterRecipe=r=>Object.assign(r,{unit,values:[value,null,value]});
+   await page.evaluate(()=>calculateHistoryRecipe());
+   const message=await recipe.getByRole('status').innerText();
+   assert(message.includes('Letzter Messpunkt: '+label)&&message.includes('2 von 3'),message);
+  }
   await recipeInput.fill(originalRecipe);
   for(const change of [r=>r.signal='other',r=>r.uptimes_ms[1]=10,r=>r.uptimes_ms.reverse()]){
    alterRecipe=change;await page.evaluate(()=>calculateHistoryRecipe());
