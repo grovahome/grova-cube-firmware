@@ -1,5 +1,30 @@
 # Software validation
 
+## Founder .514 reinstall comparison
+
+On 18 December the initial host test changed a byte in the staged
+payload and kept the version and digest unchanged. The .513 application
+check accepted it. This reproduced a gap before SDK validation. The
+test did not attempt an SDK activation.
+
+The [reinstall checks](architecture.md#firmware-release-trust-boundaries)
+now use the running image as the reference. Stable and beta fixtures
+covered different lengths with equal trailing bytes, truncated segments,
+unreadable headers and chunks, withheld bytes, changes on both sides of
+a chunk boundary, checksum differences and a successful retry. The
+transfer callback rejected a changed byte, kept the outputs inhibited
+and accepted the unmodified retry. Native comparisons also passed with
+the .336, .511, .512, .513 and .514 application binaries.
+
+The .514 S3 build produced 2,123,008 bytes and used 136,596 bytes of
+static RAM. The first-flash package verified against application SHA-256
+`d6011b44551ba181497bb33e3d1b28fddc8bc2cace38b69e401dc9f453c91a4c`.
+The OTA, update and package regressions passed 197 tests with one
+Windows symlink skip. The full native controller suite, including 18
+simulated boot scenarios, five HTTP route tests and web checks passed.
+The compiled dashboard matched .513 byte for byte. No physical update,
+read-time measurement, interrupted transfer or rollback was performed.
+
 ## Founder .513 common language selection
 
 On 18 December the Chromium accessibility test selected English in

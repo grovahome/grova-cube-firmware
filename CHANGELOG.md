@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .514, OTA-001 and SEC-004. Check the exact application length
+  and compare all visible staged bytes with the running slot before
+  allowing a same-version reinstall.
+
 - Founder .513, UI-011. Choose German or English under System for
   navigation, onboarding, safety, history, diagnostics and the OLED
   guide. Existing section preferences remain active until changed.

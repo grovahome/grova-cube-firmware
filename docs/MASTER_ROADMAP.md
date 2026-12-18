@@ -4,6 +4,11 @@
 
 ### Software handover on 18 December 2026
 
+**Founder .514 · OTA-001 and SEC-004.** [Reinstall comparisons](software-validation.md#founder-514-reinstall-comparison)
+now reject a mismatched body even when the reported digest is unchanged.
+The SDK still checks the full image. Physical recovery and production
+signature enforcement remain open.
+
 **Founder .513 · UI-011.** The [common browser language](software-validation.md#founder-513-common-language-selection)
 passed mobile navigation, mixed preferences and storage failure tests.
 Individual editors and the physical OLED remain open.

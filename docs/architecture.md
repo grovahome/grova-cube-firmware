@@ -375,9 +375,19 @@ From Founder .475 a same-channel, numerically equal release must use
 the exact original label. For a reinstall the staged image's trailing
 32 bytes must match the running partition digest cached at boot. A
 missing digest or failed trailer read blocks that reinstall. Give a
-changed build a new version. This check can catch an unintended rebuild
-before activation. It compares the declared digest and leaves actual
-image validation to the SDK. It cannot authenticate the publisher or
+changed build a new version.
+
+From .514 a reinstall must also match the running image length and
+every staged byte from offset 16 to the end. The running header
+provides the segment count. Bounded segment lengths, checksum alignment
+and the appended digest determine the expected length without using
+the unused tail of the partition. The comparison reads both slots in
+256-byte chunks only on a matching version. A failed read stops the
+update in Pause. Measure the extra flash read time before qualifying
+reinstallation on the bench.
+
+Arduino Update withholds bytes 0–15 until finalization. The SDK verifies
+the complete image after restoring those bytes. This cannot authenticate the publisher or
 guarantee a specific new build. Verify the source, digest and independent
 [postflight evidence](board-bringup.md#board-1-ota-handoff-from-founder-451).
 Hardware rollback and production trust remain OTA-001 and SEC-004 work.

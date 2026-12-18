@@ -87,11 +87,14 @@ static bool selectFounderTarget() {
 
 static bool stagedFounderImage(unsigned bytes) {
   const auto* slot = esp_ota_get_next_update_partition(nullptr);
-  if (!founderOta::separateSlots(esp_ota_get_running_partition(), slot) ||
+  const auto* running = esp_ota_get_running_partition();
+  if (!founderOta::separateSlots(running, slot) ||
       slot->address != targetAddress || slot->size != targetSize ||
       bytes > targetSize || bytes != Update.size()) return false;
   return founderOta::stagedRelease(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(slot, offset, out, count) == ESP_OK;
+  }, [running](size_t offset, uint8_t* out, size_t count) {
+    return esp_partition_read(running, offset, out, count) == ESP_OK;
   }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest(),
      founderApp::requiresExtendedPlanLedger());
 }

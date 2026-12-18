@@ -81,10 +81,31 @@ bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlan
   return found;
 }
 
-// For a reinstall, require the same appended image fingerprint as the
-// verified running partition. The SDK still validates the actual image.
-template<class Read>
-bool stagedRelease(size_t bytes, Read read, const ChannelSelection& choice,
+// Update withholds the first 16 bytes, including the segment count. Use
+// the verified running header for the length of a same-version image.
+// Neither the staged size nor the unused remainder of a slot defines it.
+template<class ReadInstalled>
+bool installedLengthMatches(size_t bytes, ReadInstalled installed) {
+  uint8_t header[24];
+  if (!plausibleSize(bytes) || !installed(0, header, sizeof(header)) ||
+      header[0] != 0xe9 || !header[1] || header[1] > 16 || header[23] != 1) return false;
+  size_t cursor = sizeof(header);
+  const size_t footer = bytes - DigestBytes;
+  for (unsigned segment = 0; segment < header[1]; ++segment) {
+    uint8_t data[8];
+    if (footer - cursor <= sizeof(data) || !installed(cursor, data, sizeof(data))) return false;
+    cursor += sizeof(data);
+    const uint32_t length = uint32_t(data[4]) | uint32_t(data[5]) << 8 |
+                            uint32_t(data[6]) << 16 | uint32_t(data[7]) << 24;
+    if (length % 4 || length >= footer - cursor) return false;
+    cursor += length;
+  }
+  // The segment checksum is the last byte of its 16-byte block.
+  return (cursor | size_t(15)) + 1 == footer;
+}
+
+template<class Read, class ReadInstalled>
+bool stagedRelease(size_t bytes, Read read, ReadInstalled installed, const ChannelSelection& choice,
                    const char* current, const char* runningDigest, bool requirePlanV3 = false) {
   char label[32];
   if (!stagedIdentity(bytes, read, label, requirePlanV3) || !choice.accepts(current, label)) return false;
@@ -98,6 +119,16 @@ bool stagedRelease(size_t bytes, Read read, const ChannelSelection& choice,
     present |= trailer[i];
     if (runningDigest[2 * i] != hex[trailer[i] >> 4] || runningDigest[2 * i + 1] != hex[trailer[i] & 15]) return false;
   }
-  return present != 0;
+  if (!present || !installedLengthMatches(bytes, installed)) return false;
+  // Compare every visible byte, including padding and digest. The SDK
+  // validates the complete image after Update restores the withheld header.
+  uint8_t original[256], candidate[256];
+  for (size_t offset = 16; offset < bytes;) {
+    const size_t count = bytes - offset < sizeof(original) ? bytes - offset : sizeof(original);
+    if (!installed(offset, original, count) || !read(offset, candidate, count) ||
+        memcmp(original, candidate, count)) return false;
+    offset += count;
+  }
+  return true;
 }
 }  // namespace founderOta

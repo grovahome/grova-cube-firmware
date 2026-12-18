@@ -32,6 +32,15 @@ static void prepareStage(size_t bytes, size_t marker = 340, std::string version 
   Update.announced = bytes;
 }
 
+static void prepareReinstall(const char* current) {
+  prepareStage(1024, 795, current);
+  const uint32_t second = 24;
+  memcpy(testOta::image.data() + 956, &second, sizeof(second));
+  testOta::installed = testOta::image;
+  testOta::installed[0] = 0xe9;
+  testOta::installed[1] = 2;
+}
+
 static void checkStage(bool accepted) {
   const auto before = Update.aborts;
   const auto size = testOta::image.size();
@@ -148,6 +157,17 @@ static void checkStagedImages(int argc, char** argv) {
   checkStage(false);
   Update.complete = true;
   checkStage(true);
+  prepareReinstall(GROVA_FIRMWARE_VERSION);
+  checkStage(false);  // Missing verified digest.
+  const std::string digest(64, 'f');
+  testOta::digest = digest.c_str();
+  checkStage(true);
+  image[400] ^= 1;
+  checkStage(false);
+  assert(otaOutputsInhibited && otaFansStopped);
+  image[400] ^= 1;
+  checkStage(true);
+  testOta::digest = "";
   for (int i = 1; i < argc; ++i) {
     std::ifstream file(argv[i], std::ios::binary);
     assert(file);
@@ -336,7 +356,7 @@ static void checkPlanCapability(int argc, char** argv) {
     return esp_partition_read(&testOta::slot, offset, out, count) == ESP_OK;
   };
   const auto accepts = [&](bool required) {
-    return founderOta::stagedRelease(image.size(), read, choice, "v1.0.0", nullptr, required);
+    return founderOta::stagedRelease(image.size(), read, read, choice, "v1.0.0", nullptr, required);
   };
   constexpr char identity[] = "\x1eGROVA-FOUNDER-S3:v1.1.0";
   for (size_t next : {400U, 795U, 800U, 805U}) {
@@ -371,18 +391,59 @@ static void checkPlanCapability(int argc, char** argv) {
 // Read only the candidate partition. This test does not invoke ArduinoOTA.
 static void checkReinstall(int argc, char** argv) {
   founderOta::ChannelSelection choice;
-  const auto& image = testOta::image;
+  auto& image = testOta::image;
+  auto& original = testOta::installed;
+  size_t badOffset = SIZE_MAX, badStaged = SIZE_MAX;
+  auto installed = [&](size_t offset, uint8_t* out, size_t count) {
+    if (offset == badOffset || offset > original.size() || count > original.size() - offset) return false;
+    memcpy(out, original.data() + offset, count);
+    return true;
+  };
   bool readable = true;
   auto read = [&](size_t offset, uint8_t* out, size_t count) {
+    if (offset == badStaged) return false;
     if (!readable && offset == image.size() - 32) return false;
     return esp_partition_read(&testOta::slot, offset, out, count) == ESP_OK;
   };
   auto accepts = [&](const char* current, const char* digest) {
-    return founderOta::stagedRelease(image.size(), read, choice, current, digest);
+    return founderOta::stagedRelease(image.size(), read, installed, choice, current, digest);
   };
   for (const char* current : {"v1.10.0", "founder-dev.20261216.452"}) {
-    prepareStage(1024, 795, current);
+    prepareReinstall(current);
     std::string digest(64, 'f');
+    assert(accepts(current, digest.c_str()));
+    testOta::image[400] ^= 1;
+    assert(!accepts(current, digest.c_str()));
+    testOta::image[400] ^= 1;
+    for (size_t position : {16U, 271U, 272U, 951U, 960U, 991U}) {
+      image[position] ^= 1;
+      assert(!accepts(current, digest.c_str()));
+      image[position] ^= 1;
+    }
+    for (size_t position : {0U, 24U, 952U, 272U, 784U}) {
+      badOffset = position;
+      assert(!accepts(current, digest.c_str()));
+    }
+    badOffset = SIZE_MAX;
+    badStaged = 784;
+    assert(!accepts(current, digest.c_str()));
+    badStaged = SIZE_MAX;
+    for (uint8_t count : {0, 1, 17}) {
+      original[1] = count;
+      assert(!accepts(current, digest.c_str()));
+    }
+    original[1] = 2;
+    for (uint32_t length : {1U, 32U, UINT32_MAX - 3}) {
+      memcpy(original.data() + 956, &length, sizeof(length));
+      assert(!founderOta::installedLengthMatches(image.size(), installed));
+    }
+    prepareReinstall(current);
+    image.resize(1040, 0xff);
+    original.resize(1040, 0xff);
+    assert(!accepts(current, digest.c_str()));
+    image.resize(1008);
+    assert(!accepts(current, digest.c_str()));
+    image.resize(1024, 0xff);
     assert(accepts(current, digest.c_str()));
     assert(!accepts(current, "") && !accepts(current, nullptr));
     for (size_t i = 0; i < 32; ++i) {
@@ -405,6 +466,8 @@ static void checkReinstall(int argc, char** argv) {
     testOta::image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     char label[32];
     assert(founderOta::stagedIdentity(image.size(), read, label));
+    original = image;
+    memset(image.data(), 0xff, 16);
     std::string digest;
     for (size_t j = image.size() - 32; j < image.size(); ++j) {
       char pair[3];
@@ -412,6 +475,9 @@ static void checkReinstall(int argc, char** argv) {
       digest += pair;
     }
     assert(accepts(label, digest.c_str()));
+    image[image.size() - 33] ^= 1;
+    assert(!accepts(label, digest.c_str()));
+    image[image.size() - 33] ^= 1;
     testOta::image.back() ^= 1;
     assert(!accepts(label, digest.c_str()));
   }

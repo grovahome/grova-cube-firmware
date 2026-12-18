@@ -1,10 +1,11 @@
+#include <esp_ota_ops.h>
 #include "controller/operation.h"
 #include "modules/rest_mode.h"
 
 bool otaOutputsInhibited = false;
 bool otaFansStopped = false;
 
-const char* founderApp::runningImageDigest() { return ""; }
+const char* founderApp::runningImageDigest() { return testOta::digest; }
 bool founderApp::requiresExtendedPlanLedger() { return false; }
 
 bool founderApp::stationChangeAllowed() {
