@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder .519 primary views
+
+The initial views now include German and English headings for the port
+diagram, physical and virtual sensors, history tools, clock settings and
+backups. Sensor cards translate age, quality, assigned rules, reserve
+sources and virtual dependencies. The port diagram translates its
+accessible names and the warning for the unused water contact.
+User-supplied names and exact addresses stay unchanged.
+
+The first browser pass caught two file inputs disappearing when labels
+changed. Separate text spans keep both inputs intact. Chromium checked
+that switching languages retains the selected equipment file, its preview
+and the state of both review and restore controls. The time test dismissed
+the English confirmation without a write before testing the German
+confirmation. The sensor view kept the offline warning. Four layout
+widths from 320 to 1440 pixels and an additional 390-pixel review using
+the saved Board 1 status covered the five primary views.
+
+The Founder S3 build used 136,596 bytes of static RAM and 2,159,045
+bytes of flash. Both image checks, the native suite, five HTTP routes
+and all 14 browser suites passed. The compiled dashboard transferred
+150,790 compressed bytes per client. This was a local browser check.
+Detailed editor workflows and physical OLED inspection remain open.
+
 ## Founder .518 device controls
 
 The fan test first reproduced a German usage counter after English

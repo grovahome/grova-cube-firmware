@@ -316,6 +316,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#equipmentBackupCheck').innerText(),/virtuellen Sensoren wiederherstellen.*erneut prüfen/);
   assert.equal(packets.length,0);
   await choose(backup);
+  const reviewState=()=>page.evaluate(()=>[
+   el('backupFile').files[0]?.name,el('backupPreview').textContent,
+   el('checkEquipmentBackup').disabled,el('restoreConfiguration').disabled
+  ]);
+  const selectedBackup=await reviewState();
+  assert.equal(selectedBackup[0],'grova-backup.json');
+  await page.selectOption('#uiLanguage','en');
+  assert.deepEqual(await reviewState(),selectedBackup);
+  await page.selectOption('#uiLanguage','de');
+  assert.deepEqual(await reviewState(),selectedBackup);
+  assert.equal(packets.length,0);
   for(const free_entries of [258,null,false]){
    previewSpace={record_bytes:8206,minimum_entries:259,free_entries};
    await page.locator('#checkEquipmentBackup').click();

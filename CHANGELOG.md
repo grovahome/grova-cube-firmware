@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .519, UI-011. Translate sensor cards, the port diagram, clock
+  confirmations and primary settings without clearing a selected backup.
+
 - Founder .518, UI-011. Translate device cards and manual controls.
   Keep slider drafts and clear stale device status on disconnection.
 

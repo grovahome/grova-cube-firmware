@@ -236,13 +236,13 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="submit" data-chart-en="Save reference in this browser">Referenz im Browser speichern</button>
 <button type="button" data-chart-en="Remove reference" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
 <p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
-<details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary>Eigene Messgröße</summary>
+<details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary data-ui="recipe">Eigene Messgröße</summary>
 <form onsubmit="event.preventDefault();calculateHistoryRecipe()">
 <label>Rechenvorschrift (JSON)<textarea id="historyRecipeInput" rows="7" required spellcheck="false" oninput="clearHistoryRecipe()"></textarea></label>
 <button type="submit">Verlauf auswerten</button>
 <p id="historyRecipeResult" role="status"></p>
 </form></details>
-<details id="pidPreview" ontoggle="syncPidPreview()"><summary>PID-Vorschau</summary>
+<details id="pidPreview" ontoggle="syncPidPreview()"><summary data-ui="pidPreview">PID-Vorschau</summary>
 <p>Simulation mit den aufgezeichneten Messwerten. Kein Ausgang wird geschaltet. Wie die Anlage reagieren würde, lässt sich daraus nicht ableiten.</p>
 <p id="pidSource" class="sub"></p>
 <form id="pidForm" oninput="clearPidPreview()" onsubmit="event.preventDefault();calculatePidPreview()">
@@ -260,7 +260,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <p id="pidResult" role="status"></p>
 <details id="pidSamples" hidden><summary>Simulierte Stellgrößen</summary><ol></ol></details>
 </form></details>
-<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary>Klimabewertung</summary>
+<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary data-ui="score">Klimabewertung</summary>
 <form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
 <label>Bewertungszeitraum<select id="climateScoreWindow">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option>
@@ -324,8 +324,8 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <section id="view-manage" aria-label="Geräte" hidden>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
 <div id="deviceLinks" class="device-links"></div>
-<div id="bulkPanel" class="actions"><button id="bulkEquipment" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
-<details id="portMap"><summary>Anschlussplan anzeigen</summary><section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3>Anschlussplan</h3><p class="sub">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
+<div id="bulkPanel" class="actions"><button id="bulkEquipment" data-ui="editPorts" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
+<details id="portMap"><summary data-ui="showMap">Anschlussplan anzeigen</summary><section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3 data-ui="portMap">Anschlussplan</h3><p class="sub" data-ui="caseView">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle" data-ui="caseTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc" data-ui="caseDescription">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
 <rect x="50" y="50" width="900" height="900" rx="48" fill="#718367"/><rect x="63" y="63" width="874" height="874" rx="36" fill="#d9ccb0"/>
 <path d="M88 405 Q80 405 80 415 V515 Q80 540 100 540 V845 Q100 860 125 870 V905 Q125 915 140 915 H420 Q430 915 430 900 V595 Q430 580 465 580 V445 Q465 430 450 430 H160 Q155 430 155 415 V405Z" fill="#17231e"/>
 
@@ -335,7 +335,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <g class="connector" data-connector="0_10V_OUT_1" role="button" tabindex="0" aria-label="0–10 V · 1" aria-pressed="false"><title>0–10 V · 1</title><rect class="hit" x="521" y="55" width="96" height="157" rx="9"/><rect x="529" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="539" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="569" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="569" y="200" text-anchor="middle">0–10 V · 1</text><circle class="occupied" cx="602" cy="74" r="7"/></g>
 <g class="connector" data-connector="0_10V_OUT_2" role="button" tabindex="0" aria-label="0–10 V · 2" aria-pressed="false"><title>0–10 V · 2</title><rect class="hit" x="653" y="55" width="96" height="157" rx="9"/><rect x="661" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="671" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="701" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="701" y="200" text-anchor="middle">0–10 V · 2</text><circle class="occupied" cx="734" cy="74" r="7"/></g>
 <g class="connector" data-connector="display" role="button" tabindex="0" aria-label="Display einstellen" aria-pressed="false"><rect class="hit screen" x="322" y="227" width="304" height="176" rx="10"/><text x="474" y="300" text-anchor="middle" class="screen-label">GROVA</text><text x="474" y="328" text-anchor="middle" class="screen-small">CORE</text></g>
-<g class="connector" data-connector="encoder" role="button" tabindex="0" aria-label="Drehgeber – Hardwarebedienung" aria-pressed="false"><circle class="hit" cx="812" cy="313" r="96"/><circle cx="812" cy="313" r="73" fill="#414944"/><path d="M812 248 V265" stroke="#a7b49e" stroke-width="5"/><text x="812" y="427" text-anchor="middle">Drehgeber</text></g>
+<g class="connector" data-connector="encoder" role="button" tabindex="0" aria-label="Drehgeber – Hardwarebedienung" aria-pressed="false"><circle class="hit" cx="812" cy="313" r="96"/><circle cx="812" cy="313" r="73" fill="#414944"/><path d="M812 248 V265" stroke="#a7b49e" stroke-width="5"/><text x="812" y="427" text-anchor="middle" data-ui="encoder">Drehgeber</text></g>
 <g class="connector" data-connector="FAN1" role="button" tabindex="0" aria-label="PWM-Lüfter 1" aria-pressed="false"><rect class="hit" x="582" y="445" width="111" height="65" rx="6"/><rect x="590" y="453" width="95" height="25" fill="#9ca495"/><circle cx="603" cy="475" r="4" fill="#d8be7d"/><circle cx="626" cy="475" r="4" fill="#d8be7d"/><circle cx="649" cy="475" r="4" fill="#d8be7d"/><circle cx="672" cy="475" r="4" fill="#d8be7d"/><text x="638" y="500" text-anchor="middle">FAN 1</text><circle class="occupied" cx="680" cy="456" r="6"/></g>
 <g class="connector" data-connector="FAN2" role="button" tabindex="0" aria-label="PWM-Lüfter 2" aria-pressed="false"><rect class="hit" x="582" y="520" width="111" height="65" rx="6"/><rect x="590" y="528" width="95" height="25" fill="#9ca495"/><circle cx="603" cy="550" r="4" fill="#d8be7d"/><circle cx="626" cy="550" r="4" fill="#d8be7d"/><circle cx="649" cy="550" r="4" fill="#d8be7d"/><circle cx="672" cy="550" r="4" fill="#d8be7d"/><text x="638" y="575" text-anchor="middle">FAN 2</text><circle class="occupied" cx="680" cy="531" r="6"/></g>
 <g class="connector future" data-connector="onewire" role="button" tabindex="0" aria-label="1W – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="195" y="445" width="50" height="85" rx="5"/><rect x="203" y="453" width="34" height="51" fill="#657164"/><text x="220.0" y="520" text-anchor="middle">1W</text></g>
@@ -354,7 +354,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <rect x="220" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="245" cy="786" r="3" fill="#414e44"/><circle cx="245" cy="806" r="3" fill="#414e44"/><circle cx="245" cy="826" r="3" fill="#414e44"/><circle cx="245" cy="846" r="3" fill="#414e44"/>
 <rect x="284" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="309" cy="786" r="3" fill="#414e44"/><circle cx="309" cy="806" r="3" fill="#414e44"/><circle cx="309" cy="826" r="3" fill="#414e44"/><circle cx="309" cy="846" r="3" fill="#414e44"/>
 <rect x="348" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="373" cy="786" r="3" fill="#414e44"/><circle cx="373" cy="806" r="3" fill="#414e44"/><circle cx="373" cy="826" r="3" fill="#414e44"/><circle cx="373" cy="846" r="3" fill="#414e44"/>
-<text x="284" y="915" text-anchor="middle" class="sensor-label">SENSOREN · I²C</text></g>
+<text x="284" y="915" text-anchor="middle" class="sensor-label" data-ui="sensorMap">SENSOREN · I²C</text></g>
 <circle cx="703" cy="666" r="15" fill="#5b6656"/><circle cx="760" cy="666" r="8" fill="#414944"/><circle cx="794" cy="666" r="8" fill="#414944"/><circle cx="828" cy="666" r="8" fill="#414944"/>
 <circle cx="106" cy="895" r="17" fill="#718367"/><circle cx="501" cy="895" r="17" fill="#718367"/>
 <text x="744" y="822" class="case-wordmark" text-anchor="middle">GROVA</text><text x="744" y="850" text-anchor="middle">CORE · DC022B</text></svg>
@@ -371,8 +371,8 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
-<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
-<details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary>Quellenredundanz prüfen</summary>
+<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
 <label>Messgröße<select id="redundancySignal" onchange="refreshRedundancySources()">
 <option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchte (%)</option>
@@ -389,7 +389,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p id="redundancyStorage" role="status"></p>
 <p id="redundancyIdentity" role="status"></p>
 <ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
-<details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary>Sensor mit Referenzmessung vergleichen</summary>
+<details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary data-ui="sensorReference">Sensor mit Referenzmessung vergleichen</summary>
 <form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
 <label>Sensor und Messgröße<select id="sensorReferenceChannel"></select></label>
 <label>Gleichzeitiger Referenzwert in der gewählten Einheit<input id="sensorReferenceValue" type="number" step="any" required></label>
@@ -410,8 +410,8 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button type="button" id="resetSensorOffsets" onclick="changeSensorOffset(null)" hidden>Unbestätigte Korrekturen zurücksetzen</button>
 </section></details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
-<div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
-<button type="button" id="addNamedClimate" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
+<div class="heading"><h3 id="namedClimateHeading" data-ui="virtualHeading">Virtuelle Klimasensoren</h3>
+<button type="button" id="addNamedClimate" data-ui="addSensor" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
 <p class="sub" id="namedClimateStatus"></p>
 <div class="stack" id="namedClimateList"></div>
 <form id="namedClimateForm" hidden onsubmit="event.preventDefault();saveNamedClimate(false)">
@@ -464,18 +464,18 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <option value="" disabled>Je Bereich</option>
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
 <p id="uiLanguageScope" class="sub"></p><div class="settings stack">
-<section class="card"><h3>WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi">WLAN einrichten oder wechseln →</a></section>
-<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label>Zeitzone für Zeitpläne <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled>Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled>Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> Auch in der Hardware-Uhr speichern</label><p id="manualClockHint" class="sub" hidden>Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
-<details class="card" id="settingReview"><summary>Einzelne Systemeinstellung wiederherstellen</summary>
+<section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
+<section class="card"><h3 data-ui="timeLabel">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
+<details class="card" id="settingReview"><summary data-ui="oneSetting">Einzelne Systemeinstellung wiederherstellen</summary>
 <p class="sub">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
 <label>Einstellungsdatei aus dem Plan<input type="file" accept=".json,application/json" id="settingFile" onchange="previewSetting(this.files[0])"></label>
 <p id="settingReviewText" role="status" class="sub"></p>
 <button type="button" id="applySetting" onclick="applyReviewedSetting()" disabled>Einstellung in Pause übernehmen</button>
 </details>
-<section class="card"><h3>Anwendungsprofil prüfen</h3>
-<p class="sub">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
-<label>Profildatei<input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
-<details><summary>Profilbibliothek auf dem Core</summary>
+<section class="card"><h3 data-ui="appProfile">Anwendungsprofil prüfen</h3>
+<p class="sub" data-ui="chooseProfile">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
+<label><span data-ui="profileFile">Profildatei</span><input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
+<details><summary data-ui="profileLibrary">Profilbibliothek auf dem Core</summary>
 <button type="button" id="loadProfileCatalog" onclick="loadProfileCatalog()">Profilbibliothek laden</button>
 <div id="profileCatalogChoices" hidden>
 <label>Profil<select id="profileCatalogEntry"></select></label>
@@ -493,16 +493,16 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button type="button" id="phaseNext" onclick="phaseCommand('next')" disabled>Nächste Phase</button>
 <button type="button" id="phaseClear" onclick="phaseCommand('clear')" disabled>Phasenplan entfernen</button>
 </details></section>
-<section class="card"><h3>Sicherungen</h3><details>
-<summary>Layout-Sicherung</summary>
+<section class="card"><h3 data-ui="backups">Sicherungen</h3><details>
+<summary data-ui="backupLayout">Layout-Sicherung</summary>
 <button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
 <label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
 <p class="sub" id="dashboardBackupStatus" role="status"></p>
 <button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled>Layout auf dem Core prüfen</button>
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
 </details></section>
-<section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled>Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
-<details class="card" id="resetPanel"><summary>Einstellungen zurücksetzen</summary>
+<section class="card"><h3 data-ui="equipmentBackup">Geräte und Regeln sichern</h3><p class="sub" data-ui="equipmentContents">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()" data-ui="downloadConfig">Konfiguration herunterladen</button><label><span data-ui="chooseBackup">Sicherung auswählen</span><input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary data-ui="savedDevices">Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice" data-ui="restoreWarning">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled data-ui="checkBackup">Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled data-ui="restoreBackup">Ausgewählte Sicherung wiederherstellen</button></section>
+<details class="card" id="resetPanel"><summary data-ui="resetSettings">Einstellungen zurücksetzen</summary>
 <p class="sub">Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.</p>
 <fieldset id="resetFields" style="min-width:0;margin:0;padding:0;border:0">
 <label>Bereich auswählen<select id="resetScope" onchange="selectResetScope()">
@@ -525,7 +525,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <p id="resetLayoutStatus" role="status" class="sub"></p>
 </div></fieldset></details>
 <details class="card" id="virtualBackupPanel" hidden>
-<summary>Virtuelle Klimasensoren sichern</summary>
+<summary data-ui="backupClimate">Virtuelle Klimasensoren sichern</summary>
 <p class="sub">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
 <button type="button" id="downloadVirtualBackup" onclick="exportVirtualSensors()" disabled>Klimasensoren herunterladen</button>
 <label>Sicherung der Klimasensoren<input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
@@ -539,7 +539,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <div id="panelGuideBody"><p id="panelLocale"></p><p id="panelSteps"></p>
 <details><summary id="panelWordsTitle"></summary><ul id="panelWords"></ul></details></div>
 </details>
-<details><summary>Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
+<details><summary data-ui="displaySetup">Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
 <label>Controller<select id="displayController" onchange="updateDisplayOffset(true)">
 <option value="ssd1317" data-offset="80" data-max="95">SSD1317</option>
 <option value="ssd1306" data-offset="0" data-max="63">SSD1306</option>
@@ -549,7 +549,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <label>Ausrichtung<select id="displayRotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
 <label>Zeilenoffset<input id="displayOffset" type="number" min="0" max="95" value="80" required></label>
 <button id="saveDisplay" type="submit" disabled>Display speichern</button></form></details></section>
-<section class="card"><details><summary>Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> TLS mit privater CA</label><label id="mqttCaField" hidden>Öffentliches CA-Zertifikat (PEM)<textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small>Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
+<section class="card"><details><summary data-ui="advanced">Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> TLS mit privater CA</label><label id="mqttCaField" hidden>Öffentliches CA-Zertifikat (PEM)<textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small>Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
 <details id="otaWatchPanel" hidden><summary>OTA-Übertragung beobachten</summary>
 <p class="sub">Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.</p>
@@ -647,9 +647,7 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  if(wasConnected&&el('historyRecipe').open)clearHistoryRecipe('Board nicht erreichbar.');
  if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
- sensorNotice.textContent=el('sensorList').childElementCount?
-  'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
-  'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
+ sensorNotice.textContent=sensorOfflineText();
  sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
@@ -815,7 +813,7 @@ async function saveOtaHostname(){
 async function saveScheduleZone(){
  if(el('saveZone').disabled)return;
  const timezone=el('scheduleZone').value,boot_session_id=state.boot_session_id;
- if(timezone&&confirm('Zeitpläne künftig in '+timezone+' ausführen? Prüfe die Schaltzeiten vor der nächsten Freigabe.')){
+ if(timezone&&confirm(uiText('confirmZone').replace('{zone}',timezone))){
   await send({cmd:'set_schedule_timezone',timezone,boot_session_id});
  }
 }
@@ -823,13 +821,11 @@ async function useBrowserTime(){
  if(el('manualClock').disabled)return;
  const epoch_s=Math.floor(Date.now()/1000),boot_session_id=state.boot_session_id;
  const writeRtc=!el('manualRtcWrite').disabled&&el('manualRtcWrite').checked;
- const date=new Date(epoch_s*1000).toLocaleString('de-DE',{timeZone:state.schedule_timezone||'Europe/Berlin'});
+ const date=new Date(epoch_s*1000).toLocaleString(eventLanguages[uiLanguage].locale,{timeZone:state.schedule_timezone||'Europe/Berlin'});
  const request={cmd:'set_manual_time',epoch_s,boot_session_id};
  if(writeRtc)request.write_rtc=true;
- if(confirm('Browserzeit '+date+(writeRtc?' auch in der Hardware-Uhr speichern?':' übernehmen?')+
-    ' Der Betrieb bleibt pausiert.')&&await send(request)){
-  el('message').textContent=writeRtc?'Browserzeit in der Hardware-Uhr gespeichert und geprüft. Der Betrieb bleibt pausiert.':
-   'Browserzeit übernommen. Der Betrieb bleibt pausiert.';
+ if(confirm(uiText(writeRtc?'confirmRtc':'confirmTime').replace('{date}',date))&&await send(request)){
+  el('message').textContent=uiText(writeRtc?'setRtc':'setTime');
  }
 }
 function updateResumeDialog(){
@@ -1984,8 +1980,25 @@ function renderReadingCards(d){
   uiText('noCards'):
   uiText('noReadings');
 }
+function sensorQuality(key){
+ const labels=eventLanguages[uiLanguage].quality;
+ return Object.hasOwn(labels,key)?labels[key]:uiText('invalidValue');
+}
+function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
+function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
+function renderSensorLanguage(){
+ for(const id of ['sensorCard','namedClimateStatus','namedClimateList'])el(id).lang=uiLanguage;
+ if(state){
+  renderSensorList(state);
+  renderNamedClimateList(state.virtual_sensors);
+ }
+ if(!el('sensorConnectionNotice').hidden)el('sensorConnectionNotice').textContent=sensorOfflineText();
+}
 function renderSensors(d){
  renderReadingCards(d);
+ renderSensorList(d);
+}
+function renderSensorList(d){
  const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map();
  const addUse=(map,source,signal,name)=>{
   if(!source)return;
@@ -2049,23 +2062,24 @@ function renderSensors(d){
    missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
   }
  }
- if(!d.devices.length&&!missing.size)list.textContent='Keine unterstützten Sensoren erkannt.';
+ if(!d.devices.length&&!missing.size)list.textContent=uiText('noneDetected');
  for(const sensor of [...d.devices,...missing.values()]){
   const absent=!!sensor.source&&!presentSources.has(sensor.source);
   const box=document.createElement('article');
   box.dataset.sensorSource=sensor.source||'';
-  row(box,sensor.type,absent?(rememberedPhysicalSensors.has(sensor.source)?'Nicht mehr erkannt':'Konfiguriert · nicht erkannt'):sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');
+  const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):
+   sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
+  row(box,sensor.type,uiText(status));
   const location=document.createElement('p');
   location.className='sub';
-  location.textContent=(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel)+' · Adresse 0x'+sensor.address.toString(16).toUpperCase();
+  location.textContent=(sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
   box.append(location);
   for(const reading of sensor.signals||[]){
    const valid=!absent&&reading.valid&&Number.isFinite(reading.value);
-   const age=valid&&Number.isFinite(reading.age_ms)?' · Vor '+measure(reading.age_ms/1000,'s'):'';
-   const value=absent?'Kein aktueller Messwert':valid?measure(reading.value,reading.unit)+age
-    :reading.quality==='MISSING'&&sensor.ready?'Warte auf Messwert'
-    :diagnosticLabels[reading.quality]||'Kein gültiger Messwert';
-   const title=signalNames[reading.id]||reading.id;
+   const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
+   const value=absent?uiText('missing'):valid?uiMeasure(reading.value,reading.unit)+age
+    :reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
+   const title=uiSignal(reading.id);
    const group=document.createElement('div');
    group.className='sensor-measurement';
    const measurement=row(group,title,value);
@@ -2073,18 +2087,18 @@ function renderSensors(d){
    box.append(group);
    if(sensor.source){
     const key=seriesKey({source:sensor.source,signal:reading.id});
-    for(const [label,uses] of [['Verwendet in Automatikregeln',directRules],['Ersatzquelle für Automatikregeln',reserveRules],['Eingang für virtuelle Sensoren',virtualInputs]]){
+    for(const [label,uses] of [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs]]){
      const names=uses.get(key);
      if(!names)continue;
      const note=document.createElement('p');
      note.className='sub sensor-uses';
-     note.textContent=label+' · '+[...names].join(', ');
+     note.textContent=uiText(label)+' · '+[...names].join(', ');
      group.append(note);
     }
     const link=document.createElement('a');
     link.href='#trendSeries';
-    link.textContent='Verlauf';
-    link.setAttribute('aria-label','Verlauf: '+title);
+    link.textContent=uiText('history');
+    link.setAttribute('aria-label',uiText('history')+': '+title);
     link.dataset.series=key;
     link.hidden=!historyData?.series.some(series=>seriesKey(series)===key);
     link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
@@ -2345,27 +2359,25 @@ async function saveNamedClimate(remove){
  }
  if(await send(request)&&namedClimateDraft===draft)closeNamedClimate();
 }
-function renderNamedClimate(registry){
+function renderNamedClimateList(registry){
  const panel=el('namedClimatePanel'),list=el('namedClimateList');
  const focusedCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
  let focusTarget;
  panel.hidden=!registry;
  if(!registry)return;
- el('namedClimateStatus').textContent=registry.write_unverified
-  ? 'Speicherung unbestätigt. Die Liste zeigt den letzten geprüften Stand. Bitte prüfen und erneut speichern.'
-  : registry.settings_ok
-  ? registry.items.length+' von '+registry.capacity+' gespeichert'
-  : 'Gespeicherte Klimasensoren sind nicht verfügbar.';
- const signature=JSON.stringify(registry.items.map(item=>[item.id,item.name,item.temperature_source,item.humidity_source]));
+ el('namedClimateStatus').textContent=registry.write_unverified?uiText('namedUnconfirmed'):
+  registry.settings_ok?uiText('namedCount').replace('{count}',registry.items.length).replace('{capacity}',registry.capacity):
+  uiText('namedUnavailable');
+ const signature=JSON.stringify([uiLanguage,registry.items.map(item=>[item.id,item.name,item.temperature_source,item.humidity_source])]);
  if(list.dataset.signature!==signature){
   list.replaceChildren();
   for(const item of registry.items){
    const card=document.createElement('article'),title=document.createElement('h4'),sources=document.createElement('p'),values=document.createElement('div');
    card.className='card';title.textContent=item.name;
    sources.className='sub';
-   sources.textContent='Temperatur · '+item.temperature_source+' / Feuchte · '+item.humidity_source;
+   sources.textContent=uiText('climateTemp')+' · '+item.temperature_source+' / '+uiText('humidityShort')+' · '+item.humidity_source;
    values.id='namedClimateValues'+item.id;
-   card.append(title,sources,values);button(card,'Bearbeiten',()=>editNamedClimate(item.id)).setAttribute('aria-label',item.name+' bearbeiten');
+   card.append(title,sources,values);button(card,uiText('editNamed'),()=>editNamedClimate(item.id)).setAttribute('aria-label',uiText('editName').replace('{name}',()=>item.name));
    list.append(card);
   }
   list.dataset.signature=signature;
@@ -2375,18 +2387,18 @@ function renderNamedClimate(registry){
   values.replaceChildren();
   if(item.comparison_reference_id){
    const reference=registry.items.find(entry=>entry.id===item.comparison_reference_id);
-   row(values,'Vergleich mit',reference?.name||'Referenz fehlt');
+   row(values,uiText('compareWith'),reference?.name||uiText('noReference'));
   }
   if(item.co2_comparison){
-   row(values,'CO₂-Messort',item.co2_comparison.source);
-   row(values,'CO₂-Referenz',item.co2_comparison.reference_source);
+   row(values,uiText('co2Location'),item.co2_comparison.source);
+   row(values,uiText('co2Reference'),item.co2_comparison.reference_source);
   }
   if(Array.isArray(item.signals)){
    for(const signal of item.signals){
-    const title=signalNames[signal.id]||signal.id;
+    const title=uiSignal(signal.id);
     row(values,title,signal.quality==='OK'
-     ? measure(signal.value,signal.unit)
-     : diagnosticLabels[signal.quality]||'Kein gültiger Messwert');
+     ? sensorValue(signal.value,signal.unit)
+     : sensorQuality(signal.quality));
     if(item.source){
      const key=seriesKey({source:item.source,signal:signal.id});
      const toggle=dashboardCardToggle(values,key,item.name+' · '+title);
@@ -2395,26 +2407,31 @@ function renderNamedClimate(registry){
    }
    continue;
   }
-  row(values,'Luft-VPD',measure(item.air_vpd_kpa,'kPa'));
-  row(values,'Taupunkt',measure(item.dew_point_c,'C'));
-  row(values,'Absolute Luftfeuchtigkeit',measure(item.absolute_humidity_g_m3,'g/m³'));
-  row(values,'Feuchtkugeltemperatur (geschätzt)',measure(item.wet_bulb_estimated_c,'C'));
-  row(values,'Sättigungsdampfdruck',measure(item.saturation_vapor_pressure_kpa,'kPa'));
-  row(values,'Wasserdampfpartialdruck',measure(item.vapor_pressure_kpa,'kPa'));
-  if(item.margin)row(values,'Taupunktabstand',measure(item.dew_point_margin_k,'K'));
+  const value=(field,unit)=>row(values,uiSignal('climate.'+field),sensorValue(item[field],unit));
+  value('air_vpd_kpa','kPa');
+  value('dew_point_c','C');
+  value('absolute_humidity_g_m3','g/m³');
+  value('wet_bulb_estimated_c','C');
+  value('saturation_vapor_pressure_kpa','kPa');
+  value('vapor_pressure_kpa','kPa');
+  if(item.margin)value('dew_point_margin_k','K');
   if(item.comparison_reference_id){
-   row(values,'Temperaturdifferenz',measure(item.temperature_difference_k,'K'));
-   row(values,'Feuchtedifferenz (relativ)',measure(item.humidity_difference_pp,'pp'));
+   value('temperature_difference_k','K');
+   value('humidity_difference_pp','pp');
   }
   if(item.drying_potential){
-   const basis=item.drying_potential.pressure_mode==='standard'?'geschätzt':'Luftdruck gemessen';
-   row(values,'Trocknungspotenzial ('+basis+')',measure(item.drying_potential_g_kg,'g/kg'));
+   const basis=uiText(item.drying_potential.pressure_mode==='standard'?'pressureEstimated':'pressureMeasured');
+   row(values,uiSignal('climate.drying_potential_g_kg')+' ('+basis+')',sensorValue(item.drying_potential_g_kg,'g/kg'));
   }
-  if(item.co2_comparison)row(values,'CO₂-Differenz',measure(item.co2_difference_ppm,'ppm'));
-  if(item.leaf_vpd)row(values,item.leaf_vpd.mode==='estimated'?'Blatt-VPD (geschätzt)':'Blatt-VPD (gemessene Blatttemperatur)',
-    measure(item.leaf_vpd_kpa,'kPa'));
+  if(item.co2_comparison)value('co2_difference_ppm','ppm');
+  if(item.leaf_vpd)row(values,uiSignal(item.leaf_vpd.mode==='estimated'?'climate.leaf_vpd_estimated_kpa':'climate.leaf_vpd_kpa'),
+    sensorValue(item.leaf_vpd_kpa,'kPa'));
  }
  focusTarget?.focus({preventScroll:true});
+}
+function renderNamedClimate(registry){
+ renderNamedClimateList(registry);
+ if(!registry)return;
  if(namedClimateDraft){
   const temp=el('namedClimateTemperature'),humidity=el('namedClimateHumidity');
   climateSourceOptions(temp,'climate.temperature_c',temp.value);
@@ -2695,8 +2712,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderOutputReadings(d);
  renderFans(d);updateDeviceSummaries(d);renderWarnings(d,true);
  renderEvents(d);
- el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
- if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
+ renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
  if(['overview','history'].includes(currentView)){
   if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
@@ -3049,7 +3065,37 @@ document.addEventListener('visibilitychange',()=>{
 function selectField(parent,id,label,options,value){const l=document.createElement('label');l.textContent=label;const input=document.createElement('select');input.id=id;for(const [v,text] of options){const o=document.createElement('option');o.value=v;o.textContent=text;input.append(o);}input.value=value??'';input.onchange=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 function inputField(parent,id,label,value,type='text'){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');input.id=id;input.type=type;input.value=value;input.oninput=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 
-const futureConnectors={adc1:['ADC 1','Analoger Eingang – noch nicht in der Firmware verfügbar.'],adc2:['ADC 2','Analoger Eingang – noch nicht in der Firmware verfügbar.'],onewire:['1-Wire','Vorbereitet für eine spätere Firmwareversion.'],safety:['Safety','Schutzkontakt – Auswertung noch nicht implementiert.'],water:['Wasser-Schutzkontakt','Auswertung und Schutzlogik noch nicht implementiert.'],rs485:['RS485','Schnittstelle noch nicht in der Firmware verfügbar.'],uart:['UART','Schnittstelle noch nicht zur Gerätezuordnung verfügbar.'],encoder:['Drehgeber','Lokale Bedienung am Gehäuse. Keine frei zuweisbare Geräteschnittstelle.']};
+const futureConnectors={
+ adc1:['ADC 1','Analoger Eingang – noch nicht in der Firmware verfügbar.','Analogue input unavailable in this firmware.'],
+ adc2:['ADC 2','Analoger Eingang – noch nicht in der Firmware verfügbar.','Analogue input unavailable in this firmware.'],
+ onewire:['1-Wire','Vorbereitet für eine spätere Firmwareversion.','Reserved for a later firmware version.'],
+ safety:['Safety','Schutzkontakt – Auswertung noch nicht implementiert.','The safety contact is not monitored yet.'],
+ water:['Wasser-Schutzkontakt','Auswertung und Schutzlogik noch nicht implementiert.','Monitoring and protection are not implemented yet.','Water safety contact'],
+ rs485:['RS485','Schnittstelle noch nicht in der Firmware verfügbar.','Interface unavailable in this firmware.'],
+ uart:['UART','Schnittstelle noch nicht zur Gerätezuordnung verfügbar.','Interface unavailable for device assignment.'],
+ encoder:['Drehgeber','Lokale Bedienung am Gehäuse. Keine frei zuweisbare Geräteschnittstelle.','Local control on the enclosure. Cannot be assigned to a device.','Encoder']
+};
+function mapNote(id){
+ const info=el('mapInfo'),[title,de,en,english]=futureConnectors[id];
+ info.dataset.connectorNote=id;
+ info.textContent=uiLanguage==='en'?(english||title)+' · '+en:title+' · '+de;
+}
+function renderMapLanguage(){
+ const panel=el('portMap');
+ panel.lang=uiLanguage;
+ panel.querySelector('section').setAttribute('aria-label',uiText('controllerPorts'));
+ el('mapPorts').setAttribute('aria-label',uiText('portAssignments'));
+ for(const node of panel.querySelectorAll('#controllerMap [data-connector]')){
+  const id=node.dataset.connector;
+  if(id==='sensors')node.setAttribute('aria-label',uiText('sensorPorts'));
+  else if(id==='display')node.setAttribute('aria-label',uiText('displaySetup'));
+  else if(id==='encoder')node.setAttribute('aria-label',uiText('encoderInput'));
+  else if(Object.hasOwn(futureConnectors,id))node.setAttribute('aria-label',node.querySelector('text').textContent+' – '+uiText('notAvailable'));
+  else if(/^FAN[12]$/.test(id)&&!state)node.setAttribute('aria-label',mapPortName(id));
+ }
+ const note=el('mapInfo').dataset.connectorNote;
+ if(note)mapNote(note);
+}
 function portDevice(id){
  if(/^FAN[12]$/.test(id)){
   const fan=state?.fan_ports?.[Number(id.slice(-1))-1];
@@ -3078,7 +3124,7 @@ function filterConnectorEditor(){
 function mapAction(id){
  if(id==='display'){showView('settings');el('displayController').closest('details').open=true;el('displayController').focus();return;}
  if(id==='sensors'){showView('sensors');el('view-sensors').focus();return;}
- if(futureConnectors[id]){el('mapInfo').textContent=futureConnectors[id].join(' · ');return;}
+ if(Object.hasOwn(futureConnectors,id)){mapNote(id);return;}
  if(!connected||!state)return;
  const existing=portDevice(id);
  startWizard(existing?.output||id);
@@ -4677,7 +4723,7 @@ async function previewVirtualBackup(file){
  const status=el('virtualBackupStatus');
  virtualBackupDraft=null;
  gateVirtualBackup();
- if(!file){status.textContent='Noch keine Sicherung ausgewählt.';return;}
+ if(!file){status.textContent=uiText('noBackup');return;}
  try{
   if(file.size>8192)throw Error('Datei überschreitet 8 KiB.');
   const backup=JSON.parse(await file.text());
@@ -5304,7 +5350,7 @@ async function previewApplicationProfile(file){
  clearProfileWidgets();
  bindings.replaceChildren();
  bindings.hidden=true;
- if(!file){status.textContent='Noch kein Profil ausgewählt.';return;}
+ if(!file){status.textContent=uiText('noProfile');return;}
  if(!connected){status.textContent='Verbinde dich mit dem Core, um Rollen zu prüfen.';return;}
  status.textContent='Profilrollen werden geprüft …';
  try{
@@ -5631,7 +5677,7 @@ function renderProfileChanges(parent,profile,preview,approve){
  button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
  const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
 }
-async function previewConfiguration(file){el('equipmentBackupCheck').textContent='';const generation=++backupLoadSerial,context=restoreContext();el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;equipmentBackupContext=null;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5,6,7,8,9].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');if([c.equipment,c.fan_ports].some((rows,n)=>rows.some(row=>'zone'in row&&(c.schema!==9||!validEquipmentZone(row,n===1)))))throw Error('Ungültige Zonenzuordnung.');if(!currentRestoreContext(context))throw Error(staleBackupText);backupDraft=b;equipmentBackupContext=context;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name+(e.zone?' · Zone '+e.zone:''),(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name+(f.zone?' · Zone '+f.zone:''),'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;equipmentBackupContext=null;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
+async function previewConfiguration(file){el('equipmentBackupCheck').textContent='';const generation=++backupLoadSerial,context=restoreContext();el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;equipmentBackupContext=null;gateControls();if(!file){el('backupPreview').textContent=uiText('noBackup');return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5,6,7,8,9].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');if([c.equipment,c.fan_ports].some((rows,n)=>rows.some(row=>'zone'in row&&(c.schema!==9||!validEquipmentZone(row,n===1)))))throw Error('Ungültige Zonenzuordnung.');if(!currentRestoreContext(context))throw Error(staleBackupText);backupDraft=b;equipmentBackupContext=context;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name+(e.zone?' · Zone '+e.zone:''),(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name+(f.zone?' · Zone '+f.zone:''),'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;equipmentBackupContext=null;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){
  if(el('restoreConfiguration').disabled||!backupDraft||!currentRestoreContext(equipmentBackupContext))return;
  pendingEquipment={expected:equipmentBackupContext.equipment,uncertain:false};
@@ -7576,7 +7622,93 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
  renderEquipmentStates(d);
  for(const e of d.equipment)if(e.mode==='automatic')renderDiagnostics(e,e.id,d.device_catalog.find(p=>p.id===e.profile),e.applied_percent);
 }
+function renderConnectionSettings(d){
+ el('wifiStatus').textContent=d.wifi_direct?uiText('directMode')+' · '+d.ip:
+  d.wifi_connected?uiText('linked')+' · '+d.ip:uiText('unlinked');
+ el('displayStatus').textContent=uiText(d.oled_present?'oledConnected':'oledUnavailable')+' · '+(d.display.controller||'SSD1317');
+ el('clock').replaceChildren();
+ row(el('clock'),uiText('timeLabel'),d.time_synced?
+  new Date(d.epoch_s*1000).toLocaleString(eventLanguages[uiLanguage].locale,{timeZone:d.schedule_timezone||'Europe/Berlin'}):uiText('unsynced'));
+ row(el('clock'),uiText('rtcLabel'),uiText(!d.rtc.enabled?'disabledClock':d.rtc.present?(d.rtc.valid?'clockReady':'checkClock'):'noClock'));
+ el('rtcToggle').textContent=uiText(d.rtc.enabled?'rtcOff':'rtcOn');
+ if(d.time_source==='manual')row(el('clock'),systemText('timeSource',uiLanguage),uiText('manualTime'));
+}
+function renderSettingsLanguage(){
+ for(const id of ['wifiStatus','clock','rtcToggle','displayStatus'])el(id).lang=uiLanguage;
+ if(state)renderConnectionSettings(state);
+ else el('rtcToggle').textContent=uiText('rtcToggle');
+ // Translate the empty states only. Keep active reviews and their evidence intact.
+ for(const [id,key] of [['applicationProfileStatus','noProfile'],['backupPreview','noBackup'],['virtualBackupStatus','noBackup']]){
+  const node=el(id);
+  if(uiCaptions[key].includes(node.textContent))node.textContent=uiText(key);
+ }
+}
 const uiCaptions={
+ recipe:['Eigene Messgröße','Custom measurement'],pidPreview:['PID-Vorschau','PID preview'],score:['Klimabewertung','Climate score'],
+ wifiLabel:['WLAN','Wi-Fi'],wifiLink:['WLAN einrichten oder wechseln →','Set up or change Wi-Fi →'],
+ directMode:['GROVA-Direktmodus','GROVA direct mode'],linked:['Verbunden','Connected'],unlinked:['Nicht verbunden','Disconnected'],
+ timeLabel:['Uhrzeit','Time'],zoneLabel:['Zeitzone für Zeitpläne','Time zone for schedules'],applyZone:['Zeitzone übernehmen','Apply time zone'],
+ rtcLabel:['Hardware-Uhr','Hardware clock'],rtcToggle:['Hardware-Uhr umschalten','Toggle hardware clock'],
+ rtcOff:['Hardware-Uhr deaktivieren','Disable hardware clock'],rtcOn:['Hardware-Uhr aktivieren','Enable hardware clock'],
+ disabledClock:['Deaktiviert','Disabled'],clockReady:['Bereit','Ready'],checkClock:['Zeit prüfen','Check time'],
+ noClock:['Nicht erkannt','Not detected'],unsynced:['Noch nicht synchronisiert','Not synchronised yet'],
+ browserClock:['Browserzeit übernehmen','Use browser time'],alsoSave:['Auch in der Hardware-Uhr speichern','Also save to the hardware clock'],
+ pauseClock:['Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.','Pause operation before setting the time.'],
+ confirmZone:['Zeitpläne künftig in {zone} ausführen? Prüfe die Schaltzeiten vor der nächsten Freigabe.',
+  'Run schedules in {zone}? Check switching times before resuming operation.'],
+ confirmTime:['Browserzeit {date} übernehmen? Der Betrieb bleibt pausiert.','Use browser time {date}? Operation will stay paused.'],
+ confirmRtc:['Browserzeit {date} auch in der Hardware-Uhr speichern? Der Betrieb bleibt pausiert.',
+  'Also save browser time {date} to the hardware clock? Operation will stay paused.'],
+ setTime:['Browserzeit übernommen. Der Betrieb bleibt pausiert.','Browser time applied. Operation remains paused.'],
+ setRtc:['Browserzeit in der Hardware-Uhr gespeichert und geprüft. Der Betrieb bleibt pausiert.',
+  'Browser time saved to the hardware clock and verified. Operation remains paused.'],
+ manualTime:['Manuell bis zum nächsten NTP-Abgleich oder Neustart','Manual until the next NTP sync or restart'],
+ oneSetting:['Einzelne Systemeinstellung wiederherstellen','Restore one system setting'],
+ appProfile:['Anwendungsprofil prüfen','Review application profile'],
+ chooseProfile:['Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.','Choose a file and assign sensors and devices to profile roles.'],
+ profileFile:['Profildatei','Profile file'],profileLibrary:['Profilbibliothek auf dem Core','Profile library on the Core'],
+ noProfile:['Noch kein Profil ausgewählt.','No profile selected yet.'],
+ backups:['Sicherungen','Backups'],backupLayout:['Layout-Sicherung','Layout backup'],
+ equipmentBackup:['Geräte und Regeln sichern','Back up devices and rules'],
+ equipmentContents:['Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.',
+  'Save assignments, operating modes and rules as JSON. Excludes Wi-Fi and MQTT passwords, current output states, reading history and run logs.'],
+ downloadConfig:['Konfiguration herunterladen','Download configuration'],chooseBackup:['Sicherung auswählen','Select backup'],
+ noBackup:['Noch keine Sicherung ausgewählt.','No backup selected yet.'],savedDevices:['Geräte in der Sicherung','Devices in the backup'],
+ restoreWarning:['Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.',
+  'Restoring pauses all devices. Outputs stay locked until you explicitly resume operation. Unsaved drafts will be replaced.'],
+ checkBackup:['Gerätesicherung auf diesem Core prüfen','Check the device backup on this Core'],
+ restoreBackup:['Ausgewählte Sicherung wiederherstellen','Restore selected backup'],resetSettings:['Einstellungen zurücksetzen','Reset settings'],
+ backupClimate:['Virtuelle Klimasensoren sichern','Back up virtual climate sensors'],
+ oledConnected:['I²C-Verbindung aktiv','I²C connection active'],oledUnavailable:['Kein Display erreichbar','Display unavailable'],
+ advanced:['Erweitert','Advanced'],
+ sensorMap:['SENSOREN · I²C','SENSORS · I²C'],
+ sensorTitle:['Angeschlossene Sensoren','Connected sensors'],sensorRoles:['Quellenredundanz prüfen','Check backup sources'],
+ sensorReference:['Sensor mit Referenzmessung vergleichen','Compare with a reference reading'],
+ virtualHeading:['Virtuelle Klimasensoren','Virtual climate sensors'],addSensor:['Sensor hinzufügen','Add sensor'],
+ lastSensors:['Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.',
+  'Connection lost. Readings, ages and assignments show the last received status.'],
+ unknownSensors:['Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.','Connection lost. Sensor status is unknown.'],
+ noneDetected:['Keine unterstützten Sensoren erkannt.','No supported sensors detected.'],
+ removedSensor:['Nicht mehr erkannt','No longer detected'],configuredOnly:['Konfiguriert · nicht erkannt','Configured · not detected'],
+ sensorReady:['Messbereit','Ready'],waitReading:['Warte auf Messwert','Waiting for a reading'],sensorUnavailable:['Nicht bereit','Not ready'],
+ address:['Adresse','Address'],sensorAge:['Vor {age}','{age} ago'],invalidValue:['Kein gültiger Messwert','No valid reading'],
+ usedBy:['Verwendet in Automatikregeln','Used by automation rules'],backupFor:['Ersatzquelle für Automatikregeln','Backup source for automation rules'],
+ virtualInput:['Eingang für virtuelle Sensoren','Input to virtual sensors'],namedUnconfirmed:['Speicherung unbestätigt. Die Liste zeigt den letzten geprüften Stand. Bitte prüfen und erneut speichern.',
+  'Save unconfirmed. The list shows the last verified state. Check it and save again.'],
+ namedCount:['{count} von {capacity} gespeichert','{count} of {capacity} saved'],
+ namedUnavailable:['Gespeicherte Klimasensoren sind nicht verfügbar.','Saved climate sensors are unavailable.'],
+ humidityShort:['Feuchte','Humidity'],editNamed:['Bearbeiten','Edit'],editName:['{name} bearbeiten','Edit {name}'],
+ compareWith:['Vergleich mit','Compared with'],noReference:['Referenz fehlt','Missing reference'],
+ co2Location:['CO₂-Messort','CO₂ location'],co2Reference:['CO₂-Referenz','CO₂ reference'],
+ pressureEstimated:['geschätzt','estimated'],pressureMeasured:['Luftdruck gemessen','measured pressure'],
+ editPorts:['Alle Anschlüsse bearbeiten','Edit all ports'],showMap:['Anschlussplan anzeigen','Show port diagram'],
+ portMap:['Anschlussplan','Port diagram'],caseView:['GROVA DC022B · Gehäuse-Draufsicht','GROVA DC022B · Top view'],
+ caseTitle:['GROVA DC022B · vereinfachte Draufsicht','GROVA DC022B · Simplified top view'],
+ caseDescription:['Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.',
+  'The top row has two 12 V outputs, one 5 V output and two 0–10 V outputs from left to right. Sensors connect at the bottom left and fans to the right of the connector bay.'],
+ controllerPorts:['Controller-Anschlussplan','Controller port diagram'],portAssignments:['Anschlüsse und Belegung','Ports and assignments'],
+ displaySetup:['Display einstellen','Configure display'],encoder:['Drehgeber','Encoder'],encoderInput:['Drehgeber – Hardwarebedienung','Encoder for local control'],
+ sensorPorts:['Sensoren – acht I²C-Ports','Sensors on eight I²C ports'],notAvailable:['noch nicht verfügbar','not yet available'],
  editLayout:['Ansicht bearbeiten','Edit view'],
  signalConnectionNotice:['Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.','Connection lost. The cards show the last received readings.'],
  metricsHeading:['Live-Messwerte','Live readings'],
@@ -7716,6 +7848,9 @@ function setUiLanguage(value,save=false){
  renderPanelGuide(save);
  renderOverviewLanguage();
  renderDeviceLanguage();
+ renderSensorLanguage();
+ renderMapLanguage();
+ renderSettingsLanguage();
  syncUiLanguage();
  updateOnboarding();
 }
