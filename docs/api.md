@@ -638,6 +638,10 @@ The normal frames remain unchanged. The separate
 frame is available. The [forecast comparison](history-backup.md#forecast-comparison)
 has no actuator path or saved enable switch.
 
+From .537 a measured or projected limit crossing keeps the ordinary
+frame's demand throughout the configured delay. The comparison neither
+increases that demand nor triggers the limit action early.
+
 From .483, `reason` reports the first failed check at rollback, or the
 last unavailable point if the comparison never qualified. It is absent
 when qualification lasts to the end. Before qualification, `no_history`,

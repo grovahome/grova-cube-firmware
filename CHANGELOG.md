@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .537, AI-003. Keep ordinary fan demand during a pending
+  temperature limit in the forecast comparison. Test feedback and
+  fallback with a simulated thermal load. Live fan control is unchanged.
+
 - OTA-001. Test a rejected candidate between two runs of the previous
   application on the host. Check stored settings, Pause and journal retention.
 

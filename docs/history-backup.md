@@ -252,6 +252,8 @@ to the earlier capture as well as meeting the physical spacing check.
 The ordinary controller evaluates the new estimate on a copy of its
 state. Only an existing positive demand can increase, by up to five
 percentage points. Current and projected limit actions take precedence.
+From .537 the comparison also keeps ordinary demand while a measured
+or projected crossing is waiting for its configured delay.
 Any loss of forecast quality after the first qualified comparison
 disables comparison for the rest of that replay. Starting another
 simulation evaluates the evidence again. The recorded temperature

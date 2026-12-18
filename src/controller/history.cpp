@@ -602,13 +602,19 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
       } else {
         qualified = true;
         unsigned demand = result.percent;
-        if (demand && demand < 100 && !result.warnings && !result.missingMask) {
+        // The single linear rule can still report ordinary demand while
+        // its limit delay is running. Never increase it during that delay.
+        const auto canIncrease = [](const founderAutomation::Decision& decision) {
+          const int pending = decision.rules[0].pending;
+          return !decision.warnings && !decision.missingMask && pending != -2 && pending != 2;
+        };
+        if (demand && demand < 100 && canIncrease(result)) {
           // Evaluate on an independent state. Do not override limits,
           // start demand from zero or feed projections into later steps.
           auto projected = simulation;
           const auto candidate = founderAutomation::evaluate(config, projected, stamp.uptime, true,
               [predicted](unsigned, const char*) { return founderAutomation::Reading(predicted, true, 0); });
-          if (!candidate.warnings && !candidate.missingMask && candidate.percent > demand)
+          if (canIncrease(candidate) && candidate.percent > demand)
             demand = std::min(demand + 5, unsigned(candidate.percent));
         }
         compared.add(demand);

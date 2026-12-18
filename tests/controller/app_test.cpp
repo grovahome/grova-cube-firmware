@@ -2070,6 +2070,75 @@ static void checkBackupHttpWriteFailures(WebServer& server) {
   std::cout << "Backup writes: 503 on both routes, complete recovery and size checked before reserve\n";
 }
 
+// Only the synthetic room receives the proposed fan command. Each replay
+// can see the measurements through the current step, never the next one.
+static void checkTemperatureFeedback() {
+  const auto stored = testNvs::data;
+  const auto writes = outputDriverWrites;
+  founderAutomation::Config config{};
+  config.count = 1;
+  config.fallbackPercent = 17;
+  auto& rule = config.rules[0];
+  strcpy(rule.source, "SHT4x@ch0/0x44");
+  rule.signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+  rule.target = 22;
+  rule.band = 5;
+  rule.delaySeconds = 0;
+  rule.hysteresis = 0;
+  assert(founderAutomation::valid(config, true, false, 0));
+  const auto simulate = [&](bool enabled, bool dropout) {
+    founderHistory::begin();
+    double temperature = 22, fan = 0;
+    unsigned increased = 0, rollback = 0;
+    double peak = temperature, tailError = 0;
+    for (unsigned step = 0; step < 120; ++step) {
+      const bool missing = dropout && step == 31;
+      founderDevices::replaySensorSkew = missing ? -1 : 0;
+      founderDevices::replayTemperature = temperature;
+      nowMs += 30000;
+      founderHistory::loop();
+      JsonDocument report;
+      founderHistory::appendAutomationReplay(report.to<JsonObject>(), config, true, 60, {}, 0, enabled);
+      assert(!report.overflowed() && report["frames"].size() == step + 1);
+      const auto frame = report["frames"][step];
+      assert(frame["demand_percent"].is<unsigned>());
+      const unsigned ordinary = frame["demand_percent"];
+      auto trial = report["temperature_preview"].as<JsonObjectConst>();
+      assert(trial.isNull() == !enabled);
+      const auto proposed = trial["percent"][step];
+      assert(proposed.isNull() || proposed.is<unsigned>());
+      const unsigned demand = proposed.isNull() ? ordinary : proposed.as<unsigned>();
+      assert(demand >= ordinary && demand <= ordinary + 5 && demand <= 100);
+      if (!ordinary) assert(!demand);
+      if (demand > ordinary) ++increased;
+      if (!rollback && !trial["rollback_index"].isNull()) rollback = step;
+      if (rollback) {
+        assert(trial["rollback_index"] == rollback && proposed.isNull());
+        assert(trial["reason"] == (dropout ? "input_quality" : "prior_error"));
+      }
+      if (missing) assert(ordinary == config.fallbackPercent && demand == ordinary && rollback == step);
+      // 30 s sample period, first-order fan lag and thermal response.
+      // At full demand the fan lowers the unloaded equilibrium by 5 C.
+      const double unloaded = step < 60 ? 26 : 28;
+      fan += (demand - fan) / 3;
+      temperature += (unloaded - temperature - 5 * fan / 100) / 40;
+      assert(std::isfinite(temperature));
+      peak = std::max(peak, temperature);
+      if (step >= 110) tailError = std::max(tailError, fabs(temperature - 25));
+    }
+    std::cout << "Temperature feedback: preview=" << enabled << " dropout=" << dropout
+              << " increased=" << increased << " rollback=" << rollback << " peak=" << peak
+              << " final ten max error=" << tailError << std::endl;
+    assert((increased > 0) == enabled);
+    assert((rollback > 0) == enabled);
+    assert(peak <= 25.25 && tailError < 0.15);
+  };
+  simulate(false, false);
+  simulate(true, false);
+  simulate(true, true);
+  assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled());
+}
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   if (!strcmp(mode, "--dashboard-transfer")) {
@@ -3496,6 +3565,10 @@ int main(int argc, char** argv) {
     assert(stored == testNvs::data && writes == outputDriverWrites);
     return 0;
   }
+  if (!strcmp(mode, "--temperature-feedback")) {
+    checkTemperatureFeedback();
+    return 0;
+  }
   if (!strcmp(mode, "--temperature-preview")) {
     founderHistory::begin();
     founderWeb::begin();
@@ -3541,8 +3614,14 @@ int main(int argc, char** argv) {
     rule["maximum"] = 23.5;
     rule["above_percent"] = 100;
     assert(compare()["percent"][19] == 24);  // a projected limit cannot activate the override
-    rule["maximum"] = 23;
+    rule["delay_s"] = 60;
     rule["above_percent"] = 0;
+    // The five-minute prediction crosses the limit before the live reading does.
+    assert(compare()["percent"][19] == 24);
+    rule["maximum"] = 23.125;
+    assert(compare()["percent"][19] == 24);  // measured crossing still in the delay
+    rule["delay_s"] = 0;
+    rule["maximum"] = 23;
     assert(compare()["percent"][19] == 0);
     rule.remove("maximum");
     rule.remove("above_percent");

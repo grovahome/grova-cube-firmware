@@ -1,5 +1,39 @@
 # Software validation
 
+## Founder .537 temperature feedback and delayed limits
+
+On .536 the native forecast comparison increased a fan request while
+the projected temperature crossed an upper limit with a 60-second delay
+and a zero-percent action. The rule did not yet have an active warning.
+On .537 the comparison retained the ordinary 24% both before the
+measured crossing and during its delay. The active limit returned 0%.
+The replay test also covered disabled comparison and excessive extrapolation.
+
+The new `--temperature-feedback` host test feeds the latest proposed
+demand into a simulated room. Each of 120 steps represents 30 seconds.
+The simulated fan closes one third of the gap to demand per step. The
+room closes one fortieth of the gap to its equilibrium, with a 5 °C
+reduction at full fan speed. The uncooled equilibrium changes from
+26 to 28 °C at step 60. With a 22 °C target and a 5 °C proportional
+band, the final continuous equilibrium is 25 °C at 60% demand.
+
+| Comparison | Increased requests | First fallback step (zero-based) | Maximum absolute deviation from 25 °C in last ten samples |
+| --- | ---: | --- | ---: |
+| Disabled | 0 | No comparison | 0.0797 °C |
+| Enabled | 8 | 35, prior forecast error | 0.0798 °C |
+| Enabled with one missing observation | 4 | 31, input quality | 0.0797 °C |
+
+The missing sample used the ordinary 17% fallback. Both rollbacks
+persisted through the remaining frames. No simulated driver writes
+or settings changes occurred. These results show no settling advantage
+for this model. The fixture does not establish stability under real loads.
+
+The native comparison, feedback, history, automation, replay policy,
+age skew and PID checks passed, as did 13 offline forecast tests and
+the Chromium automation suite. The Founder S3 build and embedded image
+check passed for `founder-dev.20261218.537`, 2,269,536 application bytes,
+SHA-256 `915616462279123cb76996c5f366778a9e91ecdaf812d39f06f9fdde7bcecb68`.
+
 ## Founder .522 settings after a rejected .536 boot
 
 The [two-version failure check](founder-settings.md#return-to-the-original-reader-after-failed-confirmation)
