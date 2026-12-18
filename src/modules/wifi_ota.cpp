@@ -504,7 +504,8 @@ void wifiOTA_loop() {
     if (strcmp(state, "failed") && strcmp(state, "saved")) state = "connected";
     if (apOpen) closeSetupAfter(ApClosePolicy::Online, now, wifiOTA_setupCloseDelayMs());
 #if defined(GROVA_FOUNDER_APP)
-    const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA;
+    // Update writes directly to the other slot, which may be needed for rollback.
+    const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA && !founderApp::bootAcceptanceBlocksOperation();
     // DHCP can change a lease without a station disconnect. Drop the
     // old UDP listener and mDNS registration before serving the new IP.
     if (!otaAllowed || advertisedIp != static_cast<uint32_t>(address)) stopFounderOta();
@@ -624,7 +625,7 @@ bool wifiOTA_useDirect() {
 bool wifiOTA_directMode() { return directMode; }
 bool wifiOTA_otaReady() {
 #if defined(GROVA_FOUNDER_APP)
-  if (apOpen || WiFi.getMode() != WIFI_STA || !advertisedIp ||
+  if (founderApp::bootAcceptanceBlocksOperation() || apOpen || WiFi.getMode() != WIFI_STA || !advertisedIp ||
       advertisedIp != static_cast<uint32_t>(WiFi.localIP())) return false;
   return otaReady && !needsSetup && !trial && !directMode && WiFi.status() == WL_CONNECTED;
 #else

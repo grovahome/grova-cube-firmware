@@ -441,6 +441,14 @@ Founder now overrides `verifyRollbackLater()` and applies these gates:
 | Critical local initialization completed | Require the existing application, equipment, Pause, clock, fan and WLAN storage checks, the output drivers, and successful boot Pause. Evaluate at the end of `setup()`, before the first control, HTTP, MQTT, serial or OLED input loop. Only then ask the SDK to mark the slot valid. |
 | Critical check, SDK acknowledgement or readback fails | Keep runtime Pause and latch the driver inhibit. From Founder .455 an SDK success must be followed by a successful read of the running slot as `valid`. Report the SDK state separately, even if the write landed and only readback failed. Any controlled retry or reboot requires a known recovery image and measured recovery. |
 
+From .536 the same boot decision gates the ArduinoOTA listener and
+transfer start. Arduino Update selects the other application partition
+and can erase its first block during a write. While acceptance is pending
+or has failed, that partition may hold the only working recovery image.
+Station networking and local diagnostics stay available. An ordinary
+interrupted transfer on an already accepted boot leaves the existing
+Pause and output inhibit in effect and permits an OTA retry.
+
 From .460 the controller also asks the SDK to verify the running app
 partition at boot. A missing, unreadable or all-zero result prevents
 confirmation of a pending slot. Ordinary status reads use the cached

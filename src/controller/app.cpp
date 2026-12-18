@@ -325,7 +325,7 @@ static BootAcceptance inspectBootAcceptance() {
   }
 }
 
-static bool bootAcceptanceBlocksOperation() {
+bool bootAcceptanceBlocksOperation() {
   return bootAcceptance != BootAcceptance::Normal && bootAcceptance != BootAcceptance::Accepted;
 }
 
@@ -624,7 +624,7 @@ bool prepareOtaTransfer() {
   // A driver latch must protect even the first journal or settings write.
   founderOutputs::inhibit();
   fan_forceOff();
-  return setRest(true) && founderEquipment::settingsReady();
+  return !bootAcceptanceBlocksOperation() && setRest(true) && founderEquipment::settingsReady();
 }
 
 bool setRest(bool enabled) {

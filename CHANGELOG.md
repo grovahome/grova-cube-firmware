@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .536, OTA-001. Keep the previous application slot available
+  for recovery by blocking new OTA transfers while boot acceptance is
+  pending or has failed. Station networking remains available.
+
 - Founder .535, OTA-001. Preserve the connection failure and zero-byte
   progress when ArduinoOTA closes an unwritten update. The observer
   receives one failure and the diagnostic counter still counts both callbacks.

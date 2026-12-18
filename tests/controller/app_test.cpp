@@ -6477,9 +6477,11 @@ int main(int argc, char** argv) {
     const bool stateFailed = invalidSlot || runningStateResult != ESP_OK ||
                              runningState != ESP_OTA_IMG_PENDING_VERIFY;
     assert(!confirmCalls && restMode_isEnabled());
+    assert(founderApp::bootAcceptanceBlocksOperation());
     assert(!founderApp::setRest(false));
     founderApp::finishBootAcceptance();
     founderApp::finishBootAcceptance();
+    assert(founderApp::bootAcceptanceBlocksOperation() == !accepted);
     assert(confirmCalls == unsigned(accepted || confirmFailed));
     const bool verified = !invalidSlot && imageResult == ESP_OK && imageByte;
     imageResult = ESP_OK;
@@ -6532,6 +6534,13 @@ int main(int argc, char** argv) {
       assert(confirmCalls == 1 && recovered["firmware_ota"]["state"] == "valid");
       assert(recovered["firmware_ota"]["acceptance"] == "confirmation_failed");
       assert(restMode_isEnabled() && founderOutputs::inhibited() && !founderApp::setRest(false));
+    }
+    if (!accepted) {
+      // Another ArduinoOTA write would target the previous application.
+      const auto writes = testNvs::writeAttempts;
+      assert(!founderApp::prepareOtaTransfer());
+      assert(testNvs::writeAttempts == writes);
+      assert(restMode_isEnabled() && founderOutputs::inhibited());
     }
     return 0;
   }

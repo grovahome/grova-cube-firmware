@@ -30,6 +30,11 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**Founder .536 · OTA-001.** [Recovery slot protection](software-validation.md#founder-536-recovery-slot-protection)
+blocked another transfer in all 17 simulated failed boots. Station
+connectivity remained available in the Wi-Fi fixture. Physical interruption
+and rollback still require independent observations.
+
 **Founder .535 · OTA-001.** The [connection failure test](software-validation.md#founder-535-ota-connection-failure)
 confirmed that the final ArduinoOTA callback preserves the original
 error and zero-byte progress. A subsequent partial transfer reported

@@ -4,7 +4,9 @@
 
 bool otaOutputsInhibited = false;
 bool otaFansStopped = false;
+bool otaBootBlocked = false;
 
+bool founderApp::bootAcceptanceBlocksOperation() { return otaBootBlocked; }
 const char* founderApp::runningImageDigest() { return testOta::digest; }
 bool founderApp::requiresExtendedPlanLedger() { return false; }
 

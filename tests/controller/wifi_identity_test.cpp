@@ -15,7 +15,7 @@
 #include "modules/station_address.h"
 #include "controller/ota_channel.h"
 #include "controller/ota_identity.h"
-extern bool otaOutputsInhibited, otaFansStopped;
+extern bool otaOutputsInhibited, otaFansStopped, otaBootBlocked;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
 unsigned long millis() { return now; }
@@ -716,6 +716,11 @@ int main(int argc, char** argv) {
   wifiOTA_loop();
   assert(wifiOTA_setupActive() && !wifiOTA_otaReady());
   ++now;
+  otaBootBlocked = true;
+  wifiOTA_loop();
+  assert(wifiOTA_isConnected() && !wifiOTA_setupActive() && !wifiOTA_otaReady());
+  assert(!ArduinoOTA.begins && !ArduinoOTA.handles && !ArduinoOTA.start);
+  otaBootBlocked = false;
   wifiOTA_loop();
   assert(!wifiOTA_setupActive() && wifiOTA_otaReady() && ArduinoOTA.begins == 1 && ArduinoOTA.handles == 1);
   assert(ArduinoOTA.hostname == second);

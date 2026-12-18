@@ -1764,6 +1764,9 @@ describes boot metadata. When Founder handles a pending image, the separate
 `state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
 omit that field. Acceptance failures retain Pause and the driver inhibit
 and report the `OTA_BOOT` software warning.
+From .536, `ota_ready` stays false while acceptance is pending or has
+failed. The station can still be connected. A subsequent SDK state of
+`valid` alone cannot reopen OTA after failed boot confirmation.
 From Founder .455 a pending image needs both an SDK acknowledgement and
 an immediate `valid` state read from the running slot. Inconclusive readback
 reports `confirmation_failed` even if a later query can read `valid`.

@@ -1,5 +1,27 @@
 # Software validation
 
+## Founder .536 recovery slot protection
+
+On .535 the native application returned success from `prepareOtaTransfer()`
+after the SDK still reported `pending_verify` following confirmation.
+The Arduino updater would write to the other application slot. No write
+to a physical device was attempted.
+
+On .536 all 17 failed boot cases rejected transfer preparation without
+another settings write. Pause and output inhibition held, including
+when a later SDK query reported `valid` after failed readback. Each
+saved configuration remained paused in a fresh host process. Seven
+transfer-start storage failures also passed their recovery checks.
+
+The Wi-Fi host fixture closed the setup AP and kept the station connected
+without starting or servicing ArduinoOTA during the boot block. The
+error-only callback and Wi-Fi HTTP tests passed. The Founder S3 build
+used 136,596 bytes of static RAM and 2,269,109 bytes of flash. The image
+verifier identified `founder-dev.20261218.536` in 2,269,472 application
+bytes with SHA-256
+`dca295eab86712112e8bade5559e625ef4ca8f5bfbbb248123f4f93bc1b3dcd3`.
+Physical interruption, recovery and bootloader rollback remain open.
+
 ## Founder .535 OTA connection failure
 
 The pinned ArduinoOTA implementation calls `Update.end()` after a failed
