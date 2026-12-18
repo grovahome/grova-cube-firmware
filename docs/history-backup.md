@@ -1231,6 +1231,32 @@ seven). With insufficient history it returns a null reference and the
 individual day counts. The range describes observed variation across days.
 The score measures data coverage. Neither is a prediction interval.
 
+#### Replay a weekly response from a controller
+
+Save the JSON returned by `GET /api/v1/history/weekly` with the exact
+`source` and `signal=climate.temperature_c`. Pin the same source when
+checking it locally.
+
+```sh
+python tools/replay_weekly_reference.py week.json --source SHT4x@ch2/0x44
+```
+
+The tool checks the current reported interval and its six possible
+prior days using the [controller rules](api.md#daily-and-weekly-history). It requires
+a clock-confirmed report and a consecutive weekly ring without reported
+omissions. A reference may be absent because too few days qualify.
+The tool cannot authenticate the board, detect sensor replacement or
+reconstruct a historical clock setting from the series alone.
+
+For replay, only completed targets with a consistent timestamp and at
+least 48 valid readings are scored. Each reference uses earlier retained
+buckets only. The paired results compare both methods on the same targets
+with an eligible preceding day. Bias is estimate minus observed mean.
+MAE is mean absolute error. Both are in °C. Results use rounded bucket
+values and describe this recorded series. The [archive calculation](#temperature-reference-for-the-same-utc-half-hour)
+uses a separate, stricter measurement-age and five-minute coverage test.
+Weekly JSON cannot supply that evidence for an advice receipt.
+
 #### Evaluate daily temperature references
 
 Each scored block lists the UTC start times of the training blocks that supplied its reference.

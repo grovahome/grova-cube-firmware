@@ -4,6 +4,11 @@
 
 ### Software handover on 18 December 2026
 
+**AI-001 · hardware validated.** The [weekly reference check](board-bringup.md#measured-weekly-temperature-references)
+confirmed both reported values and withheld results. The preceding day
+had lower mean absolute error for all four series. Keep automatic use
+and advice validation open.
+
 **TEST-002 · hardware validated.** [Board 1 operation history](board-bringup.md#board-1-operation-events-and-output-history)
 matched the event and status responses for a recorded release and
 return to Pause on .336. Electrical measurements remain separate.
@@ -133,14 +138,14 @@ physical long runs count only toward [Action](#action-after-development).
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
-| Hardware validated | 15 | 12.8% |
-| Software tested | 94 | 80.3% |
+| Hardware validated | 16 | 13.7% |
+| Software tested | 93 | 79.5% |
 | Partially implemented | 7 | 6.0% |
 | Not started | 1 | 0.9% |
 
-**35 of 117 items (29.9%) have reached their final listed validation milestone.**
-These are the fifteen hardware-validated items and twenty software-tested items with
-no separate bench check. The other 74 software-tested items carry the **H**
+**36 of 117 items (30.8%) have reached their final listed validation milestone.**
+These are the sixteen hardware-validated items and twenty software-tested items with
+no separate bench check. The other 73 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, three are hardware validated, 21 are software tested and
@@ -2017,7 +2022,7 @@ matched the live capture values. A seven-day hardware run remains open.
 
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AI-001 | P3 | Software tested · H | The host computes an evidence-gated temperature reference for the same UTC half-hour over seven previous days. A [daily replay](history-backup.md#evaluate-daily-temperature-references) measures bias and absolute error on later completed blocks. Synthetic drift and missing-day tests passed. The one-day saved archive had no qualifying training days. The Founder weekly temperature response now calculates a bounded current-interval reference from up to six earlier days, with a 48/60 sample floor per day, at least three days, corroborated UTC and a coverage score. Host replay exercised seven days, clock changes, wrap, eviction and restart. Representative measured multi-day validation remains open. | INS-005, HIST-002 | bounded local moving averages/regression with confidence score | Model updates only with sufficient representative data | replay, drift, bias and memory bounds | Controlled training datasets |
+| AI-001 | P3 | Hardware validated | The host computes an evidence-gated temperature reference for the same UTC half-hour over seven previous days. A [daily replay](history-backup.md#evaluate-daily-temperature-references) measures bias and absolute error on later completed blocks. Synthetic drift and missing-day tests passed. The one-day saved archive had no qualifying training days. The Founder weekly temperature response now calculates a bounded current-interval reference from up to six earlier days, with a 48/60 sample floor per day, at least three days, corroborated UTC and a coverage score. Host replay exercised seven days, clock changes, wrap, eviction and restart. [Two S3 boards](board-bringup.md#measured-weekly-temperature-references) confirmed availability and withholding. A paired replay favored the previous day on all four series. | INS-005, HIST-002 | bounded local moving averages/regression with confidence score | Model updates only with sufficient representative data | replay, drift, bias and memory bounds | Controlled training datasets |
 | AI-002 | P3 | Software tested · H | A [temperature comparison reference](history-backup.md#review-a-proposed-temperature-reference) can be proposed, accepted or rejected offline. The receipt preserves the scope, measured evidence, tolerance and decision. Acceptance never changes controller settings. A controlled holdout passed; real installation validation remains open. | AI-001, INS-009 | read-only parameter proposals with review history | Suggestions are explained and require explicit acceptance | low confidence, conflicting suggestions, state drift | Validate advice experimentally |
 | AI-003 | P3 | Partially implemented · A, H, S | A [read-only comparison](software-validation.md#founder-469-forecast-comparison) uses the existing fan policy and prior forecast errors. Local checks covered opt-in, steady input, bounded demand and rollback. [Target timing](software-validation.md#forecast-target-timing-on-founder-490) and [shared captures](software-validation.md#shared-observations-across-forecast-windows) are checked before scoring. No live predictive actuation or automatic model promotion. | AI-001, AI-002, CORE-002, CORE-003 | explicit opt-in, bounded demand using existing controller and rollback | Fallback under degraded model and immutable safety limits | stability, extreme extrapolation, disabled control | Supervised long-run on qualified hardware |
 

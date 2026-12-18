@@ -117,7 +117,9 @@ jobs:
         run: python tests/controller/cycle_journal_test.py
 
       - name: Test temperature baseline and reference review
-        run: python tests/controller/temperature_baseline_test.py
+        run: |
+          python tests/controller/temperature_baseline_test.py
+          python tests/controller/weekly_reference_test.py
 
       - name: Test prospective temperature comparisons
         run: python tests/controller/temperature_estimate_test.py

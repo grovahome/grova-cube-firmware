@@ -264,6 +264,45 @@ electrical voltage. Keep the separate [manual measurements](#manual-output-measu
 unattributed. Hardware fault injection and protected loads remain under
 TEST-004.
 
+## Measured weekly temperature references
+
+**AI-001.** On 18 December 2026 the paused boards supplied six weekly
+responses. Both pairs of bracketing reads identified the same boot
+and firmware per board. The [offline replay](history-backup.md#replay-a-weekly-response-from-a-controller)
+recomputed the qualifying days, coverage, availability and reported
+value from exact physical sources. Three earlier days were required,
+each with at least 48 valid captures and UTC alignment within one second.
+
+| Board · local start | Sensor | Qualified day offsets | Reported reference °C |
+| --- | --- | --- | ---: |
+| 1 · .336 · 07:42:34 | SHT4x ch2 | 1, 2, 3, 4 | 22.87979 |
+| 1 · .336 · 08:12:33 | SHT4x ch2 | 1, 2, 3, 4 | 22.86941 |
+| 1 · .336 · 08:12:33 | SCD41 ch3 | 1, 2, 3, 4 | 22.59416 |
+| 2 · .327 · 08:02:32 | SHT4x ch3 | 1, 2 | Withheld |
+| 2 · .327 · 08:32:33 | SHT4x ch3 | 1 | Withheld |
+| 2 · .327 · 08:32:33 | SCD41 ch2 | 1 | Withheld |
+
+The first SHT4x interval on each board subsequently closed with 60
+valid samples. Their means were 22.775 and 23.002 °C. Board 2 had
+six prior days in memory but several missed the UTC alignment check.
+
+Replaying the second group against completed intervals gave 186 paired
+sensor comparisons. Values below are in °C. Sensors on one board share
+conditions and the comparison windows overlap.
+
+| Board · sensor | Targets | Reference bias | Reference MAE | Previous day MAE |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · SHT4x | 77 | −0.3696 | 0.3871 | 0.2071 |
+| 1 · SCD41 | 77 | −0.3431 | 0.3498 | 0.2066 |
+| 2 · SHT4x | 16 | −0.5416 | 0.5416 | 0.3993 |
+| 2 · SCD41 | 16 | −0.5068 | 0.5068 | 0.3642 |
+
+The availability criteria held. The preceding day had lower absolute
+error on average in every series. These results do not justify automatic
+control or a change in setpoints. No settings were changed. The new
+replay tests passed 10 cases alongside 10 baseline and 13 temperature
+estimate tests.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.

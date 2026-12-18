@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AI-001. Replay the controller's weekly reference offline and compare
+  it with the previous day on the same measured intervals.
+
 - Founder .514, OTA-001 and SEC-004. Check the exact application length
   and compare all visible staged bytes with the running slot before
   allowing a same-version reinstall.
