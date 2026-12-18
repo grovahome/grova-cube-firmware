@@ -3484,18 +3484,38 @@ const namedRuleQuantities=[airVpdQuantity,'climate.dew_point_c','climate.wet_bul
  'climate.absolute_humidity_g_m3','climate.dew_point_margin_k','climate.co2_difference_ppm',
  'climate.temperature_difference_k','climate.humidity_difference_pp','climate.drying_potential_g_kg',
  'climate.drying_potential_estimated_g_kg',...vaporPressureQuantities,...leafVpdQuantities];
+function editorNumber(parent,id,key,...args){
+ const input=numberField(parent,id,'',...args);
+ input.before(uiFragment(key));
+ return input;
+}
+function editorButton(parent,key,handler){
+ return editorCaption(button(parent,'',handler),key);
+}
+function cooldownSeconds(minutes){
+ const seconds=minutes*60,whole=Math.round(seconds);
+ if(!Number.isFinite(seconds)||Math.abs(whole-seconds)>1e-9||whole<60||whole>86400)throw editorError('schedPulseError');
+ return whole;
+}
+function refreshSourcePolicy(select){
+ for(const option of select.options){
+  if(!option.value){option.textContent=uiText('rPrimary');continue;}
+  const policy=JSON.parse(option.value);
+  option.textContent=policy.sources.join(' / ')+' ('+uiFormat('rQuorum',{n:policy.quorum,diff:deviceNumber(policy.max_spread)})+')';
+ }
+}
 function sensorOptions(allowClimateSignals=false){
  const options=new Map();
  for(const input of Array.isArray(state?.mqtt?.inputs)?state.mqtt.inputs:[]){
   if(!input||typeof input.id!=='string'||typeof input.signal!=='string')continue;
-  options.set('mqtt/'+input.id+'|'+input.signal,(signalNames[input.signal]||input.signal)+' ['+input.unit+'] · MQTT '+input.id+
-   (Number.isFinite(input.value)?'':' · kein gültiger Wert'));
+  options.set('mqtt/'+input.id+'|'+input.signal,uiSignal(input.signal)+' ['+uiUnit(input.unit)+'] · MQTT '+input.id+
+   (Number.isFinite(input.value)?'':' · '+uiText('rNoValue')));
  }
  for(const sensor of state?.devices||[]){
   if(!sensor.source)continue;
-  const location=sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
+  const location=sensor.type+' · '+(sensor.channel<0?(uiLanguage==='en'?'System bus':'Systembus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
   const add=(id,unit,valid)=>options.set(sensor.source+'|'+id,
-    (signalNames[id]||id)+' ['+unit+'] · '+location+(valid?'':' · kein gültiger Wert'));
+    uiSignal(id)+' ['+uiUnit(unit)+'] · '+location+(valid?'':' · '+uiText('rNoValue')));
   for(const value of sensor.signals||[])add(value.id,value.unit,value.valid);
   if(allowClimateSignals&&sensor.air_vpd_kpa!==undefined)add(airVpdQuantity,'kPa',Number.isFinite(sensor.air_vpd_kpa));
  }
@@ -3505,43 +3525,45 @@ function sensorOptions(allowClimateSignals=false){
    const signals=item.signals||[{id:airVpdQuantity,unit:'kPa',quality:Number.isFinite(item.air_vpd_kpa)?'OK':'MISSING'}];
    for(const signal of signals){
     if(!namedRuleQuantities.includes(signal.id))continue;
-    options.set(item.source+'|'+signal.id,signalNames[signal.id]+' ['+unitLabel(signal.unit)+'] · '+item.name+' (virtuell)'
-     +(signal.quality==='OK'?'':' · kein gültiger Wert'));
+    options.set(item.source+'|'+signal.id,uiSignal(signal.id)+' ['+uiUnit(signal.unit)+'] · '+item.name+' ('+uiText('rVirtual')+')'
+     +(signal.quality==='OK'?'':' · '+uiText('rNoValue')));
    }
   }
  }
  return [...options];
 }
-function refreshSensorOptions(){for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=sensorOptions(select.dataset.climateSignals==='1');if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,'Nicht verbunden · '+source+' · '+(signalNames[signal]||signal)]);}if(!selected)options.unshift(['','Bitte Messwert auswählen']);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
+function refreshSensorOptions(){for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=sensorOptions(select.dataset.climateSignals==='1');if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,uiText('rDisconnected')+' · '+source+' · '+uiSignal(signal)]);}if(!selected)options.unshift(['',uiText('rSelect')]);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
 function makeSensorEditor(parent,id,p,initial={}){
- const box=document.createElement('fieldset');box.id=id+'_sensor_fields';parent.append(box);const legend=document.createElement('legend');legend.textContent='Sensorregelung';box.append(legend);
- const hint=document.createElement('p');hint.className='sub';hint.textContent='Zielwert: normale Regelung. Minimum/Maximum: Warnung und optional eine besondere Leistung. Oben stehende Grenzwertaktionen haben Vorrang. Bis zu sechs Messwerte. Die gewählte Strategie kombiniert normale Anforderungen. Kurze Messaussetzer werden mit dem letzten gültigen Wert überbrückt. Ab 10 Sekunden ohne gültigen Messwert folgen Warnung und Ersatzverhalten.';box.append(hint);
+ const box=document.createElement('fieldset');box.id=id+'_sensor_fields';parent.append(box);const legend=document.createElement('legend');editorCaption(legend,'rTitle');box.append(legend);
+ const hint=document.createElement('p');hint.className='sub';editorCaption(hint,'rHint');box.append(hint);
  const analog=['0_10v','pwm'].includes(p?.connection),pulse=!!p?.timed;
- const strategy=selectField(box,id+'_demand_policy','Normale Anforderungen kombinieren',[
-  ['highest','Höchste Anforderung'],['lowest','Niedrigste Anforderung (einschließlich Aus)'],['priority','Erste aktive Regel nach Priorität'],['exclusive','Nur eine aktive Regel (bei Konflikt 0 %)']
+ const strategy=editorSelect(box,id+'_demand_policy','rPolicy',[
+  ['highest','wHigh'],['lowest','rLow'],['priority','rFirst'],['exclusive','rOnly']
  ],initial.demand_policy||'highest');
  strategy.onchange=markEquipmentDirty;
- const fallback=numberField(box,id+'_fallback','Bei fehlendem Messwert: Leistung / %',initial.fallback_percent||0,0,pulse?0:100,analog?1:100);if(pulse){fallback.parentElement.hidden=true;const note=document.createElement('p');note.className='notice';note.textContent='Bei fehlendem Sensor keine Bewässerung. Jede Anforderung löst nur einen begrenzten Impuls aus; danach gilt die gespeicherte Mindestpause. Besteht die Anforderung weiterhin, folgt nach der Pause ein neuer Impuls.';box.append(note);}
- const pulseDuration=numberField(box,id+'_sensor_pulse','Impuls / Sekunden',(initial.pulse_ms||Math.min(p?.max_runtime_ms||1000,1000))/1000,.001,(p?.max_runtime_ms||10000)/1000,.001);pulseDuration.parentElement.hidden=!pulse;
- const cooldown=numberField(box,id+'_sensor_cooldown','Mindestpause nach Lauf / Minuten',(initial.cooldown_s||3600)/60,1,1440,1);cooldown.parentElement.hidden=!pulse;
+ const fallback=editorNumber(box,id+'_fallback','rFallback',initial.fallback_percent||0,0,pulse?0:100,analog?1:100);if(pulse){fallback.parentElement.hidden=true;const note=document.createElement('p');note.className='notice';editorCaption(note,'rSafety');box.append(note);}
+ const pulseDuration=editorNumber(box,id+'_sensor_pulse','rPulse',(initial.pulse_ms||Math.min(p?.max_runtime_ms||1000,1000))/1000,.001,(p?.max_runtime_ms||10000)/1000,.001);pulseDuration.parentElement.hidden=!pulse;
+ const cooldown=editorNumber(box,id+'_sensor_cooldown','rWait',(initial.cooldown_s||3600)/60,1,1440,'any');cooldown.parentElement.hidden=!pulse;
  const rows=document.createElement('div');rows.id=id+'_sensor_rules';box.append(rows);
- function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');order.textContent='Regel';row.append(order);
+ function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');row.append(order);
   const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
-  const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,'Nicht verbunden · '+rule.source+' · '+(signalNames[rule.signal]||rule.signal)]);if(!options.length)options.push(['','Noch keine Sensoren erkannt']);
-  const source=selectField(row,'','Messwert / Sensor',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
+  const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,uiText('rDisconnected')+' · '+rule.source+' · '+uiSignal(rule.signal)]);if(!options.length)options.push(['',uiText('rNone')]);
+  const source=selectField(row,'','',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
+  source.before(uiFragment('rSource'));
   const preview=confirmedRedundancy?.board===state?.cube_id?confirmedRedundancy?.policy:null;
   const policies=[rule.source_policy,preview].filter(Boolean);
   if(policies.length){
-   const choices=[['','Nur die gewählte Hauptquelle']];
+   const choices=[['','']];
    for(const policy of policies){
     const key=JSON.stringify(policy);
-    if(!choices.some(([value])=>value===key))choices.push([key,policy.sources.join(' / ')+' (Quorum '+policy.quorum+', max. Differenz '+policy.max_spread+')']);
+    if(!choices.some(([value])=>value===key))choices.push([key,'']);
    }
-   const selector=selectField(row,'','Quellenrichtlinie',choices,rule.source_policy?JSON.stringify(rule.source_policy):'');
+   const selector=selectField(row,'','',choices,rule.source_policy?JSON.stringify(rule.source_policy):'');
+  selector.before(uiFragment('rSources'));refreshSourcePolicy(selector);
    selector.className='rule-source-policy';selector.onchange=markEquipmentDirty;
    selector.dataset.board=state.cube_id;
   }
-  const direction=selectField(row,'','Dieses Gerät soll den Messwert',[['lower','Senken'],['raise','Erhöhen']],rule.direction||'lower');direction.className='rule-direction';
+  const direction=editorSelect(row,'','rDirection',[['lower','rDown'],['raise','rUp']],rule.direction||'lower');direction.className='rule-direction';
   const isPressureRule=key=>[airVpdQuantity,...vaporPressureQuantities,...leafVpdQuantities].includes(key.split('|')[1]);
   const signalOf=key=>key.split('|')[1];
   const defaultsFor=key=>isPressureRule(key)?['',.5,.05]:['climate.dew_point_c','climate.wet_bulb_estimated_c','climate.dew_point_margin_k','climate.temperature_difference_k'].includes(signalOf(key))?['',4,.5]:
@@ -3550,43 +3572,43 @@ function makeSensorEditor(parent,id,p,initial={}){
    ['climate.absolute_humidity_g_m3','climate.drying_potential_g_kg','climate.drying_potential_estimated_g_kg'].includes(signalOf(key))?['',2,.2]:
    key.endsWith('humidity_pct')?[65,10,2]:key.endsWith('co2_ppm')?[800,400,50]:key.endsWith('lux')?[10000,5000,500]:[24,4,.5];
   const defaults=defaultsFor(selected);
-  function field(cls,label,value,step=isPressureRule(selected)?'.01':'.1'){const i=inputField(row,'',label,value,'number');i.className=cls;i.step=step;i.oninput=markEquipmentDirty;return i;}
-  const target=field('rule-target','Zielwert',rule.target??defaults[0]);
+  function field(cls,label,value,step=isPressureRule(selected)?'.01':'.1'){const i=editorInput(row,'',label,value,'number');i.className=cls;i.step=step;i.oninput=markEquipmentDirty;return i;}
+  const target=field('rule-target','rTarget',rule.target??defaults[0]);
   const limits=document.createElement('details'),limitsTitle=document.createElement('summary');
-  limitsTitle.textContent='Grenzwerte und Aktionen';limits.className='rule-limits';limits.open=!wizard;
+  editorCaption(limitsTitle,'rLimits');limits.className='rule-limits';limits.open=!wizard;
   limits.append(limitsTitle);row.append(limits);
-  const minimum=field('rule-min','Minimum (optional)',rule.minimum??'');
-  const maximum=field('rule-max','Maximum (optional)',rule.maximum??'');
-  const low=field('rule-below','Unter Minimum: Leistung / % (leer = nur Warnung)',rule.below_percent??'',analog?'1':'100');const high=field('rule-above','Über Maximum: Leistung / % (leer = nur Warnung)',rule.above_percent??'',analog?'1':'100');low.min=high.min='0';low.max=high.max='100';limits.append(minimum.parentElement,maximum.parentElement,low.parentElement,high.parentElement);
-  const more=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Regelverhalten';more.append(summary);row.append(more);
-  const band=field('rule-band','Regelbereich ab Zielwert',rule.band??defaults[1]);const hys=field('rule-hysteresis','Hysterese',rule.hysteresis??defaults[2]);const delay=field('rule-delay','Verzögerung / Sekunden',rule.delay_s??5,'1');more.append(band.parentElement,hys.parentElement,delay.parentElement);
+  const minimum=field('rule-min','rMinimum',rule.minimum??'');
+  const maximum=field('rule-max','rMaximum',rule.maximum??'');
+  const low=field('rule-below','rBelow',rule.below_percent??'',analog?'1':'100');const high=field('rule-above','rAbove',rule.above_percent??'',analog?'1':'100');low.min=high.min='0';low.max=high.max='100';limits.append(minimum.parentElement,maximum.parentElement,low.parentElement,high.parentElement);
+  const more=document.createElement('details'),summary=document.createElement('summary');editorCaption(summary,'rBehavior');more.append(summary);row.append(more);
+  const band=field('rule-band','rBand',rule.band??defaults[1]);const hys=field('rule-hysteresis','rHys',rule.hysteresis??defaults[2]);const delay=field('rule-delay','rDelay',rule.delay_s??5,'1');more.append(band.parentElement,hys.parentElement,delay.parentElement);
   let curveFields;
   if(analog&&!pulse){
-   const model=selectField(row,'','Leistungsberechnung',[
-    ['proportional','Proportional zum Sollwert'],['curve','Eigene Kennlinie']
+   const model=editorSelect(row,'','rModel',[
+    ['proportional','rProportion'],['curve','rCustom']
    ],rule.curve?'curve':'proportional');
    model.className='rule-demand-model';
    const curve=document.createElement('fieldset'),legend=document.createElement('legend'),help=document.createElement('p');
-   legend.textContent='Kennlinie';
+   editorCaption(legend,'rCurve');
    help.className='sub';
-   help.textContent='Messwerte müssen aufsteigen. Die Leistung darf durchgehend steigen oder fallen. Außerhalb gilt der nächstgelegene Endwert. Grenzwertaktionen haben Vorrang.';
+   editorCaption(help,'rCurveHelp');
    curve.append(legend,help);
    row.append(curve);
    curveFields=document.createElement('div');
    curveFields.className='curve-points';
    curve.append(curveFields);
-   const deadband=numberField(curve,'','Kennlinienhysterese in der Einheit des Messwerts',rule.curve_hysteresis??0,0,2e9,'any');
-   const slew=numberField(curve,'','Maximale Änderung in Prozentpunkten pro Sekunde',rule.curve_slew_pct_s??0,0,100,'any');
+   const deadband=editorNumber(curve,'','rDead',rule.curve_hysteresis??0,0,2e9,'any');
+   const slew=editorNumber(curve,'','rSlew',rule.curve_slew_pct_s??0,0,100,'any');
    deadband.className='curve-hysteresis';
    slew.className='curve-slew';
    deadband.oninput=slew.oninput=markEquipmentDirty;
    const optional=document.createElement('p');optional.className='sub';
-   optional.textContent='0 deaktiviert die jeweilige Begrenzung.';
+   editorCaption(optional,'rOff');
    curve.append(optional);
    function renumberPoints(){
     const points=[...curveFields.children];
     points.forEach((point,index)=>{
-     point.querySelector('legend').textContent='Stützpunkt '+(index+1);
+     uiNote(point.querySelector('legend'),'rPoint',{n:index+1});
      point.querySelector('button').hidden=points.length<=2;
     });
     addPoint.disabled=points.length>=6;
@@ -3595,18 +3617,18 @@ function makeSensorEditor(parent,id,p,initial={}){
     const point=document.createElement('fieldset'),name=document.createElement('legend');
     point.className='curve-point';
     point.append(name);
-    const input=numberField(point,'','Messwert',initial.input??'',-1e9,1e9,'any');
-    const percent=numberField(point,'','Leistung / %',initial.percent??'',0,100,1);
+    const input=editorNumber(point,'','rReading',initial.input??'',-1e9,1e9,'any');
+    const percent=editorNumber(point,'','schedPower',initial.percent??'',0,100,1);
     input.className='curve-input';
     percent.className='curve-percent';
     input.oninput=percent.oninput=markEquipmentDirty;
-    button(point,'Stützpunkt entfernen',()=>{
+    editorButton(point,'rRemovePoint',()=>{
      if(curveFields.children.length>2){point.remove();renumberPoints();markEquipmentDirty();}
     });
     curveFields.append(point);
     renumberPoints();
    }
-   const addPoint=button(curve,'Stützpunkt hinzufügen',()=>{
+   const addPoint=editorButton(curve,'rAddPoint',()=>{
     if(curveFields.children.length<6){pointRow();markEquipmentDirty();}
    });
    for(const point of rule.curve||[{},{}])pointRow(point);
@@ -3638,23 +3660,23 @@ function makeSensorEditor(parent,id,p,initial={}){
    markEquipmentDirty();
   };
   direction.onchange=markEquipmentDirty;
-  const actions=document.createElement('div');actions.className='actions';button(actions,'Höher priorisieren',()=>{if(row.previousElementSibling)rows.insertBefore(row,row.previousElementSibling);renumber();markEquipmentDirty();});button(actions,'Niedriger priorisieren',()=>{if(row.nextElementSibling)rows.insertBefore(row.nextElementSibling,row);renumber();markEquipmentDirty();});button(actions,'Regel entfernen',()=>{row.remove();renumber();markEquipmentDirty();});row.append(actions);rows.append(row);renumber();
+  const actions=document.createElement('div');actions.className='actions';editorButton(actions,'rRaise',()=>{if(row.previousElementSibling)rows.insertBefore(row,row.previousElementSibling);renumber();markEquipmentDirty();});editorButton(actions,'rLower',()=>{if(row.nextElementSibling)rows.insertBefore(row.nextElementSibling,row);renumber();markEquipmentDirty();});editorButton(actions,'rRemove',()=>{row.remove();renumber();markEquipmentDirty();});row.append(actions);rows.append(row);renumber();
  }
- function renumber(){[...rows.children].forEach((r,i)=>r.querySelector('legend').textContent='Priorität '+(i+1));add.disabled=rows.children.length>=6;}
- const add=button(box,'Messwert hinzufügen',()=>{addRule();markEquipmentDirty();});add.id=id+'_sensor_add';for(const [index,rule] of (initial.rules||[]).entries())addRule(rule,index);
+ function renumber(){[...rows.children].forEach((r,i)=>uiNote(r.querySelector('legend'),'rPriority',{n:i+1}));add.disabled=rows.children.length>=6;}
+ const add=editorButton(box,'rAdd',()=>{addRule();markEquipmentDirty();});add.id=id+'_sensor_add';for(const [index,rule] of (initial.rules||[]).entries())addRule(rule,index);
  for(const input of [fallback,pulseDuration,cooldown])input.oninput=markEquipmentDirty;
- return {box,read(){const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(strategy.value!=='highest')config.demand_policy=strategy.value;if(!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw Error('Ersatzleistung passt nicht zum Ausgang.');
-  if(pulse){config.pulse_ms=pulseMilliseconds(pulseDuration,p.max_runtime_ms,'schedPulseError');config.cooldown_s=Number(cooldown.value)*60;if(!Number.isInteger(config.cooldown_s)||config.cooldown_s<60||config.cooldown_s>86400)throw editorError('schedPulseError');}
-  for(const row of rows.children){const get=c=>row.querySelector('.rule-'+c).value,key=get('source').split('|');if(key.length!==2||!key[0])throw Error('Bitte einen erkannten Messwert auswählen.');const r={source:key[0],signal:key[1],direction:get('direction'),target:Number(get('target')),band:Number(get('band')),hysteresis:Number(get('hysteresis')),delay_s:Number(get('delay'))};
-   if(get('target')===''||!Number.isFinite(r.target)||!Number.isFinite(r.band)||r.band<=0||!Number.isFinite(r.hysteresis)||r.hysteresis<0||r.hysteresis>r.band||!Number.isInteger(r.delay_s)||r.delay_s<0||r.delay_s>300)throw Error('Zielwert oder Regelverhalten ungültig.');
-   for(const [field,key] of [['min','minimum'],['max','maximum'],['below','below_percent'],['above','above_percent']])if(get(field)!==''){r[key]=Number(get(field));if(!Number.isFinite(r[key]))throw Error('Ungültiger Grenzwert.');}
-   if((r.minimum!==undefined&&r.minimum>=r.target)||(r.maximum!==undefined&&r.maximum<=r.target)||(r.minimum!==undefined&&r.maximum!==undefined&&r.hysteresis>=r.maximum-r.minimum))throw Error('Minimum muss unter und Maximum über dem Zielwert liegen.');
-   for(const [action,limit] of [['below_percent','minimum'],['above_percent','maximum']])if(r[action]!==undefined&&(r[limit]===undefined||!Number.isInteger(r[action])||r[action]<0||r[action]>100||(!analog&&![0,100].includes(r[action]))))throw Error('Grenzwertaktion passt nicht zum Gerät. Schaltausgänge und Impulse unterstützen 0 oder 100 %.');
+ return {box,read(){const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(strategy.value!=='highest')config.demand_policy=strategy.value;if((!pulse&&!fallback.value)||!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw editorError('rInvalidFallback');
+  if(pulse){config.pulse_ms=pulseMilliseconds(pulseDuration,p.max_runtime_ms,'schedPulseError');config.cooldown_s=cooldownSeconds(cooldown.valueAsNumber);}
+  for(const row of rows.children){const get=c=>row.querySelector('.rule-'+c).value,key=get('source').split('|');if(key.length!==2||!key[0])throw editorError('rInvalidReading');const r={source:key[0],signal:key[1],direction:get('direction'),target:Number(get('target')),band:Number(get('band')),hysteresis:Number(get('hysteresis')),delay_s:Number(get('delay'))};
+   if(['target','band','hysteresis','delay'].some(k=>get(k)==='')||!Number.isFinite(r.target)||!Number.isFinite(r.band)||r.band<=0||!Number.isFinite(r.hysteresis)||r.hysteresis<0||r.hysteresis>r.band||!Number.isInteger(r.delay_s)||r.delay_s<0||r.delay_s>300)throw editorError('rInvalidTarget');
+   for(const [field,key] of [['min','minimum'],['max','maximum'],['below','below_percent'],['above','above_percent']])if(get(field)!==''){r[key]=Number(get(field));if(!Number.isFinite(r[key]))throw editorError('rInvalidLimit');}
+   if((r.minimum!==undefined&&r.minimum>=r.target)||(r.maximum!==undefined&&r.maximum<=r.target)||(r.minimum!==undefined&&r.maximum!==undefined&&r.hysteresis>=r.maximum-r.minimum))throw editorError('rInvalidRange');
+   for(const [action,limit] of [['below_percent','minimum'],['above_percent','maximum']])if(r[action]!==undefined&&(r[limit]===undefined||!Number.isInteger(r[action])||r[action]<0||r[action]>100||(!analog&&![0,100].includes(r[action]))))throw editorError('rInvalidAction');
    if(row.querySelector('.rule-demand-model')?.value==='curve'){
     r.curve=[...row.querySelectorAll('.curve-point')].map(point=>{
      const input=point.querySelector('.curve-input'),percent=point.querySelector('.curve-percent');
      if(!input.value||!percent.value||!input.validity.valid||!percent.validity.valid){
-      throw Error('Gib für jeden Stützpunkt einen Messwert und eine ganze Leistung von 0 bis 100 % ein.');
+      throw editorError('rInvalidPoint');
      }
      return {input:input.valueAsNumber,percent:percent.valueAsNumber};
     });
@@ -3663,11 +3685,11 @@ function makeSensorEditor(parent,id,p,initial={}){
      if(index===0)return false;
      const previous=r.curve[index-1];
      return point.input<=previous.input||(rising?point.percent<previous.percent:point.percent>previous.percent);
-    }))throw Error('Die Messwerte der Kennlinie müssen aufsteigen. Die Leistung muss durchgehend steigen oder fallen.');
+    }))throw editorError('rInvalidCurve');
     const deadband=row.querySelector('.curve-hysteresis'),slew=row.querySelector('.curve-slew');
     const span=r.curve.at(-1).input-r.curve[0].input;
     if(!deadband.validity.valid||deadband.valueAsNumber>span||!slew.validity.valid){
-     throw Error('Die Hysterese darf die Kennlinienspanne nicht überschreiten. Die Änderungsgrenze liegt zwischen 0 und 100 Prozentpunkten pro Sekunde.');
+     throw editorError('rInvalidCurveLimits');
     }
     if(deadband.valueAsNumber>0)r.curve_hysteresis=deadband.valueAsNumber;
     if(slew.valueAsNumber>0)r.curve_slew_pct_s=slew.valueAsNumber;
@@ -3675,18 +3697,18 @@ function makeSensorEditor(parent,id,p,initial={}){
    const selection=row.querySelector('.rule-source-policy');
    if(selection?.value){
     const assigned=JSON.parse(selection.value);
-    if(selection.dataset.board!==state?.cube_id)throw Error('Quellenrichtlinie erneut am aktuellen Core auswählen.');
-    if(assigned.sources[0]!==r.source||assigned.signal!==r.signal)throw Error('Bitte zuerst die zugewiesene Quellenrichtlinie entfernen.');
+    if(selection.dataset.board!==state?.cube_id)throw editorError('rInvalidSource');
+    if(assigned.sources[0]!==r.source||assigned.signal!==r.signal)throw editorError('rInvalidPolicy');
     r.source_policy=assigned;
    }
    config.rules.push(r);
   }
-  if(!config.rules.length)throw Error('Bitte mindestens einen Messwert für die Sensorregelung hinzufügen.');
+  if(!config.rules.length)throw editorError('rInvalidEmpty');
   if(initial.condition){
    if(config.rules.length!==initial.rules.length||config.rules.some((rule,index)=>
      Number(rows.children[index].dataset.originalRuleIndex)!==index||
      rule.source!==initial.rules[index].source||rule.signal!==initial.rules[index].signal)){
-    throw Error('Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Entferne zuerst die Bedingung im letzten Schritt und speichere.');
+    throw editorError('rInvalidOrder');
    }
    config.condition=initial.condition;
   }
@@ -4041,43 +4063,56 @@ function demandText(value,e,p){if(value===null||value===undefined)return 'Nicht 
 function simulationConditionEditor(parent,rules,clear,initial){
  const panel=document.createElement('details'),title=document.createElement('summary');
  panel.id='draftConditions';
- title.textContent='Zusätzliche Bedingungen';
+ editorCaption(title,'condTitle');
  panel.append(title);
  parent.append(panel);
- const enabled=selectField(panel,'draftConditionEnabled','Bedingungen',[
-  ['off','Ohne zusätzliche Bedingung'],['preview','Nur in der Simulation testen'],['save','Mit dem Gerät speichern']
+ const enabled=editorSelect(panel,'draftConditionEnabled','condEnabled',[
+  ['off','condOff'],['preview','condPreview'],['save','condSave']
  ],initial?'save':'off');
  const hint=document.createElement('p');
  hint.className='sub';
- hint.textContent='Eine gespeicherte Bedingung begrenzt die normale Automatik. Grenzwertaktionen und Ersatzverhalten behalten Vorrang.';
+ editorCaption(hint,'condHint');
  panel.append(hint);
  const tree=document.createElement('div'),description=document.createElement('p');
  description.id='draftConditionText';
  description.className='notice';
  tree.hidden=description.hidden=enabled.value==='off';
  panel.append(tree,description);
- const names=new Map(sensorOptions(true));
- const options=rules.map((rule,i)=>[String(i),'Regel '+(i+1)+' · '+
-  (names.get(rule.source+'|'+rule.signal)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source))]);
- const daysOfWeek=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+ const options=rules.map((rule,i)=>[String(i),'']);
+ function ruleOptions(host,key,candidates,selected){
+  const select=selectField(host,'','',candidates,selected);
+  select.before(uiFragment(key));
+  select.dataset.uiNote='';
+  select.translateNote=()=>{
+   const names=new Map(sensorOptions(true));
+   for(const option of select.options){
+    const rule=rules[Number(option.value)];
+    option.textContent=uiText('wRule')+' '+(Number(option.value)+1)+' · '+
+     (names.get(rule.source+'|'+rule.signal)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source));
+   }
+  };
+  select.translateNote();
+  return select;
+ }
+ const daysOfWeek=['condMon','condTue','condWed','condThu','condFri','condSat','condSun'];
  const maxNodes=15;
- const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
- const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
-  ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
- const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],['date_range','Datumsbereich'],
-  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],['trend_above','Trend größer als'],['trend_below','Trend kleiner als'],
-  ['mean_above','Zeitmittel größer als'],['mean_below','Zeitmittel kleiner als'],...comparisons,
-  ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
- function buildNode(parent,depth,caption,saved={}){
+ const groups=[['and','condAnd'],['or','condOr'],['not','condNot']];
+ const comparisons=[['gt','condGt'],['ge','condGe'],['lt','condLt'],
+  ['le','condLe'],['eq','condEq'],['ne','condNe']];
+ const leaves=[['above_target','condAbove'],['below_target','condBelow'],['time_window','condTime'],['date_range','condDate'],
+  ['is_valid','condValid'],['is_invalid','condInvalid'],['trend_above','condTrendGt'],['trend_below','condTrendLt'],
+  ['mean_above','condMeanGt'],['mean_below','condMeanLt'],...comparisons,
+  ['within','condWithin'],['outside','condOutside']];
+ function buildNode(parent,depth,saved={}){
   const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
-  legend.textContent=caption;
+  if(depth===1)editorCaption(legend,'condOne');
   box.className='simulation-condition';
   const verdict=document.createElement('p');
   verdict.className='sub condition-verdict';
   verdict.hidden=true;
   box.append(legend,verdict);
   parent.append(box);
-  const operator=selectField(box,'','Operator',depth<4?[...leaves,...groups]:leaves,saved.op||'above_target');
+  const operator=editorSelect(box,'','condOp',depth<4?[...leaves,...groups]:leaves,saved.op||'above_target');
   operator.className='simulation-condition-op';
   box.append(args);
   let read;
@@ -4090,14 +4125,14 @@ function simulationConditionEditor(parent,rules,clear,initial){
     args.append(list);
     function renumber(){
      children.forEach((child,index)=>{
-      child.legend.textContent='Bedingung '+(index+1);
+      uiNote(child.legend,'condChild',{n:index+1});
       if(child.remove)child.remove.hidden=children.length<=2;
      });
     }
     function addChild(initial={}){
-     const child=buildNode(list,depth+1,'Bedingung',initial);
+     const child=buildNode(list,depth+1,initial);
      if(op!=='not'){
-      child.remove=button(child.box,'Bedingung entfernen',()=>{
+      child.remove=editorButton(child.box,'condRemove',()=>{
        if(children.length<=2)return;
        const index=children.indexOf(child);
        children.splice(index,1);
@@ -4113,7 +4148,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
     for(const child of initialChildren)addChild(child);
     renumber();
     if(op!=='not'){
-     const add=button(args,'Bedingung hinzufügen',()=>{
+     const add=editorButton(args,'condAdd',()=>{
       if(tree.querySelectorAll('.simulation-condition').length>=maxNodes)return;
       const child=addChild();
       renumber();
@@ -4127,85 +4162,85 @@ function simulationConditionEditor(parent,rules,clear,initial){
    }
    if(op==='date_range'){
     const formatted=date=>date?String(date).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'):'';
-    const start=inputField(args,'','Erster Tag',formatted(original.start_date),'date');
-    const end=inputField(args,'','Letzter Tag',formatted(original.end_date),'date');
+    const start=editorInput(args,'','condStart',formatted(original.start_date),'date');
+    const end=editorInput(args,'','condEnd',formatted(original.end_date),'date');
     for(const input of [start,end]){input.min='2000-01-01';input.max='9999-12-31';input.required=true;}
     read=()=>{
-     if(!start.validity.valid||!end.validity.valid||start.value>end.value)throw Error('Wähle einen gültigen Datumsbereich.');
+     if(!start.validity.valid||!end.validity.valid||start.value>end.value)throw editorError('condBadDate');
      return {op,start_date:Number(start.value.replaceAll('-','')),end_date:Number(end.value.replaceAll('-',''))};
     };
     return;
    }
    if(op==='time_window'){
-    const start=inputField(args,'','Von',timeText(original.start_minute??480),'time');
-    const end=inputField(args,'','Bis',timeText((original.end_minute??1200)%1440),'time');
+    const start=editorInput(args,'','schedStart',timeText(original.start_minute??480),'time');
+    const end=editorInput(args,'','schedEnd',timeText((original.end_minute??1200)%1440),'time');
     const weekdays=document.createElement('fieldset'),dayLegend=document.createElement('legend');
-    dayLegend.textContent='Starttage';
+    editorCaption(dayLegend,'condDays');
     weekdays.append(dayLegend);
     args.append(weekdays);
     const days=daysOfWeek.map((name,index)=>{
      const label=document.createElement('label'),input=document.createElement('input');
      input.type='checkbox';
      input.checked=Boolean((original.weekdays??127)&(1<<index));
-     label.append(input,' '+name);
+     label.append(input,' ',uiFragment(name));
      weekdays.append(label);
      return input;
     });
     read=()=>{
      const from=minuteValue(start.value),to=minuteValue(end.value,true);
-     if(from===to)throw Error('Beginn und Ende des Zeitfensters müssen sich unterscheiden.');
+     if(from===to)throw editorError('condEqual');
      const mask=days.reduce((total,day,index)=>total|(day.checked?1<<index:0),0);
-     if(!mask)throw Error('Wähle mindestens einen Starttag.');
+     if(!mask)throw editorError('condNoDay');
      const condition={op,start_minute:from,end_minute:to};
      if(mask!==127)condition.weekdays=mask;
      return condition;
     };
     return;
    }
-   const input=selectField(args,'','Messwert',options,String(original.rule??0));
+   const input=ruleOptions(args,'rReading',options,String(original.rule??0));
    input.onchange=changed;
    const operand=()=>({op,rule:Number(input.value)});
    read=operand;
-   const numeric=(host,label,initial='')=>numberField(host,'',label,initial,-1e9,1e9,'any');
+   const numeric=(host,label,initial='')=>editorNumber(host,'',label,initial,-1e9,1e9,'any');
    const valueOf=field=>{
-    if(!field.value||!field.validity.valid)throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
+    if(!field.value||!field.validity.valid)throw editorError('condBadNumber');
     return field.valueAsNumber;
    };
    if(['trend_above','trend_below','mean_above','mean_below'].includes(op)){
     const mean=op.startsWith('mean_'),field=mean?'value':'per_minute';
-    const window=selectField(args,'',mean?'Mittelungsfenster':'Trendfenster',[[1,'1 Minute'],[5,'5 Minuten'],[15,'15 Minuten']],String(original.minutes??5));
-    const limit=numeric(args,mean?'Grenzwert für das Zeitmittel':'Grenze in Messeinheiten pro Minute',original[field]??0);
+    const window=editorSelect(args,'',mean?'condMeanWindow':'condTrendWindow',[[1,'condMinute'],[5,'condFive'],[15,'condQuarter']],String(original.minutes??5));
+    const limit=numeric(args,mean?'condMeanLimit':'condTrendLimit',original[field]??0);
     read=()=>({...operand(),minutes:Number(window.value),[field]:valueOf(limit)});
    }else if(op==='within'||op==='outside'){
-    const lower=numeric(args,'Untergrenze',original.lower??''),upper=numeric(args,'Obergrenze',original.upper??'');
+    const lower=numeric(args,'condLower',original.lower??''),upper=numeric(args,'condUpper',original.upper??'');
     read=()=>{
      const low=valueOf(lower),high=valueOf(upper);
-     if(low>high)throw Error('Die Untergrenze muss kleiner oder gleich der Obergrenze sein.');
+     if(low>high)throw editorError('condOrder');
      return {...operand(),lower:low,upper:high};
     };
    }else if(comparisons.some(([value])=>value===op)){
-    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert'],['history','Früherer Messwert'],['target','Sollwert einer Regel']],
+    const mode=editorSelect(args,'','condCompare',[['constant','condNumber'],['signal','condSignal'],['history','condHistoric'],['target','condTarget']],
      original.right_target_rule!==undefined?'target':original.lookback_minutes?'history':original.right_rule===undefined?'constant':'signal');
     const right=document.createElement('div');
     args.append(right);
     function updateRight(operandValue={}){
      right.replaceChildren();
      if(mode.value==='constant'){
-      const value=numeric(right,'Vergleichswert',operandValue.value??'');
-      const filter=selectField(right,'','Messwert für den Vergleich',[[0,'Aktueller Rohwert'],[3,'Median aus 3 Messpunkten'],
-       [5,'Median aus 5 Messpunkten']],String(operandValue.median_samples??0));
+      const value=numeric(right,'condValue',operandValue.value??'');
+      const filter=editorSelect(right,'','condFilter',[[0,'condRaw'],[3,'condThree'],
+       [5,'condFivePoints']],String(operandValue.median_samples??0));
       filter.onchange=changed;
       read=()=>({...operand(),value:valueOf(value),...(Number(filter.value)?{median_samples:Number(filter.value)}:{})});
      }else{
       const field=mode.value==='target'?'right_target_rule':'right_rule',initial=operandValue[field];
       const candidates=options.filter(([i])=>(mode.value!=='signal'||i!==input.value||i===String(initial))&&rules[i].signal===rules[input.value].signal);
-      const other=selectField(right,'',mode.value==='target'?'Regel mit Sollwert':'Zweiter Messwert',candidates,
+      const other=ruleOptions(right,mode.value==='target'?'condRule':'condOther',candidates,
        initial===undefined?candidates[0]?.[0]:String(initial));
       other.onchange=changed;
-      const lag=mode.value==='history'?numberField(right,'','Minuten zurück',operandValue.lookback_minutes??1,1,59,1):null;
-      const offset=numeric(right,mode.value==='target'?'Offset zum Sollwert':'Offset zum zweiten Messwert',operandValue.offset??'0');
+      const lag=mode.value==='history'?editorNumber(right,'','condLag',operandValue.lookback_minutes??1,1,59,1):null;
+      const offset=numeric(right,mode.value==='target'?'condTargetOffset':'condSignalOffset',operandValue.offset??'0');
       read=()=>{
-       if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
+       if(!other.value)throw editorError('condMissing');
        const result={...operand(),[field]:Number(other.value),offset:valueOf(offset)};
        if(lag)result.lookback_minutes=valueOf(lag);
        return result;
@@ -4222,7 +4257,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
    const otherNodes=tree.querySelectorAll('.simulation-condition').length-args.querySelectorAll('.simulation-condition').length;
    if(otherNodes+children>maxNodes){
     operator.value=current;
-    description.textContent='Die Bedingung darf höchstens '+maxNodes+' Elemente enthalten.';
+    uiNote(description,'condLimit',{n:maxNodes});
     return;
    }
    current=operator.value;
@@ -4232,42 +4267,43 @@ function simulationConditionEditor(parent,rules,clear,initial){
   update(saved);
   return {box,legend,operator,read:()=>read()};
  }
- const root=buildNode(tree,1,'Bedingung',initial);
+ const root=buildNode(tree,1,initial);
  const read=root.read;
  const operatorLabels=new Map([...leaves,...groups]);
  function ruleLabel(index){
   const rule=rules[index];
-  return 'Regel '+(index+1)+' ('+(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source)+')';
+  return uiText('wRule')+' '+(index+1)+' ('+uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+')';
  }
  function describe(node){
-  if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+operatorLabels.get(node.op)+' ')+')';
-  if(node.op==='not')return 'NICHT ('+describe(node.args[0])+')';
+  if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+uiText(operatorLabels.get(node.op))+' ')+')';
+  if(node.op==='not')return uiText('condNot')+' ('+describe(node.args[0])+')';
   if(node.op==='time_window'){
    const days=daysOfWeek.filter((day,index)=>(node.weekdays??127)&(1<<index));
-   return (days.length===7?'Täglich':days.join(', '))+' '+timeText(node.start_minute)+'–'+timeText(node.end_minute)+
-    (node.end_minute<node.start_minute?' am Folgetag':'');
+   return (days.length===7?uiText('condDaily'):days.map(uiText).join(', '))+' '+timeText(node.start_minute)+'–'+timeText(node.end_minute)+
+    (node.end_minute<node.start_minute?' '+uiText('condNext'):'');
   }
   if(node.op==='date_range'){
-   const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,'$3.$2.$1');
-   return 'Vom '+dateText(node.start_date)+' bis '+dateText(node.end_date);
+   const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,uiLanguage==='de'?'$3.$2.$1':'$1-$2-$3');
+   return uiFormat('condDates',{from:dateText(node.start_date),to:dateText(node.end_date)});
   }
-  const subject=node.median_samples?'Median aus '+node.median_samples+' Messpunkten für '+ruleLabel(node.rule):ruleLabel(node.rule);
-  const label=subject+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
-  if(node.op==='mean_above'||node.op==='mean_below')return label+' '+measure(node.value)+' über '+node.minutes+' min';
-  if(node.op==='trend_above'||node.op==='trend_below')return label+' '+measure(node.per_minute)+' pro Minute über '+node.minutes+' min';
-  if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
+  const subject=node.median_samples?uiFormat('condMedian',{n:node.median_samples,rule:ruleLabel(node.rule)}):ruleLabel(node.rule);
+  const label=subject+' '+uiText(operatorLabels.get(node.op)).toLocaleLowerCase(eventLanguages[uiLanguage].locale);
+  const number=value=>value.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:15});
+  if(node.op==='mean_above'||node.op==='mean_below')return label+' '+uiFormat('condMean',{value:number(node.value),n:node.minutes});
+  if(node.op==='trend_above'||node.op==='trend_below')return label+' '+uiFormat('condTrend',{value:number(node.per_minute),n:node.minutes});
+  if(node.op==='within'||node.op==='outside')return label+' '+uiFormat('condBounds',{lo:number(node.lower),hi:number(node.upper)});
   if(node.right_rule!==undefined||node.right_target_rule!==undefined)return label+' '+
-   (node.right_target_rule===undefined?ruleLabel(node.right_rule):'Sollwert von '+ruleLabel(node.right_target_rule))+
-   (node.lookback_minutes?' vor '+node.lookback_minutes+' min':'')+
-   (node.offset?' '+(node.offset>0?'+':'−')+' '+measure(Math.abs(node.offset)):'');
-  return node.value===undefined?label:label+' '+measure(node.value);
+   (node.right_target_rule===undefined?ruleLabel(node.right_rule):uiFormat('condRuleTarget',{rule:ruleLabel(node.right_target_rule)}))+
+   (node.lookback_minutes?' '+uiFormat('condAgo',{n:node.lookback_minutes}):'')+
+   (node.offset?' '+(node.offset>0?'+':'−')+' '+number(Math.abs(node.offset)):'');
+  return node.value===undefined?label:label+' '+number(node.value);
  }
  function showVerdicts(values=[]){
-  const labels={TRUE:'Erfüllt',FALSE:'Nicht erfüllt',UNKNOWN:'Unbekannt'};
+  const labels={TRUE:'condTrue',FALSE:'condFalse',UNKNOWN:'condUnknown'};
   tree.querySelectorAll('.condition-verdict').forEach((node,index)=>{
-   const label=labels[values[index]];
+   const label=Object.hasOwn(labels,values[index])?labels[values[index]]:null;
    node.hidden=!label;
-   node.textContent=label||'';
+   if(label)uiNote(node,label);else node.replaceChildren();
   });
  }
  function changed(){
@@ -4276,8 +4312,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
   for(const add of tree.querySelectorAll('.condition-add'))add.disabled=full;
   tree.hidden=description.hidden=enabled.value==='off';
   if(!description.hidden){
-   try{description.textContent='Bedingung: '+describe(read());}
-   catch(e){description.textContent=e.message;}
+   try{const value=read();translatedNote(description,()=>uiText('condOne')+': '+describe(value));}
+   catch(e){showEditorError('draftConditionText',e);}
   }
   clear();
  }
@@ -8101,6 +8137,8 @@ function deviceInfo(node,render){
  node.textContent=render();
 }
 function renderDeviceLanguage(){
+ refreshSensorOptions();
+ for(const select of document.querySelectorAll('.rule-source-policy'))refreshSourcePolicy(select);
  el('deviceState').setAttribute('aria-label',deviceText('region'));
  el('deviceState').lang=el('deviceLinks').lang=uiLanguage;
  for(const node of document.querySelectorAll('[data-device-caption]'))
@@ -8252,6 +8290,153 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ condTitle:["Zusätzliche Bedingungen","Additional conditions"],
+ condEnabled:["Bedingungen","Conditions"],
+ condOff:["Ohne zusätzliche Bedingung","No additional condition"],
+ condPreview:["Nur in der Simulation testen","Test in simulation only"],
+ condSave:["Mit dem Gerät speichern","Save with device"],
+ condHint:["Eine gespeicherte Bedingung begrenzt die normale Automatik. Grenzwertaktionen und Ersatzverhalten behalten Vorrang.","A saved condition restricts normal automatic control. Limit actions and fallback retain priority."],
+ condMon:["Montag","Monday"],
+ condTue:["Dienstag","Tuesday"],
+ condWed:["Mittwoch","Wednesday"],
+ condThu:["Donnerstag","Thursday"],
+ condFri:["Freitag","Friday"],
+ condSat:["Samstag","Saturday"],
+ condSun:["Sonntag","Sunday"],
+ condAnd:["UND","AND"],
+ condOr:["ODER","OR"],
+ condNot:["NICHT","NOT"],
+ condGt:["Größer als","Greater than"],
+ condGe:["Größer oder gleich","Greater than or equal to"],
+ condLt:["Kleiner als","Less than"],
+ condLe:["Kleiner oder gleich","Less than or equal to"],
+ condEq:["Gleich","Equal to"],
+ condNe:["Ungleich","Not equal to"],
+ condAbove:["Über dem Sollwert","Above target"],
+ condBelow:["Unter dem Sollwert","Below target"],
+ condTime:["Tägliches Zeitfenster","Daily time window"],
+ condDate:["Datumsbereich","Date range"],
+ condValid:["Messwert gültig","Reading valid"],
+ condInvalid:["Messwert ungültig","Reading invalid"],
+ condTrendGt:["Trend größer als","Trend greater than"],
+ condTrendLt:["Trend kleiner als","Trend less than"],
+ condMeanGt:["Zeitmittel größer als","Time average greater than"],
+ condMeanLt:["Zeitmittel kleiner als","Time average less than"],
+ condWithin:["Innerhalb eines Bereichs","Within a range"],
+ condOutside:["Außerhalb eines Bereichs","Outside a range"],
+ condOne:["Bedingung","Condition"],
+ condOp:["Operator","Operator"],
+ condChild:["Bedingung {n}","Condition {n}"],
+ condRemove:["Bedingung entfernen","Remove condition"],
+ condAdd:["Bedingung hinzufügen","Add condition"],
+ condStart:["Erster Tag","First day"],
+ condEnd:["Letzter Tag","Last day"],
+ condBadDate:["Wähle einen gültigen Datumsbereich.","Select a valid date range."],
+ condDays:["Starttage","Start days"],
+ condEqual:["Beginn und Ende des Zeitfensters müssen sich unterscheiden.","Start and end of the window must differ."],
+ condNoDay:["Wähle mindestens einen Starttag.","Select at least one start day."],
+ condBadNumber:["Gib einen gültigen Zahlenwert für die Bedingung ein.","Enter a valid number for the condition."],
+ condMeanWindow:["Mittelungsfenster","Averaging window"],
+ condTrendWindow:["Trendfenster","Trend window"],
+ condMinute:["1 Minute","1 minute"],
+ condFive:["5 Minuten","5 minutes"],
+ condQuarter:["15 Minuten","15 minutes"],
+ condMeanLimit:["Grenzwert für das Zeitmittel","Time average threshold"],
+ condTrendLimit:["Grenze in Messeinheiten pro Minute","Threshold in measurement units per minute"],
+ condLower:["Untergrenze","Lower bound"],
+ condUpper:["Obergrenze","Upper bound"],
+ condOrder:["Die Untergrenze muss kleiner oder gleich der Obergrenze sein.","The lower bound must not exceed the upper bound."],
+ condCompare:["Vergleichen mit","Compare with"],
+ condNumber:["Zahl","Number"],
+ condSignal:["Anderer Messwert","Another reading"],
+ condHistoric:["Früherer Messwert","Earlier reading"],
+ condTarget:["Sollwert einer Regel","Rule target"],
+ condValue:["Vergleichswert","Comparison value"],
+ condFilter:["Messwert für den Vergleich","Reading for comparison"],
+ condRaw:["Aktueller Rohwert","Current raw reading"],
+ condThree:["Median aus 3 Messpunkten","Median of 3 samples"],
+ condFivePoints:["Median aus 5 Messpunkten","Median of 5 samples"],
+ condRule:["Regel mit Sollwert","Rule with target"],
+ condOther:["Zweiter Messwert","Second reading"],
+ condLag:["Minuten zurück","Minutes ago"],
+ condTargetOffset:["Offset zum Sollwert","Target offset"],
+ condSignalOffset:["Offset zum zweiten Messwert","Second reading offset"],
+ condMissing:["Wähle eine weitere Regel mit derselben Messgröße.","Select another rule with the same quantity."],
+ condLimit:["Die Bedingung darf höchstens {n} Elemente enthalten.","Use at most {n} condition elements."],
+ condDaily:["Täglich","Daily"],
+ condNext:["am Folgetag","next day"],
+ condDates:["Vom {from} bis {to}","From {from} to {to}"],
+ condMedian:["Median aus {n} Messpunkten für {rule}","Median of {n} samples for {rule}"],
+ condMean:["{value} über {n} min","{value} over {n} min"],
+ condTrend:["{value} pro Minute über {n} min","{value} per minute over {n} min"],
+ condBounds:["von {lo} bis {hi}","from {lo} to {hi}"],
+ condRuleTarget:["Sollwert von {rule}","target of {rule}"],
+ condAgo:["vor {n} min","{n} min ago"],
+ condTrue:["Erfüllt","Met"],
+ condFalse:["Nicht erfüllt","Not met"],
+ condUnknown:["Unbekannt","Unknown"],
+ rNoValue:["kein gültiger Wert","no valid reading"],
+ rVirtual:["virtuell","virtual"],
+ rDisconnected:["Nicht verbunden","Disconnected"],
+ rSelect:["Bitte Messwert auswählen","Choose a reading"],
+ rNone:["Noch keine Sensoren erkannt","No sensors detected yet"],
+ rTitle:["Sensorregelung","Sensor control"],
+ rHint:["Bis zu sechs Messwerte bestimmen die normale Leistung. Die gewählte Strategie kombiniert die Anforderungen. Grenzwerte lösen Warnungen und optional eine abweichende Leistung aus. Die oberste Grenzwertaktion hat Vorrang. Bei kurzen Aussetzern gilt der letzte gültige Wert. Ab 10 Sekunden folgen Warnung und Ersatzverhalten.","Up to six readings determine normal output. The selected policy combines their demands. Limits trigger a warning and optionally change output. The first limit action takes priority. Brief gaps use the last valid reading. After 10 seconds a warning and fallback apply."],
+ rPolicy:["Normale Anforderungen kombinieren","Combine normal demands"],
+ rLow:["Niedrigste Anforderung (einschließlich Aus)","Lowest demand (including off)"],
+ rFirst:["Erste aktive Regel nach Priorität","First active rule by priority"],
+ rOnly:["Nur eine aktive Regel (bei Konflikt 0 %)","Only one active rule (0% on conflict)"],
+ rFallback:["Bei fehlendem Messwert: Leistung / %","Output on missing reading / %"],
+ rSafety:["Bei fehlendem Sensor keine Bewässerung. Jede Anforderung löst nur einen begrenzten Impuls aus. Danach gilt die gespeicherte Mindestpause. Besteht die Anforderung weiterhin, folgt nach der Pause ein neuer Impuls.","No watering without a sensor. Each demand triggers one limited pulse followed by the saved cooldown. If demand persists, a new pulse follows after the cooldown."],
+ rPulse:["Impuls / Sekunden","Pulse / seconds"],
+ rWait:["Mindestpause nach Lauf / Minuten","Cooldown after run / minutes"],
+ rSource:["Messwert / Sensor","Reading / sensor"],
+ rPrimary:["Nur die gewählte Hauptquelle","Selected primary source only"],
+ rSources:["Quellenrichtlinie","Source policy"],
+ rQuorum:["Quorum {n}, max. Differenz {diff}","Quorum {n}, maximum difference {diff}"],
+ rDirection:["Dieses Gerät soll den Messwert","This device should"],
+ rDown:["Senken","Lower the reading"],
+ rUp:["Erhöhen","Raise the reading"],
+ rTarget:["Zielwert","Target"],
+ rLimits:["Grenzwerte und Aktionen","Limits and actions"],
+ rMinimum:["Minimum (optional)","Minimum (optional)"],
+ rMaximum:["Maximum (optional)","Maximum (optional)"],
+ rBelow:["Unter Minimum: Leistung / % (leer = nur Warnung)","Below minimum / % (blank for warning only)"],
+ rAbove:["Über Maximum: Leistung / % (leer = nur Warnung)","Above maximum / % (blank for warning only)"],
+ rBehavior:["Regelverhalten","Rule behavior"],
+ rBand:["Regelbereich ab Zielwert","Control band from target"],
+ rHys:["Hysterese","Hysteresis"],
+ rDelay:["Verzögerung / Sekunden","Delay / seconds"],
+ rModel:["Leistungsberechnung","Output calculation"],
+ rProportion:["Proportional zum Sollwert","Proportional to target"],
+ rCustom:["Eigene Kennlinie","Custom curve"],
+ rCurve:["Kennlinie","Curve"],
+ rCurveHelp:["Messwerte müssen aufsteigen. Die Leistung darf durchgehend steigen oder fallen. Außerhalb gilt der nächstgelegene Endwert. Grenzwertaktionen haben Vorrang.","Readings must increase. Output may rise or fall consistently. Outside the range the nearest endpoint applies. Limit actions take priority."],
+ rDead:["Kennlinienhysterese in der Einheit des Messwerts","Curve hysteresis in measurement units"],
+ rSlew:["Maximale Änderung in Prozentpunkten pro Sekunde","Maximum change in percentage points per second"],
+ rOff:["0 deaktiviert die jeweilige Begrenzung.","0 disables the respective limit."],
+ rPoint:["Stützpunkt {n}","Point {n}"],
+ rReading:["Messwert","Reading"],
+ rRemovePoint:["Stützpunkt entfernen","Remove point"],
+ rAddPoint:["Stützpunkt hinzufügen","Add point"],
+ rRaise:["Höher priorisieren","Move up"],
+ rLower:["Niedriger priorisieren","Move down"],
+ rRemove:["Regel entfernen","Remove rule"],
+ rPriority:["Priorität {n}","Priority {n}"],
+ rAdd:["Messwert hinzufügen","Add reading"],
+ rInvalidFallback:["Ersatzleistung passt nicht zum Ausgang.","Fallback output does not match this port."],
+ rInvalidReading:["Bitte einen erkannten Messwert auswählen.","Select a detected reading."],
+ rInvalidTarget:["Zielwert oder Regelverhalten ungültig.","Invalid target or rule behavior."],
+ rInvalidLimit:["Ungültiger Grenzwert.","Invalid limit."],
+ rInvalidRange:["Minimum muss unter und Maximum über dem Zielwert liegen.","Minimum must be below and maximum above the target."],
+ rInvalidAction:["Grenzwertaktion passt nicht zum Gerät. Schaltausgänge und Impulse unterstützen 0 oder 100 %.","Limit action does not match this device. Switches and pulses support 0 or 100%."],
+ rInvalidPoint:["Gib für jeden Stützpunkt einen Messwert und eine ganze Leistung von 0 bis 100 % ein.","Enter a reading and an integer output from 0 to 100% for each point."],
+ rInvalidCurve:["Die Messwerte der Kennlinie müssen aufsteigen. Die Leistung muss durchgehend steigen oder fallen.","Curve readings must increase. Output must consistently rise or fall."],
+ rInvalidCurveLimits:["Die Hysterese darf die Kennlinienspanne nicht überschreiten. Die Änderungsgrenze liegt zwischen 0 und 100 Prozentpunkten pro Sekunde.","Hysteresis must fit within the curve span. The rate limit is 0 to 100 percentage points per second."],
+ rInvalidSource:["Quellenrichtlinie erneut am aktuellen Core auswählen.","Select the source policy again on the current Core."],
+ rInvalidPolicy:["Bitte zuerst die zugewiesene Quellenrichtlinie entfernen.","Remove the assigned source policy first."],
+ rInvalidEmpty:["Bitte mindestens einen Messwert für die Sensorregelung hinzufügen.","Add at least one reading for sensor control."],
+ rInvalidOrder:["Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Entferne zuerst die Bedingung im letzten Schritt und speichere.","The saved condition depends on reading order. Remove the condition in the last step and save first."],
  wPort:["Anschluss wählen","Choose port"],
  wIdentity:["Gerät benennen","Name device"],
  wMode:["Steuerung wählen","Choose control mode"],

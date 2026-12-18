@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .532 Rule and condition drafts
+
+Converting the controller's whole seconds to minutes and back in JavaScript
+produced a fractional result for 3,272 supported values, beginning at 62 s.
+The editor accepts floating-point conversion noise up to one nanosecond.
+Chromium checked every whole second from 60 to 86,400 through a number
+field, saved 62 s through the form and blocked empty, fractional and
+out-of-range entries without a command.
+
+The German and English views retained curve points, sensor choices, nested
+operators, four verdicts and the dates 29 February to 1 March 2028. A
+median comparison threshold of 0.0001 remained visible in both languages.
+Switching languages did not submit another preview or a control command.
+
+The Founder S3 build, package verification (2,253,120 application bytes),
+controller tests, web checks, five route checks and 14 browser suites
+passed. These tests used simulated controllers.
+
 ## Founder .531 Device assignment review
 
 An equipment draft now records the boot as well as the equipment revision.
