@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .518, UI-011. Translate device cards and manual controls.
+  Keep slider drafts and clear stale device status on disconnection.
+
 - Founder .517, OTA-001 and SEC-004. Reject invalid staged S3 load
   ranges, duplicate flash pages and damaged alignment before finalization.
 

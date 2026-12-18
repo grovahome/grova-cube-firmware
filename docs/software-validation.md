@@ -1,5 +1,24 @@
 # Software validation
 
+## Founder .518 device controls
+
+The fan test first reproduced a German usage counter after English
+selection. Device cards now translate current status, operating mode,
+schedule, next change, lock reasons, manual controls and pump evidence.
+Labels update in place. The PWM draft stayed at 47% through language
+changes and a loss of connectivity. The offline view removed the live
+state and disabled Apply. The pause test kept Stop available. Switching
+languages sent no control commands and preserved the device name.
+
+Chromium also checked target values in both locales, the 12.345 s daily
+pump budget, unconfirmed completion after restart and daily limit
+rejection. All 14 suites passed, including 147,557 compressed bytes
+per client in the compiled dashboard check. Native tests, syntax,
+five HTTP routes, the Founder S3 build and both image checks passed.
+Static RAM was 136,596 bytes and flash 2,144,853 bytes. This was
+software validation only. The rule editor, detailed diagnostics and
+OLED inspection remain separate.
+
 ## Founder .517 staged load layout
 
 An invalid first load address passed the .516 transfer callback in the
