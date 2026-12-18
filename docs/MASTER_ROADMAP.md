@@ -30,6 +30,12 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**HIST-001, HIST-004, PERF-001 and TEST-004.** [Board 1 on .522](board-bringup.md#board-1-history-and-memory-on-founder-522)
+passed the earlier memory and latency limits in Pause with 15 live
+series. SENS-001 measurement ages matched across two overlapping windows
+with 968 unique sensor points. Full S3 load, sustained fragmentation and
+physical loss remain open.
+
 **TEST-004 and SENS-001.** The [offline recovery check](software-validation.md#sensor-identity-during-offline-recovery)
 rejects impossible sensor and quantity combinations and conflicting units.
 All six native recovery sequences passed. Physical loss remains open.

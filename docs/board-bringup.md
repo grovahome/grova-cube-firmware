@@ -1,5 +1,65 @@
 # Board bring-up and acceptance
 
+## Board 1 history and memory on Founder .522
+
+**HIST-001, HIST-004, PERF-001, SENS-001 and TEST-004, 18 December 2026.**
+Board 1 matched the [.522 receipt](#live-ota-progress-and-acceptance-on-founder-522)
+including ELF, image, boot `6bb5d0d0c033a0d2`, accepted ota_0 and equipment
+revision 31. Three sensors, two configured devices, no automation rules,
+no named virtual sensors and no broker were active in the test setup.
+Power and attached loads were not independently inspected.
+
+After an identity check, five groups of sequential WLAN GETs ran from
+20:55:54 to 20:57:55 CET. All 51 returned HTTP 200 and parseable JSON.
+Each group began and ended with status and included a memory snapshot.
+The first three read live history, three aggregate tiers, a 15-minute
+summary and the selected SHT4x temperature with ages. The final two
+read identified bulk history and all eight individual sensor series.
+No control or configuration requests were sent.
+
+| Metric | Observed | Earlier [comparison limit](#board-1-startup-and-representative-memory-on-founder-251) |
+| --- | ---: | ---: |
+| Internal heap low-water | 163,764 B | ≥131,072 B |
+| Smallest reported largest internal block in status | 155,636 B | ≥98,304 B |
+| PSRAM low-water | 7,136,171 B | ≥4,194,304 B |
+| Smallest reported largest PSRAM block in status | 7,077,876 B | ≥4,194,304 B |
+| Loop stack low-water | 4,020 B | ≥1,024 B |
+| Slowest client GET, live history | 104.08 ms | ≤1,000 ms |
+| Since-boot loop peak, already present at entry | 365.920 ms | ≤750 ms |
+
+Uptime advanced from 39,289 to 39,411 s. All ten status responses
+reported saved Pause, unchanged idle counters, seven zero duties and
+zero analog setpoints. All three sensors stayed valid at those reads.
+Twelve new root scans completed without reported errors. The since-boot
+HTTP stage peak rose from 51,721 to 92,146 µs. The loop peak remained
+attributed to WLAN and OTA. The history capture count rose from 1,310
+to 1,314 with a since-boot peak of 909 µs and zero reported omissions.
+All five memory snapshots showed the same four history allocations
+totalling 1,159,176 B in PSRAM, including 15,360 B for measurement ages.
+The live ring used 34,528 B separately.
+
+The 15 series each retained 120 captures. In the first three groups,
+all three aggregate tiers accounted for every capture since boot.
+Each tier had one missing temperature in its first bucket. Recomputing
+the minimum, maximum, mean, median and population standard deviation
+from the latest 30 readings matched all three summaries within
+0.0005 °C, half the exported temperature step.
+
+Offline replay into a temporary SQLite archive inserted 960 sensor
+points from the first identified bulk response. The eight exact series
+added ages to all 960 points. The next window matched 952 existing
+points and added eight. All 968 rows matched their original board, boot,
+capture, source, quantity, value and age (1–5,373 ms). Temperature,
+humidity and air VPD shared the same measurement time per sensor.
+Recomputing 242 VPD values from the rounded inputs gave a maximum
+absolute difference below 0.000530 kPa.
+
+The private request index `.cache/board1-read-6cb3f16/requests.jsonl`
+records response digests, paths, sizes and elapsed times. Its SHA-256 is
+`3f676278cd26000c89f626dbf37f82d695e24f42adf5c8a3568d5c786b5e7d71`.
+This short paused workload leaves 64-series S3 load, sustained
+fragmentation, physical sensor loss and electrical output behavior open.
+
 ## Live OTA progress and acceptance on Founder .522
 
 **OTA-001 and TEST-004, 18 December.** Board 1 was in Pause on .521,
@@ -517,6 +577,7 @@ The row links lead to the original observations, limits and exceptions.
 
 | Date and board | Firmware and fitted parts | Instrument and check | Observation and limit of acceptance |
 | --- | --- | --- | --- |
+| 18 Dec · 1 | .522, three sensors, two devices | [History and memory](#board-1-history-and-memory-on-founder-522) over WLAN | 51 reads, 15 series, 968 archived sensor points. Short paused workload only. |
 | 18 Dec · 1 | .521 to .522, revision 31 | [Browser progress and strict handoff](#live-ota-progress-and-acceptance-on-founder-522) | Eleven progress bands, accepted ota_0, eleven matching backup scopes, idle counters. No forced fault. |
 | 18 Dec · 1 | .336 to .521, revision 31 | [Normal OTA and verification](#board-1-ota-to-founder-521) | Accepted ota_1, same settings and Pause. No interruption or forced rollback. |
 | 12 Nov · 1 | Pre-flash, H2, R24 and U10 | [USB-only rail readings](#1-power-and-boot), instrument unspecified | H2 pin 1 had 5 V. EN and 3V3 were 0 V. USB-only supply acceptance remains blocked. |

@@ -93,6 +93,12 @@ Nine selected `check_ota_test.py` cases passed for handoff, failed
 boot, partial transfers and postflight evidence. These checks establish
 size compatibility only. No board, transfer or reboot was involved.
 
+[PR run 1214](https://github.com/grovahome/grova-cube-firmware/actions/runs/50373569809)
+failed in `soak_update_test.py`. The synthetic local image omitted
+`application_bytes`, causing ten errors. With the verified file length
+in the fixture all 33 tests passed locally. A regression also checks
+that a smaller length in a receipt cannot override an oversized file.
+
 ## Founder .541 expired sensor samples
 
 SENS-001 and TEST-004, 18 December 2026. The native `rollover` case
