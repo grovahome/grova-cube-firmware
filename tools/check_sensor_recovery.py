@@ -16,6 +16,15 @@ FRESH_MS = 10000
 SOURCE = re.compile(r"([A-Za-z0-9]+)@(root0|ch[0-7])/0x([0-7][0-9A-F])")
 ADDRESSES = {"SHT4x": (0x44, 0x45), "SCD41": (0x62,), "AHT20": (0x38,), "BMP280": (0x76, 0x77),
              "BME280": (0x76, 0x77), "VEML7700": (0x10,), "LTR390": (0x53,)}
+# Physical devices.cpp capabilities and signal_registry.cpp wire units.
+PHYSICAL_SIGNALS = {
+    "climate.temperature_c": ("C", ("SHT4x", "SCD41", "AHT20", "BMP280", "BME280")),
+    "climate.humidity_pct": ("%", ("SHT4x", "SCD41", "AHT20", "BME280")),
+    "climate.pressure_hpa": ("hPa", ("BMP280", "BME280")),
+    "climate.co2_ppm": ("ppm", ("SCD41",)),
+    "light.lux": ("lx", ("VEML7700",)),
+    "light.uv_index": ("index", ("LTR390",)),
+}
 
 
 def pause_counters(status):
@@ -57,6 +66,12 @@ def reading(status, source, signal):
     if len(matches) != 1:
         raise ValueError("Missing or ambiguous signal on the selected sensor")
     sample = matches[0]
+    if signal not in PHYSICAL_SIGNALS or target["type"] not in PHYSICAL_SIGNALS[signal][1]:
+        raise ValueError("Unsupported physical signal for the selected sensor")
+    # Older captures may omit the unit. Never accept a conflicting label,
+    # even on a missing or invalid reading without a numeric value.
+    if "unit" in sample and sample["unit"] != PHYSICAL_SIGNALS[signal][0]:
+        raise ValueError("Unexpected unit for the selected physical signal")
     age, stamp, value = (sample.get(k) for k in ("age_ms", "sampled_at_ms", "value"))
     quality = sample.get("quality")
     if not {"age_ms", "sampled_at_ms", "value"} <= sample.keys():

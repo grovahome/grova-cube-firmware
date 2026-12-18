@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- TEST-004 and SENS-001. Validate the selected quantity and reported
+  units against physical sensor capabilities during recovery comparison.
+
 - UI-007, UI-012 and TEST-003. Exercise touch navigation, keyboard focus
   and a selected gap while a full mobile history window advances.
 

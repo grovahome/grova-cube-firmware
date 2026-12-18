@@ -1,5 +1,16 @@
 # Software validation
 
+## Sensor identity during offline recovery
+
+TEST-004 and SENS-001, 18 December 2026. The [offline comparison](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+accepted CO₂ from an SHT4x and nine contradictory unit cases before
+the fix. All twelve sensor recovery tests now pass, including pressure
+on a BMP280 and rejection of humidity on that same type. The native
+inventory matched all 136 signal and unit pairs across 64 simulated
+devices. All six simulated SHT4x and SCD41 loss and recovery sequences
+still passed. An omitted unit remains compatible with older captures.
+Sensor serial continuity and physical recovery still need observation.
+
 ## Mobile history at full capacity
 
 UI-007, UI-012 and TEST-003, 18 December 2026. The Chromium fixture
@@ -24,8 +35,11 @@ cross-origin frame. A physical phone and screen reader remain open.
 
 HIST-001, PERF-001 and TEST-004. The .541 native suite passed ring
 rollover, gaps, pruning, series limits, clock correction, capture timing
-and HTTP memory recovery. The largest combined status fixture used
-58,665 response bytes and 12,225 equipment storage bytes. The host
+and HTTP memory recovery. The 13-curve fixture used 58,665 combined
+status bytes and 12,225 equipment storage bytes. With the full sensor
+inventory the combined status used 87,544 bytes. All 16 simulated
+allocation failures recovered, with 43,329 bytes of response capacity
+remaining at the observed 87,743-byte peak. The host
 benchmark with `--with-live` retained all 64 series across seven batches
 of 2,000 captures. Median batch time was 6,827 µs with Zig C++ at
 `-O2`. Host storage and timing cannot establish the S3 memory margin.

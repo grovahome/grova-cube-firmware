@@ -30,6 +30,10 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**TEST-004 and SENS-001.** The [offline recovery check](software-validation.md#sensor-identity-during-offline-recovery)
+rejects impossible sensor and quantity combinations and conflicting units.
+All six native recovery sequences passed. Physical loss remains open.
+
 **UI-007, UI-012 and TEST-003.** The [full mobile history fixture](software-validation.md#mobile-history-at-full-capacity)
 preserved the selected gap and focus during five refreshes. Phone
 acceptance remains open. The [HIST-001 and PERF-001 review](software-validation.md#founder-541-history-and-memory-review)

@@ -33,6 +33,16 @@ def compare(*samples):
     return recovery.compare(*samples, BOARD, SOURCE, SIGNAL)
 
 
+def check_native_inventory(path):
+    """Check every physical type and unit emitted by the full host inventory."""
+    devices = json.loads("{" + path.read_text(encoding="utf-8") + "}")["devices"]
+    for row in devices:
+        expected = {signal: unit for signal, (unit, kinds) in recovery.PHYSICAL_SIGNALS.items()
+                    if row["type"] in kinds}
+        observed = {s["id"]: s["unit"] for s in row["signals"]}
+        assert expected and observed == expected and len(observed) == len(row["signals"]), row["source"]
+
+
 def check_native(blank, capture, fault):
     """Combine the host's paused status and its three driver inventories."""
     base = json.loads(blank)
@@ -118,6 +128,42 @@ class RecoveryTest(unittest.TestCase):
                        dict(self.lost, devices=self.first["devices"]*2)):
             with self.assertRaises(ValueError):
                 compare(self.first, middle, self.last)
+
+    def test_recovery_requires_a_supported_signal_and_matching_units(self):
+        for entry in (self.first, self.last):
+            entry["devices"][0]["signals"][0].update(id="climate.co2_ppm", unit="ppm")
+        with self.assertRaisesRegex(ValueError, "signal"):
+            recovery.compare(self.first, self.lost, self.last, BOARD, SOURCE, "climate.co2_ppm")
+
+    def test_bmp280_supports_pressure_but_not_humidity(self):
+        source = "BMP280@ch3/0x76"
+        for entry in (self.first, self.last):
+            row = entry["devices"][0]
+            row.update(source=source, address=0x76, type="BMP280")
+            row["signals"][0].update(id="climate.pressure_hpa", unit="hPa", value=1013)
+        args = self.first, self.lost, self.last, BOARD, source
+        self.assertEqual(recovery.compare(*args, "climate.pressure_hpa")["loss"], "ABSENT")
+        for entry in (self.first, self.last):
+            entry["devices"][0]["signals"][0].update(id="climate.humidity_pct", unit="%", value=60)
+        with self.assertRaisesRegex(ValueError, "signal"):
+            recovery.compare(*args, "climate.humidity_pct")
+
+    def test_explicit_unit_conflicts_fail_even_during_loss(self):
+        missing = status(24)
+        row = missing["devices"][0]
+        row.update(valid=False, age_ms=None)
+        row["signals"][0].update(valid=False, age_ms=None, sampled_at_ms=None, value=None, quality="MISSING")
+        samples = self.first, missing, self.last
+        for sample in samples:
+            sample["devices"][0]["signals"][0]["unit"] = "C"
+        self.assertEqual(compare(*samples)["loss"], "MISSING")
+        for index, sample in enumerate(samples):
+            signal = sample["devices"][0]["signals"][0]
+            for unit in ("F", "%", None):
+                signal["unit"] = unit
+                with self.subTest(index=index, unit=unit), self.assertRaisesRegex(ValueError, "unit"):
+                    compare(*samples)
+            signal["unit"] = "C"
 
     def test_physical_root_identity_and_unknown_address(self):
         for entry in (self.first, self.lost, self.last):

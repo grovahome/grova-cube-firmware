@@ -440,7 +440,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run(device_command,cwd=root,check=True)
     subprocess.run([str(device_binary)],cwd=root,check=True)
     subprocess.run([str(device_binary), 'rollover'],cwd=root,check=True)
-    from sensor_recovery_test import check_native
+    from sensor_recovery_test import check_native, check_native_inventory
     for fault in ("stale", "channels", "mux"):
         capture = Path(temp) / (fault + ".jsonl")
         subprocess.run([str(device_binary), fault, str(capture)], cwd=root, check=True)
@@ -455,6 +455,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run(inventory_command, cwd=root, check=True)
     with inventory.open("wb") as output:
         subprocess.run([str(inventory_binary)], cwd=root, stdout=output, check=True)
+    check_native_inventory(inventory)
     subprocess.run([str(api_binary), "--status-capacity-inventory", str(inventory)], cwd=root, check=True)
 
     wifi_binary=Path(temp)/'founder_wifi_tests.exe'

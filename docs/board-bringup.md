@@ -594,7 +594,9 @@ status uptime second. The comparison reconstructs the sample time
 from that second and the reported age, including across a timer wrap.
 A sample cannot predate boot. A retained measurement at loss may be
 the same as the earlier measurement or newer. A timestamp that goes
-backwards fails the comparison.
+backwards fails the comparison. The selected sensor must support the
+quantity. Any supplied unit must agree with the firmware, including
+during loss. Older captures without a unit remain usable.
 
 The report retains the three scan states. It cannot establish the
 physical cause, continuous output levels or sensor serial continuity.
