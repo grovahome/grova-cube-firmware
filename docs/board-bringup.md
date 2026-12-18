@@ -398,6 +398,38 @@ native tests separately cover 2,000 and 2,001 ms across uptime wrap.
 This comparison qualifies sensor operands. Actuation and contention
 under load remain separate.
 
+## Named climate pairs and physical VPD series
+
+VS-002 required two physical measurement pairs. The
+[29 November named-sensor test](software-validation.md#named-virtual-sensor-checkpoint--29-november-2026)
+on `founder-dev.20261129.4` reported air VPD from SHT4x and SCD41
+on separate ports and preserved the ID through a rename. The
+[comparison on .10](software-validation.md#climate-comparison-checkpoint--29-november-2026)
+recorded the two exact temperature and humidity inputs and their
+differences. The temporary entries were removed on that bench.
+
+On 18 December an independent calculation on the same two saved
+hour histories as the [sensor review](#sensor-reference-review-on-two-installations)
+checked the physical series with the ports reversed between boards.
+For each capture, select temperature T in °C and relative humidity H
+in percent from the same source as the air VPD. Evaluate
+`0.61094 × exp(17.625 × T / (243.04 + T)) × (1 − H / 100)` in kPa.
+
+| Board | Exact pair | Valid captures | Maximum absolute difference in kPa |
+| --- | --- | ---: | ---: |
+| 1 · .336 | SHT4x ch2 | 120 | 0.000514 |
+| 1 · .336 | SCD41 ch3 | 120 | 0.000519 |
+| 2 · .327 | SHT4x ch3 | 120 | 0.000528 |
+| 2 · .327 | SCD41 ch2 | 120 | 0.000537 |
+
+The maxima are rounded up. All 480 comparisons were within 0.0006 kPa
+using the three-decimal history values. Pairing each result with the
+other sensor's VPD at the same timestamp failed that check in all 480
+cases. Both current named registries were empty and stayed untouched.
+The named-entry evidence is from November. Calibration against
+reference instruments, power interruption and fan actuation remain
+separate checks.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.

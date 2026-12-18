@@ -5,12 +5,14 @@
 ### Software handover on 18 December 2026
 
 **Founder .518.** Development advanced from 108 to 109 of 117 at
-.510. Twelve further items reached their hardware milestone with evidence
-from Board 1 on .336 and Board 2 on .327. Both stayed in Pause during
+.510. Thirteen further items reached their hardware milestone with
+prior bench records and data from Board 1 on .336 and Board 2 on .327.
+Both stayed in Pause during
 the checks on 18 December. Neither board received a firmware update.
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| VS-002 | The [two named input pairs](board-bringup.md#named-climate-pairs-and-physical-vpd-series) passed on 29 November. Independent recalculation on 18 December matched 480 physical VPD readings. |
 | AUTO-004 | [Two-board comparison](board-bringup.md#cross-port-condition-preview-on-two-boards) confirmed skew, offsets, historical expiry and unit rejection without applying a draft. |
 | INS-009, INS-004 | [Review on both installations](board-bringup.md#sensor-reference-review-on-two-installations) confirmed two current suggestions in 22 summaries. [Browser checks](software-validation.md#founder-516-sensor-review) cover contradictory evidence and rounding. Confirmed sensor faults remain open. |
 | UI-011 | [OTA progress](software-validation.md#ota-monitor-languages-on-founder-509), [diagnostics and hostname](software-validation.md#founder-512-diagnostics-in-german-and-english), [shared language](software-validation.md#founder-513-common-language-selection), [overview and layout](software-validation.md#founder-515-overview-and-layout) and [device controls](software-validation.md#founder-518-device-controls) passed local browser tests. Other editors and OLED inspection remain open. |
@@ -87,14 +89,14 @@ physical long runs count only toward [Action](#action-after-development).
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
-| Hardware validated | 18 | 15.4% |
-| Software tested | 91 | 77.8% |
+| Hardware validated | 19 | 16.2% |
+| Software tested | 90 | 76.9% |
 | Partially implemented | 7 | 6.0% |
 | Not started | 1 | 0.9% |
 
-**38 of 117 items (32.5%) have reached their final listed validation milestone.**
-These are the eighteen hardware-validated items and twenty software-tested items with
-no separate bench check. The other 71 software-tested items carry the **H**
+**39 of 117 items (33.3%) have reached their final listed validation milestone.**
+These are the nineteen hardware-validated items and twenty software-tested items with
+no separate bench check. The other 70 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, three are hardware validated, 21 are software tested and
@@ -1915,7 +1917,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | VS-001 | P1 | Software tested · H | Air VPD, dew point, absolute humidity, saturation and vapor pressure are calculated and previewed. Both vapor pressures are available as named status, history and MQTT signals. Dew point margin combines a physical temperature with a named dew point. Leaf VPD distinguishes measured and estimated leaf temperatures. The standard-pressure wet-bulb estimate is available in status and named history. Temperature and relative humidity differences are available in status and named history. CO₂ difference is available in status and history with two physical inputs. Ventilation drying potential compares moisture mixing ratios with either standard or measured pressure. Host integration tests cover two independent CO₂ sources, invalid and stale readings, removal and recovery, and history. A paused .53 board check produced valid temperature and humidity differences and estimated drying potential from SHT4x and SCD41. Two-sensor CO₂ comparison and measured-pressure drying potential still need hardware validation. | SENS-001, VS-002, VS-003 | pure math module; start with air VPD, dew point and absolute humidity, then leaf VPD, pressure, wet bulb, differences and drying potential | Document units, valid ranges and reference values; distinguish estimated leaf temperature | reference vectors, singularities, humidity/dry-air boundaries | Compare representative inputs to reference instrumentation |
-| VS-002 | P1 | Software tested · H | Eight named definitions can retain exact independent physical pairs and stable IDs. Host tests cover duplicate names, restored pairs and loss and recovery during an alias change. The comparison and dew point margin can reference another named climate sensor. [Validation](software-validation.md#founder-exact-sensor-and-virtual-binding-acceptance) | SENS-001, CORE-006 | schema, resolver, web editor; reference exact signal keys and allow derived inputs through graph validator | Two VPD definitions can use separate ports and never follow implicit aliases | duplicate names, missing source, import round-trip | Two real measurement pairs |
+| VS-002 | P1 | Hardware validated | Eight named definitions can retain exact independent physical pairs and stable IDs. Host tests cover duplicate names, restored pairs and loss and recovery during an alias change. The comparison and dew point margin can reference another named climate sensor. [Two physical pairs](board-bringup.md#named-climate-pairs-and-physical-vpd-series) retained distinct identities. [Host validation](software-validation.md#founder-exact-sensor-and-virtual-binding-acceptance) | SENS-001, CORE-006 | schema, resolver, web editor; reference exact signal keys and allow derived inputs through graph validator | Two VPD definitions can use separate ports and never follow implicit aliases | duplicate names, missing source, import round-trip | Named pairs on 29 November, physical series on both boards on 18 December |
 | VS-003 | P1 | Software tested · A, S, H | The preview and named entries propagate quality and check input timestamps. Named PWM rules use the existing fallback. Dew point margin uses a bounded topological order with cycle and depth validation on save and restore. General virtual input types remain open. | SENS-001, CORE-006 | signal quality, bounded DAG and scheduler; topological evaluation, timestamp skew and rate gates | Cycles/depth rejected; invalid/stale inputs invalidate output and activate existing fallback | cycles, depth, skew, burst, expiry/recovery | Measure dependency update latency |
 | VS-004 | P2 | Hardware validated | Recent history summarizes 1, 5, 15, 30 and 60 minutes with coverage, distribution statistics, endpoint change and change per minute. Target dwell is estimated between adjacent samples. Completed 6 h, 24 h and 7-day windows report weighted mean, min/max and sample coverage via the history API. Saved rules can compare same-source measured trends, short medians and time-weighted 1, 5 or 15 minute means. The host verified clipped unequal intervals, replay across uptime wrap, missing coverage and configuration round trips. Read-only schema-2 recipes can reuse named three- and five-sample median operands. Schema-3 recipes also support three- and five-capture extrema, means and population standard deviations. [All five live windows](software-validation.md#coverage-at-each-live-history-window) passed the coverage boundaries, timestamp wrap and dwell tests. [Both paused S3 boards](board-bringup.md#founder-services-and-history-on-18-december-2026) retained the PSRAM margin and reproduced live statistics across all five windows. | VS-003, HIST-002, HIST-003 | history aggregations, signal resolver; coverage and minimum-sample checks | Min/max/mean/median/deviation/trends and dwell valid only with adequate coverage | gaps, window boundaries, known series, clock jumps | Verify sustained PSRAM budget |
 | VS-005 | P2 | Software tested · H | Measured light history supplies threshold durations and lux-hours. A Core- and source-specific reference gives estimated PPFD at the latest capture, photon dose over observed spans, and DLI for fully sampled completed days. Sparse coverage, stale captures and source isolation have software coverage. The [history browser regression](software-validation.md#history-poll-during-a-controller-change) synchronizes the controller identity before checking its light reference. [Calibration and units](history-backup.md#light-history-with-a-local-photon-reference) | VS-003, HIST-003, SENS-004 | signal recipes; separate measured light, inferred periods, lux-hours, calibrated PPFD and DLI | No universal lux conversion; estimates labelled; measured and commanded state remain distinct | day boundary, no sensor, calibration, sparse integration | Calibrated light sensor comparison |
