@@ -697,6 +697,9 @@ From .481 the consumed minute and sensor cooldown consider both the
 logical slot and physical switch port. After reassignment the reported
 `cooldown_remaining_s` can reflect a different slot's previous use of
 that port. `last_run` continues to describe the current slot's history.
+From .510 the displayed wait is the longer of the stored calendar
+guard and the same-boot off interval on the slot and port. Remaining
+fractions of a second round up. No API or journal schema changed.
   From .473, a failed start after the reservation can show
   `PUMP_INPUT_CHANGED` (stale, changed or no longer supported by the
   selected source policy) or `PUMP_TIME_CHANGED` (clock, budget day,

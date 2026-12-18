@@ -310,6 +310,22 @@ static PulseGuard pulseGuard(unsigned i) {
   guard.include(planLedger.token[i], planLedger.last[i].recordedAt);
   return guard;
 }
+// UTC survives a restart. Within this boot, an RTC adjustment must not
+// shorten the off interval, even if the assignment or cooldown changes.
+static int64_t slotStoppedUs[Count] = {}, portStoppedUs[3] = {};
+static uint32_t cooldownRemaining(unsigned i, uint32_t recordedAt, uint32_t epoch) {
+  const auto& d = devices[i];
+  const auto seconds = d.automation.cooldownSeconds;
+  const auto elapsed = epoch >= recordedAt ? epoch - recordedAt : 0;
+  const uint32_t calendarLeft = recordedAt && elapsed < seconds ? seconds - elapsed : 0;
+  const int64_t stopped = std::max(slotStoppedUs[i], portStoppedUs[d.output]);
+  if (!stopped) return calendarLeft;
+  const int64_t elapsedUs = esp_timer_get_time() - stopped;
+  if (elapsedUs <= 0) return seconds;
+  const int64_t elapsedSeconds = elapsedUs / 1000000;
+  if (elapsedSeconds >= seconds) return calendarLeft;
+  return std::max(calendarLeft, seconds - uint32_t(elapsedSeconds));
+}
 static bool plansOk = true, activeRuns[Count] = {};
 static uint32_t activeAt[Count] = {};
 static bool validPlanToken(uint32_t token) {
@@ -605,6 +621,7 @@ static bool finishRun(unsigned i, RunState state, uint32_t epoch) {
   }
   const uint32_t elapsed = uint32_t(millis() - activeAt[i]);
   record.elapsedMs = elapsed < record.requestedMs ? elapsed : record.requestedMs;
+  slotStoppedUs[i] = portStoppedUs[record.output] = esp_timer_get_time();
   activeRuns[i] = false;
   return savePlanLedger(next);
 }
@@ -2247,7 +2264,7 @@ void loop(const founderClock::CalendarTime& calendar) {
     if (sensor) {
       if (!sensorDemand) continue;
       const uint32_t at = guard.recordedAt;
-      if (at && (calendar.epoch < at || calendar.epoch - at < d.automation.cooldownSeconds)) {
+      if (cooldownRemaining(i, at, calendar.epoch)) {
         pulseBlock[i] = calendar.epoch < at ? "PUMP_CLOCK_REVERSED" : "PUMP_COOLDOWN";
         continue;
       }
@@ -2534,11 +2551,8 @@ bool appendJson(String& out, uint32_t epoch) {
             clockLossCandidate(d.automation, d.profile->timed);
         if (d.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
         if (d.profile->timed) {
-          const uint32_t at = pulseGuard(i).recordedAt;
-          const uint32_t elapsed = epoch >= at ? epoch - at : 0;
           row["automation_status"]["cooldown_remaining_s"] =
-              at && elapsed < d.automation.cooldownSeconds ? d.automation.cooldownSeconds - elapsed
-                                                           : 0;
+              cooldownRemaining(i, pulseGuard(i).recordedAt, epoch);
         }
       }
       appendPlan(row, d);

@@ -216,6 +216,15 @@ the later recorded time from that port and the logical slot, with the
 currently configured duration. A saved slot swap, Pause, or restart does
 not clear the port guard. Manual event IDs still belong to their slot.
 
+From Founder .510 a sensor start also waits for the full configured
+off interval on the monotonic boot timer. The firmware records the
+most recent observed stop or interruption of a scheduled or sensor
+pulse for its slot and port. Moving the wall clock forward cannot
+shorten either interval. A delayed observation of the stop can extend
+the wait. On restart only the persisted UTC and minute guards and
+the ten-minute boot lock remain. The board cannot measure elapsed
+time without power from the boot timer.
+
 Schema 2 remains the normal journal. If replacing a slot record would
 lose a port's minute or timestamp, schema 3 appends three pairs of
 high-water marks and a checksum over the whole record (28 extra bytes).

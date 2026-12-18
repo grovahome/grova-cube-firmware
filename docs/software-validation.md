@@ -1,5 +1,28 @@
 # Software validation
 
+## Pump software acceptance on Founder .510
+
+On 18 December 2026 advancing the calendar by one hour immediately
+after a sensor pulse bypassed the 60 s cooldown on .509. Founder .510
+checks the monotonic stop time as well as UTC. The full controller
+suite ran against simulated peripherals with these results.
+
+| CORE-003 test | Observed result |
+| --- | --- |
+| Cutoff | The timer stopped timed outputs during delayed HTTP and MQTT work and six I²C stalls. A second request could not extend a pulse. |
+| Cooldown | The RTC jump caused no additional high write or reservation. At 59,999 ms the status still showed 1 s. At 60 s the existing minute guard remained effective. Changing the assignment retained the wait on both the old port and the reused slot. |
+| Interruption | Explicit Pause stopped a 500 ms demand at 100 ms. A simulated 86,400 s cooldown crossed the 32-bit millisecond wrap. The next valid demand started exactly at the limit. |
+| Corruption and power loss | Malformed manual and schedule journals blocked release. Fresh processes restored manual, scheduled and sensor reservations at both write boundaries without refunding the charge. |
+| Clock loss | Losing time during storage inhibited clock-dependent starts. Running pulses retained the independent timer cutoff. |
+
+The S3 build used 136588 bytes of static RAM, 64 more than .509.
+The image check and staged callback accepted the 2102672-byte binary.
+The manual replay window remains [16 slot and event pairs](equipment.md).
+Power loss discards monotonic timestamps. Stored calendar guards and
+the boot lock still apply. These tests establish no electrical cutoff,
+water delivery, airflow guarantee or independent protection input.
+No critical load has been qualified by this software result.
+
 ## OTA monitor languages on Founder .509
 
 On 18 December 2026 Chromium switched between English and German

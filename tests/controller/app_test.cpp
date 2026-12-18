@@ -10146,6 +10146,40 @@ int main(int argc, char** argv) {
       std::cout << "Running fan rule: reserve, quorum, recovery and competing exact-source demand passed\n";
       return 0;
     }
+    if (!strcmp(mode, "--auto-cooldown-wrap")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config["equipment"][0]["automation"]["cooldown_s"] = 86400;
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()));
+      nowMs = UINT32_MAX - 1000;
+      minuteOfDay = 540;
+      const auto demand = [] {
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+        founderApp::loop();
+      };
+      demand();
+      assert(founderOutputs::remainingMs(1) == 500);
+      nowMs += 100;
+      assert(founderApp::setRest(true));
+      assert(!founderOutputs::applied(1));
+      assert(founderApp::setRest(false));
+      const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
+      testEpoch += 86401;
+      ++minuteOfDay;
+      nowMs = uint32_t(nowMs + 86399999);
+      simulatedTimerOffsetUs += (int64_t{1} << 32) * 1000;
+      demand();
+      assert(highWrites[founder::OUT5_1] == 1 && !founderOutputs::applied(1));
+      assert(statusJson()["equipment"][0]["automation_status"]["cooldown_remaining_s"] == 1);
+      assert(testNvs::data.at("founder-devices/plan-ledger") == ledger);
+      ++nowMs;
+      demand();
+      assert(highWrites[founder::OUT5_1] == 2 && founderOutputs::remainingMs(1) == 500);
+      std::cout << "Sensor pump: interrupted 24-hour cooldown across millis wrap passed\n";
+      return 0;
+    }
     if (!strcmp(mode, "--auto-pulse-arbitration")) {
       assert(run(cfg));
       nowMs = 600000;
@@ -10174,8 +10208,16 @@ int main(int argc, char** argv) {
       observe(start, 540, "PUMP_COOLDOWN", false);
       const auto stopped = testNvs::data;
       observe(start - 1, 539, "PUMP_CLOCK_REVERSED", false);
+      // Advancing the RTC by an hour must not shorten the real off interval.
+      observe(start + 3600, 600, "PUMP_COOLDOWN", false);
+      assert(statusJson()["equipment"][0]["automation_status"]["cooldown_remaining_s"] == 60);
+      nowMs += 59000;
       observe(start + 59, 541, "PUMP_COOLDOWN", false);
       assert(statusJson()["equipment"][0]["automation_status"]["cooldown_remaining_s"] == 1);
+      nowMs += 999;
+      observe(start + 3600, 600, "PUMP_COOLDOWN", false);
+      assert(statusJson()["equipment"][0]["automation_status"]["cooldown_remaining_s"] == 1);
+      ++nowMs;
       observe(start + 60, 540, "PUMP_MINUTE_USED", false);
       observe(start + 61, 539, "PUMP_MINUTE_USED", false);
       assert(testNvs::data == stopped && highWrites[founder::OUT5_1] == 1);
@@ -10425,6 +10467,10 @@ int main(int argc, char** argv) {
         testEpoch += 60;
         ++minuteOfDay;
         demand();
+        assert(!highWrites[founder::OUT12_1]);
+        assert(statusJson()["equipment"][0]["automation_status"]["cooldown_remaining_s"] == 60);
+        nowMs += 60000;
+        demand();
         assert(founderOutputs::remainingMs(0) == 500);
         nowMs += 500;
         testTimer::fire();
@@ -10448,6 +10494,12 @@ int main(int argc, char** argv) {
       assert(founderApp::requiresExtendedPlanLedger());
       testEpoch += 60;
       ++minuteOfDay;
+      if (!strcmp(mode, "--auto-reuse-save")) {
+        demand();
+        assert(statusJson()["equipment"][1]["automation_status"]["execution_block"] == "PUMP_COOLDOWN");
+        assert(highWrites[founder::OUT5_1] == writes);
+        nowMs += 60000;
+      }
       demand();
       assert(founderOutputs::remainingMs(1) == 500);
       // Both outputs now have their own last_run again.
@@ -10487,6 +10539,7 @@ int main(int argc, char** argv) {
       const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
       const auto writes = highWrites[founder::OUT5_1];
       testEpoch += 59;
+      nowMs += 59000;
       demand();
       assert(!restMode_isEnabled());
       assert(founderOutputs::applied(1) == 0 && highWrites[founder::OUT5_1] == writes);
@@ -10494,6 +10547,7 @@ int main(int argc, char** argv) {
       const auto decision = status["equipment"][1]["automation_status"];
       assert(decision["execution_block"] == "PUMP_COOLDOWN" && decision["cooldown_remaining_s"] == 1);
       ++testEpoch;
+      nowMs += 1000;
       demand();
       assert(statusJson()["equipment"][1]["reason"] == "PUMP_MINUTE_USED");
       assert(testNvs::data.at("founder-devices/plan-ledger") == ledger && highWrites[founder::OUT5_1] == writes);
@@ -11348,6 +11402,11 @@ int main(int argc, char** argv) {
     testEpoch += 61;
     minuteOfDay++;
     founderApp::loop();
+    assert(founderOutputs::applied(1) == 0);
+    assert(statusJson()["equipment"][0]["automation_status"]["execution_block"] == "PUMP_COOLDOWN");
+    nowMs += 61000;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+    founderApp::loop();
     assert(founderOutputs::applied(1) == 100);
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 35, "different-sensor");
     founderApp::loop();
@@ -12161,6 +12220,7 @@ int main(int argc, char** argv) {
     assert(founderEquipment::previewAutomation(5, preview) == 200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
+    nowMs += 120000;
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
     assert(run(cfg));
     minuteOfDay++;

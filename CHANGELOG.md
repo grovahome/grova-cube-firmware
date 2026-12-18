@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .510, CORE-003. Keep the full sensor pump cooldown after a
+  forward clock correction, Pause or reassignment. Include the remaining
+  monotonic wait in the reported cooldown.
+
 - Founder .509, UI-011. The OTA monitor follows the browser's boot
   language, including progress, errors and the accessible progress label.
   Switching languages keeps the transfer observation open.
