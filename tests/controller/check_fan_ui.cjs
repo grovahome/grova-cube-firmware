@@ -112,6 +112,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   await manage('OUT12_1');await page.locator('#port_OUT12_1_active').check();await page.locator('#port_OUT12_1_profile').selectOption('fan_switch');await page.locator('#port_OUT12_1_mode').selectOption('scheduled');assert.equal(await page.locator('#port_OUT12_1_plan_slots .plan-percent').count(),0);await save();
   await manage('FAN1');await page.locator('#port_FAN1_active').uncheck();await save();await overview();assert.equal(await page.locator('#fanCard1').count(),0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
-  assert.deepEqual(errors,[]);console.log('Fan UI passed: independent roles, PWM percentage windows/reload, slider, auto pending, 0–10 V, switch limitations, removal and mobile layout');
+  const beforeReplay=packets.length;
+  await require('./load_feedback.cjs')(page,d,refreshFixture,language);
+  assert.equal(packets.length,beforeReplay);
+  assert.deepEqual(errors,[]);console.log('Fan UI passed: roles, PWM, 0–10 V, switches, mobile layout and 57 recorded load observations in two languages');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

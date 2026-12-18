@@ -5,13 +5,14 @@
 ### Software handover on 18 December 2026
 
 **Founder .521.** Development advanced from 108 to 109 of 117 at
-.510. Fourteen further items reached their hardware milestone with
+.510. Fifteen further items reached their hardware milestone with
 prior bench records and data from Board 1 on .336 and .521 and Board 2
 on .327. Both reported Pause during the checks on 18 December.
 Only Board 1 received a [normal OTA update](board-bringup.md#board-1-ota-to-founder-521).
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| UI-005 | [Switch and fan feedback](board-bringup.md#switch-and-fan-feedback-replay) matched 16 commands on .252. The .521 browser repeated all 57 observations in German and English. |
 | UI-011, INS-008 | [Retention and meters](software-validation.md#founder-521-retention-and-meters) preserve unsaved inputs across language changes and reject inconsistent estimates and alerts. Physical meter comparisons remain open. |
 | UI-011, INS-003 | [History tools](software-validation.md#founder-520-history-tools) preserve drafts and results in German and English. All ten recorded scores passed, all ten reordered responses were rejected. |
 | VS-002 | The [two named input pairs](board-bringup.md#named-climate-pairs-and-physical-vpd-series) passed on 29 November. Independent recalculation on 18 December matched 480 physical VPD readings. |
@@ -91,14 +92,14 @@ physical long runs count only toward [Action](#action-after-development).
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
-| Hardware validated | 20 | 17.1% |
-| Software tested | 89 | 76.1% |
+| Hardware validated | 21 | 17.9% |
+| Software tested | 88 | 75.2% |
 | Partially implemented | 7 | 6.0% |
 | Not started | 1 | 0.9% |
 
-**40 of 117 items (34.2%) have reached their final listed validation milestone.**
-These are the twenty hardware-validated items and twenty software-tested items with
-no separate bench check. The other 69 software-tested items carry the **H**
+**41 of 117 items (35.0%) have reached their final listed validation milestone.**
+These are the twenty-one hardware-validated items and twenty software-tested items with
+no separate bench check. The other 68 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, three are hardware validated, 21 are software tested and
@@ -1987,7 +1988,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | UI-002 | P2 | Hardware validated | Measurement cards can be shown, hidden and reordered with controller-specific browser preferences and mobile-friendly buttons. Cards can use the default width or span the full row and can follow the automatic source or a specific physical sensor. Named virtual quantities and exact physical sources can be added independently, including multiple sources of the same quantity. The Sensors view can toggle those cards directly and the card picker supports search. A versioned controller record supports explicit save and load across browsers, with revision checks and local preferences retained. [Validation](software-validation.md#founder-shared-dashboard-layout) [Board 1 memory and read latency](board-bringup.md#dashboard-load-on-board-1-on-18-december) passed with an empty versioned layout. Controller writes were tested on the host. | UI-003, CFG-001 | bounded versioned layout store with accessible reorder controls | Persist layout; missing widget graceful; mobile reorder works without drag | reload, migration, mobile reorder | Controller memory/latency |
 | UI-003 | P2 | Hardware validated | [Eight widgets](software-validation.md#founder-453-overview-widgets) share the existing status, event log, history and reviewed profile draft. Layout and schema 2 presets preserve independent operation and warning banners. A boot change invalidates draft data. [Eight-widget load](board-bringup.md#dashboard-load-on-board-1-on-18-december) passed against the live Board 1 API with a local warning and two-zone draft. | SENS-001, VS-008 | common widget descriptors for metrics, trends, schedule, profiles, alerts, resources and zones | Validated widgets consume shared data; no duplicate computation | renderer, unknown widget, profile preset | Performance at maximum widget count |
 | UI-004 | P1 | Software tested · H | The sensor page shows exact locations, readings, age, quality and history links. It retains configured sources and their dependencies during a disconnect. The named sensor editor lists dependent sensors and exact affected rule quantities before removal. [Browser acceptance](software-validation.md#founder-sensor-dependency-acceptance) covers same-address ports, missing sensors and blocked deletion. Calibration is tracked under SENS-004. | SENS-001, SENS-004, VS-003 | sensor UI over instance resolver and reverse dependencies | Per-source age/status and affected rule references visible before deletion | same-address ports, missing sensor, impact preview | Real hot-plug/status check |
-| UI-005 | P1 | Software tested · H | Compact device rows show the applied state and reason. Expanding a row exposes its existing controls and details. The wizard, collapsible port map, manual controls, modes, warnings and timetable previews remain available. | CORE-002, AUTO-012, VS-006 | extend existing device cards with runtime, protection and active-state provenance | All staged/blocked requests explained; physical evidence separate from setpoints | owned port, pause, overlay, offline mutation | Switch and fan command/feedback |
+| UI-005 | P1 | Hardware validated | Compact device rows show the applied state and reason. Expanding a row exposes its existing controls and details. The wizard, collapsible port map, manual controls, modes, warnings and timetable previews remain available. [Switch and fan feedback](board-bringup.md#switch-and-fan-feedback-replay) covers two light outputs and both fan ports on .252, with 57 readings replayed in both .521 dashboard languages. | CORE-002, AUTO-012, VS-006 | extend existing device cards with runtime, protection and active-state provenance | All staged/blocked requests explained; physical evidence separate from setpoints | owned port, pause, overlay, offline mutation | Switch and fan command/feedback |
 | UI-006 | P2 | Software tested | The wizard edits and saves nested conditions with typed comparisons and calendar periods. The plain-language expression and per-branch simulation verdicts show the logic before save. [Browser acceptance](software-validation.md#founder-nested-condition-editor-acceptance) covers keyboard and touch focus, preview safety, saved rules and rejection of incompatible calendar settings. Compound actions are tracked under AUTO-006. | AUTO-002, AUTO-003, AUTO-011 | accessible visual bounded editor with expression preview | Nested rules understandable and validated before activation | keyboard, touch, live truth, rejected unsafe input | — |
 | UI-007 | P2 | Software tested · H | The chart compares two sources of the same quantity and unit, with separate summaries and null gaps. Live windows constrain chart, events and raw CSV together. The 24-hour, seven-day and 30-day ranges align aggregate means by bucket uptime and export the plotted values. A touch and keyboard slider exposes the exact values and timestamp of the selected capture. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers export, incompatible units, gaps and range changes. | HIST-002, HIST-003, UI-012 | reuse chart with labeled scales, touch and event overlay | No misleading shared units; multi-series and gaps render correctly | mixed units, gap, zoom, export, event markers | Low-end phone performance |
 | UI-008 | P1 | Software tested · H | The chart overlays retained events within its uptime window, refreshes markers when status changes and correlates entries with the event log and JSON export using their sequence number. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers unknown clock time, repeated events and marker alignment. | HIST-006, UI-007 | event IDs and time alignment in existing lists/charts | Event and measurement share a bounded timeline; unknown time handled | null date, repeated events, markers | Compare sensor disconnection to recorded timeline |

@@ -1510,6 +1510,29 @@ tachometer reached 1,107 RPM without a tachometer fault. FAN1 and all
 other outputs stayed at zero. After the stop command and coast-down,
 FAN2 reported 0 RPM with Pause active.
 
+### Switch and fan feedback replay
+
+**UI-005.** On 18 December the three [physical load tests](#board-1-light-and-fan-load-test)
+from 7 December were checked against the saved Board 1 command logs.
+All 16 commands succeeded. Across 57 observations, both switch states,
+the fan target and Pause agreed with the most recent commands. The
+other three outputs stayed at zero. The 37 distinct light readings
+had OK quality.
+
+The second light's commanded state changed before its lux reading
+updated, in both directions. Its last bright sample at tick 773461
+still read 1,183.795 lx immediately after switch-off. At tick 775913
+the value was 3.226 lx. The longer FAN1 trace ends with 0% PWM and
+1,048 RPM in Pause. The FAN2 trace includes a coast from 149 to 0 RPM.
+The traces distinguish drive from physical response.
+
+`tests/controller/load_feedback.cjs` preserves those observations for
+the fan browser suite. The .521 dashboard showed the switch states,
+sensor readings, reported PWM and RPM correctly in German and English
+without sending commands. The loads ran on .252. This replay does
+not establish a new loaded run on .521, stall protection or terminal
+voltage. No iPhone interaction was inferred.
+
 ### Board 1 mixed-source policy timing on 8 December
 
 Seven read-only temperature previews over 30 seconds used the SHT4x on channel
