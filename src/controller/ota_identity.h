@@ -7,6 +7,12 @@
 // NUL-terminated compatibility tag immediately after the terminated
 // version in the first segment. It is covered by the application digest.
 #define GROVA_PLAN_LEDGER_TAG "GROVA-PLAN:3"
+#ifdef GROVA_SIGNED_OTA
+#include "ota_publisher.h"
+#define GROVA_OTA_CAPABILITIES GROVA_PLAN_LEDGER_TAG "\0GROVA-OTA:1:" GROVA_OTA_KEY_HEX
+#else
+#define GROVA_OTA_CAPABILITIES GROVA_PLAN_LEDGER_TAG
+#endif
 
 namespace founderOta {
 // Pinned S3 application layout, shared with tools/firmware_image.py.
@@ -108,6 +114,10 @@ bool stagedLayout(size_t bytes, Read read, uint32_t firstAddress, uint32_t first
 
 template<class Read>
 bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlanV3 = false) {
+#ifdef GROVA_SIGNED_OTA
+  // An authorized update must retain both the ledger reader and the same publisher.
+  requirePlanV3 = true;
+#endif
   if (!plausibleSize(bytes)) return false;
   uint8_t block[512];
   if (!read(16, block, DescriptorEnd - 16)) return false;
@@ -133,10 +143,10 @@ bool stagedIdentity(size_t bytes, Read read, char (&label)[32], bool requirePlan
         if (!c) {
           if (!length) return false;
           if (requirePlanV3) {
-            uint8_t capability[sizeof(GROVA_PLAN_LEDGER_TAG)];
+            uint8_t capability[sizeof(GROVA_OTA_CAPABILITIES)];
             const size_t next = offset + i + 1;
             if (end - next < sizeof(capability) || !read(next, capability, sizeof(capability)) ||
-                memcmp(capability, GROVA_PLAN_LEDGER_TAG, sizeof(capability))) return false;
+                memcmp(capability, GROVA_OTA_CAPABILITIES, sizeof(capability))) return false;
           }
           found = true;
           version = false;

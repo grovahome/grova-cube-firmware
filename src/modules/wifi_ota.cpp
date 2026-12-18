@@ -17,6 +17,9 @@
 #include "controller/ota_channel.h"
 #include "controller/ota_identity.h"
 #include "controller/ota_partition.h"
+#ifdef GROVA_SIGNED_OTA
+#include "controller/ota_signature.h"
+#endif
 #include "modules/station_address.h"
 #include "controller/operation.h"
 #include "controller/storage_checksum.h"
@@ -78,6 +81,27 @@ void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
 
 static uint32_t targetAddress = 0, targetSize = 0;
 
+#ifdef GROVA_SIGNED_OTA
+static founderOta::SignedTransfer signedTransfer;
+
+// ArduinoOTA on the pinned S3 core calls UpdateClass::write(uint8_t*, size_t).
+// A changed ABI or missing capture leaves the header incomplete and fails closed.
+static_assert(ENCRYPTED_BLOCK_SIZE == 16, "Review Update header handling");
+extern "C" size_t __real__ZN11UpdateClass5writeEPhj(UpdateClass*, uint8_t*, size_t);
+extern "C" size_t __wrap__ZN11UpdateClass5writeEPhj(UpdateClass* self, uint8_t* data, size_t size) {
+  if (self == &Update) signedTransfer.capture(data, size);
+  return __real__ZN11UpdateClass5writeEPhj(self, data, size);
+}
+#endif
+
+static size_t otaApplicationSize(size_t total) {
+#ifdef GROVA_SIGNED_OTA
+  return founderOta::applicationSize(total);
+#else
+  return founderOta::plausibleSize(total) ? total : 0;
+#endif
+}
+
 static bool selectFounderTarget() {
   const auto* slot = esp_ota_get_next_update_partition(nullptr);
   if (!founderOta::separateSlots(esp_ota_get_running_partition(), slot)) return false;
@@ -92,9 +116,13 @@ static bool stagedFounderImage(unsigned bytes) {
   if (!founderOta::separateSlots(running, slot) ||
       slot->address != targetAddress || slot->size != targetSize ||
       bytes > targetSize || bytes != Update.size()) return false;
-  return founderOta::stagedRelease(bytes, [slot](size_t offset, uint8_t* out, size_t count) {
+  auto read = [slot](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(slot, offset, out, count) == ESP_OK;
-  }, [running](size_t offset, uint8_t* out, size_t count) {
+  };
+#ifdef GROVA_SIGNED_OTA
+  if (!signedTransfer.verify(bytes, read)) return false;
+#endif
+  return founderOta::stagedRelease(otaApplicationSize(bytes), read, [running](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(running, offset, out, count) == ESP_OK;
   }, channelSelection, GROVA_FIRMWARE_VERSION, founderApp::runningImageDigest(),
      founderApp::requiresExtendedPlanLedger());
@@ -104,7 +132,7 @@ static void updateTransferProgress(unsigned written, unsigned total) {
   if (rejectedTransfer) return;
   // ArduinoOTA signals the declared size before receiving bytes and
   // reports the final Update.write before calling Update.end().
-  if ((!written && (!founderOta::plausibleSize(total) || total != Update.size() || total > targetSize)) ||
+  if ((!written && (!otaApplicationSize(total) || total != Update.size() || total > targetSize)) ||
       (written && written == total && (!Update.isFinished() || !stagedFounderImage(total)))) {
     rejectedTransfer = "IMAGE";
     transferProgress = written ? OtaTransferProgress{written, total} : OtaTransferProgress{};
@@ -553,6 +581,9 @@ void wifiOTA_loop() {
 #if defined(GROVA_FOUNDER_APP)
         checkPendingSelection();
         channelSelection.start();
+#ifdef GROVA_SIGNED_OTA
+        signedTransfer.reset();
+#endif
         connectFailed = false;
         transferProgress = {};
         nextProgressStep = 0;

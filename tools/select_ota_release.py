@@ -12,7 +12,8 @@ import zlib
 from check_ota import boot_nvs, checked_progress, preflight_evidence, saved_diagnostics
 from configuration_backup import match_capture, read_receipt, verify as verify_backup
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, SHA256_SIZE, parse_application_digest,
-                            read_ota_image, receipt_chip_revision, running_image_evidence, verify_ota_image_data)
+                            publisher_evidence, read_ota_image, receipt_chip_revision, running_image_evidence,
+                            transfer_size, verify_ota_image_data)
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
 from ota_artifact import new_artifact
 from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
@@ -72,6 +73,7 @@ def check_recovery_application(path, observation, chip_revision):
         raise ValueError("Recovery check needs the installed application SHA-256 from check_ota.py --application")
     data = read_ota_image(path)
     image = verify_ota_image_data(data, path.name, chip_revision=chip_revision)
+    publisher_evidence(observation, application=image)
     image.update(running_image_evidence(observation, expected=data[-SHA256_SIZE:].hex()))
     for field in ("firmware_version", "firmware_elf_sha256", "application_sha256"):
         if image.get(field) != observation[field]:
@@ -196,6 +198,8 @@ def verify_release_bundle(*args, **kwargs):
 
 
 def check_reinstall(report, observed, image_digest):
+    if publisher_evidence(observed):
+        transfer_size(observed, report)
     if report["transition"] == "current":
         check_same_release(report, observed, image_digest)
     check_plan_reader(report, observed)

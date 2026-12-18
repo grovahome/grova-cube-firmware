@@ -1749,6 +1749,14 @@ the entire local file including that footer. Add `--require-running-image`
 to reject older status without the observation. A digest check does not
 authenticate the publisher.
 
+Only the optional .538 signed qualification profile reports
+`ota_publisher_ed25519`. Its 64 lowercase hexadecimal characters
+encode the public key pinned in the running firmware. It is public
+configuration, independent of `firmware_image_sha256`. A reported key
+alone cannot establish the source of the running application. On this
+profile the failed transfer byte counts include the 64-byte signature.
+Use the [standalone files for offline comparisons](architecture.md#signed-founder-qualification-profile).
+
 `boot_session_id` contains 16 lowercase hexadecimal digits generated
 at boot. It stays constant across status reads during that boot and is
 omitted from the System diagnostics download.

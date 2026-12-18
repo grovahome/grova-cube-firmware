@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .538, SEC-004 and OTA-001. Add an optional signed OTA build,
+  verify the staged application against a pinned publisher before
+  header restoration and check key continuity in offline receipts.
+  Keep the developer build and USB recovery available.
+
 - Founder .537, AI-003. Keep ordinary fan demand during a pending
   temperature limit in the forecast comparison. Test feedback and
   fallback with a simulated thermal load. Live fan control is unchanged.

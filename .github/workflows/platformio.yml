@@ -161,6 +161,12 @@ jobs:
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
 
+      - name: Test signed-only Founder transfers with a temporary publisher
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsodium-dev
+          python tests/controller/check_signed_ota.py --platformio pio
+
       - name: Verify MQTT permissions, TLS and external readings on loopback
         run: |
           # The unprivileged container compiler reads these two PlatformIO libraries.

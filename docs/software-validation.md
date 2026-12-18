@@ -1,5 +1,38 @@
 # Software validation
 
+## Founder .538 signed OTA qualification
+
+SEC-004 and OTA-001, 18 December 2026. The standard Founder S3 build
+passed standalone verification at 2,269,520 bytes. The optional
+[signed build](architecture.md#signed-founder-qualification-profile) failed
+without a public key as intended. With a temporary key it produced a
+2,382,928-byte application. A second build with a new key in the same
+directory retained the new pin. Disassembly of ArduinoOTA's update
+routine showed a call to the capture wrapper only in the signed ELF.
+
+`python tests/controller/check_signed_ota.py --platformio pio` uses
+OpenSSH, a host C++ compiler and libsodium. Local execution used Zig
+0.15.2 and the static MinGW libsodium 1.0.22 library. The production
+callback in the host fixture accepted the signed application with a
+split header. It rejected eleven transfers. These covered missing and
+short captures, a failed slot read, changes to the header, descriptor,
+digest and signature, a missing signature, a signed developer image,
+a different embedded key and another signer. Each rejection preserved
+Pause and the output inhibits. The offline helper also rejected the
+catalog namespace, a different hash algorithm and an existing destination.
+
+Six partial-transfer and recovery checks passed against synthetic local
+captures. They included key continuity in archived evidence, the
+standalone recovery image and the extra 64 bytes required by a signed
+receiver. Three existing catalog, bundle and first-flash signature tests,
+the developer callback's `--ota-errors` checks and five HTTP route tests
+passed. The ordinary OTA delivery path was excluded.
+
+No board was contacted. The callback ran on the host. Stack reserve,
+timing, SDK activation of a transfer carrying a trailer, interrupted
+writes, recovery and rollback remain unmeasured. A temporary public key
+provides no production provisioning, custody or revocation decision.
+
 ## Founder .537 temperature feedback and delayed limits
 
 On .536 the native forecast comparison increased a fan request while

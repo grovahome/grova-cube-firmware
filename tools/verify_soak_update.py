@@ -15,7 +15,8 @@ from configuration_backup import (
     validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
     validate_history_limit, validate_rtc_enabled,
 )
-from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, read_ota_image, receipt_chip_revision,
+from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, publisher_evidence,
+                            read_ota_image, receipt_chip_revision,
                             running_image_evidence, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings,
                          reported_analog_setpoints, reports_all_outputs_off)
@@ -32,6 +33,8 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("Postflight chip revision differs from the capture receipt")
         evidence["preflight_chip_revision"] = revision
     evidence["capture_receipt_matched"] = True
+    if publisher_evidence(receipt) or not result["boot_changed"]:
+        publisher_evidence(receipt, application=result)
     if not result["boot_changed"]:
         # A normal valid SDK boot never enters the pending acceptance path.
         if ((evidence.get("preflight_sdk_state_checked") and result["boot_confirmation"] != "sdk_only") or
@@ -102,6 +105,7 @@ def verify_postflight_image(path, post, *, require_chip_revision=False, require_
     revision = receipt_chip_revision(post, required=require_chip_revision)
     data = read_ota_image(path)
     image = verify_ota_image_data(data, path.name, chip_revision=revision)
+    publisher_evidence(post, application=image)
     image.update(running_image_evidence(post, expected=data[-SHA256_SIZE:].hex(), required=require_running_image))
     return image
 
@@ -169,6 +173,7 @@ def _verify_boot(manifest, post, image, board, slot, *, expected_reset, require_
                                "--expect-equipment-revision", str(post["equipment_revision"]),
                                "--expect-equipment-sha256", post["equipment_sha256"], "--require-zero-analog-setpoints"]}
     result.update(failures)
+    result.update(publisher_evidence(post, application=image))
     if image.get("supports_plan_ledger_v3") is True:
         result["supports_plan_ledger_v3"] = True
     if "idle_counters" in post:
@@ -332,6 +337,8 @@ def failed_boot_evidence(recovery, status_path, application):
             not exact_zero_readings(reported_analog_setpoints(status), FOUNDER_ANALOG_OUTPUT_IDS)):
         raise ValueError("Failed boot lacks saved Pause, seven zero duties or both zero analog setpoints")
     image = verify_postflight_image(application, status, require_chip_revision=True, require_running_image=True)
+    if publisher_evidence(recovery):
+        publisher_evidence(recovery, application=image)
     if (image["checked_chip_revision"] != recovery["checked_chip_revision"] or
             not image.get("firmware_version") or status.get("firmware_version") != image["firmware_version"] or
             status.get("firmware_elf_sha256") != image["firmware_elf_sha256"]):

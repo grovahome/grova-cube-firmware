@@ -19,7 +19,7 @@ from configuration_backup import (
     validate_equipment_export, validate_hostname_prefix, virtual_sensor_digest, write_backup,
 )
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, FOUNDER_VERSION, SHA256_SIZE, check_image_revision, chip_revision_range,
-                            pause_evidence, read_ota_image, running_image_evidence,
+                            pause_evidence, publisher_evidence, read_ota_image, running_image_evidence, transfer_size,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH, UINT32_MAX,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError,
@@ -163,8 +163,8 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
         candidate = status["size_matched_local_candidate"]
         if (not partial or failures == UINT32_MAX or not isinstance(candidate, dict)
                 or type(candidate.get("application_bytes")) is not int
-                or candidate["application_bytes"] != progress["total_bytes"]
-                or candidate["application_bytes"] > FOUNDER_OTA_SLOT_BYTES
+                or candidate["application_bytes"] <= 0
+                or transfer_size(status, candidate) != progress["total_bytes"]
                 or not valid_elf_fingerprint(candidate.get("firmware_elf_sha256"))
                 or not valid_elf_fingerprint(candidate.get("application_sha256"))):
             raise ValueError("Inconsistent local candidate evidence for a partial OTA transfer")
@@ -178,6 +178,8 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
         if "supports_plan_ledger_v3" in candidate and (
                 version is None or candidate["supports_plan_ledger_v3"] is not True):
             raise ValueError("Invalid plan reader tag in local candidate evidence")
+        if publisher_evidence(candidate) and candidate.get("supports_plan_ledger_v3") is not True:
+            raise ValueError("Missing plan reader in signed candidate evidence")
     return report
 
 
@@ -316,6 +318,7 @@ def preflight_evidence(receipt, *, require_slot=False):
     if "idle_counters" in receipt:
         idle_counters(receipt)
     evidence = local_record_evidence(receipt)
+    evidence.update(publisher_evidence(receipt))
     # check_ota emits the health pair together and analog evidence separately.
     # Neither optional check can be inferred from the seven duty readings.
     if "healthy" in receipt or "settings_ok" in receipt:
@@ -395,6 +398,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "all_outputs_off": True,
         **pause_evidence(status, require_healthy=require_healthy),
         **local_record_evidence(status),
+        **publisher_evidence(status),
         **running_image_evidence(status, expected=expected_image, required=require_running_image),
     }
     if "chip_revision" in status:
@@ -651,7 +655,7 @@ def main():
                 failures = status["ota_failure_count"]
                 if failures != args.after_ota_failure_count + 1 or failures == 2**32 - 1:
                     raise ValueError("Partial transfer comparison requires one unambiguous new failure")
-                if status["ota_last_failed_transfer"]["total_bytes"] != failed_candidate["application_bytes"]:
+                if status["ota_last_failed_transfer"]["total_bytes"] != transfer_size(status, failed_candidate):
                     raise ValueError("Declared transfer size differs from the local candidate image")
                 status["size_matched_local_candidate"] = failed_candidate
             if revision_bounds is not None and "chip_revision" in status:
@@ -685,6 +689,7 @@ def main():
                 status["schedule_timezone"] = read_schedule_timezone(snapshot)
             if embedded_version is not None and status["firmware_version"] != embedded_version:
                 raise ValueError("Running firmware version does not match the OTA image")
+            publisher_evidence(status, application=application)
             metrics = runtime_diagnostics(snapshot, args.expect_reset_reason) if args.expect_reset_reason else None
             return status, metrics
 

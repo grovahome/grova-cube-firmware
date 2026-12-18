@@ -671,18 +671,52 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate"):
             check_ota.preflight_evidence(receipt)
 
-    def partial_transfer_files(self):
+    def test_signed_partial_transfer_binds_receiver_pin_and_trailer(self):
+        from select_ota_release import check_recovery_application, check_reinstall
+        pin = "9a" * 32
+        run, prior, post, candidate = self.partial_transfer_files(pin)
+        app = verify_ota_image(candidate)
+        self.assertEqual(post["ota_last_failed_transfer"]["total_bytes"], app["application_bytes"] + 64)
+        result = run(prior, post)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["ota_publisher_ed25519"], pin)
+        self.assertEqual(check_recovery_application(self.image, prior, None)["ota_publisher_ed25519"], pin)
+        check_reinstall(dict(app, transition="upgrade"), prior, None)
+        for bad in (None, "0" * 64, pin.upper(), "ab" * 32):
+            with self.subTest(bad=bad):
+                changed = dict(prior, ota_publisher_ed25519=bad)
+                with self.assertRaisesRegex(ValueError, "publisher"):
+                    check_recovery_application(self.image, changed, None)
+                with self.assertRaisesRegex(ValueError, "publisher"):
+                    check_reinstall(dict(app, transition="upgrade"), changed, None)
+                self.assertEqual(run(changed, post).returncode, 1)
+        unpinned = {k: v for k, v in app.items() if k != "ota_publisher_ed25519"}
+        with self.assertRaisesRegex(ValueError, "publisher"):
+            check_reinstall(dict(unpinned, transition="upgrade"), prior, None)
+        for change in (dict(ota_last_failed_transfer=dict(written_bytes=12, total_bytes=app["application_bytes"])),
+                       dict(size_matched_local_candidate=unpinned),
+                       dict(ota_publisher_ed25519="12" * 32)):
+            with self.subTest(change=change):
+                self.assertEqual(run(prior, {**post, **change}).returncode, 1)
+        too_large = dict(app, application_bytes=check_ota.FOUNDER_OTA_SLOT_BYTES - 63)
+        with self.assertRaisesRegex(ValueError, "slot"):
+            check_reinstall(dict(too_large, transition="upgrade"), prior, None)
+
+    def partial_transfer_files(self, pin=None):
         folder = self.image.parent
         archive, before, after = folder / "backup.zip", folder / "before.json", folder / "after.json"
-        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\x00"))
+        capability = b"GROVA-PLAN:3\0GROVA-OTA:1:" + pin.encode("ascii") + b"\0" if pin else b""
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\x00" + capability))
         candidate = folder / "candidate.bin"
-        candidate.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00"))
+        candidate.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\x00" + capability))
         status = dict(STATUS, firmware_version="v1.0.0", boot_session_id="01"*8,
                       firmware_image_sha256=self.image.read_bytes()[-32:].hex(),
                       firmware_ota=dict(running_slot="ota_0", state="valid"),
                       healthy=True, settings_ok=True, ota_failure_count=1, ota_last_error="RECEIVE",
                       virtual_sensors=dict(settings_ok=True, revision=4),
                       outputs=[dict(row, voltage_setpoint=0) for row in STATUS["outputs"]])
+        if pin:
+            status["ota_publisher_ed25519"] = pin
         equipment = dict(format="grova-core-equipment", version=1, hardware_profile=STATUS["hardware_profile"],
                          firmware_version=status["firmware_version"], configuration=dict(revision=0, equipment=[], fan_ports=[]))
         virtual = dict(format="grova-virtual-climate", controller=BOARD.removeprefix("grova-core-"),
@@ -694,7 +728,7 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(code, 0, error)
         prior = json.loads(output)
         local = verify_ota_image(candidate)
-        progress = dict(written_bytes=12, total_bytes=local["application_bytes"])
+        progress = dict(written_bytes=12, total_bytes=local["application_bytes"] + (64 if pin else 0))
         failed = dict(status, ota_failure_count=2, ota_last_failed_transfer=progress)
         code, output, error = self.run_check(failed, *options, "--equipment", "--virtual-sensors", "--dashboard-layout",
             "--failed-transfer-image", str(candidate), "--expect-boot-session", prior["boot_session_id"],

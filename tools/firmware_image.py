@@ -31,6 +31,8 @@ APP_DESCRIPTOR_ELF_OFFSET = 144
 SHA256_SIZE = hashlib.sha256().digest_size
 FOUNDER_VERSION_PREFIX = b"\x1eGROVA-FOUNDER-S3:"
 PLAN_LEDGER_TAG = b"GROVA-PLAN:3\x00"
+PUBLISHER_TAG = b"GROVA-OTA:1:"
+OTA_SIGNATURE_BYTES = 64
 FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
 
 
@@ -45,6 +47,30 @@ def parse_application_digest(value):
 def valid_elf_fingerprint(value):
     # A zero descriptor means no ELF identity is available.
     return isinstance(value, str) and value != "0" * 64 and bool(re.fullmatch(r"[0-9a-fA-F]{64}", value))
+
+
+def publisher_evidence(record, *, application=None):
+    """Bind a reported public pin to the local standalone application when supplied."""
+    field = "ota_publisher_ed25519"
+    pin = record.get(field)
+    if field in record and (not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin)
+                            or pin == "0" * 64):
+        raise ValueError("Invalid OTA publisher key")
+    if application is not None and application.get(field) != pin:
+        raise ValueError("Reported OTA publisher differs from the application")
+    return {field: pin} if pin else {}
+
+
+def transfer_size(receiver, candidate):
+    # The running controller determines the wire format. A developer
+    # controller can receive the standalone image of a signed build.
+    size = candidate["application_bytes"]
+    if publisher_evidence(receiver):
+        publisher_evidence(receiver, application=candidate)
+        size += OTA_SIGNATURE_BYTES
+    if size > FOUNDER_OTA_SLOT_BYTES:
+        raise ValueError("OTA candidate transfer exceeds the Founder S3 slot")
+    return size
 
 
 def running_image_evidence(record, *, expected=None, required=False):
@@ -256,6 +282,13 @@ def verify_ota_image_data(data, filename, *, chip_revision=None):
         report["firmware_version"] = match.group()[:-1].decode("ascii")
         if embedded.startswith(PLAN_LEDGER_TAG, match.end()):
             report["supports_plan_ledger_v3"] = True
+            offset = match.end() + len(PLAN_LEDGER_TAG)
+            if embedded.startswith(PUBLISHER_TAG, offset):
+                start = offset + len(PUBLISHER_TAG)
+                pin = embedded[start:start + 65]
+                if not re.fullmatch(rb"[0-9a-f]{64}\x00", pin) or pin[:-1] == b"0" * 64:
+                    raise ValueError("Invalid embedded OTA publisher")
+                report["ota_publisher_ed25519"] = pin[:-1].decode("ascii")
     return report
 
 

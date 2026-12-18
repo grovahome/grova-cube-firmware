@@ -10,3 +10,7 @@ struct FakeUpdater {
   void abort() { ++aborts; }
 };
 inline FakeUpdater Update;
+#ifdef GROVA_SIGNED_OTA
+using UpdateClass = FakeUpdater;
+constexpr int ENCRYPTED_BLOCK_SIZE = 16;
+#endif

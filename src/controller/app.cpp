@@ -816,9 +816,9 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["firmware_name"] = "GROVA";
   // Keep the version used by status inside the image identity record.
   static constexpr char FirmwareImageIdentity[] =
-      "\x1e" "GROVA-FOUNDER-S3:" GROVA_FIRMWARE_VERSION "\0" GROVA_PLAN_LEDGER_TAG;
+      "\x1e" "GROVA-FOUNDER-S3:" GROVA_FIRMWARE_VERSION "\0" GROVA_OTA_CAPABILITIES;
   constexpr size_t VersionOffset =
-      sizeof(FirmwareImageIdentity) - sizeof(GROVA_FIRMWARE_VERSION) - sizeof(GROVA_PLAN_LEDGER_TAG);
+      sizeof(FirmwareImageIdentity) - sizeof(GROVA_FIRMWARE_VERSION) - sizeof(GROVA_OTA_CAPABILITIES);
   j["firmware_version"] = FirmwareImageIdentity + VersionOffset;
   static const uint16_t chipRevision = [] {
     esp_chip_info_t chip{};
@@ -827,6 +827,9 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }();
   j["chip_revision"] = chipRevision;
   j["firmware_build_env"] = GROVA_BUILD_ENV;
+#ifdef GROVA_SIGNED_OTA
+  j["ota_publisher_ed25519"] = GROVA_OTA_KEY_HEX;
+#endif
   j["firmware_build_date"] = GROVA_BUILD_DATE;
   j["firmware_build_time"] = GROVA_BUILD_TIME;
   if (const auto* description = esp_ota_get_app_description()) {
