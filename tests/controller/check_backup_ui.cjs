@@ -159,8 +159,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.getByRole('listitem').filter({hasText:'observe · mindestens 60 s aktive Zeit'}).isVisible());
   const phaseInstall=page.getByRole('button',{name:'Nur Phasenplan auf dem Core speichern'});
   assert(await phaseInstall.isEnabled());
-  page.once('dialog',dialog=>dialog.dismiss());
-  await phaseInstall.click();
+  const phaseLanguage=lang=>page.selectOption('#uiLanguage',lang);
+  await phaseLanguage('en');
+  assert(await page.getByText('observe · at least 60 s active time').isVisible());
+  let phasePrompt='';
+  page.once('dialog',dialog=>{phasePrompt=dialog.message();return dialog.dismiss();});
+  await page.getByRole('button',{name:'Save only the phase plan on the Core'}).click();
+  assert.match(phasePrompt,/Save only.*Outputs will remain paused/);
+  await phaseLanguage('de');
   assert.equal(packets.length,0);
   page.once('dialog',dialog=>dialog.accept());
   await phaseInstall.click();await idle();
@@ -175,6 +181,40 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#phaseClock summary').click();
   assert(await page.locator('#phaseNext').isDisabled());
   assert(await page.locator('#phaseSave').isEnabled());
+  await phaseLanguage('en');
+  assert.match(await page.locator('#phaseCurrent').innerText(),/59 s active, minimum 60 s.*Waiting for release.*Next up review/);
+  const validClock=d.profile_phase;
+  for(const change of [{position:1},{position:-1},{count:0},{count:17},{next_id:'observe'},
+    {next_id:null},{profile_version:'1.2'},{profile_id:'x y'},{active_s:'60'},{minimum_active_s:-1},
+    {minimum_active_s:31622401},{saved_active_s:61},{unsaved:false},{armed:1},{counting:1},
+    {counting:true,armed:false},{settings_ok:false}]){
+   d.profile_phase={...validClock,active_s:60,...change};
+   await refreshFixture();
+   assert.match(await page.locator('#phaseCurrent').innerText(),/Phase data unavailable/);
+   for(const id of ['phaseArm','phaseNext','phaseSave','phaseClear'])assert(await page.locator('#'+id).isDisabled(),id);
+   assert(await page.getByRole('button',{name:'Save only the phase plan on the Core'}).isDisabled());
+  }
+  for(const change of [{revision:0xffffffff},{generation:0xffffffff},{counting:true}]){
+   d.profile_phase={...validClock,active_s:60,...change};
+   await refreshFixture();
+   assert(await page.locator('#phaseNext').isDisabled());
+   assert(await page.locator('#phaseClear').isDisabled());
+  }
+  d.profile_phase={...validClock,position:1,next_id:undefined,active_s:1000};
+  await refreshFixture();
+  assert.match(await page.locator('#phaseCurrent').innerText(),/1,000 s active.*Last phase/);
+  assert(await page.locator('#phaseNext').isDisabled());
+  assert(await page.locator('#phaseSave').isEnabled());
+  d.profile_phase={...validClock,active_s:0,minimum_active_s:0};
+  await refreshFixture();
+  assert(await page.locator('#phaseSave').isEnabled()); // Sub-second progress is significant.
+  assert(await page.locator('#phaseNext').isEnabled());
+  page.once('dialog',dialog=>{phasePrompt=dialog.message();return dialog.dismiss();});
+  await page.locator('#phaseNext').click();
+  assert.match(phasePrompt,/Switch to review.*zero.*remain paused/);
+  assert.equal(packets.length,0);
+  await phaseLanguage('de');
+  d.profile_phase=validClock;
   d.profile_phase.active_s=60;
   d.rest_mode.enabled=false;
   await refreshFixture();

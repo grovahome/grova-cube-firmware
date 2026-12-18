@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .528 Phase timer
+
+The browser previously offered a transition if the response contained
+a next ID, even at the last position. It now checks position, ID, version,
+minimum duration, time counters and flags before displaying the plan.
+The controls and command handler share action checks. A running timer,
+exhausted revision or exhausted generation prevents editing.
+
+Chromium blocked 17 invalid statuses and three valid but uneditable
+states. It checked the 59 to 60 second boundary, the final phase, a zero
+minimum and unsaved sub-second progress. Switching languages retained
+the plan. Canceling installation and transition sent no commands.
+
+The Founder S3 build, package verification (2,217,280 application bytes),
+controller tests, web checks, five route checks and all 14 browser suites
+passed. No live phase plan was installed or changed.
+
 ## Founder .527 Settings and MQTT
 
 The S3 omits `mqtt.inputs` for an empty bank. Both that response and an

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .528, PROF-005 and UI-011. Check the reported phase, elapsed time
+  and transition limits before proposing a change. Translate the phase
+  plan, timer and confirmations.
+
 - Founder .527, CFG-002, MQTT-005 and UI-011. Translate single-setting
   restores, display setup and MQTT controls. Reject malformed live input
   lists before backing up or replacing external measurements.

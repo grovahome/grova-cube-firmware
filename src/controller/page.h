@@ -485,14 +485,14 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
 <div id="applicationProfileBindings" hidden></div>
 <details id="phaseClock" hidden>
-<summary>Phasenzeit auf dem Core</summary>
+<summary data-ui="phaseHeading">Phasenzeit auf dem Core</summary>
 <p id="phaseCurrent" role="status"></p>
-<p class="sub">Nur die freigegebene Betriebszeit zählt. Vor einem Neustart in Pause speichern.
+<p class="sub" data-ui="phaseHelp">Nur die freigegebene Betriebszeit zählt. Vor einem Neustart in Pause speichern.
 Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
-<button type="button" id="phaseArm" onclick="phaseCommand('arm')" disabled>Zeitmessung für die nächste Freigabe aktivieren</button>
-<button type="button" id="phaseSave" onclick="phaseCommand('save')" disabled>Stand speichern</button>
-<button type="button" id="phaseNext" onclick="phaseCommand('next')" disabled>Nächste Phase</button>
-<button type="button" id="phaseClear" onclick="phaseCommand('clear')" disabled>Phasenplan entfernen</button>
+<button type="button" id="phaseArm" onclick="phaseCommand('arm')" disabled data-ui="phaseArm">Zeitmessung für die nächste Freigabe aktivieren</button>
+<button type="button" id="phaseSave" onclick="phaseCommand('save')" disabled data-ui="phaseSave">Stand speichern</button>
+<button type="button" id="phaseNext" onclick="phaseCommand('next')" disabled data-ui="phaseNext">Nächste Phase</button>
+<button type="button" id="phaseClear" onclick="phaseCommand('clear')" disabled data-ui="phaseClear">Phasenplan entfernen</button>
 </details></section>
 <section class="card"><h3 data-ui="backups">Sicherungen</h3><details>
 <summary data-ui="backupLayout">Layout-Sicherung</summary>
@@ -5520,33 +5520,57 @@ async function previewApplicationProfile(file){
   if(generation===profilePreviewGeneration)status.textContent='Profil nicht geladen. '+e.message;
  }
 }
+function validPhase(p){
+ if(p?.settings_ok!==true||!isUint32(p.revision)||!isUint32(p.generation)||!isUint32(p.count)||p.count>16)return false;
+ if(!p.count)return !['position','id','next_id','profile_id','profile_version','minimum_active_s',
+  'active_s','saved_active_s','unsaved','armed','counting'].some(field=>Object.hasOwn(p,field));
+ const id=value=>typeof value==='string'&&/^[a-z][a-z0-9-]{0,47}$/.test(value);
+ return id(p.profile_id)&&typeof p.profile_version==='string'&&p.profile_version.length<=40&&
+  /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(p.profile_version)&&id(p.id)&&
+  isUint32(p.position)&&p.position<p.count&&(p.position+1<p.count?
+   id(p.next_id)&&p.next_id!==p.id:!Object.hasOwn(p,'next_id'))&&
+  isUint32(p.minimum_active_s)&&p.minimum_active_s<=366*86400&&isUint32(p.active_s)&&
+  isUint32(p.saved_active_s)&&p.saved_active_s<=p.active_s&&typeof p.unsaved==='boolean'&&
+  (p.unsaved||p.saved_active_s===p.active_s)&&typeof p.armed==='boolean'&&
+  typeof p.counting==='boolean'&&(!p.counting||p.armed);
+}
 function editablePhase(p){
- return connected&&!coreChanged&&!busy&&confirmedPause(state)&&!!state.boot_session_id&&
-  p?.settings_ok===true&&isUint32(p.revision)&&isUint32(p.generation)&&isUint32(p.count)&&p.count<=16;
+ return connected&&!coreChanged&&!busy&&confirmedPause(state)&&!!state.boot_session_id&&validPhase(p)&&
+  !p.counting&&p.revision<0xffffffff&&p.generation<0xffffffff;
+}
+function canChangePhase(p,action){
+ if(!editablePhase(p))return false;
+ if(!p.count)return action==='install';
+ switch(action){
+  case 'arm':return !p.armed;
+  case 'save':return p.unsaved;
+  case 'next':return p.armed&&!!p.next_id&&p.active_s>=p.minimum_active_s;
+  case 'clear':return true;
+  default:return false;
+ }
 }
 function gatePhaseClock(){
- const p=state?.profile_phase,valid=editablePhase(p)&&p.count>0;
- el('phaseClock').hidden=!p||p.settings_ok===true&&!p.count;
- el('phaseArm').disabled=!valid||p.armed!==false;
- el('phaseSave').disabled=!valid||p.unsaved!==true;
- el('phaseNext').disabled=!valid||!p.armed||!p.next_id||!(p.active_s>=p.minimum_active_s);
- el('phaseClear').disabled=!valid;
- if(!p||p.settings_ok!==true){
-  el('phaseCurrent').textContent='Phasenspeicher nicht lesbar. Keine Zeitmessung.';
- }else if(p.count){
-  const label=!p.armed?'Nach Neustart inaktiv':p.counting?'Zeitmessung läuft':'Wartet auf Freigabe';
-  el('phaseCurrent').textContent=p.profile_id+' '+p.profile_version+' · '+(p.position+1)+'/'+p.count+' · '+p.id+
-   ' · '+p.active_s+' s aktiv, mindestens '+p.minimum_active_s+' s · '+p.saved_active_s+' s gespeichert · '+label+
-   (p.next_id?' · Danach '+p.next_id:' · Letzte Phase');
+ const p=state?.profile_phase,valid=validPhase(p);
+ el('phaseClock').hidden=!p||valid&&!p.count;
+ for(const action of ['Arm','Save','Next','Clear']){
+  el('phase'+action).disabled=!canChangePhase(p,action.toLowerCase());
+ }
+ const status=el('phaseCurrent');
+ if(!valid)status.textContent=uiText('phaseInvalid');
+ else if(!p.count)status.textContent='';
+ else{
+  const label=uiText(!p.armed?'phaseDisarmed':p.counting?'phaseCounting':'phaseWaiting');
+  const progress=uiFormat('phaseProgress',{active:uiMeasure(p.active_s),
+   minimum:uiMeasure(p.minimum_active_s),saved:uiMeasure(p.saved_active_s)});
+  status.textContent=p.profile_id+' '+p.profile_version+' · '+(p.position+1)+'/'+p.count+' · '+p.id+
+   ' · '+progress+' · '+label+' · '+(p.next_id?uiFormat('phaseFollowing',{next:p.next_id}):uiText('phaseFinal'));
  }
 }
 function phaseCommand(action,profile){
  const p=state?.profile_phase;
- if(!editablePhase(p))return;
- const text={install:'Nur den Phasenplan speichern und ab der nächsten Freigabe Zeit zählen?',
-  save:'Aktive Zeit der aktuellen Phase speichern?',arm:'Zeitmessung ab der nächsten Freigabe fortsetzen?',
-  next:'Zu '+p.next_id+' wechseln und die Zeit bei null beginnen?',clear:'Phasenplan und Fortschritt auf diesem Core löschen?'};
- if(!confirm(text[action]+' Die Ausgänge bleiben in Pause.'))return;
+ if(!canChangePhase(p,action))return;
+ const prompt={install:'phaseInstallAsk',save:'phaseSaveAsk',arm:'phaseArmAsk',next:'phaseNextAsk',clear:'phaseClearAsk'};
+ if(!confirm(uiFormat(prompt[action],{next:p.next_id})+' '+uiText('phasePaused')))return;
  const request={cmd:'profile_phase',action,confirm:true,boot_session_id:state.boot_session_id,
   expected_revision:p.revision,expected_generation:p.generation};
  if(profile)Object.assign(request,{profile_id:profile.id,profile_version:profile.version,phases:profile.phases});
@@ -5565,17 +5589,18 @@ function renderProfileBindings(parent,status,profile,report,controller){
  const phaseRevision=state.profile_phase?.revision;
  if(profile.phases){
   const heading=document.createElement('h4'),list=document.createElement('ol');
-  heading.textContent='Phasenplan für das lokale Zyklusjournal';
+  uiNote(heading,'phasePlan');
   for(const phase of profile.phases){
    const item=document.createElement('li');
-   item.textContent=phase.id+' · mindestens '+phase.minimum_active_s.toLocaleString('de-DE')+' s aktive Zeit';
+   translatedNote(item,()=>uiFormat('phaseEntry',{id:phase.id,min:uiMeasure(phase.minimum_active_s)}));
    list.append(item);
   }
   parent.append(heading,list);
-  installPhases=button(parent,'Nur Phasenplan auf dem Core speichern',()=>{
+  installPhases=button(parent,'',()=>{
    if(samePreview()&&state.profile_phase?.revision===phaseRevision&&!state.profile_phase?.count)
     phaseCommand('install',profile);
   });
+  uiNote(installPhases,'phaseInstall');
   installPhases.disabled=true;
  }
  let applyView;
@@ -8013,6 +8038,7 @@ function renderConnectionSettings(d){
  if(d.time_source==='manual')row(el('clock'),systemText('timeSource',uiLanguage),uiText('manualTime'));
 }
 function renderSettingsLanguage(){
+ gatePhaseClock();
  el('mqttHost').placeholder=uiText('brokerAddress');
  if(el('mqttInputs').open)renderMqttInputs();
  for(const id of ['wifiStatus','clock','rtcToggle','displayStatus'])el(id).lang=uiLanguage;
@@ -8028,6 +8054,28 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ phaseHeading:["Phasenzeit auf dem Core","Phase timer on the Core"],
+ phaseHelp:["Nur die freigegebene Betriebszeit zählt. Vor einem Neustart in Pause speichern.\nDie Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.","Only released operating time counts. Save in Pause before a restart. Phases do not switch devices. Each phase starts at zero."],
+ phaseArm:["Zeitmessung für die nächste Freigabe aktivieren","Enable timing for the next release"],
+ phaseSave:["Stand speichern","Save progress"],
+ phaseNext:["Nächste Phase","Next phase"],
+ phaseClear:["Phasenplan entfernen","Remove phase plan"],
+ phaseInvalid:["Phasendaten nicht lesbar. Stand der Zeitmessung unbekannt.","Phase data unavailable. Timing status unknown."],
+ phaseDisarmed:["Nach Neustart inaktiv","Inactive after restart"],
+ phaseCounting:["Zeitmessung läuft","Timer running"],
+ phaseWaiting:["Wartet auf Freigabe","Waiting for release"],
+ phaseProgress:["{active} s aktiv, mindestens {minimum} s · {saved} s gespeichert","{active} s active, minimum {minimum} s · {saved} s saved"],
+ phaseFollowing:["Danach {next}","Next up {next}"],
+ phaseFinal:["Letzte Phase","Last phase"],
+ phaseInstallAsk:["Nur den Phasenplan speichern und ab der nächsten Freigabe Zeit zählen?","Save only the phase plan and start counting at the next release?"],
+ phaseSaveAsk:["Aktive Zeit der aktuellen Phase speichern?","Save active time for the current phase?"],
+ phaseArmAsk:["Zeitmessung ab der nächsten Freigabe fortsetzen?","Resume timing at the next release?"],
+ phaseNextAsk:["Zu {next} wechseln und die Zeit bei null beginnen?","Switch to {next} and start timing from zero?"],
+ phaseClearAsk:["Phasenplan und Fortschritt auf diesem Core löschen?","Delete the phase plan and progress on this Core?"],
+ phasePaused:["Die Ausgänge bleiben in Pause.","Outputs will remain paused."],
+ phasePlan:["Phasenplan für das lokale Zyklusjournal","Phase plan for the local cycle log"],
+ phaseEntry:["{id} · mindestens {min} s aktive Zeit","{id} · at least {min} s active time"],
+ phaseInstall:["Nur Phasenplan auf dem Core speichern","Save only the phase plan on the Core"],
  stepHelp:["Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.","Select the next settings file from the verified restore plan. Devices, measurement sources and layout have separate imports."],
  stepFile:["Einstellungsdatei aus dem Plan","Settings file from the plan"],
  stepApply:["Einstellung in Pause übernehmen","Apply setting in Pause"],
