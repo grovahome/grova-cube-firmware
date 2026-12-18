@@ -152,7 +152,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="button" id="onboardingProfile" onclick="openOnboardingSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
 <button type="button" id="onboardingTime" onclick="openOnboardingSetting('manualClock')" hidden>Uhrzeit einstellen</button>
 <button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
-<button type="button" onclick="closeOnboarding()">Zur Übersicht</button>
+<button id="onboardingOverview" type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()">Ansicht bearbeiten</button></div>
@@ -458,7 +458,12 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button type="button" onclick="closeNamedClimate()">Abbrechen</button></div>
 </form>
 </section></section>
-<section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2></div><div class="settings stack">
+<section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2>
+<label id="uiLanguageBar"><span id="uiLanguageLabel">Sprache / Language</span>
+<select id="uiLanguage" onchange="setUiLanguage(this.value,true)" aria-describedby="uiLanguageScope">
+<option value="" disabled>Je Bereich</option>
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
+<p id="uiLanguageScope" class="sub"></p><div class="settings stack">
 <section class="card"><h3>WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi">WLAN einrichten oder wechseln →</a></section>
 <section class="card"><h3>Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label>Zeitzone für Zeitpläne <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled>Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled>Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> Auch in der Hardware-Uhr speichern</label><p id="manualClockHint" class="sub" hidden>Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
 <details class="card" id="settingReview"><summary>Einzelne Systemeinstellung wiederherstellen</summary>
@@ -606,7 +611,7 @@ const pumpBlockReasons={
 const reasons={...pumpBlockReasons,MANUAL_OVERRIDE:'Lokaler Handbetrieb hat Vorrang',REST:'Ausgänge gesperrt',OTA:'Firmware-Update',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgang nicht bereit',MANUAL:'Manuelle Bedienung',RUNTIME_COMPLETE:'Laufzeit beendet',SCHEDULE:'Zeitplan aktiv',WAIT_TIME:'Warte auf gültige Uhrzeit',OFF:'Aus',FAULT:'Fehler',AUTO:'Vorhandene Regel aktiv'};
 function showView(view){
  if(view!==currentView&&(pendingEquipment||equipmentSaving)&&wizard)return;
- if(view!==currentView&&wizard){if(equipmentDirty&&!confirm('Ungespeicherten Entwurf verwerfen?'))return;cancelWizard(false);}
+ if(view!==currentView&&wizard){if(equipmentDirty&&!confirm(uiText('discard')))return;cancelWizard(false);}
  // Re-selecting a tab must also bring the shared safety banners back into view.
  window.scrollTo(0,0);
  if(el('dashboardSettings').open)el('dashboardSettings').close();
@@ -797,9 +802,7 @@ function updateOnboarding(){
  if(panel.hidden)return;
  const hasEquipment=state.equipment.length>0||state.fan_ports?.some(f=>f.enabled);
  const chooseClock=state.time_synced===false&&!el('manualClock').disabled;
- el('onboardingStep').textContent=hasEquipment?
-  'Die Geräte sind zugeordnet. Prüfe bei Bedarf ein Profil und bestätige anschließend die Freigabe.':
-  'Ordne angeschlossene Geräte zu. Wenn du nur Messwerte ansehen willst, kannst du direkt zur Übersicht.';
+ el('onboardingStep').textContent=uiText(hasEquipment?'assigned':'begin');
  el('onboardingProfile').hidden=!hasEquipment;
  el('onboardingProfile').disabled=busy||equipmentSaving||!!pendingEquipment;
  el('onboardingReview').hidden=!hasEquipment;
@@ -976,6 +979,7 @@ function panelWord(key,lang){
 function renderPanelGuide(save=false){
  const lang=el('panelGuideLocale').value==='en'?'en':'de',english=lang==='en';
  if(save){try{localStorage.setItem('grova.panelGuideLocale',lang);}catch{}}
+ if(save)syncUiLanguage();
  if(!el('panelGuide').open)return;
  const current=connected&&state?.oled_present?state.oled_language:null;
  const known=current==='de'||current==='en',body=el('panelGuideBody');
@@ -998,7 +1002,6 @@ function renderPanelGuide(save=false){
   row.append(panelWord(id,lang)+' · ',translation);words.append(row);
  }
 }
-try{if(localStorage.getItem('grova.panelGuideLocale')==='en')el('panelGuideLocale').value='en';}catch{}
 function updateDisplayOffset(reset){
  const profile=el('displayController').selectedOptions[0],offset=el('displayOffset');
  offset.max=profile.dataset.max;
@@ -3508,7 +3511,7 @@ function startWizard(id){
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving)return;
  const existing=id&&portDevice(id);
  if((id&&!existing&&!availablePorts().includes(id))||(!id&&!availablePorts().length))return;
- if(wizard||equipmentDirty){if(!confirm('Ungespeicherten Entwurf verwerfen?'))return;}
+ if(wizard||equipmentDirty){if(!confirm(uiText('discard')))return;}
  if(wizard)closeWizard();
  if(bulkOpen)openBulk();
  buildEquipmentEditor(state);
@@ -4775,6 +4778,7 @@ function clearBootEvidence(){
 }
 function setBootLanguage(value,save=false){
  bootLanguage=value==='en'?'en':'de';
+ if(save)syncUiLanguage();
  el('bootLanguage').value=bootLanguage;
  el('bootLanguageBar').lang=bootLanguage;
  el('bootLanguageLabel').textContent=bootText('language');
@@ -6967,6 +6971,7 @@ function periodLabel(series){
 }
 function setPeriodLanguage(value,save=false){
  periodLanguage=value==='en'?'en':'de';
+ if(save)syncUiLanguage();
  const panel=el('dailyHistory');
  panel.lang=periodLanguage;
  el('periodLanguage').value=periodLanguage;
@@ -7181,6 +7186,7 @@ const eventChartCaptions={
 function eventChartText(key){return eventChartCaptions[key][eventLanguage==='en'?1:0];}
 function setEventLanguage(language,save=false){
  eventLanguage=language==='en'?'en':'de';
+ if(save)syncUiLanguage();
  translateOperation();
  const panel=el('eventHistory');
  panel.lang=eventLanguage;
@@ -7307,15 +7313,71 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
  else start=button(actions,'Einschalten',()=>setAssigned({cmd:'set_device',id:e.id,state:true}),true);
  start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);appendDeviceRow(el('equipment'),box);}}
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const budget=el(e.id+'_budget');if(budget){budget.textContent=!e.runtime_budget_ready?'Tageslimit: Speicher nicht verfügbar':!Number.isFinite(e.runtime_budget_remaining_ms)?'Tageslimit: gültige Uhrzeit erforderlich':'Heute verfügbar (UTC): '+(e.runtime_budget_remaining_ms/1000).toLocaleString('de-DE')+' s von '+(e.max_daily_runtime_ms/1000).toLocaleString('de-DE')+' s';}const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=!Number.isFinite(e.applied_percent)?'Unbekannt':e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=equipmentReason(d,e);}}
-let savedEventLanguage;
-try{savedEventLanguage=localStorage.getItem('grova.eventLanguage');}catch{}
-setEventLanguage(savedEventLanguage);
-let savedBootLanguage;
-try{savedBootLanguage=localStorage.getItem('grova.bootLanguage');}catch{}
-setBootLanguage(savedBootLanguage);
-let savedPeriodLanguage;
-try{savedPeriodLanguage=localStorage.getItem('grova.periodLanguage');}catch{}
-setPeriodLanguage(savedPeriodLanguage);
+const uiCaptions={
+ navigation:['Hauptnavigation','Main navigation'],skip:['Zum Inhalt springen','Skip to content'],
+ content:['Inhalt','Content'],overview:['Übersicht','Overview'],manage:['Geräte','Devices'],
+ sensors:['Sensoren','Sensors'],history:['Verlauf','History'],settings:['System','System'],
+ settingsRegion:['Einstellungen','Settings'],mixed:['Je Bereich','Mixed'],
+ scope:['Gilt in diesem Browser für Navigation, Einrichtung, Sicherheit, Verlauf, Diagnose und Display-Anleitung. Die Bereiche lassen sich auch einzeln umstellen.',
+  'Sets navigation, setup, safety, history, diagnostics and the display guide in this browser. Individual sections can also use their own language.'],
+ onboardingTitle:['Core einrichten','Set up Core'],onboardingDevice:['Gerät hinzufügen','Add device'],
+ onboardingProfile:['Optionales Profil prüfen','Review optional profile'],
+ onboardingTime:['Uhrzeit einstellen','Set time'],onboardingReview:['Freigabe prüfen','Review release'],
+ onboardingOverview:['Zur Übersicht','Go to overview'],
+ assigned:['Die Geräte sind zugeordnet. Prüfe bei Bedarf ein Profil und bestätige anschließend die Freigabe.',
+  'Devices are assigned. Review a profile if needed, then confirm release.'],
+ begin:['Ordne angeschlossene Geräte zu. Wenn du nur Messwerte ansehen willst, kannst du direkt zur Übersicht.',
+  'Assign the connected devices. To view readings only, go directly to the overview.'],
+ discard:['Ungespeicherten Entwurf verwerfen?','Discard unsaved draft?'],
+ automaticSensors:['Unterstützte I²C-Sensoren erkennt der Core automatisch.','The Core automatically detects supported I²C sensors.']
+};
+let uiLanguage='de';
+function uiText(key){return localizedCaption(uiCaptions,key,uiLanguage);}
+function syncUiLanguage(){
+ const same=[eventLanguage,periodLanguage,bootLanguage,el('panelGuideLocale').value].every(lang=>lang===uiLanguage);
+ el('uiLanguage').value=same?uiLanguage:'';
+}
+function savedLanguage(key,fallback){
+ try{
+  const value=localStorage.getItem('grova.'+key);
+  if(value==='de'||value==='en')return value;
+ }catch{}
+ return fallback;
+}
+function setUiLanguage(value,save=false){
+ uiLanguage=value==='en'?'en':'de';
+ const t=uiText,nav=document.querySelector('nav'),skip=document.querySelector('.skip-link');
+ nav.lang=skip.lang=el('uiLanguageBar').lang=el('uiLanguageScope').lang=el('onboarding').lang=uiLanguage;
+ nav.setAttribute('aria-label',t('navigation'));
+ skip.textContent=t('skip');
+ el('appContent').setAttribute('aria-label',t('content'));
+ el('uiLanguage').options[0].textContent=t('mixed');
+ el('uiLanguageScope').textContent=t('scope');
+ for(const key of ['overview','manage','sensors','history','settings']){
+  const view=el('view-'+key),heading=view.querySelector('h2');
+  el('nav-'+key).lastChild.textContent=t(key);
+  view.setAttribute('aria-label',t(key==='settings'?'settingsRegion':key));
+  heading.textContent=t(key);
+  heading.lang=uiLanguage;
+ }
+ for(const id of ['onboardingTitle','onboardingDevice','onboardingProfile','onboardingTime','onboardingReview','onboardingOverview'])
+  el(id).textContent=t(id);
+ const add=el('manageActions').querySelector('[data-add-device]'),note=el('view-sensors').querySelector('.heading .sub');
+ add.lang=note.lang=uiLanguage;
+ add.textContent=t('onboardingDevice');
+ note.textContent=t('automaticSensors');
+ if(save){try{localStorage.setItem('grova.uiLanguage',uiLanguage);}catch{}}
+ // Retain independent choices on load. Only an explicit common selection replaces them.
+ const choice=key=>save?uiLanguage:savedLanguage(key,uiLanguage);
+ setEventLanguage(choice('eventLanguage'),save);
+ setBootLanguage(choice('bootLanguage'),save);
+ setPeriodLanguage(choice('periodLanguage'),save);
+ el('panelGuideLocale').value=choice('panelGuideLocale');
+ renderPanelGuide(save);
+ syncUiLanguage();
+ updateOnboarding();
+}
+setUiLanguage(savedLanguage('uiLanguage','de'));
 pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";

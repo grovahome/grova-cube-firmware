@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder .513 common language selection
+
+On 18 December the Chromium accessibility test selected English in
+System and checked all five navigation buttons, accessible names,
+headings, icons, focus and the paused onboarding steps. It verified
+the event and safety, chart and period, boot and diagnostics and
+OLED guide selections after reload. An individual override preserved
+the other choices and marked the selector as mixed. A legacy preference,
+an unknown common value and a failed storage write were tested.
+Switching language sent no control commands.
+
+All 14 browser suites passed, including navigation at 320 pixels and
+two clients using the compiled page. The dashboard was 142,489 bytes
+compressed and 501,307 bytes decoded. The web source checks, five route
+tests and full native controller suite passed. The Founder S3 build
+used 136,596 bytes of static RAM. Its 2,122,656-byte application and
+first-flash package verified against application SHA-256
+`65e38fbde76ce7ba4b8b481e29d6094c88bb353c64d8915157426a5689ae50fa`.
+No board was updated. Additional editors still contain German text.
+
 ## Founder .512 diagnostics in German and English
 
 On 18 December 2026 Chromium initially reproduced a German-only OTA

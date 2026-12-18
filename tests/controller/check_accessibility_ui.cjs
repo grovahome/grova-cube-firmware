@@ -112,7 +112,59 @@ async function checkTextContrast(page, view, theme) {
     assert(await release.evaluate(el => el === document.activeElement));
     assert.deepEqual(writes, []);
     assert.deepEqual(unnamed, []);
-    console.log('Accessibility: five touch destinations, accessible control names, release focus and write-free cancellation passed');
+    await page.locator('#nav-settings').tap();
+    const language = page.locator('#uiLanguage');
+    const choices = () => page.evaluate(() =>
+      ['uiLanguage', 'eventLanguage', 'periodLanguage', 'bootLanguage', 'panelGuideLocale'].map(id => el(id).value));
+    await language.waitFor();
+    assert.deepEqual(await choices(), Array(5).fill('de'));
+    await language.focus();
+    await language.selectOption('en');
+    assert(await language.evaluate(el => el === document.activeElement));
+    assert.deepEqual(await choices(), Array(5).fill('en'));
+    assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'), 'page');
+    const english = page.getByRole('navigation', {name: 'Main navigation'});
+    assert.deepEqual(await english.locator('button').allTextContents(), ['Overview','Devices','Sensors','History','System']);
+    assert.equal(await english.locator('button svg').count(), 5);
+    assert.equal(await page.getByText('Skip to content', {exact:true}).count(), 1);
+    assert.equal(await page.locator('header').getAttribute('lang'), 'en');
+    await page.setViewportSize({width:320,height:740});
+    for (const name of ['Overview','Devices','Sensors','History','System']) {
+      await english.getByRole('button', {name, exact:true}).tap();
+      assert(await page.locator('[id^=view-]:visible').getByRole('heading', {name, level:2, exact:true}).first().isVisible());
+      assert(await english.evaluate(node => node.scrollWidth <= node.clientWidth));
+    }
+    await page.reload();
+    await page.waitForFunction(() => connected);
+    assert.deepEqual(await choices(), Array(5).fill('en'));
+    await page.evaluate(() => setBootLanguage('de',true));
+    assert.equal(await language.inputValue(), '');
+    await page.goto('http://grova.test/#onboarding');
+    await page.reload();
+    await page.waitForFunction(() => connected);
+    assert.deepEqual(await choices(), ['', 'en','en','de','en']);
+    assert.match(await page.locator('#onboardingStep').innerText(), /assigned/);
+    assert.equal(await page.locator('#onboardingReview').innerText(), 'Review release');
+    await page.locator('#nav-settings').tap();
+    await language.selectOption('de');
+    assert.deepEqual(await choices(), Array(5).fill('de'));
+    assert.equal(await nav.getByRole('button', {name:'Übersicht'}).count(), 1);
+    await page.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem('grova.uiLanguage','constructor');
+      localStorage.setItem('grova.eventLanguage','en');
+    });
+    await page.reload();
+    await page.waitForFunction(() => connected);
+    assert.deepEqual(await choices(), ['', 'en','de','de','de']);
+    assert.equal(await nav.getByRole('button', {name:'Übersicht'}).count(), 1);
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {throw Error('unavailable');};
+      setUiLanguage('en',true);
+    });
+    assert.deepEqual(await choices(), Array(5).fill('en'));
+    assert.deepEqual(writes, []);
+    console.log('Accessibility: five touch destinations, control names, focus, language persistence and write-free cancellation passed');
   } finally {
     await browser.close();
   }
