@@ -17,7 +17,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
  }]};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- let summaryTick=60000,spikeValue=31,summaryOverride={};
+ let summaryTick=60000,summaryOverride={},offline=false;
  let historyRequests=0,historyError=false,windowReady=false,windowCurrent=true;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
  history.series.push({source:namedSource,signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.25,null,1.3]},
   {source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
@@ -73,12 +73,13 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(url.pathname==='/api/v1/history/summary'){
     const params=url.searchParams,minutes=Number(params.get('minutes'));
+    const checkSpikes=windowCurrent&&windowReady&&minutes>=5;
     summaryRequests.push(params);
     return route.fulfill({json:{source:params.get('source'),signal:params.get('signal'),
      window_min:minutes,unit:history.series.find(s=>s.source===params.get('source')&&s.signal===params.get('signal'))?.unit,
      complete_window:windowReady,
      samples_valid:windowReady?2*minutes:2,samples_expected:2*minutes,
-     minimum:windowReady?24:null,maximum:windowReady?26:null,mean:windowReady?25:null,
+     minimum:windowReady?24:null,maximum:windowReady?(params.has('spike_delta')?31:26):null,mean:windowReady?25:null,
      change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,
      trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
      median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
@@ -87,8 +88,8 @@ const {chromium}=require(args['--playwright']||'playwright');
        raw:26,median:params.get('filter_samples')==='3'?25:null}}:{}),
      ...(minutes===5&&params.get('signal')==='climate.temperature_c'?{
       temperature_estimate:{ahead_s:300,value:windowReady&&windowCurrent?27:null}}:{}),
-     ...(params.has('spike_delta')?{spikes:{minimum_delta:Number(params.get('spike_delta')),checked:minutes>1?6:0,count:minutes>1?1:0,
-      latest:minutes>1?{uptime_ms:0,value:spikeValue,baseline:24}:null}}:{}),
+     ...(params.has('spike_delta')?{spikes:{minimum_delta:Number(params.get('spike_delta')),checked:checkSpikes?6:0,count:checkSpikes?1:0,
+      latest:checkSpikes?{uptime_ms:0,value:31,baseline:24}:null}}:{}),
      ...(params.get('signal')==='light.lux'?{light_exposure:{
       latest_lux:240,
       lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
@@ -137,7 +138,8 @@ const {chromium}=require(args['--playwright']||'playwright');
      sample_age_ms:s.values.map(v=>v===null?null:123)})):history.series;
     return route.fulfill({json:{...history,series,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id}}});
    }
-   if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
+   if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}
+   if(req.url().endsWith('/api/v1/status?compression=deflate'))return offline?route.abort():route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_history_retention'){
@@ -245,6 +247,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   };
   for(const change of [{unit:'%'},{current:1},{samples_valid:11},{samples_expected:11},
                        {latest_uptime_ms:-1},{temperature_estimate:{ahead_s:60,value:25}},
+                       {spikes:{minimum_delta:2,checked:6,count:0,latest:null}},
                        {temperature_estimate:{ahead_s:300,value:'25'}}])await rejectSummary(change);
   await page.evaluate(()=>refreshHistorySummary());
   const windowSummary=await page.locator('#trendWindowSummary').innerText();
@@ -260,7 +263,41 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
   await page.waitForFunction(()=>el('trendSpikeResult').textContent.includes('6 geprüft'));
   const review=page.locator('#spikeReview');
-  await rejectSummary({spikes:{minimum_delta:3,checked:6,count:0}});
+  const candidate={uptime_ms:0,value:31,baseline:24};
+  const spikes={minimum_delta:2,checked:6,count:1,latest:candidate};
+  for(const change of [{minimum_delta:3},{checked:7},{checked:'6'},{checked:2.5},
+                        {checked:-1,count:0,latest:null},{count:7},{count:.5},{count:'1'},
+                        {count:0},{latest:null}])await rejectSummary({spikes:{...spikes,...change}});
+  for(const change of [{uptime_ms:-1},{uptime_ms:1},{uptime_ms:60001},{uptime_ms:(60000-240000)>>>0},
+                        {value:'31'},{baseline:null},{value:26},{value:25},{value:1e308,baseline:-1e308}])
+   await rejectSummary({spikes:{...spikes,latest:{...candidate,...change}}});
+  await rejectSummary({current:false,temperature_estimate:{ahead_s:300,value:null},spikes});
+  await rejectSummary({maximum:30,spikes});
+  await rejectSummary({minimum:25,spikes});
+  await rejectSummary({capture:{cube_id:d.cube_id,boot_session_id:'wrong boot'},spikes});
+  await rejectSummary({capture:{cube_id:'other',boot_session_id:d.boot_session_id},spikes});
+  // A measured SHT4x deviation rounded to the same text as the review threshold.
+  summaryOverride={minimum:22.7,maximum:22.8,spikes:{...spikes,minimum_delta:.02,
+   latest:{uptime_ms:0,value:22.74357,baseline:22.76761}}};
+  await page.locator('#trendSpikeDelta').fill('0.02');
+  await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
+  await page.waitForFunction(()=>historyAnalysis?.data?.spikes?.minimum_delta===.02);
+  assert.match(await review.innerText(),/0,02404 °C.*0,02 °C/);
+  await page.locator('#trendLanguage').selectOption('en');
+  assert.match(await review.innerText(),/0\.02404 °C.*0\.02 °C/);
+  await page.locator('#trendLanguage').selectOption('de');
+  await rejectSummary({spikes:{...spikes,minimum_delta:.02,latest:{uptime_ms:0,value:24.1,baseline:24.08}}});
+  summaryOverride={spikes:{...spikes,count:0,latest:null}};
+  await page.locator('#trendSpikeDelta').fill('2');
+  await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
+  await page.waitForFunction(()=>historyAnalysis?.data?.spikes?.minimum_delta===2);
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/^0 .*6 geprüft/);
+  assert(await review.isHidden());
+  summaryOverride={latest_uptime_ms:30000,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},
+   minimum:null,maximum:null,spikes:{...spikes,latest:{...candidate,uptime_ms:(-30000)>>>0}}};
+  await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isVisible());
+  summaryOverride={};
   await page.evaluate(()=>refreshHistorySummary());
   assert.match(await review.innerText(),/Referenzmessung prüfen.*7 °C.*2 °C/);
   const changeLanguage=language=>page.locator('#trendLanguage').selectOption(language);
@@ -275,11 +312,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.getByLabel('Analysis period').inputValue(),'5');
   await changeLanguage('de');
   assert.deepEqual(await reviewState(),beforeLanguage);
-  summaryTick=300000;await page.evaluate(()=>refreshHistorySummary());
+  summaryTick=300000;await page.getByLabel('Auswertungszeitraum').selectOption('60');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('120 von 120'));
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/6 geprüft/);
   assert(await review.isHidden());
-  summaryTick=60000;spikeValue=25;await page.evaluate(()=>refreshHistorySummary());
-  assert(await review.isHidden());
-  spikeValue=31;await page.evaluate(()=>refreshHistorySummary());
+  summaryTick=60000;await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('10 von 10'));
   assert(await review.isVisible());
   await page.getByRole('button',{name:'Hinweis als gelesen markieren'}).click();
   await changeLanguage('en');
@@ -463,9 +501,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.equipment_settings_ok=true;
   await refreshStatus();
   await waitTarget();
+  offline=true;await idle();
   await page.evaluate(()=>showOffline());
   assert(await targetSource.isHidden());
   assert(await targetBand.isHidden());
+  offline=false;
   await refreshStatus();
   await waitTarget();
   assert.deepEqual(targetBounds(),['22','28']);
@@ -958,6 +998,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#trendRange').selectOption('daily');
   assert(await page.locator('#actuationComparison').isHidden());
   await page.locator('#trendRange').selectOption('60');
+  offline=true;await idle();
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
   await chartLanguage.selectOption('en');
   assert.match(await page.locator('#trendStatus').innerText(),/Board offline.*last loaded/);
@@ -968,6 +1009,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await save.isDisabled());
   // The earlier source-switch scenario latched the Core change. Require a
   // fresh page on the original fixture before exercising local writes.
+  offline=false;
   await refreshFixture();
   assert(await retention.isDisabled());
   d.rest_mode.enabled=false;

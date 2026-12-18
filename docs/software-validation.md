@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder .516 sensor review
+
+An unexpected spike report passed the .515 browser check. The browser
+now validates requested thresholds, counts, sample limits, current
+status, finite readings and the strict deviation boundary. Two samples
+on each side must fit in the window, including across uptime wrap.
+Where supplied, capture identity and the reported extrema must agree.
+Older summaries can omit identity. The installation check verified
+the Core and boot separately before and after each snapshot.
+
+The Chromium test also reproduces a measured deviation of 0.02404 °C
+that previously appeared equal to the 0.02 °C threshold. The two
+languages now show distinct numbers. A five-minute-old finding stays
+in the counts for an hour window without triggering a suggestion.
+[Installation results](board-bringup.md#sensor-reference-review-on-two-installations)
+cover both boards. All 27 usage tests, including offline meter
+acknowledgement, and five HTTP route checks passed.
+
+The native suite and 14 Chromium suites passed on the final build.
+The compiled dashboard used 144,872 compressed bytes per client.
+Founder S3 used 136,596 bytes of static RAM and 2,132,633 bytes of
+flash. Application and first-flash verification passed.
+
 ## Founder .515 overview and layout
 
 The dashboard uses the selected browser language for measured and

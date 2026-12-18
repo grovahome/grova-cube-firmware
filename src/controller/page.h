@@ -6102,14 +6102,11 @@ function acknowledgeSpikeReview(){
  acknowledgedSpikeReview=activeSpikeReview;
  clearSpikeReview();
 }
-function showSpikeReview(series,data,threshold){
- const latest=data.spikes?.latest;
- if(data.current!==true||!state?.cube_id||!state.boot_session_id||!isUint32(data.latest_uptime_ms)||
-    !isUint32(latest?.uptime_ms)||!(data.spikes.count>0&&data.spikes.checked>=data.spikes.count)||
-    !Number.isFinite(latest.value)||!Number.isFinite(latest.baseline)||data.unit!==series.unit)return;
- const deviation=Math.abs(latest.value-latest.baseline);
+function showSpikeReview(series,data){
+ const latest=data.spikes.latest;
+ if(!latest||!state?.cube_id||!state.boot_session_id)return;
  const age=(data.latest_uptime_ms-latest.uptime_ms)>>>0;
- if(age>=300000||!(threshold>0&&deviation>=threshold))return;
+ if(age>=300000)return;
  const key=JSON.stringify([state.cube_id,state.boot_session_id,seriesKey(series),latest.uptime_ms,latest.value,latest.baseline]);
  const now=performance.now(),expiresAt=now+300000-age;
  spikeExpiresAt=key===lastSpikeKey?Math.min(spikeExpiresAt,expiresAt):expiresAt;
@@ -6161,10 +6158,20 @@ function renderHistoryAnalysis(){
   else{
    const latest=spikes.latest;
    spikeResult.textContent=spikes.count+t('outliers')+' · '+spikes.checked+t('checked');
-   if(latest)spikeResult.textContent+=' · '+t('lastSeen')+since(latest.uptime_ms)+
-    ' · '+m(latest.value,data.unit)+t('expectedValue')+m(latest.baseline,data.unit);
-   if(activeSpikeReview&&latest)el('spikeReviewText').textContent=series.source+' · '+t('spikeReview')+
-    m(Math.abs(latest.value-latest.baseline),changeUnit)+t('spikeThreshold')+m(Number(query.get('spike_delta')),changeUnit)+'.';
+   if(latest){
+    // Keep close readings and their review threshold distinguishable.
+    const pair=(a,b,u,digits)=>{
+     while(digits<17&&a.toPrecision(digits)===b.toPrecision(digits))digits++;
+     return [a,b].map(v=>v.toLocaleString(locale.locale,{maximumSignificantDigits:digits})+' '+unit(u));
+    };
+    const [value,baseline]=pair(latest.value,latest.baseline,data.unit,6);
+    spikeResult.textContent+=' · '+t('lastSeen')+since(latest.uptime_ms)+
+     ' · '+value+t('expectedValue')+baseline;
+    if(activeSpikeReview){
+     const [delta,threshold]=pair(Math.abs(latest.value-latest.baseline),Number(query.get('spike_delta')),changeUnit,4);
+     el('spikeReviewText').textContent=series.source+' · '+t('spikeReview')+delta+t('spikeThreshold')+threshold+'.';
+    }
+   }
   }
  }
  const coverage=[data.samples_valid+t('ofTotal')+data.samples_expected+t('validReadings')];
@@ -6211,6 +6218,8 @@ function renderHistoryAnalysis(){
 }
 function validAnalysisResponse(data,series,query){
  const minutes=Number(query.get('minutes')),seconds=minutes*60;
+ if(data?.capture!==undefined&&(!state?.cube_id||!state.boot_session_id||
+    data.capture?.cube_id!==state.cube_id||data.capture.boot_session_id!==state.boot_session_id))return false;
  if(data?.source!==series.source||data.signal!==series.signal||data.unit!==series.unit||
     data.window_min!==minutes||typeof data.current!=='boolean'||!isUint32(data.latest_uptime_ms)||
     data.samples_expected!==minutes*2||!isUint32(data.samples_valid)||data.samples_valid>data.samples_expected)return false;
@@ -6236,7 +6245,28 @@ function validAnalysisResponse(data,series,query){
  const estimate=data.temperature_estimate;
  if(estimate!==undefined&&(series.signal!=='climate.temperature_c'||minutes!==5||estimate?.ahead_s!==300||
     (estimate.value!==null&&(!data.current||data.samples_valid!==10||!Number.isFinite(estimate.value)))))return false;
- if(query.has('spike_delta')&&!matches('spike_delta',data.spikes?.minimum_delta))return false;
+ const spikes=data.spikes;
+ if(query.has('spike_delta')||spikes!==undefined){
+  if(!matches('spike_delta',spikes?.minimum_delta)||spikes.minimum_delta<=0||
+     !isUint32(spikes.checked)||spikes.checked>Math.max(0,data.samples_valid-4)||
+     (!data.current&&spikes.checked)||!isUint32(spikes.count)||spikes.count>spikes.checked)return false;
+  const latest=spikes.latest;
+  if(!spikes.count){
+   if(latest!==null)return false;
+  }else{
+   // The centre needs two 30 s captures on each side inside the window.
+   if(!isUint32(latest?.uptime_ms)||!Number.isFinite(latest.value)||!Number.isFinite(latest.baseline))return false;
+   const age=(data.latest_uptime_ms-latest.uptime_ms)>>>0;
+   const delta=Math.abs(latest.value-latest.baseline);
+   const rounding=Number.EPSILON*Math.max(Math.abs(latest.value),Math.abs(latest.baseline),delta);
+   if(age<60000||age+60000>=seconds*1000||!Number.isFinite(delta)||
+      delta-Number(query.get('spike_delta'))<=rounding)return false;
+   if(data.minimum!=null||data.maximum!=null){
+    if(![data.minimum,data.maximum].every(Number.isFinite)||
+       [latest.value,latest.baseline].some(n=>n<data.minimum||n>data.maximum))return false;
+   }
+  }
+ }
  return !query.has('filter_samples')||data.trailing_filter?.samples===Number(query.get('filter_samples'));
 }
 async function refreshHistorySummary(){
@@ -6285,7 +6315,7 @@ async function refreshHistorySummary(){
   if(serial!==historySummaryRequest||!connected)return;
   if(!response.ok||!validAnalysisResponse(data,series,query))throw Error();
   view.data=data;
-  if(query.has('spike_delta'))showSpikeReview(series,data,Number(query.get('spike_delta')));
+  if(query.has('spike_delta'))showSpikeReview(series,data);
   renderHistoryAnalysis();
  }catch(error){
   if(serial!==historySummaryRequest)return;

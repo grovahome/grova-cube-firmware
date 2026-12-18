@@ -303,6 +303,51 @@ control or a change in setpoints. No settings were changed. The new
 replay tests passed 10 cases alongside 10 baseline and 13 temperature
 estimate tests.
 
+## Sensor reference review on two installations
+
+On 18 December 2026 the local Founder .516 browser used saved responses
+from Board 1 on .336 and Board 2 on .327. Two read-only snapshots about
+325 seconds apart provided eleven one-hour summaries each. The second
+round also included live history. Each board kept its identity, boot,
+equipment revision, Pause, command counters and zero output levels.
+Neither firmware nor settings changed.
+
+The second snapshot started at 08:52:14 CET on Board 1 and 08:52:16
+on Board 2. The following thresholds were chosen to exercise review
+under ordinary variation. They are not operating recommendations.
+
+| Signal | Minimum deviation | Board 1 candidates | Board 2 candidates |
+| --- | ---: | ---: | ---: |
+| SHT4x temperature | 0.02 °C | 3 | 1 |
+| SHT4x humidity | 0.05 percentage points | 2 | 3 |
+| SCD41 temperature | 0.02 °C | 0 | 0 |
+| SCD41 humidity | 0.05 percentage points | 0 | 3 |
+| SCD41 CO₂ | 1 ppm | 1 | 2 |
+| VEML7700 light | 1 lx | 0 | absent |
+
+An independent calculation on the 120 readings per series interpolated
+the two neighbours at each centre time. The absolute residual had to
+exceed both the threshold and three times the largest neighbouring
+change. All 1,276 five-point groups were continuous. All 15 findings
+matched by count per series. The seven latest timestamps matched
+exactly. Readings and baselines agreed within 0.000501 in native units
+with the three-decimal history export.
+
+The browser reviewed all 22 responses. Only two suggestions were current.
+Board 2 SHT4x channel 3 humidity deviated by 0.783 percentage points
+at age 60.008 seconds in the first round. The same point was 390.050
+seconds old in the second round and no longer prompted a check. Board 1
+SHT4x channel 2 temperature deviated by 0.02404 °C at age 180.026
+seconds in the second round. Both suggestions cited the correct source,
+deviation and threshold. Marking each as read suppressed it on repeat
+with zero control requests. A separate 390-pixel dashboard replay
+matched all eleven second-round counts and the German and English hint.
+
+This completes the INS-009 installation review for reference suggestions.
+No fault was induced or independently confirmed (INS-004). The offline
+meter review remains a software test. Physical power and flow comparisons
+belong to INS-008.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.

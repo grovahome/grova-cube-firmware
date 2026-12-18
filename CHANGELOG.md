@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .516, INS-004 and INS-009. Check the evidence behind a sensor
+  reference suggestion and distinguish small deviations from their
+  thresholds in both browser languages.
+
 - Founder .515, UI-011. Translate overview cards and dashboard layout
   controls while keeping the selected sensors and pending profile draft.
 
