@@ -1,5 +1,40 @@
 # Software validation
 
+## Founder .539 OTA buffer cleanup
+
+OTA-001, 18 December 2026. The pinned Arduino updater allocated a
+separate 16-byte header on the first sector write. Reset released only
+the sector buffer. The [Founder build](architecture.md#founder-ota-buffer-lifetime)
+now releases both together. The installed SDK stays unchanged.
+
+After building `grova_founder_s3`, run the host test against simulated
+flash. Both runs count allocations made by `Updater.cpp` only. The
+baseline counts its array delete as a release to isolate the header leak.
+
+| Command | Result after 16 aborts following the first sector write |
+| --- | --- |
+| `python tests/controller/check_ota_abort_heap.py --stock` | Failed as expected with exit 1 and 16 allocations totalling 256 bytes still live. |
+| `python tests/controller/check_ota_abort_heap.py` | Passed with zero live allocations and zero retained bytes. |
+
+The test split the first header after five bytes and varied its final
+byte on each attempt. Allocation failure, flash write failure, premature
+end and digest mismatch all left the header unavailable and the slot
+unselected. A two-sector retry restored its own original header only
+during finalization and released the buffer. Both builds generated the
+same updater source. A modified framework source failed the digest check.
+
+The default .539 S3 application passed standalone verification at
+2,269,440 bytes. The native channel test rejected a missing header and
+accepted the next valid transfer. Reinstall and journal capability
+checks passed with the compiled image. The optional S3 profile built
+with a temporary public key. `check_signed_ota.py --platformio pio`
+accepted the signed 2,382,736-byte application and rejected ten invalid
+transfers. The updater now provides the complete header or no header,
+so the former short capture case runs at the updater boundary.
+
+No board was contacted. The host test cannot measure device heap
+usage or demonstrate physical interruption and rollback.
+
 ## Founder .538 signed OTA qualification
 
 SEC-004 and OTA-001, 18 December 2026. The standard Founder S3 build

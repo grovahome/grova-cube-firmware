@@ -1,4 +1,4 @@
-"""Build the bundled profile catalog and compressed dashboard for Founder."""
+"""Prepare Founder assets, publisher configuration and the pinned OTA updater."""
 
 import os
 import subprocess
@@ -9,10 +9,25 @@ Import("env")
 
 project = Path(env.subst("$PROJECT_DIR"))
 destination = Path(env.subst("$BUILD_DIR")) / "grova_generated"
+sys.path.insert(0, str(project / "tools"))
+from founder_updater import founder_updater
+from manifest_signature import write_publisher_header
+sys.path.pop(0)
+
+
+def build_updater(build_env, node):
+    original = Path(node.srcnode().get_abspath())
+    if original.parts[-3:] != ("Update", "src", "Updater.cpp"):
+        return node
+    generated = destination / "FounderUpdater.cpp"
+    content = founder_updater(original.read_text(encoding="utf-8"))
+    if not generated.exists() or generated.read_text(encoding="utf-8") != content:
+        generated.write_text(content, encoding="utf-8")
+    return build_env.File(str(generated))
+
+
+env.AddBuildMiddleware(build_updater, "*Updater.cpp")
 if env.subst("$PIOENV") == "grova_founder_s3_signed":
-    sys.path.insert(0, str(project / "tools"))
-    from manifest_signature import write_publisher_header
-    sys.path.pop(0)
     publisher = os.environ.get("GROVA_OTA_PUBLISHER_KEY")
     if not publisher:
         raise ValueError("Signed Founder build requires GROVA_OTA_PUBLISHER_KEY (OpenSSH Ed25519 public key path)")

@@ -646,6 +646,9 @@ static void checkChannelSelection() {
   WiFi.link = WL_CONNECTED;
   wifiOTA_loop();
   transfer(stable, false);
+  grovaOtaHeldHeader = nullptr;
+  transfer(beta, false);
+  grovaOtaHeldHeader = fakeHeader;
   transfer(beta, true);
   assert(testNvs::data == saved);
   std::cout << "Founder OTA channels: version order, one-time USB selection and cancellation passed\n";

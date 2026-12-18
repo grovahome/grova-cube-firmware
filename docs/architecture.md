@@ -350,6 +350,22 @@ of key custody, revocation and recovery owners is open. Secure Boot and flash
 encryption qualification require a dedicated board and a tested USB recovery
 procedure before any irreversible configuration change.
 
+### Founder OTA buffer lifetime
+
+From .539 both Founder application builds use a single 4,112-byte
+allocation for the 4 KiB write buffer and the first 16 image bytes.
+The updater holds these bytes back from flash until finalization.
+The final progress callback requires the header to be present.
+`Update.end()` restores it after verification. Reset frees the allocation
+and clears the header pointer on success, abort and write failure.
+
+The PlatformIO build checks the normalized SHA-256 of the pinned
+Arduino `Updater.cpp` and generates a Founder copy under the build
+directory. The installed framework, V1 and bring-up profiles stay
+unchanged. Review buffer ownership and callback order before accepting
+a different source digest. The [native regression](software-validation.md#founder-539-ota-buffer-cleanup)
+exercises that copy with simulated flash.
+
 ### Signed Founder qualification profile
 
 SEC-004 adds an optional `grova_founder_s3_signed` environment at .538.
@@ -387,15 +403,13 @@ checks a partial transfer's declared size including the trailer on a
 signed receiver. A match gives no evidence of a completed signature check.
 Catalog and first-flash signatures use their own namespaces.
 
-The pinned Arduino updater withholds the first 16 bytes. A linker
-wrapper on its write call captures those bytes in RAM. The final
-progress callback hashes them with the remainder of the application
-read from the target slot in blocks of up to 512 bytes. It checks the
+The final progress callback hashes the [buffered header](#founder-ota-buffer-lifetime)
+with the rest of the application, reading up to 512 bytes at a time
+from the target slot. It checks the
 fixed SSHSIG v1 message using [libsodium Ed25519 verification](https://doc.libsodium.org/public-key_cryptography/public-key_signatures)
-before the updater restores the header. A missing capture, read error,
+before the updater restores the header. A missing header, read error,
 wrong signature or incompatible identity aborts the transfer with
-`IMAGE`. Review the write ABI and callback order on framework upgrades.
-This check authenticates the update payload. A reachable client can
+`IMAGE`. This check authenticates the update payload. A reachable client can
 still initiate a transfer and cause writes to the inactive slot. USB
 and the bootloader remain outside this control. Qualify timing, stack
 reserve, activation and recovery on dedicated hardware before deployment.

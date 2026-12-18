@@ -81,18 +81,10 @@ void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
 
 static uint32_t targetAddress = 0, targetSize = 0;
 
-#ifdef GROVA_SIGNED_OTA
-static founderOta::SignedTransfer signedTransfer;
-
-// ArduinoOTA on the pinned S3 core calls UpdateClass::write(uint8_t*, size_t).
-// A changed ABI or missing capture leaves the header incomplete and fails closed.
+// The Founder build of Update owns the withheld bytes until end() or
+// abort(). Referencing this symbol also prevents linking an unadapted SDK.
 static_assert(ENCRYPTED_BLOCK_SIZE == 16, "Review Update header handling");
-extern "C" size_t __real__ZN11UpdateClass5writeEPhj(UpdateClass*, uint8_t*, size_t);
-extern "C" size_t __wrap__ZN11UpdateClass5writeEPhj(UpdateClass* self, uint8_t* data, size_t size) {
-  if (self == &Update) signedTransfer.capture(data, size);
-  return __real__ZN11UpdateClass5writeEPhj(self, data, size);
-}
-#endif
+extern const uint8_t* grovaOtaHeldHeader;
 
 static size_t otaApplicationSize(size_t total) {
 #ifdef GROVA_SIGNED_OTA
@@ -115,12 +107,12 @@ static bool stagedFounderImage(unsigned bytes) {
   const auto* running = esp_ota_get_running_partition();
   if (!founderOta::separateSlots(running, slot) ||
       slot->address != targetAddress || slot->size != targetSize ||
-      bytes > targetSize || bytes != Update.size()) return false;
+      bytes > targetSize || bytes != Update.size() || !grovaOtaHeldHeader) return false;
   auto read = [slot](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(slot, offset, out, count) == ESP_OK;
   };
 #ifdef GROVA_SIGNED_OTA
-  if (!signedTransfer.verify(bytes, read)) return false;
+  if (!founderOta::verifySignature(bytes, grovaOtaHeldHeader, read)) return false;
 #endif
   return founderOta::stagedRelease(otaApplicationSize(bytes), read, [running](size_t offset, uint8_t* out, size_t count) {
     return esp_partition_read(running, offset, out, count) == ESP_OK;
@@ -581,9 +573,6 @@ void wifiOTA_loop() {
 #if defined(GROVA_FOUNDER_APP)
         checkPendingSelection();
         channelSelection.start();
-#ifdef GROVA_SIGNED_OTA
-        signedTransfer.reset();
-#endif
         connectFailed = false;
         transferProgress = {};
         nextProgressStep = 0;

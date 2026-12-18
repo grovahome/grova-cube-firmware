@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .539, OTA-001. Release the 16-byte image header with the
+  sector buffer after an aborted update. Both Founder receivers use
+  the same buffered header through the final progress callback.
+
 - Founder .538, SEC-004 and OTA-001. Add an optional signed OTA build,
   verify the staged application against a pinned publisher before
   header restoration and check key continuity in offline receipts.
