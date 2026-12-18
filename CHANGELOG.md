@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-007, UI-012 and TEST-003. Exercise touch navigation, keyboard focus
+  and a selected gap while a full mobile history window advances.
+
 - SEC-001. Document Founder access by interface and check the matrix
   against HTTP registrations. Keep individual roles disabled.
 

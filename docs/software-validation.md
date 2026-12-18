@@ -1,5 +1,42 @@
 # Software validation
 
+## Mobile history at full capacity
+
+UI-007, UI-012 and TEST-003, 18 December 2026. The Chromium fixture
+used a 320-pixel touch viewport, fourfold CPU slowdown, 57 sensor
+series, seven output series and 120 samples across 32-bit timer
+rollover. The selected measurement was a gap. All five refreshes
+retained focus and the same timestamp and gap text while the slider
+and its accessible position moved back one place each time. The next
+keyboard step showed 29 °C. No write request or horizontal overflow
+occurred. The final run took 26–39 ms per refresh through two animation
+frames on this host. This is a regression observation without a phone
+performance threshold.
+
+The layout, history and accessibility suites passed with the .541
+host fixture. They covered 320, 390, 820 and 1440 pixel layouts, five
+touch destinations, offline states, keyboard focus and cancellation
+without writes. Two browser contexts loaded the compiled dashboard.
+The transport test allowed a same-origin frame and blocked the
+cross-origin frame. A physical phone and screen reader remain open.
+
+## Founder .541 history and memory review
+
+HIST-001, PERF-001 and TEST-004. The .541 native suite passed ring
+rollover, gaps, pruning, series limits, clock correction, capture timing
+and HTTP memory recovery. The largest combined status fixture used
+58,665 response bytes and 12,225 equipment storage bytes. The host
+benchmark with `--with-live` retained all 64 series across seven batches
+of 2,000 captures. Median batch time was 6,827 µs with Zig C++ at
+`-O2`. Host storage and timing cannot establish the S3 memory margin.
+
+Offline replay of the [Board 1 .251 log](board-bringup.md#board-1-startup-and-representative-memory-on-founder-251)
+matched the recorded 22 samples, four devices, five rules, 173,684-byte
+internal heap minimum, 2,340-byte loop stack minimum and 97,451 µs loop
+peak. The five history routes and snapshot workload matched the saved
+report. These data cover the representative .251 fixture. Full S3
+configuration, fragmentation and loop latency under that load remain open.
+
 ## Founder .541 access and network checks
 
 18 December 2026, host simulation and local loopback only. No

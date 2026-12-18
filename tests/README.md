@@ -238,6 +238,12 @@ npm run test:browser -- --blank blank.json --dashboard-gzip dashboard.html.gz
 ```
 
 CI uses this same runner and generates the fixture under `.cache/browser/`.
+To isolate UI-007, UI-012 and TEST-003, run
+`node tests/controller/check_mobile_history.cjs --blank blank.json`.
+It uses Chromium with a 320-pixel viewport and CPU throttling. The
+reported durations include a mocked response and two animation frames.
+Use a physical phone for the outstanding device acceptance.
+
 With a compiled Founder application, pass
 `--ota-application .pio/build/grova_founder_s3/firmware.bin` to the native
 runner. Repeat the option for earlier builds with a Founder version

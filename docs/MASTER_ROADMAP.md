@@ -30,6 +30,12 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**UI-007, UI-012 and TEST-003.** The [full mobile history fixture](software-validation.md#mobile-history-at-full-capacity)
+preserved the selected gap and focus during five refreshes. Phone
+acceptance remains open. The [HIST-001 and PERF-001 review](software-validation.md#founder-541-history-and-memory-review)
+keeps .541 host measurements separate from the representative .251
+Board 1 run.
+
 **SEC-001 · Access review.** The [access matrix](founder-access.md)
 covers all 34 registered HTTP requests. The [host and loopback checks](software-validation.md#founder-541-access-and-network-checks)
 passed. The proposed roles are inactive. The existing owner decision
