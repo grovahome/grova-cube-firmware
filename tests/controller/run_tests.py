@@ -204,6 +204,7 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--temperature-preview'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--temperature-isolation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--temperature-feedback'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pid-preview'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)

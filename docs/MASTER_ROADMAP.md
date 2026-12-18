@@ -7,9 +7,10 @@
 Alle [13 Beschlüsse](founder-decisions.md) sind bestätigt. Die
 [Funktionsmatrix](#feature-matrix) verlinkt jeden Beschluss bei der
 betroffenen ID. Das Kennzeichen **A** entfällt bei diesen 13 Punkten.
-Mit den Hosttests für [OTA-001](software-validation.md#founder-542-ota-return)
-und [SENS-003](software-validation.md#founder-543-sensor-replacement)
-sind **112 von 117 Punkten entwickelt** und **41 abschliessend validiert**.
+Mit den Hosttests für [OTA-001](software-validation.md#founder-542-ota-return),
+[SENS-003](software-validation.md#founder-543-sensor-replacement) und
+[AI-003](software-validation.md#temperature-preview-during-ordinary-fan-operation)
+sind **113 von 117 Punkten entwickelt** und **41 abschliessend validiert**.
 Der laufende Founder und die Voraussetzungen für die
 [Langzeitläufe](#action-after-development) bleiben unverändert.
 
@@ -40,6 +41,12 @@ Die Schutzprüfungen, der OTA-Rollback und die
 [Langzeitläufe](#action-after-development) behalten ihre eigenen Kriterien.
 
 ### Software handover on 18 December 2026
+
+**AI-003.** [Preview isolation](software-validation.md#temperature-preview-during-ordinary-fan-operation)
+and the existing feedback, limit and fallback tests cover the simulation
+scope approved in [decision 13](founder-decisions.md#13-ai-003).
+The development count advances to 113. Predictive actuation stays disabled.
+No improvement in settling or real load stability has been demonstrated.
 
 **Founder .544 · VS-003.** The [browser and import tests](software-validation.md#founder-544-dew-point-dependencies)
 enforce three named levels for dew point dependencies. Direct physical
@@ -249,7 +256,7 @@ fixture caused the timeout in PR build #1110. The correction in
 
 ### Status summary on 18 December 2026
 
-**Development progress is 112 of 117 items (95.7%).** Each feature counts
+**Development progress is 113 of 117 items (96.6%).** Each feature counts
 once when its software has been tested or its hardware validated. The
 tested PERF-003 recorder and auditor count toward development. The three
 physical long runs count only toward [Action](#action-after-development).
@@ -258,13 +265,13 @@ physical long runs count only toward [Action](#action-after-development).
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 21 | 17.9% |
-| Software tested | 91 | 77.8% |
-| Partially implemented | 4 | 3.4% |
+| Software tested | 92 | 78.6% |
+| Partially implemented | 3 | 2.6% |
 | Not started | 1 | 0.9% |
 
 **41 of 117 items (35.0%) have reached their final listed validation milestone.**
 These are the twenty-one hardware-validated items and twenty software-tested items with
-no separate bench check. The other 71 software-tested items carry the **H**
+no separate bench check. The other 72 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, three are hardware validated, 22 are software tested and
@@ -2153,7 +2160,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | AI-001 | P3 | Hardware validated | The host computes an evidence-gated temperature reference for the same UTC half-hour over seven previous days. A [daily replay](history-backup.md#evaluate-daily-temperature-references) measures bias and absolute error on later completed blocks. Synthetic drift and missing-day tests passed. The one-day saved archive had no qualifying training days. The Founder weekly temperature response now calculates a bounded current-interval reference from up to six earlier days, with a 48/60 sample floor per day, at least three days, corroborated UTC and a coverage score. Host replay exercised seven days, clock changes, wrap, eviction and restart. [Two S3 boards](board-bringup.md#measured-weekly-temperature-references) confirmed availability and withholding. A paired replay favored the previous day on all four series. | INS-005, HIST-002 | bounded local moving averages/regression with confidence score | Model updates only with sufficient representative data | replay, drift, bias and memory bounds | Controlled training datasets |
 | AI-002 | P3 | Software tested · H | A [temperature comparison reference](history-backup.md#review-a-proposed-temperature-reference) can be proposed, accepted or rejected offline. The receipt preserves the scope, measured evidence, tolerance and decision. Acceptance never changes controller settings. A controlled holdout passed; real installation validation remains open. | AI-001, INS-009 | read-only parameter proposals with review history | Suggestions are explained and require explicit acceptance | low confidence, conflicting suggestions, state drift | Validate advice experimentally |
-| AI-003 | P3 | Partially implemented · H, S | A [read-only comparison](software-validation.md#founder-469-forecast-comparison) uses the existing fan policy and prior forecast errors. Local checks covered opt-in, steady input, bounded demand and rollback. [Target timing](software-validation.md#forecast-target-timing-on-founder-490) and [shared captures](software-validation.md#shared-observations-across-forecast-windows) are checked before scoring. [Thermal feedback](software-validation.md#founder-537-temperature-feedback-and-delayed-limits) tested simulated fallback and pending limits. No live predictive actuation or automatic model promotion. [Decision 13](founder-decisions.md#13-ai-003) | AI-001, AI-002, CORE-002, CORE-003 | explicit opt-in, bounded demand using existing controller and rollback | Fallback under degraded model and immutable safety limits | stability, extreme extrapolation, disabled control | Supervised long-run on qualified hardware |
+| AI-003 | P3 | Software tested · H | A [read-only comparison](software-validation.md#founder-469-forecast-comparison) uses the existing fan policy and prior forecast errors. Local checks covered opt-in, steady input, bounded demand and rollback. [Target timing](software-validation.md#forecast-target-timing-on-founder-490) and [shared captures](software-validation.md#shared-observations-across-forecast-windows) are checked before scoring. [Thermal feedback](software-validation.md#founder-537-temperature-feedback-and-delayed-limits) tested simulated fallback and pending limits. [.544 host isolation](software-validation.md#temperature-preview-during-ordinary-fan-operation) confirmed that the comparison cannot change ordinary demand or its stale-input fallback in the tested sequence. Scope ends at simulation. No live predictive actuation or automatic model promotion. [Decision 13](founder-decisions.md#13-ai-003) | AI-001, AI-002, CORE-002, CORE-003 | explicit opt-in, bounded demand using existing controller and rollback | Fallback under degraded model and immutable safety limits | stability, extreme extrapolation, disabled control | Supervised long-run on qualified hardware |
 
 ### Web and OLED
 

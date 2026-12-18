@@ -1,5 +1,28 @@
 # Software validation
 
+## Temperature preview during ordinary fan operation
+
+AI-003, 18 December 2026. [Decision 13](founder-decisions.md#13-ai-003)
+limits the approved development scope to analysis, prediction, advice
+and simulation. The .544 host case `--temperature-isolation` used the
+same history and settings for the normal controller and the existing
+comparison. It loaded the ordinary rule into the simulated fan driver.
+Turning the replay option on, off and on again produced a comparison
+of 29%, no comparison and 29%. The regular demand stayed at 24% in
+the history and on the host driver. The three preview requests made
+zero driver writes and left the saved settings unchanged. The next
+control pass stayed at 24%. At 10,000 ms sample age it used the
+configured 17% fallback.
+
+The [replay checks](#founder-469-forecast-comparison) passed again,
+including implausible extrapolation, prior error and disabled operation.
+The [feedback and delayed-limit cases](#founder-537-temperature-feedback-and-delayed-limits)
+reproduced the earlier results. The ordinary demand held during a pending
+limit and dropped to zero at the active limit. All 13 offline estimate
+tests passed. No new forecast variant or controller behavior was added.
+The comparison showed no settling advantage. Predictive outputs remain
+disabled and physical stability remains unverified.
+
 ## Founder .544 dew point dependencies
 
 VS-003, 18 December 2026. The .543 browser enabled both the Core check

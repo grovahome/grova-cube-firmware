@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AI-003. Verify in the host application that running the temperature
+  comparison during ordinary fan operation leaves the driver, settings
+  and stale-input fallback unchanged. Predictive control stays disabled.
+
 - Founder .544 · VS-003. Disable dew point choices that would create a
   cycle or a fourth named level, including through existing consumers.
   Reject an invalid chain in the browser before sending a restore.

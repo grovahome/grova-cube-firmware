@@ -3713,7 +3713,7 @@ int main(int argc, char** argv) {
     checkTemperatureFeedback();
     return 0;
   }
-  if (!strcmp(mode, "--temperature-preview")) {
+  if (!strcmp(mode, "--temperature-preview") || !strcmp(mode, "--temperature-isolation")) {
     founderHistory::begin();
     founderWeb::begin();
     auto& server = *testWeb::started;
@@ -3754,6 +3754,39 @@ int main(int argc, char** argv) {
     assert(proposed["percent"].size() == 20 && proposed["percent"][18].isNull());
     assert(result["history_replay"]["frames"] == ordinary["history_replay"]["frames"]);
     assert(result["history_replay"]["frames"][19]["demand_percent"] == 24 && proposed["percent"][19] == 29);
+    if (!strcmp(mode, "--temperature-isolation")) {
+      // Apply only the ordinary fan rule to the host driver. Keep the same
+      // history and current sample so the comparison differs from demand.
+      JsonDocument config;
+      config.set(draft["configuration"].as<JsonObjectConst>());
+      config["cmd"] = "configure_equipment";
+      config["start_plans"] = true;
+      String body;
+      serializeJson(config, body);
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, founderDevices::replayTemperature, "SHT4x@ch0/0x44");
+      assert(run(body.c_str()));
+      founderApp::loop();
+      assert(!restMode_isEnabled() && manualFans[0] == 24);
+      draft["configuration"]["expected_revision"] = statusJson()["equipment_revision"];
+      const auto activeSettings = testNvs::data;
+      const auto activeWrites = outputDriverWrites;
+      for (bool enabled : {true, false, true}) {
+        draft["temperature_preview"] = enabled;
+        const auto preview = compare();
+        assert(enabled ? preview["percent"][19] == 29 : preview.isNull());
+        assert(result["history_replay"]["frames"][19]["demand_percent"] == 24);
+        assert(outputDriverWrites == activeWrites && manualFans[0] == 24);
+        assert(testNvs::data == activeSettings && !restMode_isEnabled());
+      }
+      nowMs += 1000;
+      founderApp::loop();
+      assert(manualFans[0] == 24);
+      nowMs += 9000;
+      founderApp::loop();
+      assert(manualFans[0] == 17 && testNvs::data == activeSettings);
+      std::cout << "Temperature replay isolated from ordinary host demand, settings and stale fallback\n";
+      return 0;
+    }
     auto rule = draft["configuration"]["fan_ports"][0]["automation"]["rules"][0].as<JsonObject>();
     rule["maximum"] = 23.5;
     rule["above_percent"] = 100;
