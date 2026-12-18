@@ -527,21 +527,52 @@ The row links lead to the original observations, limits and exceptions.
 | 14 Dec · 2 | .327, SCD41 on channel 2 and SHT4x on channel 3 | [Archived inventory](#board-2-sensor-stop-and-retry-on-founder-327), two valid sensors required | **Blocked** at 80,406 s with zero valid sensors. No individual fault or bus cause established. |
 | 15–16 Dec · 2 | .327, same sources, Pause | [24-hour retry](#board-2-24-hour-retry-on-15-and-16-december-2026), two sensors and 45 s maximum status gap | Both sources valid in 3,199 samples. Owner accepted the run with two gaps over the limit. Auditor FAIL stands. No repeat planned. |
 
-The [14 December meter report](#manual-output-measurements-on-14-december-2026)
-lacks the board, build, instrument readings and tolerance. Keep it separate
-from the versioned rows above.
+### Founder-Funktionstest je Ausgang
+
+**Schaltet der Ausgang die angeschlossene passende Testlast wie vorgesehen ein und wieder aus?**
+
+Bei regelbaren Ausgängen genügt eine sichtbare oder einfach messbare Reaktion
+auf eine Sollwertänderung und die Rückkehr auf Aus. Pro Port nur `bestanden`,
+`fehlgeschlagen` oder `offen` eintragen, dazu eine kurze Beobachtung und,
+soweit bekannt, Board und Build. Fehlt eine Beobachtung, bleibt der Port offen.
+
+| Port | Ergebnis | Beobachtung | Board · Build |
+| --- | --- | --- | --- |
+| `OUT12_1` | bestanden | [Licht 1](#board-1-light-and-fan-load-test) ging an und wieder aus (3,23 → 1.651,51 → 3,23 lx). | Board 1 · .252 |
+| `OUT12_2` | bestanden | [Licht 2](#board-1-light-and-fan-load-test) ging an und wieder aus (3,23 → 1.182,41–1.183,80 → 3,23 lx). | Board 1 · .252 |
+| `OUT5_1` | bestanden | Kai hat das Ein- und Ausschalten der Pumpe am 5-V-Port bestätigt. [Beide Schaltzustände](#manual-output-measurements-on-14-december-2026) wurden gemessen. | unbekannt |
+| `FAN1` | bestanden | [Lüfter 1](#board-1-light-and-fan-load-test) lief bei 50 % an und kam nach Aus zum Stillstand. | Board 1 · .252 |
+| `FAN2` | bestanden | [Lüfter 2](#board-1-light-and-fan-load-test) erreichte bei 50 % 1.107 U/min und nach Aus 0 U/min. | Board 1 · .252 |
+| `0_10V_OUT_1` | bestanden | [Reaktion auf Sollwertänderung gemessen](#manual-output-measurements-on-14-december-2026). Kai hat die Rückkehr auf Aus bestätigt. | unbekannt |
+| `0_10V_OUT_2` | bestanden | [Reaktion auf Sollwertänderung gemessen](#manual-output-measurements-on-14-december-2026). Kai hat die Rückkehr auf Aus bestätigt. | unbekannt |
+
+**7 von 7 Ausgängen bestanden.** Kein Wiederholungstest für die Pumpe.
+Die Pumpenbestätigung gilt nur für `OUT5_1` und belegt weder eine genaue
+Abschaltzeit noch die Wirkung von Schutzfunktionen.
+
+Der [Befehlsverlauf](#board-1-operation-events-and-output-history) zeigt
+Sollwerte. Er belegt keine physische Rückkehr auf Aus und ordnet die
+Handmessungen keinem Board oder Build zu.
+
+Das [Pumpenprotokoll](#board-1-worksheet-for-core-003-and-analog-outputs)
+und die [Analogmessreihe](#offline-analog-worksheet) sind für den Funktionstest
+optional. Oszilloskop, genaue Messungen von Pulsdauer und Wasserstopp sowie
+gleichzeitiger HTTP- und MQTT-Verkehr sind dafür nicht erforderlich.
 
 ### Open physical checks
+
+The [Founder output check](#founder-funktionstest-je-ausgang) is complete.
+The following checks have separate acceptance criteria.
 
 | Target | Required observation |
 | --- | --- |
 | Power, reset and time | Record corrected supply selection and measured rails, manual recovery with the fitted GPIO46 circuit and RTC retention against an agreed duration and reference clock. |
 | Sensor and bus faults | Document the exact sensor and lane, the supervised intervention, loss and new readings, bus state and elapsed recovery against a predeclared limit. The December stop and retry do not identify the fault. |
-| Actuator and reset behavior | Record independent seven-channel levels through reset and OTA, loaded fan stall response, [pump timing and water stop](#board-1-worksheet-for-core-003-and-analog-outputs) and [analog readings](#offline-analog-worksheet) including return to zero. |
+| Protection and reset behavior | Record independent seven-channel levels through reset and OTA and the loaded fan stall response. Independent pump protection needs separate evidence. |
 | Interrupted update | Correlate sender log, output trace, [saved files](#compare-saved-files-before-a-recovery-boot), recovery slot, firmware identity, configuration and Pause. |
 
-Record board, build, actual fixture, instrumentation, uncertainty and
-limits before adding a measured result. Long workload checks remain in
+For separate instrumented checks, record board, build, actual fixture,
+instrumentation, uncertainty and limits. Long workload checks remain in
 [Action](MASTER_ROADMAP.md#action-after-development) after 117/117.
 
 ### Offline comparison of a sensor interruption
@@ -801,8 +832,8 @@ Wi-Fi/OTA, SHT4x on mux channel 3 at `0x44`, mux detection and valid RV-3032
 operation have been confirmed. Short battery-backed RTC retention and RGB sequence
 were checked earlier.
 
-Open: physical sensor fault/recovery tests, long-term RTC, electrical outputs,
-PWM/tachometer, 0–10 V, pump/load acceptance and the power/recovery questions below.
+At that checkpoint, sensor fault and recovery tests, long-term RTC, outputs
+and power recovery were open. See the [current port results](#founder-funktionstest-je-ausgang).
 The owner's recent photos show fitted terminals; confirm the actual current bench
 assembly and supply before planning load tests. Earlier claims below about missing
 terminals/sensors describe historical checkpoints.
@@ -814,7 +845,7 @@ See [software validation](software-validation.md) for the installed checkpoint a
 
 The software checkpoint on 3 December 2026 is `founder-dev.20261203.156`.
 The recorded hardware checkpoints above remain the bench baseline.
-For each physical result, record the board ID and fitted assembly, running
+For each performance result, record the board ID and fitted assembly, running
 version, ELF fingerprint and OTA slot, equipment revision, supply and load
 conditions, instrumentation, achieved duration and applied limits.
 
@@ -1955,8 +1986,8 @@ selected sensor history each reached 540.00 s against the 300 s route limit.
 The other eight route maxima ranged from 297.00 to 297.02 s. Minimum loop-stack
 reserve was 2,588 bytes against a 1,024-byte floor. All 3,199 valid samples
 showed Pause, with zero reported uptime discontinuities. The observations
-cover this workload only. Pump operation, 72-hour, seven-day and 30-day
-qualification remain open. Individual changes in .327 cannot be isolated
+cover this workload only. The 72-hour, seven-day and 30-day runs
+remain open. Individual changes in .327 cannot be isolated
 from this capture.
 
 The status polls alternated between 1,601 identity attempts (1,599 successful)
@@ -2110,6 +2141,10 @@ For a future completed long stage, run `python tools/audit_board2_soak.py RUN --
 
 #### Board 1 worksheet for CORE-003 and analog outputs
 
+**Optional for Founder output acceptance.** This protocol assesses pulse
+timing, water stop under load and analog accuracy. The [Founder output
+check](#founder-funktionstest-je-ausgang) is complete without a repeat.
+
 | Record before the pulse | Bench entry |
 | --- | --- |
 | Board ID, build/ELF, boot, port, pump, supply, fluid circuit | |
@@ -2192,8 +2227,8 @@ the pulse, traffic overlap and derived water-stop delay open.
 
 Mark electrical PASS only for a single pulse within the agreed limit under
 documented load. Record continued water flow separately even if the electrical
-test passed. If a trace, timing limit or load overlap is missing, leave acceptance
-open. Return Board 1 to Pause and record final state.
+test passed. If a trace, timing limit or load overlap is missing, leave the
+timing assessment open. Return Board 1 to Pause and record final state.
 
 If the analog fixture is ready, record meter, reference, supply, load and
 allowed voltage error, then enter **measured volts** for each output separately:
@@ -2208,6 +2243,10 @@ tolerance. Leave an unmeasured port open. The documented light and fan
 baseline checks already stand. Board 2 stays reserved for workload runs.
 
 #### Offline analog worksheet
+
+This series evaluates voltage accuracy separately. The
+[Founder output check](#founder-funktionstest-je-ausgang) needs only a
+response to a setpoint change and a return to off on each port.
 
 Use a copy of the [blank CSV](analog-worksheet.csv) for each fixture.
 Keep the meter, reference, supply, load, board, boot and build details with
@@ -2251,7 +2290,10 @@ connection to a controller and cannot confirm the measurement conditions.
 | `0_10V_OUT_2` | Passed at each setpoint in volts: 0, 1, 2.5, 5, 7.5 and 10. |
 
 Board identity, firmware build, individual meter readings and measurement tolerance were unspecified.
-Return to zero after 10 V remains open.
+Kai later identified `OUT5_1` as the pump port and confirmed that both
+analog outputs returned to off after a setpoint change. This completes the
+[basic output check](#founder-funktionstest-je-ausgang). No separate voltage
+reading on return from 10 V was reported.
 
 For physical SENS-006 acceptance on the mixed-sensor Board 1 fixture, record
 both source IDs/serials, rule, quorum and spread, boot ID and timestamps. With
@@ -2487,11 +2529,14 @@ python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054
 
 ### Pending acceptance
 
+These are performance checks. See [open physical checks](#open-physical-checks)
+for the remaining Founder observations.
+
 | Pending check | Evidence to attach | Existing evidence |
 | --- | --- | --- |
 | Status and download memory margin | Valid equipment and sensor inventory, response sizes, internal heap low-water mark, largest free heap block, PSRAM and loop stack before and during the recorded workload | Seven equipment slots, 42 rules, 64 events, and per-section HTTP 503 recovery passed on the host. [Validation](software-validation.md#founder-equipment-status-json-lifetime) |
 | Paused status, history and download soak | JSON Lines recording and offline report with the read rotation, sample interval, actual elapsed duration, boot continuity, HTTP errors and both client and controller timing | The recorded .92 run is a short reference point. The current pause checks, read rotation and restart detection have simulated coverage. [Validation](software-validation.md#founder-snapshot-download-bench-workload) |
-| Timed digital cutoff under delayed network work | External trace of the commanded interval and electrical cutoff, with corresponding firmware deadline count and lag, active HTTP or MQTT workload and recorded output state | Host tests cover the cutoff during a simulated 1.5-second status send and multiple deadlines on one delayed timer tick. [Validation](software-validation.md#founder-timed-digital-deadline-lag) |
+| PERF-002 · Timed digital cutoff under delayed network work | External trace of the commanded interval and electrical cutoff, with corresponding firmware deadline count and lag, active HTTP or MQTT workload and recorded output state | Host tests cover the cutoff during a simulated 1.5-second status send and multiple deadlines on one delayed timer tick. [Validation](software-validation.md#founder-timed-digital-deadline-lag) |
 
 The paused recorder checks zero duty on all seven outputs. Timed output
 traces belong to a separate qualified bench run under the existing
@@ -2500,6 +2545,10 @@ Record the firmware-observed lag with the electrical trace so both can
 be compared against the run's limits.
 
 ## Historical engineering record
+
+The following first-start instructions and open items describe their
+original checkpoints. Use the [Founder worksheet](#founder-funktionstest-je-ausgang)
+for current output acceptance.
 
 ### Founder PCB first start - 2026-11-12
 
@@ -3397,7 +3446,7 @@ passed; S3 build passed (111808 B static RAM, 1117913 B application flash). The
 preceding RAM-event source also passed GitHub run 43516655946. Logs and chart are
 RAM-only; explicit restore persists Pause/configuration. Existing watering safety
 journals remain durable. See event-log.md and history-backup.md.
-Physical threshold/unplug/load and pump acceptance remain open.
+Physical threshold, unplug, load and pump checks were open at this checkpoint.
 
 
 ## Ten-second sensor grace and event UI installed — 2026-11-16
@@ -3421,7 +3470,7 @@ Founder host suites passed, including transient CRC failure, recovery, 9999/1000
 boundary, removal and separate same-address sources. JavaScript syntax, event and
 diagnostic browser suites passed. S3 build passed; actual LAN UI passed read-only
 with all non-GET requests blocked, no JS errors and no event-list buttons.
-Physical threshold, unplug and load/pump acceptance remain open.
+Physical threshold, unplug, load and pump checks were open at this checkpoint.
 
 ### Qualifying retained sensor timing
 

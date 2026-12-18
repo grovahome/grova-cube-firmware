@@ -1329,13 +1329,15 @@ and recorder were unchanged.
 
 ### CORE-003 and TEST-004 acceptance review
 
-The existing controller tests and their recorded results cover the
-following cases. Only the single-pulse analysis changed in this area.
+All seven ports passed the [Founder output check](board-bringup.md#founder-funktionstest-je-ausgang).
+Kai confirmed pump switching on `OUT5_1` and the return to off on both
+analog ports. The following review covers separate protection and timing
+questions. Only the single-pulse analysis changed in that review.
 
-| Check | Existing software evidence | Remaining Board 1 evidence |
+| Check | Existing software evidence | Separate Board 1 investigation |
 | --- | --- | --- |
 | Pump start | [Clock and schedule changes](#founder-476-pump-occurrence-checks) and [stale sensor decisions](#founder-473-pump-inputs-after-storage) inhibited simulated starts after reservation. | Correlate the refused request and its reservation with the loaded output staying off. |
-| Timer | [Delayed timer ticks](#founder-timed-digital-deadline-lag) and [one isolated expiry](#timer-lag-for-one-board-1-pulse) distinguish interrupt lag from electrical pulse width. | Measure one pulse against agreed limits with overlapping HTTP and MQTT traffic. Keep the water-stop interval separate. |
+| Timer | [Delayed timer ticks](#founder-timed-digital-deadline-lag) and [one isolated expiry](#timer-lag-for-one-board-1-pulse) distinguish interrupt lag from electrical pulse width. | The optional timing protocol compares one pulse with agreed limits during overlapping HTTP and MQTT traffic and records water stop separately. |
 | Daily budget | [Cold starts](#pump-reservations-across-cold-starts) covered both write boundaries for manual, scheduled and sensor requests. [Slot changes](#remapped-pump-restart-and-daily-limit) preserved the spent port allowance. | Check first-use storage capacity, retained charge and absence of replay across physical power loss and reassignment. |
 
 Use the [Board 1 worksheet](board-bringup.md#board-1-worksheet-for-core-003-and-analog-outputs)
@@ -2191,8 +2193,8 @@ a different boot and a saturated lag left the comparison unavailable.
 The simulated electrical width and exit code stayed unchanged.
 
 All 11 pump trace and five analog worksheet tests passed locally.
-The [loaded pulse and water stop](board-bringup.md#board-1-worksheet-for-core-003-and-analog-outputs)
-still require independent measurements with concurrent HTTP and MQTT traffic.
+The simulation did not measure the [loaded pulse or water stop](board-bringup.md#board-1-worksheet-for-core-003-and-analog-outputs).
+Those measurements are separate from the Founder output check.
 
 ## Installed receipt parsing before release selection
 

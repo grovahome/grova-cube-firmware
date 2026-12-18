@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 and TEST-004. Record all seven [Founder output checks](docs/board-bringup.md#founder-funktionstest-je-ausgang)
+  as passed, including the 5 V pump and both analog returns to off.
+  Timing, calibration and protection checks remain separate.
+
 - Founder .534, UI-011. Set the page language, refresh the fan selector
   and translate the pump ledger confirmation and command outcomes. Keep
   the controller's own rejection details available on request. The browser
