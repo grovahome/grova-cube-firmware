@@ -75,6 +75,71 @@ These are observations of retained RAM data. Month-end eviction remains
 covered by the [host retention tests](software-validation.md#founder-aggregate-retention-acceptance).
 The separate supervised Action runs have not begun.
 
+### Calendar boundaries on 16 and 17 December
+
+**INS-002.** Both S3 boards above retained SHT4x temperatures across
+two consecutive local days in Europe/Berlin. The weekly endpoint used
+the midnight boundaries at 23:00 UTC on 15, 16 and 17 December. Each
+day expected 2,880 samples. The half-hour buckets started between
+calendar boundaries, leaving 47 full intervals per day.
+
+| Board and local day | Used / retained | Valid samples | Mean °C |
+| --- | ---: | ---: | ---: |
+| 1 · 16 Dec | 47 / 47 | 2,819 | 22.85537 |
+| 1 · 17 Dec | 47 / 47 | 2,820 | 23.07204 |
+| 2 · 16 Dec | 36 / 47 | 2,160 | 23.29553 |
+| 2 · 17 Dec | 47 / 47 | 2,820 | 23.69954 |
+
+Recomputing from completed buckets matched the counts, extremes and
+sample-weighted daily means to export precision. The comparison used
+the UTC to uptime offsets from the bracketing status reads and allowed
+for the fractional second lost by the uptime field. Board 2 reproduced
+the 16 December result with the upper of the two possible whole-second
+offsets. Eleven retained intervals lacked clock corroboration within
+one second. The reported day-to-day changes were +0.21666 and +0.40400 °C.
+
+For the previous Monday-to-Monday week, 7–14 December, the hourly
+records contained 5 usable hours out of 6 retained on Board 1 and
+0 out of 109 on Board 2. Valid counts were 600 and 0 out of 20,160.
+Neither board retained November samples. Both reports correctly withheld
+statistics below half coverage. These reports used already recorded data.
+
+## Dashboard load on Board 1 on 18 December
+
+**UI-002 and UI-003.** Board 1 ran .336 in Pause, revision 31. Six
+fresh Chromium 151.0.7922.34 mobile contexts at 390 × 844 loaded the
+local compiled .512 dashboard. A test adapter forwarded only GETs for
+status, live history, its summary and the shared layout to the board.
+The initial HTML came from the local build. This isolates API and
+rendering costs from firmware download time.
+
+The sequence was default, full, full, default, default, full. Each
+session displayed four sparklines from a 120-sample ring. To display
+all eight widgets the adapter added a warning to the browser copy of
+the event log and supplied a two-zone draft to the profile renderer.
+Those two fixtures existed only in the browser. Each run checked width,
+visible panels, connection status and the expected three polls over
+two refresh intervals. All six shared layout reads returned version 1,
+revision 0 and no saved record. The [save, revision conflict and restart
+tests](software-validation.md#founder-shared-dashboard-layout) used fixtures.
+
+| Observed metric | Default | All eight |
+| --- | ---: | ---: |
+| Median navigation to populated history and two animation frames, ms | 246.07 | 263.77 |
+| Successful status reads / expected | 9 / 9 | 9 / 9 |
+| Median / maximum status time, ms | 59.63 / 73.72 | 61.47 / 66.23 |
+| Maximum history / summary time, ms | 73.78 / 24.48 | 73.71 / 18.98 |
+| Maximum layout read, ms | 31.98 | 17.85 |
+| Smallest sampled free heap, bytes | 180,960 | 180,948 |
+| Smallest sampled largest free heap block, bytes | 163,828 | 163,828 |
+
+The 36 GETs remained below the 1,000 ms ceiling. Heap low water stayed
+at 168,592 bytes and the largest block stayed above 98,304 bytes.
+The loop maximum stayed at 450,584 µs. There were no missed polls,
+browser errors, extra route calls or changes to output activity. No
+shared layout or profile was written to Board 1. The comparison covers
+one client at a time. Concurrent control timing remains open.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
