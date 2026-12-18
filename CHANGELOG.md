@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .529, PROF-002 and UI-011. Cross-check profile candidates and
+  changes against the selected file, bindings and local devices. Translate
+  the library, role choices, import review and recovery messages.
+
 - Founder .528, PROF-005 and UI-011. Check the reported phase, elapsed time
   and transition limits before proposing a change. Translate the phase
   plan, timer and confirmations.

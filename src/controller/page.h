@@ -477,10 +477,10 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p class="sub" data-ui="chooseProfile">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
 <label><span data-ui="profileFile">Profildatei</span><input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
 <details><summary data-ui="profileLibrary">Profilbibliothek auf dem Core</summary>
-<button type="button" id="loadProfileCatalog" onclick="loadProfileCatalog()">Profilbibliothek laden</button>
+<button type="button" id="loadProfileCatalog" onclick="loadProfileCatalog()" data-ui="catLoad">Profilbibliothek laden</button>
 <div id="profileCatalogChoices" hidden>
-<label>Profil<select id="profileCatalogEntry"></select></label>
-<button type="button" onclick="previewCatalogEntry()">Ausgewähltes Profil prüfen</button>
+<label><span data-ui="catChoose">Profil</span><select id="profileCatalogEntry"></select></label>
+<button type="button" onclick="previewCatalogEntry()" data-ui="catCheck">Ausgewähltes Profil prüfen</button>
 </div><p id="profileCatalogStatus" class="sub" role="status"></p></details>
 <p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
 <div id="applicationProfileBindings" hidden></div>
@@ -5433,7 +5433,7 @@ async function loadProfileCatalog(){
  button.disabled=true;
  choices.hidden=true;
  catalogEntries=[];
- status.textContent='Profilbibliothek wird geladen …';
+ uiNote(status,'catLoading');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{
   const response=await fetch('/api/v1/profiles/catalog',{
@@ -5469,7 +5469,7 @@ async function loadProfileCatalog(){
   choices.hidden=false;
   status.textContent='';
  }catch{
-  status.textContent='Profilbibliothek nicht verfügbar. Du kannst weiterhin eine Profildatei auswählen.';
+  uiNote(status,'catFailed');
  }finally{
   clearTimeout(timer);
   controller.abort();
@@ -5482,6 +5482,57 @@ function previewCatalogEntry(){
  el('applicationProfileFile').value='';
  previewApplicationProfile(new Blob([entry.profile],{type:'application/json'}));
 }
+function profileRolesMatch(profile,report){
+ for(const kind of ['sensor_roles','device_roles']){
+  const declared=profile[kind]||{},roles=report[kind],sensor=kind==='sensor_roles';
+  if(!onlyFields(roles,...Object.keys(declared)))return false;
+  for(const [id,role] of Object.entries(roles)){
+   const field=sensor?'quantity':'capability';
+   if(role?.required!==declared[id].required||role[field]!==declared[id][field]||!Array.isArray(role.candidates))return false;
+   const seen=new Set();
+   for(const row of role.candidates){
+    const key=sensor?row?.source:row?.slot;
+    if(seen.has(key)||(sensor?typeof key!=='string'||!key||typeof row.quality!=='string':
+     !isUint32(key)||key>=7||typeof row.name!=='string'||!row.name))return false;
+    seen.add(key);
+   }
+  }
+ }
+ return true;
+}
+function profileDevice(configuration,slot){
+ return slot>=5?configuration?.fan_ports?.[slot-5]:configuration?.equipment?.find(row=>row.id==='dev'+(slot+1));
+}
+function profileChangesMatch(payload,preview,report){
+ const {profile,sensor_bindings,device_bindings}=payload;
+ const {configuration,changes}=preview;
+ const pending=new Set(Object.keys(profile.automation||{}).filter(id=>Object.hasOwn(device_bindings,id)));
+ if(!Array.isArray(changes)||!changes.length||changes.length!==pending.size||!Array.isArray(configuration?.equipment)||
+    !Array.isArray(configuration.fan_ports)||configuration.fan_ports.length!==2)return false;
+ for(const change of changes){
+  if(!pending.delete(change?.role)||device_bindings[change.role]!==change.slot)return false;
+  const device=profileDevice(configuration,change.slot),expected=profile.automation[change.role];
+  const role=report.device_roles[change.role],choice=role.candidates.find(row=>row.slot===change.slot);
+  const local=device?.automation;
+  if(!choice||choice.name!==change.name||device?.name!==change.name||device.mode!=='automatic'||
+     change.zone!==role.zone||change.zone!==undefined&&device.zone!==change.zone||
+     !onlyFields(local,...Object.keys(expected))||!Array.isArray(local.rules)||
+     local.rules.length!==change.rule_count||change.rule_count!==expected.rules.length)return false;
+  for(const key of Object.keys(expected))if(key!=='rules'&&local[key]!==expected[key])return false;
+  for(const [index,{sensor_role,...rule}] of expected.rules.entries()){
+   const actual=local.rules[index];
+   if(!onlyFields(actual,'source','signal',...Object.keys(rule))||!Object.hasOwn(sensor_bindings,sensor_role)||
+      actual.source!==sensor_bindings[sensor_role]||actual.signal!==profile.sensor_roles[sensor_role].quantity)return false;
+   for(const [key,value] of Object.entries(rule)){
+    if(actual[key]===value)continue;
+    // Allow the decimal rounding of the JSON writer for continuous values only.
+    if(!['target','band','hysteresis'].includes(key)||!Number.isFinite(actual[key])||
+       Math.abs(actual[key]-value)>Math.abs(value)*1e-9)return false;
+   }
+  }
+ }
+ return true;
+}
 async function previewApplicationProfile(file){
  const generation=++profilePreviewGeneration,status=el('applicationProfileStatus'),bindings=el('applicationProfileBindings');
  refreshProfileBindingStatus=null;
@@ -5489,13 +5540,13 @@ async function previewApplicationProfile(file){
  bindings.replaceChildren();
  bindings.hidden=true;
  if(!file){status.textContent=uiText('noProfile');return;}
- if(!connected){status.textContent='Verbinde dich mit dem Core, um Rollen zu prüfen.';return;}
- status.textContent='Profilrollen werden geprüft …';
+ if(!connected)return uiNote(status,'pfOffline');
+ uiNote(status,'pfChecking');
  try{
-  if(file.size>12288)throw Error('Profildatei ist zu groß (maximal 12 KiB).');
+  if(file.size>12288)throw Error('pfLarge');
   const bytes=await file.arrayBuffer();
   if(generation!==profilePreviewGeneration)return;
-  const encodingError='Speichere die Profildatei als gültiges UTF-8 ohne BOM.';
+  const encodingError='pfEncoding';
   let raw;
   try{
    // Preserve a leading BOM so it can be rejected consistently with the controller.
@@ -5504,20 +5555,23 @@ async function previewApplicationProfile(file){
   if(raw.startsWith('\uFEFF'))throw Error(encodingError);
   const profile=JSON.parse(raw);
   if(profile?.format!=='grova-application-profile'||![1,2].includes(profile.schema_version)){
-   throw Error('Wähle eine portable GROVA-Profildatei mit Schema 1 oder 2.');
+   throw Error('pfFormat');
   }
   const controller=state.cube_id,boot=state.boot_session_id;
   const {response,data}=await apiRequest('/api/v1/profiles/bindings/preview',{
    method:'POST',headers:{'Content-Type':'application/json'},body:raw
   });
   if(generation!==profilePreviewGeneration)return;
-  if(!response.ok)throw Error(data.message||'Rollen konnten nicht geprüft werden.');
+  if(!response.ok||!profileRolesMatch(profile,data))throw Error(data?.error==='PROFILE_FIRMWARE'?'pfFirmware':'pfInvalid');
   if(!connected||controller!==state?.cube_id||boot!==state.boot_session_id||data.equipment_revision!==state.equipment_revision){
-   throw Error('Der Gerätestand hat sich geändert. Wähle die Datei erneut.');
+   throw Error('pfStale');
   }
   renderProfileBindings(bindings,status,profile,data,controller);
  }catch(e){
-  if(generation===profilePreviewGeneration)status.textContent='Profil nicht geladen. '+e.message;
+  if(generation===profilePreviewGeneration){
+   const key=Object.hasOwn(uiCaptions,e.message)?e.message:'pfInvalid';
+   translatedNote(status,()=>uiFormat('pfFailed',{reason:uiText(key)}));
+  }
  }
 }
 function validPhase(p){
@@ -5578,8 +5632,12 @@ function phaseCommand(action,profile){
 }
 function renderProfileBindings(parent,status,profile,report,controller){
  const boot=state.boot_session_id;
- const samePreview=()=>connected&&state?.cube_id===controller&&state.boot_session_id===boot&&
-  state.equipment_revision===report.equipment_revision;
+ let stale=false;
+ const samePreview=()=>{
+  if(!connected||coreChanged||state?.cube_id!==controller||state.boot_session_id!==boot||
+     state.equipment_revision!==report.equipment_revision)stale=true;
+  return !stale;
+ };
  const title=document.createElement('h4'),description=document.createElement('p');
  title.textContent=typeof profile.name==='string'?profile.name:'Anwendungsprofil';
  description.textContent=typeof profile.description==='string'?profile.description:'';
@@ -5608,41 +5666,51 @@ function renderProfileBindings(parent,status,profile,report,controller){
   const settings=overviewWidgets.filter(widget=>Object.hasOwn(profile.overview,widget.id));
   const summary=document.createElement('p'),feedback=document.createElement('p');
   feedback.setAttribute('role','status');
-  summary.textContent=settings.map(({id,label})=>label+' '+
-   (profile.overview[id]?'einblenden':'ausblenden')).join(' · ');
+  translatedNote(summary,()=>settings.map(({id,label})=>label+' '+
+   uiText(profile.overview[id]?'pfShow':'pfHide')).join(' · '));
   parent.append(summary);
-  applyView=button(parent,'Profilansicht in diesem Browser übernehmen',()=>{
+  applyView=profileButton(parent,'pfView',()=>{
    if(!samePreview())return;
    const layout=dashboardCardLayout(),hidden=new Set(layout.hidden);
    for(const {id} of settings){
     if(profile.overview[id])hidden.delete(id);else hidden.add(id);
    }
    layout.hidden=[...hidden];
-   if(!validDashboardLayout(layout)){feedback.textContent='Das Layout überschreitet die Kartengrenzen.';return;}
+   if(!validDashboardLayout(layout))return uiNote(feedback,'pfTooMany');
    applyDashboardCards(layout);
    const stored=saveDashboardCards();
    renderSensors(state);
-   feedback.textContent=stored?'Profilansicht in diesem Browser gespeichert.':'Profilansicht gilt für diese Sitzung.';
+   uiNote(feedback,stored?'pfApplied':'pfSession');
   });
   parent.append(feedback);
  }
  const selections=[];
  const groups=[
-  ['Sensorrollen',report.sensor_roles,profile.sensor_roles,true],
-  ['Geräterollen',report.device_roles,profile.device_roles,false]
+  ['pfSensors',report.sensor_roles,profile.sensor_roles,true],
+  ['pfDevices',report.device_roles,profile.device_roles,false]
  ];
  for(const [heading,roles,declared,isSensor] of groups){
   const section=document.createElement('fieldset'),legend=document.createElement('legend');
-  legend.textContent=heading;
+  uiNote(legend,heading);
   section.append(legend);
   parent.append(section);
   for(const [id,role] of Object.entries(roles||{})){
    const label=declared?.[id]?.label||id;
-   const options=role.candidates.map(candidate=>isSensor
-    ?[candidate.source,displaySignalSource(candidate.source)+' · '+(candidate.quality==='OK'?'Aktuell':diagnosticLabels[candidate.quality]||candidate.quality)]
-    :[String(candidate.slot),candidate.name]);
-   const select=selectField(section,'profile-role-'+id,label+(role.zone?' · Zone '+role.zone:'')+' · '+(role.required?'Pflicht':'Optional'),
-    [['',options.length?'Auswählen':'Keine passenden Kandidaten'],...options],'');
+   const options=role.candidates.map(row=>isSensor?[row.source,'']:[String(row.slot),row.name]);
+   const select=selectField(section,'profile-role-'+id,'',[['',''],...options],'');
+   const caption=document.createElement('span');
+   select.before(caption);
+   translatedNote(caption,()=>label+(role.zone?' · Zone '+role.zone:'')+' · '+(role.required?uiText('pfRequired'):'Optional'));
+   const prompt=select.options[0];
+   prompt.dataset.ui=options.length?'pfSelect':'pfNone';
+   prompt.textContent=uiText(prompt.dataset.ui);
+   if(isSensor)role.candidates.forEach((row,index)=>{
+    const option=select.options[index+1];
+    option.dataset.uiNote='';
+    option.translateNote=()=>option.textContent=displaySignalSource(row.source)+' · '+
+     (row.quality==='OK'?uiText('pfOk'):sensorQuality(row.quality));
+    option.translateNote();
+   });
    select.disabled=!options.length;
    select.onchange=()=>{
     selectionGeneration++;
@@ -5654,12 +5722,12 @@ function renderProfileBindings(parent,status,profile,report,controller){
  }
  const review=document.createElement('div');
  let selectionGeneration=0,requesting=false,applying=false;
- const validate=button(parent,'Änderungen prüfen',async()=>{
+ const validate=profileButton(parent,'pfValidate',async()=>{
   const generation=++selectionGeneration;
   requesting=true;
   review.replaceChildren();
   summarize();
-  status.textContent='Lokale Regeln werden geprüft …';
+  uiNote(status,'pfValidating');
   const payload={profile,expected_revision:report.equipment_revision,sensor_bindings:{},device_bindings:{}};
   for(const {id,select,isSensor} of selections){
    if(select.value==='')continue;
@@ -5672,20 +5740,20 @@ function renderProfileBindings(parent,status,profile,report,controller){
    });
    if(generation!==selectionGeneration||!validate.isConnected||!samePreview())return;
    if(!response.ok||data.equipment_revision!==report.equipment_revision||
-      !Array.isArray(data.changes)||!data.configuration){
-    throw Error(data.message||'Änderungen konnten nicht geprüft werden.');
+      !profileChangesMatch(payload,data,report)){
+    throw Error('pfBadReview');
    }
    renderProfileChanges(review,profile,data,async apply=>{
     const isCurrent=()=>generation===selectionGeneration&&validate.isConnected&&samePreview();
     if(!isCurrent()||applying)return;
     if(busy||pendingEquipment||equipmentSaving||equipmentDirty){
-     status.textContent='Schließe die laufende Bearbeitung der Gerätekonfiguration zuerst ab.';
+     uiNote(status,'pfEditing');
      return;
     }
     apply.disabled=true;
     applying=true;
     summarize();
-    status.textContent='Profil und Sicherung werden geprüft …';
+    uiNote(status,'pfCheckingBackup');
     try{
      const checked=await apiRequest('/api/v1/profiles/import/preview',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
@@ -5694,24 +5762,23 @@ function renderProfileBindings(parent,status,profile,report,controller){
         checked.data.equipment_revision!==report.equipment_revision||
         JSON.stringify(checked.data.configuration)!==JSON.stringify(data.configuration)||
         JSON.stringify(checked.data.changes)!==JSON.stringify(data.changes)){
-      throw Error('Die Vorschau ist nicht mehr aktuell. Prüfe die Änderungen erneut.');
+      throw Error('pfReviewChanged');
      }
      const {response, data:backup}=await apiRequest('/api/v1/configuration',{cache:'no-store'});
      if(!response.ok||backup.format!=='grova-core-equipment'||
         backup.hardware_profile!==state?.hardware_profile||
         backup.configuration?.revision!==report.equipment_revision){
-      throw Error('Die aktuelle Gerätekonfiguration konnte nicht gesichert werden.');
+      throw Error('pfBackupFailed');
      }
      if(!isCurrent()||busy||pendingEquipment||equipmentSaving||equipmentDirty){
-      throw Error('Der Gerätestand hat sich geändert. Prüfe die Änderungen erneut.');
+      throw Error('pfStateChanged');
      }
      downloadJson(backup,'grova-geraete-vor-profilimport.json');
      const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
       expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});
      if(!saved&&!lastCommandUncertain){
-      const message=el('message').textContent;
       await refresh();
-      throw Error(message);
+      throw Error('pfRejected');
      }
      if(validate.isConnected){
       refreshProfileBindingStatus=null;
@@ -5720,17 +5787,15 @@ function renderProfileBindings(parent,status,profile,report,controller){
       parent.hidden=true;
       el('applicationProfileFile').value='';
       if(saved){
-       status.textContent='Profil übernommen. Prüfe die Geräte und wähle „Betrieb fortsetzen“, wenn du bereit bist.';
+       uiNote(status,'pfSuccess');
       }else{
        const fileGeneration=profilePreviewGeneration,missingReply=el('message').textContent;
-       status.textContent='Antwort fehlt. Gerätestand wird neu abgefragt.';
+       uiNote(status,'pfReply');
        pendingProfileSave=d=>{
         const revision=d.equipment_revision;
-        const outcome=d.cube_id!==controller?'Ein anderer Core antwortet. Der Importstatus ist unbekannt.'
-         :revision===report.equipment_revision?'Unveränderte Geräterevision '+revision+'. Prüfe die Änderungen vor einem neuen Versuch.'
-         :'Neue Geräterevision '+revision+'. Prüfe die gespeicherten Geräte und Regeln, bevor du den Betrieb fortsetzt.';
-        if(fileGeneration===profilePreviewGeneration)status.textContent=outcome;
-        if(el('message').textContent===missingReply)el('message').textContent=outcome;
+        const key=d.cube_id!==controller?'pfOther':revision===report.equipment_revision?'pfUnchanged':'pfChanged';
+        if(fileGeneration===profilePreviewGeneration)uiNote(status,key,{revision});
+        if(el('message').textContent===missingReply)uiNote('message',key,{revision});
        };
       }
      }
@@ -5738,7 +5803,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
      if(validate.isConnected){
       const error=document.createElement('p');
       error.className='notice';
-      error.textContent=e.message;
+      uiNote(error,Object.hasOwn(uiCaptions,e.message)?e.message:'pfRejected');
       review.replaceChildren(error);
      }
     }finally{
@@ -5748,7 +5813,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
    });
   }catch(e){
    if(generation===selectionGeneration&&validate.isConnected){
-    const error=document.createElement('p');error.className='notice';error.textContent=e.message;
+    const error=document.createElement('p');error.className='notice';uiNote(error,'pfBadReview');
     review.replaceChildren(error);
    }
   }finally{
@@ -5768,7 +5833,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
    clearProfileWidgets();
    review.replaceChildren();
    for(const item of selections)item.select.disabled=true;
-   status.textContent='Der Gerätestand hat sich geändert. Wähle die Datei erneut.';
+   uiNote(status,'pfStale');
    return;
   }
   if(!el('overviewProfile').hasChildNodes()){
@@ -5788,11 +5853,11 @@ function renderProfileBindings(parent,status,profile,report,controller){
   const missing=selections.filter(item=>item.required&&item.select.disabled).length;
   const open=selections.filter(item=>item.required&&!item.select.disabled&&!item.select.value).length;
   const devices=selections.filter(item=>!item.isSensor&&item.select.value).map(item=>item.select.value);
-  if(missing)status.textContent=missing+' Pflichtrollen ohne passenden Kandidaten.';
-  else if(open)status.textContent=open+' Pflichtrollen warten auf Zuordnung.';
-  else if(new Set(devices).size!==devices.length)status.textContent='Ein Gerät kann nur einer Profilrolle zugeordnet werden.';
+  if(missing)uiNote(status,'pfMissing',{count:missing});
+  else if(open)uiNote(status,'pfOpen',{count:open});
+  else if(new Set(devices).size!==devices.length)uiNote(status,'pfDuplicate');
   else{
-   status.textContent='Alle Pflichtrollen zugeordnet. Prüfe jetzt die geplanten Änderungen.';
+   uiNote(status,'pfReady');
    validate.disabled=requesting;
   }
  }
@@ -5800,27 +5865,31 @@ function renderProfileBindings(parent,status,profile,report,controller){
  refreshProfileBindingStatus=summarize;
  summarize();
 }
+function profileButton(parent,key,handler){
+ const element=button(parent,'',handler);
+ uiNote(element,key);
+ return element;
+}
 function renderProfileChanges(parent,profile,preview,approve){
  const title=document.createElement('h4');
- title.textContent='Geplante Änderungen';
+ uiNote(title,'pfChanges');
  parent.append(title);
  const changes=document.createElement('ul');
  for(const change of preview.changes){
-  const device=change.slot>=5?preview.configuration?.fan_ports?.[change.slot-5]:
-   preview.configuration?.equipment?.find(row=>row.id==='dev'+(change.slot+1));
+  const device=profileDevice(preview.configuration,change.slot);
   const item=document.createElement('li'),heading=document.createElement('strong');
-  heading.textContent=change.name+(change.zone?' · Zone '+change.zone:'')+' · '+change.rule_count+' Sensorregeln';
+  translatedNote(heading,()=>change.name+(change.zone?' · Zone '+change.zone:'')+' · '+uiFormat('pfRules',{count:change.rule_count}));
   item.append(heading);
   const details=document.createElement('ul');
   for(const rule of device?.automation?.rules||[]){
    const row=document.createElement('li');
-   row.textContent=(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source)+
-    ' · Sollwert '+measure(rule.target)+' · '+(rule.direction==='raise'?'erhöhen':'senken');
+   translatedNote(row,()=>uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+
+    ' · '+uiText('pfTarget')+' '+uiMeasure(rule.target)+' · '+uiText(rule.direction==='raise'?'pfRaise':'pfLower'));
    details.append(row);
   }
   const fallback=document.createElement('p');
   fallback.className='sub';
-  fallback.textContent='Bei fehlendem Messwert: '+measure(device?.automation?.fallback_percent,'%');
+  translatedNote(fallback,()=>uiFormat('pfFallback',{value:uiMeasure(device.automation.fallback_percent,'%')}));
   item.append(details,fallback);
   changes.append(item);
  }
@@ -5835,10 +5904,10 @@ function renderProfileChanges(parent,profile,preview,approve){
  }
  const notice=document.createElement('p');
  notice.className='sub';
- notice.textContent='Beim Übernehmen lädt der Browser eine Sicherung herunter. Alle Ausgänge werden pausiert. Gib den Betrieb anschließend separat frei.';
+ uiNote(notice,'pfNotice');
  parent.append(notice);
- button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
- const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
+ profileButton(parent,'pfBackup',downloadConfiguration);
+ const apply=profileButton(parent,'pfApply',()=>approve(apply));
 }
 function uiFormat(key,values){
  return uiText(key).replace(/\{(\w+)\}/g,(_,field)=>values[field]??'');
@@ -8054,6 +8123,59 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ catLoad:["Profilbibliothek laden","Load profile library"],
+ catChoose:["Profil","Profile"],
+ catCheck:["Ausgewähltes Profil prüfen","Review selected profile"],
+ catLoading:["Profilbibliothek wird geladen …","Loading profile library …"],
+ catFailed:["Profilbibliothek nicht verfügbar. Du kannst weiterhin eine Profildatei auswählen.","Profile library unavailable. You can still select a profile file."],
+ pfOffline:["Verbinde dich mit dem Core, um Rollen zu prüfen.","Connect to the Core to review roles."],
+ pfChecking:["Profilrollen werden geprüft …","Checking profile roles …"],
+ pfLarge:["Profildatei ist zu groß (maximal 12 KiB).","Profile file exceeds 12 KiB."],
+ pfEncoding:["Speichere die Profildatei als gültiges UTF-8 ohne BOM.","Save the profile as valid UTF-8 without a BOM."],
+ pfFormat:["Wähle eine portable GROVA-Profildatei mit Schema 1 oder 2.","Choose a portable GROVA profile file with schema 1 or 2."],
+ pfFirmware:["Firmware inkompatibel oder Voraussetzung nicht prüfbar.","Firmware is incompatible or its version could not be verified."],
+ pfInvalid:["Rollen konnten nicht geprüft werden.","Unable to verify profile roles."],
+ pfStale:["Der Gerätestand hat sich geändert. Wähle die Datei erneut.","Device state changed. Select the file again."],
+ pfFailed:["Profil nicht geladen. {reason}","Profile not loaded. {reason}"],
+ pfShow:["einblenden","show"],
+ pfHide:["ausblenden","hide"],
+ pfView:["Profilansicht in diesem Browser übernehmen","Apply profile view in this browser"],
+ pfTooMany:["Das Layout überschreitet die Kartengrenzen.","This layout exceeds the card limits."],
+ pfApplied:["Profilansicht in diesem Browser gespeichert.","Profile view saved in this browser."],
+ pfSession:["Profilansicht gilt für diese Sitzung.","Profile view applies to this session."],
+ pfSensors:["Sensorrollen","Sensor roles"],
+ pfDevices:["Geräterollen","Device roles"],
+ pfRequired:["Pflicht","Required"],
+ pfSelect:["Auswählen","Select"],
+ pfNone:["Keine passenden Kandidaten","No matching candidates"],
+ pfOk:["Aktuell","Current"],
+ pfValidate:["Änderungen prüfen","Review changes"],
+ pfValidating:["Lokale Regeln werden geprüft …","Checking local rules …"],
+ pfBadReview:["Änderungen konnten nicht geprüft werden.","Unable to verify changes."],
+ pfEditing:["Schließe die laufende Bearbeitung der Gerätekonfiguration zuerst ab.","Finish editing the device configuration first."],
+ pfCheckingBackup:["Profil und Sicherung werden geprüft …","Checking profile and backup …"],
+ pfReviewChanged:["Die Vorschau ist nicht mehr aktuell. Prüfe die Änderungen erneut.","Preview is out of date. Review the changes again."],
+ pfBackupFailed:["Die aktuelle Gerätekonfiguration konnte nicht gesichert werden.","Could not back up the current device configuration."],
+ pfStateChanged:["Der Gerätestand hat sich geändert. Prüfe die Änderungen erneut.","Device state changed. Review the changes again."],
+ pfSuccess:["Profil übernommen. Prüfe die Geräte und wähle „Betrieb fortsetzen“, wenn du bereit bist.","Profile applied. Check the devices and select “Resume operation” when ready."],
+ pfReply:["Antwort fehlt. Gerätestand wird neu abgefragt.","No reply. Checking the device state again."],
+ pfOther:["Ein anderer Core antwortet. Der Importstatus ist unbekannt.","A different Core replied. Import status unknown."],
+ pfUnchanged:["Unveränderte Geräterevision {revision}. Prüfe die Änderungen vor einem neuen Versuch.","Device revision {revision} unchanged. Review the changes before retrying."],
+ pfChanged:["Neue Geräterevision {revision}. Prüfe die gespeicherten Geräte und Regeln, bevor du den Betrieb fortsetzt.","New device revision {revision}. Check saved devices and rules before resuming operation."],
+ pfMissing:["{count} Pflichtrollen ohne passenden Kandidaten.","Required roles without a match: {count}."],
+ pfOpen:["{count} Pflichtrollen warten auf Zuordnung.","Required roles to assign: {count}."],
+ pfDuplicate:["Ein Gerät kann nur einer Profilrolle zugeordnet werden.","Each device can have only one profile role."],
+ pfReady:["Alle Pflichtrollen zugeordnet. Prüfe jetzt die geplanten Änderungen.","All required roles assigned. Review the planned changes."],
+ pfChanges:["Geplante Änderungen","Planned changes"],
+ pfRules:["{count} Sensorregeln","Sensor rules: {count}"],
+ pfTarget:["Sollwert","Target"],
+ pfRaise:["erhöhen","raise"],
+ pfLower:["senken","lower"],
+ pfFallback:["Bei fehlendem Messwert: {value}","If a reading is missing: {value}"],
+ pfNotice:["Beim Übernehmen lädt der Browser eine Sicherung herunter. Alle Ausgänge werden pausiert. Gib den Betrieb anschließend separat frei.","Applying downloads a backup and pauses all outputs. Resume operation separately."],
+ pfBackup:["Aktuelle Konfiguration sichern","Back up current configuration"],
+ pfApply:["Pausiert übernehmen","Apply and pause"],
+ pfRejected:["Profil konnte nicht gespeichert werden.","Could not save the profile."],
  phaseHeading:["Phasenzeit auf dem Core","Phase timer on the Core"],
  phaseHelp:["Nur die freigegebene Betriebszeit zählt. Vor einem Neustart in Pause speichern.\nDie Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.","Only released operating time counts. Save in Pause before a restart. Phases do not switch devices. Each phase starts at zero."],
  phaseArm:["Zeitmessung für die nächste Freigabe aktivieren","Enable timing for the next release"],

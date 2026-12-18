@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder .529 Portable profile review
+
+Two identical previews could still disagree with the requested profile.
+The browser checks role identities, candidate uniqueness, selected device
+and source, rule count, quantity, fallback, direction and rule parameters
+before offering an import. It continues to recheck the preview and back
+up the device configuration before submitting a paused change.
+
+Chromium rejected five malformed role lists and 17 altered previews. The
+review kept both choices across a language change and translated the stale
+preview warning. Profile names, descriptions and safety notes retain the
+author's wording. Two additional comparisons used the compiled host
+controller's responses for the temperature ventilation example. The
+browser accepted SHT4x on channel 0 with FAN 1 and channel 1 with FAN 2.
+Both layouts were simulated.
+
+The Founder S3 build, verified package (2,226,048 application bytes),
+controller tests, web checks, five HTTP route checks and all 14 Chromium
+suites passed. Neither board received an import.
+
 ## Founder .528 Phase timer
 
 The browser previously offered a transition if the response contained

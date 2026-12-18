@@ -7,6 +7,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  let profileRequests=0,compatibleProfile=false,profileTarget=25,backupUnavailable=false,statusUnavailable=false;
+ let alterReview=null,alterRoles=null;
  const profilePath='profiles/examples/temperature-ventilation.json';
  const rawProfile=fs.readFileSync(profilePath,'utf8'),profileFixture=JSON.parse(rawProfile);
  const metadata=Object.fromEntries(['id','version','name','category','author','license'].map(key=>[key,profileFixture[key]]));
@@ -52,11 +53,14 @@ const {chromium}=require(args['--playwright']||'playwright');
     profileRequests++;
     if(catalogPreview){
      assert.equal(req.postData(),rawProfile);
-     if(catalogMode==='incompatible')return route.fulfill({status:422,json:{message:'Firmware inkompatibel'}});
+     if(catalogMode==='incompatible')return route.fulfill({status:422,json:{error:'PROFILE_FIRMWARE'}});
     }
-    return route.fulfill({json:{equipment_revision:d.equipment_revision,sensor_roles:{
-     air_temperature:{required:true,candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
-    },device_roles:{exhaust_fan:{required:true,zone:req.postDataJSON().zones?'north':undefined,candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}}});
+    const roles={equipment_revision:d.equipment_revision,sensor_roles:{
+     air_temperature:{required:true,quantity:'climate.temperature_c',candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
+    },device_roles:{exhaust_fan:{required:true,capability:'variable',zone:req.postDataJSON().zones?'north':undefined,
+     candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}};
+    alterRoles?.(roles);
+    return route.fulfill({json:roles});
    }
    if(req.url().endsWith('/api/v1/profiles/import/preview')){
     assert.equal(req.method(),'POST');
@@ -64,14 +68,16 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.deepEqual(payload.sensor_bindings,{air_temperature:'SHT4x@ch0/0x44'});
     assert.deepEqual(payload.device_bindings,{exhaust_fan:5});
     assert.equal(payload.expected_revision,d.equipment_revision);
-    return route.fulfill({json:{equipment_revision:d.equipment_revision,
+    const preview={equipment_revision:d.equipment_revision,
      changes:[{role:'exhaust_fan',slot:5,name:'Abluft',rule_count:1}],
      configuration:{equipment:d.equipment,fan_ports:[{
       enabled:true,name:'Abluft',mode:'automatic',plan:{enabled:false,slots:[]},
       automation:{fallback_percent:0,rules:[
-       {source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',target:profileTarget,direction:'lower'}
+       {source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',target:profileTarget,direction:'lower',band:5,hysteresis:0.5,delay_s:5}
       ]}
-     },d.fan_ports[1]]}}});
+     },d.fan_ports[1]]}};
+    alterReview?.(preview,preview.changes[0],preview.configuration.fan_ports[0].automation.rules[0]);
+    return route.fulfill({json:preview});
    }
    if(req.url().endsWith('/api/v1/virtual-sensors/configuration'))return route.fulfill({json:virtualBackup});
    if(req.url().endsWith('/api/v1/configuration')){
@@ -317,6 +323,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#applicationProfileValidate').click();
   await page.getByText('Geplante Änderungen',{exact:true}).waitFor();
   assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Temperatur.*Sollwert 25/s);
+  const profilePanel=page.locator('#applicationProfileBindings');
+  await page.selectOption('#uiLanguage','en');
+  assert.match(await profilePanel.innerText(),/Sensor roles.*Required.*Device roles.*Planned changes.*Abluft.*Temperature.*Target 25.*lower.*missing.*0 %/is);
+  assert.equal(await page.locator('#profile-role-air_temperature').inputValue(),'SHT4x@ch0/0x44');
+  assert.equal(await page.locator('#profile-role-exhaust_fan').inputValue(),'5');
+  assert(await page.getByRole('button',{name:'Apply and pause'}).isEnabled());
+  await page.selectOption('#uiLanguage','de');
   const [profileBackup]=await Promise.all([page.waitForEvent('download'),
    page.getByRole('button',{name:'Aktuelle Konfiguration sichern',exact:true}).click()]);
   const savedBeforeProfile=JSON.parse(fs.readFileSync(await profileBackup.path(),'utf8'));
@@ -573,10 +586,25 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await stepFile.isDisabled());
   const selectProfile=async()=>{
    await profileFile.setInputFiles([]);
-   await profileFile.setInputFiles(profilePath);
+   const configured=structuredClone(profileFixture);
+   configured.automation.exhaust_fan.rules[0].target=profileTarget;
+   await profileFile.setInputFiles(profileInput('trial.json',Buffer.from(JSON.stringify(configured))));
    await page.locator('#profile-role-air_temperature').selectOption('SHT4x@ch0/0x44');
    await page.locator('#profile-role-exhaust_fan').selectOption('5');
   };
+  for(const fault of [
+   r=>delete r.sensor_roles.air_temperature,
+   r=>r.sensor_roles.air_temperature.quantity='light.lux',
+   r=>r.device_roles.exhaust_fan.required=false,
+   r=>r.device_roles.exhaust_fan.candidates[0].slot=7,
+   r=>r.device_roles.exhaust_fan.candidates.push(r.device_roles.exhaust_fan.candidates[0])]){
+   alterRoles=fault;
+   await profileFile.setInputFiles([]);
+   await profileFile.setInputFiles(profilePath);
+   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('Rollen konnten nicht geprüft'));
+   assert(await page.locator('#applicationProfileBindings').isHidden());
+  }
+  alterRoles=null;
   await selectProfile();
   const applyProfile=page.getByRole('button',{name:'Pausiert übernehmen',exact:true});
   const reviewProfile=async()=>{
@@ -584,12 +612,30 @@ const {chromium}=require(args['--playwright']||'playwright');
    await applyProfile.waitFor();
   };
   const beforeApply=packets.length;
+  for(const fault of [
+   p=>p.changes.length=0,p=>p.changes.push(p.changes[0]),(p,c)=>c.role='other',(p,c)=>c.slot=6,
+   (p,c)=>c.rule_count=2,(p,c)=>c.name='Other',(p,c)=>c.zone='unexpected',
+   p=>p.configuration.fan_ports[0].mode='manual',p=>p.configuration.fan_ports[0].automation.fallback_percent=100,
+   (p,c,r)=>r.source='SHT4x@ch1/0x44',(p,c,r)=>r.signal='light.lux',(p,c,r)=>r.target++,
+   (p,c,r)=>r.direction='raise',(p,c,r)=>r.band++,(p,c,r)=>r.hysteresis++,(p,c,r)=>r.delay_s++,
+   (p,c,r)=>r.unreviewed=true]){
+   alterReview=fault;
+   await page.locator('#applicationProfileValidate').click();
+   await page.getByText('Änderungen konnten nicht geprüft werden.',{exact:true}).waitFor();
+   assert.equal(await applyProfile.count(),0);
+   assert.equal(packets.length,beforeApply);
+  }
+  alterReview=null;
   await reviewProfile();
   profileTarget=26;
   await applyProfile.click();
   await page.getByText('Die Vorschau ist nicht mehr aktuell.',{exact:false}).waitFor();
+  await page.selectOption('#uiLanguage','en');
+  assert.match(await profilePanel.innerText(),/Preview is out of date/);
+  await page.selectOption('#uiLanguage','de');
   assert.equal(packets.length,beforeApply);
   assert.equal(d.rest_mode.enabled,false);
+  await selectProfile();
   await reviewProfile();
   backupUnavailable=true;
   await applyProfile.click();
@@ -662,11 +708,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.rest_mode.enabled,true);
   assert.equal(d.equipment_revision,revision+1);
   for(const mode of ['drop-ack','drop-before-save']){
+   profileTarget++;
    await selectProfile();
    await page.evaluate(()=>{window.suppressStatusPoll=true;});
    await idle();
    const previousRevision=d.equipment_revision,previousWrites=packets.length;
-   profileTarget++;
    await reviewProfile();
    const changed=mode==='drop-ack';
    const {promise:staleStatusReady,resolve:markStaleStatusReady}=Promise.withResolvers();
@@ -722,6 +768,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const beforeOnboarding=packets.length, onboardingRevision=d.equipment_revision;
   await page.goto('http://grova.test/#onboarding');
   await page.locator('#onboardingProfile').click();
+  profileTarget=25;
   await profileFile.setInputFiles(profilePath);
   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('2 Pflichtrollen warten'));
   assert.equal(await applyProfile.count(),0);
