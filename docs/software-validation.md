@@ -1,5 +1,44 @@
 # Software validation
 
+## Founder .534 browser language coverage
+
+**UI-011 reached software testing.** The local browser uses German or
+English for navigation, setup, device assignment, sensor and rule editors,
+history, diagnostics and command feedback. Events, charts, boot diagnostics
+and the panel guide can keep individual overrides. Browser language changes
+do not set the physical display language. Names, file contents and technical
+controller replies retain their original wording.
+
+The Chromium accessibility test checked 1,559 pairs in eleven catalogs.
+Both labels had to be present, with matching template fields. An unknown
+key and an inherited property name fell back to the localized unknown
+label. A missing English translation used the German label. Tests also
+checked the document language, both PWM choices, saved preferences,
+unavailable browser storage, focus and cancellation without control writes.
+
+The control test dismissed the English pump ledger repair prompt, then
+checked the German prompt and the request to a simulated Core. After a
+lost acknowledgement the translated warning retained the no-retry message.
+Switching languages after a rejected write kept the technical reply
+available and sent no additional command.
+
+| S3 artifact | .509 | .534 |
+| --- | ---: | ---: |
+| Application bytes | 2,102,448 | 2,269,360 |
+| Compressed dashboard bytes | 137,600 | 174,770 |
+
+The application sizes include all changes since .509. The .534 build used
+136,596 bytes of static RAM and 2,268,997 bytes of flash. The verified
+application SHA-256 was
+`e266a799e88969d5c9fa15d2d61a593aad3192bdd41ffebd289ec5cc8fe25ef1`.
+The dashboard decompressed to the 614,374 bytes of the source HTML.
+The Founder S3 build, first-flash package verification, controller tests,
+web checks and all 14 browser suites passed. The final 150 Python tests
+covered pump traces, sensor recovery, weekly comparisons, OTA checks,
+restore planning and HTTP routes. All passed. The display checks covered
+109 shared labels and 17 guide entries. Physical OLED glyphs and spacing
+remain open. Neither board received .534.
+
 ## Founder .533 Rule simulation and diagnostics
 
 Previously the standard replay accepted arbitrary frames once the duration

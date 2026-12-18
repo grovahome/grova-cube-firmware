@@ -121,6 +121,32 @@ async function checkTextContrast(page, view, theme) {
     await language.focus();
     await language.selectOption('en');
     assert(await language.evaluate(el => el === document.activeElement));
+    assert.equal(await page.locator('html').getAttribute('lang'),'en');
+    assert.equal(await page.locator('#connectorSelect option[value="FAN1"]').textContent(),'PWM fan 1');
+    const catalogs = await page.evaluate(() => {
+      const pairs={uiCaptions,operationLabels,panelCaptions,systemCaptions,warningCaptions,bootCaptions,
+        scheduleResumeBlockerLabels,chartCaptions,periodCaptions,eventChartCaptions,deviceCaptions};
+      const failures=[];
+      const fields=text=>(text.match(/\{\w+\}/g)||[]).sort().join(',');
+      let count=0;
+      for(const [name,entries] of Object.entries(pairs)){
+        for(const [key,labels] of Object.entries(entries)){
+          count++;
+          if(!Array.isArray(labels)||labels.length!==2||labels.some(value=>typeof value!=='string'||!value.trim())||
+             fields(labels[0])!==fields(labels[1]))failures.push(name+'.'+key);
+        }
+      }
+      for(const node of document.querySelectorAll('[data-ui]')){
+        if(!Object.hasOwn(uiCaptions,node.dataset.ui)||node.textContent!==uiText(node.dataset.ui))failures.push(node.dataset.ui);
+      }
+      return {count,failures,missing:uiText('missing.key'),inherited:uiText('constructor'),
+        fallback:localizedCaption({sample:['Deutsch']},'sample','en')};
+    });
+    assert.deepEqual(catalogs.failures,[]);
+    assert.equal(catalogs.missing,'Unknown');
+    assert.equal(catalogs.inherited,'Unknown');
+    assert.equal(catalogs.fallback,'Deutsch');
+    console.log(`Language coverage: ${catalogs.count} bilingual entries in 11 catalogs with matching placeholders`);
     assert.deepEqual(await choices(), Array(5).fill('en'));
     assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'), 'page');
     const english = page.getByRole('navigation', {name: 'Main navigation'});
@@ -147,6 +173,9 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(await page.locator('#onboardingReview').innerText(), 'Review release');
     await page.locator('#nav-settings').tap();
     await language.selectOption('de');
+    assert.equal(await page.locator('html').getAttribute('lang'),'de');
+    assert.equal(await page.locator('#connectorSelect option[value="FAN2"]').textContent(),'PWM-Lüfter 2');
+    assert.equal(await page.evaluate(()=>uiText('constructor')),'Unbekannt');
     assert.deepEqual(await choices(), Array(5).fill('de'));
     assert.equal(await nav.getByRole('button', {name:'Übersicht'}).count(), 1);
     await page.evaluate(() => {

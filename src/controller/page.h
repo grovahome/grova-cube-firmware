@@ -674,21 +674,46 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  }
  else if(pendingEquipment.uncertain){pendingEquipment=null;uiNote('message','edUnconfirmed');}
 }
+function commandFailure(code,detail){
+ const categories={
+  BOOT_SESSION_INVALID:'cmdSession',BOOT_SESSION_REQUIRED:'cmdSession',CONTROL_CHANGED:'cmdSession',
+  EQUIPMENT_REVISION:'cmdSession',RESTORE_CONTEXT:'cmdSession',CONTROL_INTERLOCK:'cmdInterlock',
+  PAUSE_REQUIRED:'cmdInterlock',SETTINGS_STORAGE:'cmdStorage',RESTORE_SPACE:'cmdStorage',
+  TIMEZONE_STORAGE:'cmdStorage',CLOCK_UNAVAILABLE:'cmdClock',TIMEZONE_INVALID:'cmdClock',
+  SIGNAL_UNAVAILABLE:'cmdSignal',COMMAND_DEADLINE:'cmdDuplicate',COMMAND_DUPLICATE:'cmdDuplicate',
+  COMMAND_EXPIRED:'cmdDuplicate',COMMAND_ID:'cmdDuplicate',COMMAND_RESERVATION:'cmdDuplicate'
+ };
+ const key=Object.hasOwn(categories,code)?categories[code]:'cmdRejected';
+ const suffix=typeof code==='string'&&/^[A-Z][A-Z0-9_]{0,47}$/.test(code)?' ('+code+')':'';
+ translatedNote('message',()=>uiText(key)+suffix);
+ if(typeof detail==='string'&&detail.trim()){
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  editorCaption(summary,'cmdDetails');
+  details.append(summary,document.createTextNode(detail.slice(0,256)));
+  el('message').append(details);
+ }
+}
 async function send(payload){lastCommandUncertain=false;
  const diagnostics=['set_ota_hostname','repair_fan_policy','test_output'].includes(payload.cmd);
  if(coreChanged){el('coreChange').scrollIntoView({block:'start'});return false;}
- if(!controlCore||!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
- try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1','X-GROVA-Core':controlCore},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(result.error==='CORE_CHANGED'){blockChangedCore();return false;}if(!r.ok||!result.ok)throw Object.assign(Error(result.message||'Befehl abgelehnt'),{code:result.error});
+ if(!controlCore||!connected){uiNote('message','cmdNoCore');return false;}
+ if(busy){uiNote('message','cmdBusy');return false;}
+ busy=true;gateControls();let acknowledged=false;
+ try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1','X-GROVA-Core':controlCore},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(result.error==='CORE_CHANGED'){blockChangedCore();return false;}if(!r.ok||!result.ok)throw Object.assign(Error('Rejected'),{code:result.error,detail:result.message});
   if(payload.cmd==='set_ota_hostname')showBootMessage('prefixSaved');
   else if(payload.cmd==='repair_fan_policy')showBootMessage('fanRestored');
   else if(payload.cmd==='test_output')showBootMessage('testAccepted');
-  else el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';
+  else uiNote('message',payload.cmd==='configure_equipment'?'cmdWait':payload.cmd==='stop_all'?'cmdStop':
+   payload.cmd==='set_rest_mode'?(payload.enabled?'cmdPause':'cmdResume'):'cmdSaved');
   await refresh();return true;
- }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();if(diagnostics)showBootMessage('commandUncertain');else el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
+ }catch(e){if(!acknowledged){
+  lastCommandUncertain=true;showOffline();
+  if(diagnostics)showBootMessage('commandUncertain');else uiNote('message','cmdUncertain');
+ }else{
   if(payload.cmd==='set_ota_hostname'&&e.code==='OTA_HOSTNAME')showBootMessage('prefixRejected');
   else if(payload.cmd==='repair_fan_policy'&&e.code==='FAN_POLICY_REPAIR')showBootMessage('fanRejected');
   else if(payload.cmd==='repair_fan_policy'&&e.code==='SETTINGS_STORAGE')showBootMessage('fanStorage');
-  else el('message').textContent=e.message;
+  else commandFailure(e.code,e.detail);
   if(payload.cmd==='stop_all'||payload.cmd==='set_ota_hostname'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
  }return false;}finally{busy=false;gateControls();}}
 
@@ -839,7 +864,7 @@ async function useBrowserTime(){
  const request={cmd:'set_manual_time',epoch_s,boot_session_id};
  if(writeRtc)request.write_rtc=true;
  if(confirm(uiText(writeRtc?'confirmRtc':'confirmTime').replace('{date}',date))&&await send(request)){
-  el('message').textContent=uiText(writeRtc?'setRtc':'setTime');
+  uiNote('message',writeRtc?'setRtc':'setTime');
  }
 }
 function updateResumeDialog(){
@@ -2605,7 +2630,7 @@ async function resetTargets(){
 async function repairPumpBudget(){
  if(el('pumpBudgetRepair').disabled)return;
  const revision=state.equipment_revision;
- if(!confirm('Pumpen-Laufzeitkonto prüfen und reparieren? Lesbare Reservierungen bleiben erhalten. Bei Datenverlust werden alle drei Schaltausgänge für Pumpen mit Tageslimit bis zum nächsten UTC-Tag vollständig reserviert.'))return;
+ if(!confirm(uiText('cmdPumpAsk')))return;
  await send({cmd:'repair_pump_budget',confirm:true,boot_session_id:state.boot_session_id,expected_revision:revision});
 }
 let otaWatch=null,otaWatchMessage='';
@@ -3213,6 +3238,7 @@ function mapNote(id){
 }
 function renderMapLanguage(){
  const panel=el('portMap');
+ for(const option of el('connectorSelect').options)if(/^FAN[12]$/.test(option.value))option.textContent=mapPortName(option.value);
  panel.lang=uiLanguage;
  panel.querySelector('section').setAttribute('aria-label',uiText('controllerPorts'));
  el('mapPorts').setAttribute('aria-label',uiText('portAssignments'));
@@ -6041,13 +6067,13 @@ function renderProfileBindings(parent,status,profile,report,controller){
       if(saved){
        uiNote(status,'pfSuccess');
       }else{
-       const fileGeneration=profilePreviewGeneration,missingReply=el('message').textContent;
+       const fileGeneration=profilePreviewGeneration,missingReply=el('message').firstChild;
        uiNote(status,'pfReply');
        pendingProfileSave=d=>{
         const revision=d.equipment_revision;
         const key=d.cube_id!==controller?'pfOther':revision===report.equipment_revision?'pfUnchanged':'pfChanged';
         if(fileGeneration===profilePreviewGeneration)uiNote(status,key,{revision});
-        if(el('message').textContent===missingReply)uiNote('message',key,{revision});
+        if(el('message').firstChild===missingReply)uiNote('message',key,{revision});
        };
       }
      }
@@ -8381,6 +8407,23 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ cmdNoCore:["Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.","Board unavailable. Actual device state unknown."],
+ cmdBusy:["Ein Befehl wird noch verarbeitet.","A command is still in progress."],
+ cmdWait:["Gespeichert. Warte auf bestätigten Boardstand.","Saved. Waiting for confirmation of the controller state."],
+ cmdStop:["Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.","All devices and schedules paused. Pause persists after restart."],
+ cmdPause:["Ausgänge gesperrt.","Outputs locked."],
+ cmdResume:["Freigabe bestätigt.","Release confirmed."],
+ cmdSaved:["Gespeichert / übernommen.","Saved and applied."],
+ cmdUncertain:["Antwort fehlt. Ausführung unklar. Status wird neu abgefragt. Keine automatische Wiederholung.","No reply. Execution unknown. Checking the status again. No automatic retry."],
+ cmdRejected:["Befehl abgelehnt. Eingaben und aktuellen Gerätestand prüfen.","Command rejected. Check the inputs and current device state."],
+ cmdSession:["Sitzung oder Konfiguration geändert. Stand neu laden und Eingaben prüfen.","Session or configuration changed. Reload and check the inputs."],
+ cmdInterlock:["Ausführung gesperrt. Pausenstatus und Warnungen prüfen.","Action blocked. Check Pause and warnings."],
+ cmdStorage:["Speicherung nicht bestätigt. Speicher und aktuellen Stand prüfen.","Save not confirmed. Check storage and current state."],
+ cmdClock:["Uhrzeit und Zeitzone prüfen.","Check the clock and time zone."],
+ cmdSignal:["Messwert nicht verfügbar. Quelle und Alter prüfen.","Reading unavailable. Check its source and age."],
+ cmdDuplicate:["Befehlskennung oder Gültigkeitsdauer prüfen. Ausführung vor einem neuen Versuch kontrollieren.","Check command ID and expiry. Verify execution before retrying."],
+ cmdPumpAsk:["Pumpen-Laufzeitkonto prüfen und reparieren? Lesbare Reservierungen bleiben erhalten. Bei Datenverlust werden alle drei Schaltausgänge für Pumpen mit Tageslimit bis zum nächsten UTC-Tag vollständig reserviert.","Check and repair the pump runtime ledger? Readable reservations are retained. If data was lost, all three switched outputs will be fully reserved for pumps with a daily limit until the next UTC day."],
+ cmdDetails:["Controllerantwort","Controller response"],
  dxTitle:["Regeldiagnose","Rule diagnostics"],
  dxClock:["Sensorregelung bei Uhrausfall aktiv","Sensor control active without clock"],
  dxChoice:["Aktuelle Regelentscheidung","Current rule decision"],
@@ -9255,6 +9298,7 @@ function savedLanguage(key,fallback){
 }
 function setUiLanguage(value,save=false){
  uiLanguage=value==='en'?'en':'de';
+ document.documentElement.lang=uiLanguage;
  const t=uiText,nav=document.querySelector('nav'),skip=document.querySelector('.skip-link');
  nav.lang=skip.lang=el('uiLanguageBar').lang=el('uiLanguageScope').lang=el('onboarding').lang=uiLanguage;
  nav.setAttribute('aria-label',t('navigation'));

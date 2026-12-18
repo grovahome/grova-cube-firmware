@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .534, UI-011. Set the page language, refresh the fan selector
+  and translate the pump ledger confirmation and command outcomes. Keep
+  the controller's own rejection details available on request. The browser
+  suite checks both languages and placeholders across eleven catalogs.
+
 - Founder .533, AUTO-011, AUTO-012 and UI-011. Validate replay frames
   against the draft, selected policy and condition. Translate simulation
   results and open diagnostics without making another request.
