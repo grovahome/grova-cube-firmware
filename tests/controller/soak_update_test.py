@@ -6,6 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from configuration_backup import manifest_from_receipt
+from firmware_image import FOUNDER_OTA_SLOT_BYTES
 from verify_soak_update import capture_evidence, verify_handoff, verify_update, DIGEST_FIELDS, SCOPE_FIELDS
 
 
@@ -13,6 +14,9 @@ class SoakUpdateTest(unittest.TestCase):
     def setUp(self):
         self.board = "grova-core-001122334455"
         self.image = {"firmware_version": ".318", "firmware_elf_sha256": "a" * 64, "application_sha256": "b" * 64}
+        # The verified local file supplies the length, independently of the boot receipts.
+        self.handoff_image = dict(self.image, application_bytes=2_000_000, checked_chip_revision=1,
+                                  firmware_image_sha256="34"*32)
         self.before = {"cube_id": self.board, "boot_session_id": "11" * 8, "firmware_version": ".317",
                        "firmware_elf_sha256": "c" * 64, **dict.fromkeys(SCOPE_FIELDS, 0),
                        **dict.fromkeys(DIGEST_FIELDS, "d" * 64)}
@@ -20,6 +24,9 @@ class SoakUpdateTest(unittest.TestCase):
                       "firmware_ota": {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"},
                       "ota_ready": True, "paused": True, "all_outputs_off": True, "healthy": True, "settings_ok": True,
                       "analog_setpoints_v": {"0_10V_OUT_1": 0.0, "0_10V_OUT_2": 0}}
+        self.handoff_post = dict(self.after, firmware_image_sha256=self.handoff_image["firmware_image_sha256"],
+                                 chip_revision=1, checked_chip_revision=1, schedule_resume_pending=False,
+                                 schedule_run_enabled=False, pause_save_failed=False)
 
     def check(self, post):
         return verify_update(self.before, post, self.image, self.board, "ota_1")
@@ -47,10 +54,13 @@ class SoakUpdateTest(unittest.TestCase):
                         firmware_ota={"running_slot": "ota_0", "state": "valid", "sdk_only": True})
         manifest = manifest_from_receipt(previous)
         current = {**previous, **self.after, "firmware_image_sha256": "ef"*32}
-        image = dict(self.image, checked_chip_revision=1, firmware_image_sha256="ef"*32)
+        image = dict(self.handoff_image, firmware_image_sha256="ef"*32)
         def grade(a, b):
             return verify_handoff(manifest, a, b, image, self.board, "ota_1")
         self.assertEqual(grade(previous, current)["outcome"], "new_boot_accepted")
+        with self.assertRaisesRegex(ValueError, "exceeds the Founder S3 slot"):
+            verify_handoff(manifest, previous, dict(current, application_bytes=1),
+                           dict(image, application_bytes=FOUNDER_OTA_SLOT_BYTES + 1), self.board, "ota_1")
         # A version 9 manifest may carry only history in addition to its three exports.
         limit_only = dict(previous, history_limit="monthly")
         manifest = manifest_from_receipt(limit_only)
@@ -91,9 +101,8 @@ class SoakUpdateTest(unittest.TestCase):
             grade(dict(previous, firmware_ota=current["firmware_ota"]), current)
 
     def test_same_release_cannot_replace_the_application_without_a_catalog(self):
-        image = dict(self.image, firmware_version="v1.0.3", firmware_image_sha256="34"*32, checked_chip_revision=1)
-        current = dict(self.after, **image, chip_revision=1, schedule_resume_pending=False, schedule_run_enabled=False,
-                       pause_save_failed=False)
+        image = dict(self.handoff_image, firmware_version="v1.0.3")
+        current = dict(self.handoff_post, firmware_version=image["firmware_version"])
         previous = dict(current, boot_session_id=self.before["boot_session_id"],
                         firmware_ota={"running_slot": "ota_0", "state": "valid", "sdk_only": True})
 
@@ -111,9 +120,8 @@ class SoakUpdateTest(unittest.TestCase):
                                        self.board, "ota_1")["same_release"])
 
     def test_archived_release_order_without_catalog(self):
-        image = dict(self.image, firmware_image_sha256="34"*32, checked_chip_revision=1)
-        current = dict(self.after, **image, chip_revision=1, schedule_resume_pending=False,
-                       schedule_run_enabled=False, pause_save_failed=False)
+        image = self.handoff_image
+        current = self.handoff_post
         previous = dict(current, **self.before, application_sha256="ae"*32, firmware_image_sha256="ab"*32,
                         firmware_ota=dict(running_slot="ota_0", state="valid", sdk_only=True))
         def compare(old, new, **options):
