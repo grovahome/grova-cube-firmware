@@ -470,6 +470,28 @@ const {chromium}=require(args['--playwright']||'playwright');
   await bootLocale.selectOption('en');
   await waitWatch('check the firmware and boot status');
   await bootLocale.selectOption('de');
+  const complete=ready+event('progress',0)+event('progress',2048);
+  for(const input of [
+   complete+'{"state":"failed","state":"finished","written":2048,"total":2048}\n',
+   complete+event('finished',2048)+event('failed',2048),
+   complete+event('finished',2048)+'{',
+   complete+event('finished',2048).replace('2048','2048,"extra":0'),
+   ready+event('progress',0)+event('progress',0)+event('progress',2048)+event('finished',2048),
+   ready+event('progress',0)+event('progress',1024)+event('progress',1025)+event('failed',1025),
+   ready+event('progress',0)+event('progress',1024)+event('failed',1023),
+   ready+event('progress',0)+event('failed',1024,4096),
+   ready+'{"state":"failed"}\n',
+   ready.replace('"boot":','"boot":"0000000000000000","boot":')+event('failed',0,0)
+  ]){
+   await watchButton.click();await feed(input);
+   await page.waitForFunction(()=>!otaWatch,null,{timeout:1200});
+   assert.match(await page.locator('#otaWatchStatus').textContent(),/unterbrochen/,input);
+  }
+  for(const failure of [ready+event('failed',0,0),ready+event('progress',0)+event('failed',25),
+      ready+event('progress',0)+event('progress',1024)+event('failed',2048)]){
+   await watchButton.click();await feed(failure);
+   await waitWatch('fehlgeschlagen');
+  }
   for(const input of [ready+event('finished',2048),ready+event('progress',0)+event('progress',5)+event('progress',4),
       ready+event('progress',0)+event('progress',1,1024),ready.replace(d.boot_session_id,'ffffeeeeaaaa1111'),
       ready+event('progress',0)+' '.repeat(2049),ready+event('progress',0)+event('progress',2049)]){

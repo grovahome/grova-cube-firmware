@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .522, OTA-001. Reject contradictory progress and completion
+  records in the web monitor. Keep the transfer result separate from
+  confirmation of the next boot.
+
 - Founder .521, UI-011 and INS-008. Translate history retention and
   consumption settings. Check the estimate and threshold against the
   reported rate and duration before saving or resuming a meter.

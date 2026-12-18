@@ -2524,7 +2524,7 @@ function renderOtaLanguage(){
  gateOtaWatch();
 }
 function gateOtaWatch(){
- const available=state?.ota_ready===true&&typeof state.boot_session_id==='string'&&state.boot_session_id.length===16;
+ const available=state?.ota_ready===true&&typeof state.boot_session_id==='string'&&/^[0-9a-f]{16}$/.test(state.boot_session_id);
  el('otaWatchPanel').hidden=!available&&!otaWatch&&!el('otaWatchStatus').textContent;
  el('otaWatch').disabled=!otaWatch&&(!available||!connected||coreChanged||!controlCore);
  el('otaWatch').textContent=bootText(otaWatch?'watchStop':'watchStart');
@@ -2551,20 +2551,31 @@ async function toggleOtaWatch(){
    if(received>2048)throw Error();
    buffer+=decoder.decode(chunk.value,{stream:true});
    const lines=buffer.split('\n');buffer=lines.pop();
-   for(const line of lines){
+   for(const [index,line] of lines.entries()){
     const event=JSON.parse(line);
+    // Flat records contain only fixed names, states, the boot ID and byte counts.
+    // JSON.parse alone silently keeps the last value of a repeated key.
+    const fields=ready?3:2;
+    if(!event||Object.keys(event).length!==fields||line.split(':').length!==fields+1)throw Error();
     if(!ready){
      if(event.state!=='ready'||event.boot!==boot)throw Error();
      ready=true;showOtaWatchMessage('watchWaiting');continue;
     }
-    if(event.state==='failed'){showOtaWatchMessage('watchFailed');return;}
+    if(event.state==='failed'||event.state==='finished'){
+     if(index!==lines.length-1||buffer)throw Error();
+     if(event.state==='failed'&&!total&&event.written===0&&event.total===0){
+      showOtaWatchMessage('watchFailed');return;
+     }
+    }
     if(!Number.isSafeInteger(event.written)||event.written<written||!Number.isSafeInteger(event.total)||
        event.total<=0||event.total>16777216||event.written>event.total||(total&&event.total!==total))throw Error();
+    if(event.state==='failed'&&total){showOtaWatchMessage('watchFailed');return;}
     if(event.state==='finished'){
      if(!total||written!==total||event.written!==total)throw Error();
      showOtaWatchMessage('watchFinished');return;
     }
-    if(event.state!=='progress'||(!total&&event.written!==0))throw Error();
+    if(event.state!=='progress'||(!total&&event.written!==0)||
+       (total&&Math.floor(event.written*10/total)<=Math.floor(written*10/total)))throw Error();
     written=event.written;total=event.total;
     bar.max=total;bar.value=written;bar.hidden=false;
     showOtaWatchMessage('watchProgress');

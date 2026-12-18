@@ -1857,6 +1857,14 @@ the byte count nor that callback verifies the next boot. Check the new
 boot ID, version, ELF, accepted slot and Pause with the existing postflight
 procedure. A truncated stream gives no final result.
 
+The .522 monitor accepts two fields in the initial record and three
+in subsequent records. Duplicate fields, repeated progress in the same
+ten-percent band, changing totals, backward byte counts and extra data
+already buffered after a terminal record interrupt the display. A
+failure before any progress uses zero for both counts. After the first
+progress record the failure count can be ahead of the displayed band
+and can reach the declared size.
+
 **Founder station addresses**
 
 From .449, `POST /api/v1/wifi/address` uses the existing setup key,

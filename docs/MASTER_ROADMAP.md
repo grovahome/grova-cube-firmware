@@ -4,7 +4,7 @@
 
 ### Software handover on 18 December 2026
 
-**Founder .521.** Development advanced from 108 to 109 of 117 at
+**Founder .522.** Development advanced from 108 to 109 of 117 at
 .510. Fifteen further items reached their hardware milestone with
 prior bench records and data from Board 1 on .336 and .521 and Board 2
 on .327. Both reported Pause during the checks on 18 December.
@@ -12,6 +12,7 @@ Only Board 1 received a [normal OTA update](board-bringup.md#board-1-ota-to-foun
 
 | Work | Verified scope and remaining checks |
 | --- | --- |
+| OTA-001 | [Progress validation](software-validation.md#founder-522-ota-monitor) rejects repeated keys, conflicting completion records and inconsistent byte counts. |
 | UI-005 | [Switch and fan feedback](board-bringup.md#switch-and-fan-feedback-replay) matched 16 commands on .252. The .521 browser repeated all 57 observations in German and English. |
 | UI-011, INS-008 | [Retention and meters](software-validation.md#founder-521-retention-and-meters) preserve unsaved inputs across language changes and reject inconsistent estimates and alerts. Physical meter comparisons remain open. |
 | UI-011, INS-003 | [History tools](software-validation.md#founder-520-history-tools) preserve drafts and results in German and English. All ten recorded scores passed, all ten reordered responses were rejected. |

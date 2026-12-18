@@ -1,5 +1,36 @@
 # Software validation
 
+## Founder .522 OTA monitor
+
+With a complete byte count the .521 page accepted a record carrying
+both `"state":"failed"` and `"state":"finished"` as success.
+The .522 Chromium regression rejects that record and nine other
+contradictions. It covers duplicate fields, extra buffered data after
+completion, a repeated band, missing counts, a changed total and a
+backward final count. Valid failure reports before progress, between
+bands and at full size still say that the transfer failed. Only a
+consistent completion callback asks the operator to check the new boot.
+
+The optional read-only test uses the local compiled page at the real
+controller origin. It matches the preflight boot, ELF, board and
+equipment revision. After the first status it opens one progress stream.
+Background polls are suppressed during the transfer. The test never
+uploads a binary or sends a control command.
+
+```sh
+node tests/controller/check_s3_update_progress.cjs IP PREFLIGHT_JSON DASHBOARD_GZIP APPLICATION_BIN --ready-only
+```
+
+The readiness check ends the monitor before any upload. For a separately
+supervised normal update, omit `--ready-only` to check the browser's byte
+counts against the local file size. Verify the new boot and settings
+with the [offline transition check](history-backup.md#check-an-ota-transition-offline).
+
+The native controller suite, 95 OTA tests, 13 restore plan checks,
+five HTTP route checks and all 14 browser suites passed. The Founder S3
+build and package verification passed at 2,173,456 application bytes.
+The compiled page measured 153,917 bytes compressed and 539,323 decoded.
+
 ## Founder .521 retention and meters
 
 The .520 browser offered to save a reading that denied the threshold
