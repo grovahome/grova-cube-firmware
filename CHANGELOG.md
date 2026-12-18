@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .526, VS-002 and UI-011. Translate the virtual climate sensor
+  editor and dependency warnings. Block stale drafts even after a delayed
+  reply reports the original controller state.
+
 - Founder .525, SENS-004 and UI-011. Preserve valid saved references
   when a live reading is out of range. Check sensor and offset identity
   and translate comparisons, file review and offset confirmations.

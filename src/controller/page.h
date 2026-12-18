@@ -417,45 +417,46 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <form id="namedClimateForm" hidden onsubmit="event.preventDefault();saveNamedClimate(false)">
 <h4 id="namedClimateEditorTitle">Virtueller Klimasensor</h4>
 <p class="sub" id="namedClimateRuleHint" hidden></p>
-<label>Name<input id="namedClimateName" maxlength="39" required></label>
-<label>Temperatur<select id="namedClimateTemperature" required></select></label>
-<label>Luftfeuchtigkeit<select id="namedClimateHumidity" required></select></label>
-<label><input type="checkbox" id="namedMarginEnabled" onchange="updateNamedMarginInputs()">Taupunktabstand berechnen</label>
+<label><span data-ui="vName">Name</span><input id="namedClimateName" maxlength="39" required></label>
+<label><span data-ui="vTemp">Temperatur</span><select id="namedClimateTemperature" required></select></label>
+<label><span data-ui="vHumidity">Luftfeuchtigkeit</span><select id="namedClimateHumidity" required></select></label>
+<label><input type="checkbox" id="namedMarginEnabled" onchange="updateNamedMarginInputs()"><span data-ui="vMargin">Taupunktabstand berechnen</span></label>
 <fieldset id="namedMarginInputs" hidden>
-<label>Temperatur am Messpunkt<select id="namedMarginSurface" required></select></label>
-<label>Taupunkt von<select id="namedMarginDewPoint" required></select></label>
+<label><span data-ui="vSurface">Temperatur am Messpunkt</span><select id="namedMarginSurface" required></select></label>
+<label><span data-ui="vDew">Taupunkt von</span><select id="namedMarginDewPoint" required></select></label>
 </fieldset>
-<label>Mit welchem Klimasensor vergleichen?<select id="namedComparisonReference" aria-describedby="namedComparisonHelp" onchange="updateNamedDryingInputs()"></select></label>
-<p class="sub" id="namedComparisonHelp">GROVA zieht die Temperatur und relative Luftfeuchtigkeit der Referenz von den Werten dieses Sensors ab.</p>
+<label><span data-ui="vCompare">Mit welchem Klimasensor vergleichen?</span><select id="namedComparisonReference" aria-describedby="namedComparisonHelp" onchange="updateNamedDryingInputs()"></select></label>
+<p class="sub" id="namedComparisonHelp" data-ui="vHelp">GROVA zieht die Temperatur und relative Luftfeuchtigkeit der Referenz von den Werten dieses Sensors ab.</p>
 <fieldset id="namedDryingFields" hidden disabled>
-<legend>Trocknungspotenzial beim Lüften</legend>
-<label>Luftdruck für den Feuchtevergleich<select id="namedDryingMode" onchange="updateNamedDryingInputs()">
-<option value="">Aus</option><option value="standard">Standarddruck (Schätzung)</option>
-<option value="measured">Gemessener Luftdruck</option>
+<legend><span data-ui="vDrying">Trocknungspotenzial beim Lüften</span></legend>
+<label><span data-ui="vPressure">Luftdruck für den Feuchtevergleich</span><select id="namedDryingMode" onchange="updateNamedDryingInputs()">
+<option value="" data-ui="vOff">Aus</option><option value="standard" data-ui="vStandard">Standarddruck (Schätzung)</option>
+<option value="measured" data-ui="vMeasured">Gemessener Luftdruck</option>
 </select></label>
-<label id="namedDryingLocalField" hidden>Luftdruck am Messort<select id="namedDryingLocal" required disabled></select></label>
-<label id="namedDryingReferenceField" hidden>Luftdruck an der Referenz<select id="namedDryingReference" required disabled></select></label>
-<p class="sub">Wähle die Außenluft als Referenz. Positive Werte bedeuten, dass sie weniger Wasser pro kg trockener Luft enthält.</p>
+<label id="namedDryingLocalField" hidden><span data-ui="vLocal">Luftdruck am Messort</span><select id="namedDryingLocal" required disabled></select></label>
+<label id="namedDryingReferenceField" hidden><span data-ui="vRefPressure">Luftdruck an der Referenz</span><select id="namedDryingReference" required disabled></select></label>
+<p class="sub" data-ui="vOutside">Wähle die Außenluft als Referenz. Positive Werte bedeuten, dass sie weniger Wasser pro kg trockener Luft enthält.</p>
 </fieldset>
-<label><input type="checkbox" id="namedCo2Enabled" aria-describedby="namedCo2Availability" onchange="updateNamedCo2Inputs()">CO₂ vergleichen</label>
-<p class="sub" id="namedCo2Availability" hidden>Für den Vergleich müssen zwei CO₂-Sensoren erkannt sein.</p>
+<label><input type="checkbox" id="namedCo2Enabled" aria-describedby="namedCo2Availability" onchange="updateNamedCo2Inputs()"><span data-ui="vCompareCO2">CO₂ vergleichen</span></label>
+<p class="sub" id="namedCo2Availability" hidden data-ui="vTwo">Für den Vergleich müssen zwei CO₂-Sensoren erkannt sein.</p>
 <fieldset id="namedCo2Inputs" hidden disabled>
-<legend>CO₂-Vergleich</legend>
-<label>CO₂ am Messort<select id="namedCo2Source" onchange="updateNamedCo2Inputs()" required></select></label>
-<label>CO₂ an der Referenz<select id="namedCo2Reference" onchange="updateNamedCo2Inputs()" required></select></label>
-<p class="sub">Messort minus Referenz. Wähle zwei verschiedene CO₂-Sensoren.</p>
+<legend><span data-ui="vCO2">CO₂-Vergleich</span></legend>
+<label><span data-ui="vCO2Local">CO₂ am Messort</span><select id="namedCo2Source" onchange="updateNamedCo2Inputs()" required></select></label>
+<label><span data-ui="vCO2Ref">CO₂ an der Referenz</span><select id="namedCo2Reference" onchange="updateNamedCo2Inputs()" required></select></label>
+<p class="sub" data-ui="vCO2Help">Messort minus Referenz. Wähle zwei verschiedene CO₂-Sensoren.</p>
 </fieldset>
-<label>Blatt-VPD
-<select id="namedLeafMode" onchange="updateNamedLeafInputs()">
-<option value="">Aus</option><option value="measured">Blatttemperatur gemessen</option>
-<option value="estimated">Blatttemperatur geschätzt</option>
+<label><span data-ui="vLeaf">Blatt-VPD
+</span><select id="namedLeafMode" onchange="updateNamedLeafInputs()">
+<option value="" data-ui="vOff">Aus</option><option value="measured" data-ui="vLeafMeasured">Blatttemperatur gemessen</option>
+<option value="estimated" data-ui="vLeafEstimated">Blatttemperatur geschätzt</option>
 </select></label>
-<label id="namedLeafSourceField" hidden>Temperatur am Blatt<select id="namedLeafSource" required></select></label>
-<label id="namedLeafOffsetField" hidden>Abweichung zur Lufttemperatur in K<input type="number" id="namedLeafOffset" min="-100" max="100" step="any" required></label>
-<p id="namedClimatePauseHint" role="status" hidden>Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.</p>
-<div class="actions"><button id="saveNamedClimateButton" class="primary">Speichern</button>
-<button type="button" id="removeNamedClimate" onclick="saveNamedClimate(true)" hidden>Entfernen</button>
-<button type="button" onclick="closeNamedClimate()">Abbrechen</button></div>
+<label id="namedLeafSourceField" hidden><span data-ui="vLeafSensor">Temperatur am Blatt</span><select id="namedLeafSource" required></select></label>
+<label id="namedLeafOffsetField" hidden><span data-ui="vLeafOffset">Abweichung zur Lufttemperatur in K</span><input type="number" id="namedLeafOffset" min="-100" max="100" step="any" required></label>
+<p id="namedClimateStaleHint" role="status" hidden data-ui="vStale"></p>
+<p id="namedClimatePauseHint" role="status" hidden data-ui="vPause">Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.</p>
+<div class="actions"><button id="saveNamedClimateButton" class="primary" data-ui="vSave">Speichern</button>
+<button type="button" id="removeNamedClimate" onclick="saveNamedClimate(true)" hidden data-ui="vRemove">Entfernen</button>
+<button type="button" onclick="closeNamedClimate()" data-ui="vCancel">Abbrechen</button></div>
 </form>
 </section></section>
 <section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2>
@@ -2059,12 +2060,14 @@ function sensorQuality(key){
 function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
 function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
 function renderSensorLanguage(){
- for(const id of ['sensorReference','sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList'])el(id).lang=uiLanguage;
+ for(const id of ['sensorReference','sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList','namedClimateForm'])el(id).lang=uiLanguage;
  if(referenceSnapshot){renderSensorOffsets();gateSensorReferences();}
  el('redundancyChanges').setAttribute('aria-label',uiText('redChangeList'));
  if(state){
   renderSensorList(state);
-  renderNamedClimateList(state.virtual_sensors);
+  if(namedClimateDraft)el('namedClimateEditorTitle').textContent=uiText(namedClimateDraft.id?'vEdit':'vNew');
+  renderNamedClimate(state.virtual_sensors);
+  gateNamedClimate();
  }
  if(!el('sensorConnectionNotice').hidden)el('sensorConnectionNotice').textContent=sensorOfflineText();
 }
@@ -2263,22 +2266,32 @@ function updateNamedClimateImpact(registry,saved){
   for(const [index,rule] of (device.automation?.rules||[]).entries()){
    if(!rule.source)continue;
    if(rule.source===saved.source||references.get(rule.source)?.includes(rule.signal)){
-    rules.push(device.name+' · Regel '+(index+1)+' ('+(signalNames[rule.signal]||rule.signal)+')');
+    rules.push(device.name+' · '+uiText('vRule')+' '+(index+1)+' ('+uiSignal(rule.signal)+')');
    }
   }
  }
  const uses=[];
- if(dependentNames.length)uses.push('Virtuelle Sensoren · '+dependentNames.join(', ')+'.');
- if(rules.length)uses.push('Gespeicherte Regeln · '+rules.join(', ')+'.');
- hint.textContent=[...uses,'Entferne zuerst die Zuordnungen, um gesperrte Eingänge zu ändern oder den Sensor zu löschen.'].join(' ');
+ if(dependentNames.length)uses.push(uiText('vDependent')+' · '+dependentNames.join(', ')+'.');
+ if(rules.length)uses.push(uiText('vSavedRules')+' · '+rules.join(', ')+'.');
+ hint.textContent=[...uses,uiText('vRelease')].join(' ');
 }
 function registryUsable(registry){
  return registry?.settings_ok===true||registry?.write_unverified===true;
 }
+function currentNamedDraft(){
+ const draft=namedClimateDraft,registry=state?.virtual_sensors;
+ if(!draft)return true;
+ // A late response from the old boot must not revive a superseded draft.
+ if(!registry||state.cube_id!==draft.cube||state.boot_session_id!==draft.boot||
+    registry.revision!==draft.revision||(draft.id&&!registry.items.some(item=>item.id===draft.id)))draft.stale=true;
+ return !draft.stale;
+}
 function gateNamedClimate(){
  const registry=state?.virtual_sensors;
- const editable=connected&&!busy&&registryUsable(registry);
- el('addNamedClimate').disabled=!editable||registry.items.length>=registry.capacity;
+ const availableRegistry=connected&&!busy&&!coreChanged&&registryUsable(registry);
+ const current=currentNamedDraft(),editable=availableRegistry&&current;
+ el('addNamedClimate').disabled=!availableRegistry||registry.items.length>=registry.capacity;
+ el('namedClimateStaleHint').hidden=current;
  const blocked=state?.pause_save_failed===true||state?.settings_checks?.application===false||
   state?.settings_checks?.pause===false;
  el('namedClimatePauseHint').hidden=!blocked;
@@ -2286,7 +2299,7 @@ function gateNamedClimate(){
  const saved=registry?.items.find(item=>item.id===namedClimateDraft?.id);
  const inUse=!!saved?.in_use,locks=saved?.rule_input_locks;
  el('removeNamedClimate').disabled=blocked||!editable||!namedClimateDraft?.id||inUse;
- updateNamedClimateImpact(registry,saved);
+ updateNamedClimateImpact(registry,current?saved:null);
  el('namedClimateTemperature').disabled=!editable||inUse;
  el('namedClimateHumidity').disabled=!editable||inUse;
  const co2=el('namedCo2Enabled');
@@ -2328,7 +2341,7 @@ function updateNamedCo2Inputs(){
  const source=el('namedCo2Source'),reference=el('namedCo2Reference');
  for(const [picker,other] of [[source,reference],[reference,source]]){
   for(const option of picker.options)option.disabled=!!option.value&&option.value===other.value;
-  picker.setCustomValidity(enabled&&picker.value&&picker.value===other.value?'Bitte zwei verschiedene CO₂-Messquellen wählen.':'');
+  picker.setCustomValidity(enabled&&picker.value&&picker.value===other.value?uiText('vDifferent'):'');
  }
  gateNamedClimate();
 }
@@ -2353,16 +2366,16 @@ function namedClimateOptions(picker, emptyLabel, selected){
 }
 function editNamedClimate(id){
  const registry=state.virtual_sensors,item=registry.items.find(item=>item.id===id);
- namedClimateDraft={id:item?.id,revision:registry.revision};
- el('namedClimateEditorTitle').textContent=item?'Klimasensor bearbeiten':'Klimasensor hinzufügen';
+ namedClimateDraft={id:item?.id,revision:registry.revision,cube:state.cube_id,boot:state.boot_session_id};
+ el('namedClimateEditorTitle').textContent=uiText(item?'vEdit':'vNew');
  el('namedClimateName').value=item?.name||'';
  const temp=el('namedClimateTemperature'),humidity=el('namedClimateHumidity');
  climateSourceOptions(temp,'climate.temperature_c',item?.temperature_source);
  climateSourceOptions(humidity,'climate.humidity_pct',item?.humidity_source);
  el('namedMarginEnabled').checked=!!item?.margin;
  climateSourceOptions(el('namedMarginSurface'),'climate.temperature_c',item?.margin?.surface_temperature_source);
- namedClimateOptions(el('namedMarginDewPoint'),'Taupunktquelle auswählen',item?.margin?.dew_point_source_id);
- namedClimateOptions(el('namedComparisonReference'),'Kein Vergleich',item?.comparison_reference_id);
+ namedClimateOptions(el('namedMarginDewPoint'),uiText('vDewSource'),item?.margin?.dew_point_source_id);
+ namedClimateOptions(el('namedComparisonReference'),uiText('vNone'),item?.comparison_reference_id);
  el('namedDryingMode').value=item?.drying_potential?.pressure_mode||'';
  climateSourceOptions(el('namedDryingLocal'),'climate.pressure_hpa',item?.drying_potential?.pressure_source);
  climateSourceOptions(el('namedDryingReference'),'climate.pressure_hpa',item?.drying_potential?.reference_pressure_source);
@@ -2385,12 +2398,13 @@ function closeNamedClimate(){
  namedClimateDraft=null;el('namedClimateForm').hidden=true;gateNamedClimate();
 }
 async function saveNamedClimate(remove){
+ gateNamedClimate();
  const draft=namedClimateDraft;
  if(!draft||(!remove&&el('saveNamedClimateButton').disabled))return;
  const request={cmd:remove?'delete_virtual_sensor':'save_virtual_sensor',expected_revision:draft.revision};
  if(draft.id)request.id=draft.id;
  if(remove){
-  if(el('removeNamedClimate').disabled||!confirm('Virtuellen Klimasensor entfernen?'))return;
+  if(el('removeNamedClimate').disabled||!confirm(uiText('vDelete')))return;
  }else{
   request.name=el('namedClimateName').value.trim();
   request.temperature_source=el('namedClimateTemperature').value;
@@ -2506,15 +2520,15 @@ function renderNamedClimateList(registry){
 function renderNamedClimate(registry){
  renderNamedClimateList(registry);
  if(!registry)return;
- if(namedClimateDraft){
+ if(namedClimateDraft&&currentNamedDraft()){
   const temp=el('namedClimateTemperature'),humidity=el('namedClimateHumidity');
   climateSourceOptions(temp,'climate.temperature_c',temp.value);
   climateSourceOptions(humidity,'climate.humidity_pct',humidity.value);
   const surface=el('namedMarginSurface');
   climateSourceOptions(surface,'climate.temperature_c',surface.value);
   const dewPoint=el('namedMarginDewPoint'),reference=el('namedComparisonReference');
-  namedClimateOptions(dewPoint,'Taupunktquelle auswählen',dewPoint.value);
-  namedClimateOptions(reference,'Kein Vergleich',reference.value);
+  namedClimateOptions(dewPoint,uiText('vDewSource'),dewPoint.value);
+  namedClimateOptions(reference,uiText('vNone'),reference.value);
   const dryLocal=el('namedDryingLocal'),dryReference=el('namedDryingReference');
   climateSourceOptions(dryLocal,'climate.pressure_hpa',dryLocal.value);
   climateSourceOptions(dryReference,'climate.pressure_hpa',dryReference.value);
@@ -7992,6 +8006,48 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ vName:["Name","Name"],
+ vTemp:["Temperatur","Temperature"],
+ vHumidity:["Luftfeuchtigkeit","Humidity"],
+ vSurface:["Temperatur am Messpunkt","Temperature at the measuring point"],
+ vDew:["Taupunkt von","Dew point from"],
+ vCompare:["Mit welchem Klimasensor vergleichen?","Compare with which climate sensor?"],
+ vHelp:["GROVA zieht die Temperatur und relative Luftfeuchtigkeit der Referenz von den Werten dieses Sensors ab.","GROVA subtracts the reference temperature and relative humidity from this sensor’s readings."],
+ vDrying:["Trocknungspotenzial beim Lüften","Drying potential during ventilation"],
+ vPressure:["Luftdruck für den Feuchtevergleich","Pressure for humidity comparison"],
+ vOff:["Aus","Off"],
+ vStandard:["Standarddruck (Schätzung)","Standard pressure (estimate)"],
+ vMeasured:["Gemessener Luftdruck","Measured pressure"],
+ vLocal:["Luftdruck am Messort","Pressure at the measuring point"],
+ vRefPressure:["Luftdruck an der Referenz","Pressure at the reference"],
+ vOutside:["Wähle die Außenluft als Referenz. Positive Werte bedeuten, dass sie weniger Wasser pro kg trockener Luft enthält.","Select outdoor air as the reference. Positive values mean it contains less water per kg of dry air."],
+ vTwo:["Für den Vergleich müssen zwei CO₂-Sensoren erkannt sein.","Two CO₂ sensors must be detected for comparison."],
+ vCO2:["CO₂-Vergleich","CO₂ comparison"],
+ vCO2Local:["CO₂ am Messort","CO₂ at the measuring point"],
+ vCO2Ref:["CO₂ an der Referenz","CO₂ at the reference"],
+ vCO2Help:["Messort minus Referenz. Wähle zwei verschiedene CO₂-Sensoren.","Measuring point minus reference. Choose two different CO₂ sensors."],
+ vLeaf:["Blatt-VPD\n","Leaf VPD"],
+ vLeafMeasured:["Blatttemperatur gemessen","Measured leaf temperature"],
+ vLeafEstimated:["Blatttemperatur geschätzt","Estimated leaf temperature"],
+ vLeafSensor:["Temperatur am Blatt","Temperature at the leaf"],
+ vLeafOffset:["Abweichung zur Lufttemperatur in K","Difference from air temperature in K"],
+ vPause:["Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.","Save Pause again before saving or removing virtual sensors."],
+ vSave:["Speichern","Save"],
+ vRemove:["Entfernen","Remove"],
+ vCancel:["Abbrechen","Cancel"],
+ vMargin:["Taupunktabstand berechnen","Calculate dew point margin"],
+ vCompareCO2:["CO₂ vergleichen","Compare CO₂"],
+ vRule:["Regel","Rule"],
+ vDependent:["Virtuelle Sensoren","Virtual sensors"],
+ vSavedRules:["Gespeicherte Regeln","Saved rules"],
+ vRelease:["Entferne zuerst die Zuordnungen, um gesperrte Eingänge zu ändern oder den Sensor zu löschen.","Remove these assignments before changing locked inputs or deleting the sensor."],
+ vStale:["Der Core oder die Sensorliste hat sich geändert. Entwurf abbrechen und den Sensor erneut öffnen.","The Core or sensor list changed. Cancel this draft and reopen the sensor."],
+ vDifferent:["Bitte zwei verschiedene CO₂-Messquellen wählen.","Choose two different CO₂ sources."],
+ vDewSource:["Taupunktquelle auswählen","Select dew point source"],
+ vNone:["Kein Vergleich","No comparison"],
+ vNew:["Klimasensor hinzufügen","Add climate sensor"],
+ vEdit:["Klimasensor bearbeiten","Edit climate sensor"],
+ vDelete:["Virtuellen Klimasensor entfernen?","Remove virtual climate sensor?"],
  refPair:["Sensor und Messgröße","Sensor and quantity"],
  refEnter:["Gleichzeitiger Referenzwert in der gewählten Einheit","Simultaneous reference reading in the selected unit"],
  refCheck:["Abweichung prüfen","Check difference"],

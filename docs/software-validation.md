@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder .526 named climate editor
+
+The Chromium automation test switched between German and English while
+editing virtual climate sensors. It compared values, checkboxes and disabled
+sources, checked dependent rules by name and dismissed the English removal
+prompt without sending a command. After a simulated boot change both save
+and removal remained blocked when the old status returned. Reopening the
+sensor loaded a fresh draft.
+
+The Founder S3 build, package verification (2,206,320 application bytes),
+controller tests, web checks, five HTTP route tests and all 14 browser
+suites passed. These are software checks. Neither board received .526.
+
 ## Founder .525 sensor references
 
 The .524 browser accepted an 86 °C simulated raw reading and replaced a
