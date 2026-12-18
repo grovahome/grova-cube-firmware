@@ -140,6 +140,90 @@ browser errors, extra route calls or changes to output activity. No
 shared layout or profile was written to Board 1. The comparison covers
 one client at a time. Concurrent control timing remains open.
 
+### Paired dashboard clients on Board 1
+
+**UI-013.** On 18 December two isolated Chromium contexts at 390 and
+1,440 pixels used the same paused Board 1. The first pair fetched the
+installed .336 page twice with overlapping transfers. Each gzip body
+was 102,184 bytes. The second pair ran the local .512 page with all
+API reads forwarded to .336. Each context completed four status polls
+and one history and summary read. Both displayed the 120-capture
+history. Bracketing status reads verified unchanged boot, equipment,
+Pause, activity counters and status write failures.
+
+| Concurrent pair | Installed .336 | Local .512 against .336 |
+| --- | ---: | ---: |
+| Slowest page GET, ms | 253.04 | Local file |
+| Slowest status / history / summary GET, ms | 137.19 / 96.28 / 69.29 | 120.30 / 100.30 / 74.30 |
+| Largest sampled last pass, µs | 120,909 | 51,300 |
+| Since-boot loop peak, µs | 450,584 | 450,584 |
+| Internal heap low water, bytes | 167,288 | 167,280 |
+| Smallest sampled largest internal block, bytes | 163,828 | 163,828 |
+
+The measured reads stayed within 1,000 ms and the loop peak stayed
+below 750 ms. The stack low water remained 2,588 bytes. The .384
+nonblocking page sender was absent from .336. Its physical measurement
+remains open. The [timed pulse check](software-validation.md#dashboard-downloads-during-a-timed-pulse)
+uses a simulation.
+
+## Physical role candidates on 18 December
+
+**PROF-001.** Board 1 on .336, revision 31, and Board 2 on .327,
+revision 0, evaluated all four [example profiles](../profiles/examples).
+The local validator and catalog checks passed along with 19 profile
+format tests. The read-only binding preview returned HTTP 200 for all
+eight requests. For each board the seven sensor roles matched exactly
+the two valid sources for that quantity. Both variable device roles
+matched the enabled fan inventory.
+
+| Board | SHT4x | SCD41 | Variable fan candidate |
+| --- | --- | --- | --- |
+| 1 | ch2/0x44 | ch3/0x62 | Slot 6 only |
+| 2 | ch3/0x44 | ch2/0x62 | None, required role missing |
+
+For temperature ventilation, each exact Board 1 source produced one
+proposed rule on slot 6 with plans stopped. Substituting the other
+board's SHT4x address returned HTTP 400. Board 2 rejected all three
+proposals because no eligible fan was available. All four rejections
+reported `PROFILE_VALIDATION` without a proposed configuration.
+Both boards retained their boot, equipment, revision, Pause and output
+activity counters. The two preview endpoints received POSTs. No control
+or import was issued. Keep persisted imports and physical output checks
+under PROF-002 and HUB-004.
+
+## Median delay on two paused S3 boards
+
+**SENS-005.** On 18 December the two installed versions above returned
+11 exact physical series with sample ages. Each contained 120 valid
+captures. The source and boot were checked before comparing the newest
+raw value and trailing median at widths 3 and 5. All 22 live responses
+matched the exported series within 0.00051 units. The maximum capture
+gap was 30,008 ms. The measured times increased strictly.
+
+| Sensor | Board 1 maximum age at capture | Board 2 maximum age at capture |
+| --- | ---: | ---: |
+| VEML7700 light | 2,235 ms | Absent |
+| SHT4x temperature and humidity | 2,899 ms | 2,901 ms |
+| SCD41 temperature, humidity and CO₂ | 5,743 ms | 5,659 ms |
+
+For a reproducible delay check, take every group of eight consecutive
+CO₂ readings where the last three are all higher or all lower than the
+first five. Place a threshold halfway between the two ranges. Measure
+from the first new measurement time (capture uptime minus sample age)
+to the first capture whose median crossed the threshold.
+
+| Recorded series | Qualifying windows | Three captures | Five captures |
+| --- | ---: | ---: | ---: |
+| Board 1 SCD41 | 23 | 30,008–35,548 ms | 60,015–65,556 ms |
+| Board 2 SCD41 | 37 | 30,012–35,340 ms | 60,014–65,341 ms |
+
+The trailing medians crossed on the second and third new captures,
+respectively. Windows can overlap. This measures the delay in normal
+filtered demand on real samples. The native .512 test separately passed
+raw safety precedence, missing data, step response and fallback. No
+actuator was driven. Qualify specific loads and physical sensor response
+to imposed changes separately.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
