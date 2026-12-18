@@ -1,5 +1,36 @@
 # Software validation
 
+## Founder .547 named climate roles
+
+PROF-002 and VS-008. The schema validator and binding preview rejected
+`climate.dew_point_margin_k` as an invalid sensor role. The controller
+now reads supported virtual IDs from the named sensor registry. The
+physical role list is unchanged. The schema and controller accept the
+original reproducer. Both preview routes passed 139 shared contract
+cases. All 19 profile format tests, four examples, the catalog check
+and the offline profile hub browser test passed.
+
+The native `--profile-climate` test compares the source and quality of
+every candidate with status for 28 source and signal pairs, including
+expiry and recovery. Each healthy pair produced the exact requested fan
+rule in a preview with plans stopped. An estimated leaf temperature
+source failed a measured leaf temperature binding. The previews left
+storage and output driver writes unchanged. Physical imports on two
+layouts remain open.
+
+The browser test checked the target temperature in °C and the relative
+humidity difference in percentage points in German and English. The
+named fixture puts a dew point first to catch lookups that match the
+source alone. The review uses the unit for the exact source and signal.
+
+The local Founder-S3 build used 137,308 bytes of RAM and 2,281,037 bytes
+of flash. The image check identified `founder-dev.20261219.547`,
+2,281,408 application bytes and SHA-256
+`c5247653d380de1ca29f9ed65b476e259409af87dc528767c6984329166c4b59`.
+No physical device was involved.
+
+## Founder .546 build
+
 The local Founder-S3 build for VS-003 and VS-007 used 137,308 bytes of
 RAM and 2,280,269 bytes of flash. The image check identified
 `founder-dev.20261219.546`, 2,280,640 application bytes and SHA-256

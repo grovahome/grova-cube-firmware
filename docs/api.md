@@ -818,6 +818,10 @@ MQTT input caches at a single observation time. From Founder .330 a matching
 MQTT role candidate carries its exact `mqtt/<id>` source and current quality.
 A removed binding ceases to be a candidate at import preview. A physically present air VPD source
 without a usable reading retains the `UNAVAILABLE` label.
+Founder .547 accepts all 14 named climate signals as
+[portable sensor roles](PROFILE_FORMAT.md#portable-profile-schema-1).
+Candidates carry the quality of the exact signal on the named source.
+An estimated variant cannot satisfy a role requesting the measured variant.
 The binding preview also checks portable rule ranges, references and
 pulse settings. Local equipment validation occurs in the import preview
 after binding. Both endpoints are read-only. The setup network

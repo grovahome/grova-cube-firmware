@@ -6625,6 +6625,72 @@ int main(int argc, char** argv) {
     std::cout << "Founder explicit Pause revokes automatic recovery during WLAN and OTA interlocks\n";
     return 0;
   }
+  if (!strcmp(mode, "--profile-climate")) {
+    configureNamedClimate();
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
+    JsonDocument request;
+    assert(!deserializeJson(request, R"({"profile":{"format":"grova-application-profile","schema_version":1,
+      "id":"bench-climate","version":"1.0.0","name":"Climate","description":"Named climate check",
+      "category":"bench","author":"GROVA","license":"GPL-3.0-only","safety_notes":["Preview only"],
+      "sensor_roles":{"air":{"label":"Climate","quantity":"","required":true}},
+      "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}},
+      "automation":{"fan":{"fallback_percent":25,"rules":[{"sensor_role":"air","direction":"lower",
+        "target":2,"band":1,"hysteresis":0.1,"delay_s":0}]}}},
+      "sensor_bindings":{},"device_bindings":{"fan":5}})"));
+    request["expected_revision"] = founderEquipment::localRevision();
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+      if (pass) nowMs += founderAutomation::InputMaxAgeMs;
+      if (pass == 2) publishNamedClimate();
+      const auto snapshot = statusJson();
+      const auto items = snapshot["virtual_sensors"]["items"].as<JsonArrayConst>();
+      unsigned checked = 0;
+      for (unsigned q = 0; q < unsigned(founderVirtualSensors::Quantity::Count); ++q) {
+        const auto& info = founderVirtualSensors::quantityInfo(static_cast<founderVirtualSensors::Quantity>(q));
+        request["profile"]["sensor_roles"]["air"]["quantity"] = info.id;
+        String body, reply;
+        serializeJson(request["profile"], body);
+        assert(founderProfile::previewBindings(body, reply) == 200);
+        JsonDocument bindings;
+        assert(!deserializeJson(bindings, reply));
+        const auto role = bindings["sensor_roles"]["air"];
+        assert(role["quantity"] == info.id && bindings["missing_required_candidates"] == false);
+        const auto choices = role["candidates"].as<JsonArrayConst>();
+        unsigned matches = 0;
+        for (const auto item : items) {
+          for (const auto signal : item["signals"].as<JsonArrayConst>()) {
+            if (signal["id"] != info.id) continue;
+            assert(signal["unit"] == info.unit && signal["quality"] == (pass == 1 ? "STALE" : "OK"));
+            assert(choices[matches]["source"] == item["source"] && choices[matches]["quality"] == signal["quality"]);
+            ++matches;
+            ++checked;
+            if (pass) continue;
+            request["sensor_bindings"]["air"] = item["source"];
+            body = "";
+            serializeJson(request, body);
+            assert(founderProfile::previewImport(body, reply) == 200);
+            JsonDocument preview;
+            assert(!deserializeJson(preview, reply));
+            const auto rule = preview["configuration"]["fan_ports"][0]["automation"]["rules"][0];
+            assert(rule["signal"] == info.id && rule["source"] == item["source"]);
+            assert(preview["configuration"]["start_plans"] == false);
+          }
+        }
+        assert(matches && matches == choices.size());
+      }
+      assert(checked == 28);
+    }
+    // Measured and estimated variants may not be substituted during import.
+    request["profile"]["sensor_roles"]["air"]["quantity"] = "climate.leaf_vpd_kpa";
+    request["sensor_bindings"]["air"] = statusJson()["virtual_sensors"]["items"][2]["source"].as<std::string>();
+    String body, reply;
+    serializeJson(request, body);
+    assert(founderProfile::previewImport(body, reply) == 400);
+    assert(testNvs::data == stored && outputDriverWrites == writes);
+    std::cout << "Profile previews: 28 named bindings, exact fan rules, expiry, recovery and wrong mode passed\n";
+    return 0;
+  }
   const bool profileContract = !strcmp(mode, "--portable-profile-contract");
   const bool layoutA = !strcmp(mode, "--portable-layout-a");
   const bool layoutB = !strcmp(mode, "--portable-layout-b");

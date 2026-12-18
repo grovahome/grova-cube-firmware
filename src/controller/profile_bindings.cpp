@@ -16,9 +16,17 @@ namespace {
 constexpr unsigned MaxSensorRoles = 16;
 constexpr uint8_t MaxProfileDepth = 5;
 constexpr uint8_t MaxImportDepth = MaxProfileDepth + 1;
-constexpr const char* Quantities[] = {
-    "climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm", "climate.pressure_hpa",
-    "light.lux", "climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3"};
+bool supportedQuantity(JsonVariantConst quantity) {
+  for (const char* name : {"climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm",
+                           "climate.pressure_hpa", "light.lux"}) {
+    if (quantity == name) return true;
+  }
+  using founderVirtualSensors::Quantity;
+  for (unsigned index = 0; index < unsigned(Quantity::Count); ++index) {
+    if (quantity == founderVirtualSensors::quantityInfo(static_cast<Quantity>(index)).id) return true;
+  }
+  return false;
+}
 
 using founderJson::strictDetail::asciiDigit;
 using founderJson::strictDetail::utf8ScalarEnd;
@@ -297,10 +305,7 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   }
   for (const auto item : sensors) {
     const auto role = item.value().as<JsonObjectConst>();
-    const auto quantity = role["quantity"];
-    bool supported = false;
-    for (const char* candidate : Quantities) supported |= quantity == candidate;
-    if (!roleId(item.key()) || !roleShape(role) || !supported) {
+    if (!roleId(item.key()) || !roleShape(role) || !supportedQuantity(role["quantity"])) {
       return failure(output, 400, "Invalid sensor role");
     }
   }

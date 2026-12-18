@@ -30,6 +30,22 @@ whether a mapping is required. Rules refer to these roles. The local
 controller owns deployment-specific bindings. Pin numbers, physical
 assignments, network identities and credentials have no fields in this format.
 
+Founder .547 accepts all 14 named climate quantities in sensor roles for
+both schema versions. Use the exact signal ID listed in the
+[schema](../profiles/schema.json). For example, a role for a dew point
+margin in kelvin can use the following declaration.
+
+```json
+{"margin":{"label":"Dew point margin","quantity":"climate.dew_point_margin_k","required":true}}
+```
+
+Place the declaration inside `sensor_roles`. A rule can refer to
+`"sensor_role":"margin"`. The operator selects an existing named source
+that exposes the requested signal. Creating a profile does not create
+the virtual sensor. The measured and estimated variants of leaf VPD and
+drying potential each have distinct IDs. Use the ID for the intended
+temperature or pressure mode. Earlier importers can reject the new IDs.
+
 ## Portable profile schema 2
 
 Schema 2 requires at least one of `overview`, `phases` and `zones`. To convert

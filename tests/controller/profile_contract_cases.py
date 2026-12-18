@@ -19,6 +19,15 @@ def profile_cases():
 
     raw = encode(seed)
     yield "valid", raw, 200, 200
+    schema = json.loads((ROOT / "profiles/schema.json").read_text(encoding="utf-8"))
+    quantities = set(schema["$defs"]["sensor"]["properties"]["quantity"]["enum"])
+    physical = {"climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm", "climate.pressure_hpa", "light.lux"}
+    assert physical.issubset(quantities) and len(quantities - physical) == 14
+    for quantity in sorted((quantities - physical) | {"climate.unknown", "light.uv_index"}):
+        profile = copy.deepcopy(seed)
+        profile["sensor_roles"]["air_temperature"]["quantity"] = quantity
+        # The contract fixture only binds a physical thermometer.
+        yield "role-" + quantity, encode(profile), 200 if quantity in quantities else 400, 400
     yield "maximum-file-bytes", raw.ljust(PROFILE_BYTES), 200, 200
     # The import envelope checks its own length and the compact nested object.
     yield "over-maximum-file-bytes", raw.ljust(PROFILE_BYTES + 1), 413, 200

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .547 · PROF-002, VS-008. Portable profiles can select all
+  14 named climate quantities. The change preview shows the target unit
+  from the selected source and signal.
+
 - Founder .546 · VS-003, VS-007. Reject a dew point margin when the three
   inputs span more than two seconds. History recipes now accept humidity
   differences in `pp` and both drying potential signals in `g/kg`.

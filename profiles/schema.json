@@ -182,7 +182,18 @@
             "light.lux",
             "climate.air_vpd_kpa",
             "climate.dew_point_c",
-            "climate.absolute_humidity_g_m3"
+            "climate.absolute_humidity_g_m3",
+            "climate.wet_bulb_estimated_c",
+            "climate.temperature_difference_k",
+            "climate.humidity_difference_pp",
+            "climate.co2_difference_ppm",
+            "climate.drying_potential_g_kg",
+            "climate.drying_potential_estimated_g_kg",
+            "climate.dew_point_margin_k",
+            "climate.leaf_vpd_kpa",
+            "climate.leaf_vpd_estimated_kpa",
+            "climate.saturation_vapor_pressure_kpa",
+            "climate.vapor_pressure_kpa"
           ]
         }
       },

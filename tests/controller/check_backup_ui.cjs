@@ -8,6 +8,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  let profileRequests=0,compatibleProfile=false,profileTarget=25,backupUnavailable=false,statusUnavailable=false;
  let alterReview=null,alterRoles=null;
+ let profileSource='SHT4x@ch0/0x44',profileSignal='climate.temperature_c';
  const profilePath='profiles/examples/temperature-ventilation.json';
  const rawProfile=fs.readFileSync(profilePath,'utf8'),profileFixture=JSON.parse(rawProfile);
  const metadata=Object.fromEntries(['id','version','name','category','author','license'].map(key=>[key,profileFixture[key]]));
@@ -56,7 +57,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      if(catalogMode==='incompatible')return route.fulfill({status:422,json:{error:'PROFILE_FIRMWARE'}});
     }
     const roles={equipment_revision:d.equipment_revision,sensor_roles:{
-     air_temperature:{required:true,quantity:'climate.temperature_c',candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
+     air_temperature:{required:true,quantity:profileSignal,candidates:[{source:profileSource,quality:'OK'}]}
     },device_roles:{exhaust_fan:{required:true,capability:'variable',zone:req.postDataJSON().zones?'north':undefined,
      candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}};
     alterRoles?.(roles);
@@ -65,7 +66,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(req.url().endsWith('/api/v1/profiles/import/preview')){
     assert.equal(req.method(),'POST');
     const payload=req.postDataJSON();
-    assert.deepEqual(payload.sensor_bindings,{air_temperature:'SHT4x@ch0/0x44'});
+    assert.deepEqual(payload.sensor_bindings,{air_temperature:profileSource});
     assert.deepEqual(payload.device_bindings,{exhaust_fan:5});
     assert.equal(payload.expected_revision,d.equipment_revision);
     const preview={equipment_revision:d.equipment_revision,
@@ -73,7 +74,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      configuration:{equipment:d.equipment,fan_ports:[{
       enabled:true,name:'Abluft',mode:'automatic',plan:{enabled:false,slots:[]},
       automation:{fallback_percent:0,rules:[
-       {source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',target:profileTarget,direction:'lower',band:5,hysteresis:0.5,delay_s:5}
+       {source:profileSource,signal:profileSignal,target:profileTarget,direction:'lower',band:5,hysteresis:0.5,delay_s:5}
       ]}
      },d.fan_ports[1]]}};
     alterReview?.(preview,preview.changes[0],preview.configuration.fan_ports[0].automation.rules[0]);
@@ -322,10 +323,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   catalogPreview=false;
   await page.locator('#applicationProfileValidate').click();
   await page.getByText('Geplante Änderungen',{exact:true}).waitFor();
-  assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Temperatur.*Sollwert 25/s);
+  assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Temperatur.*Sollwert 25 °C/s);
   const profilePanel=page.locator('#applicationProfileBindings');
   await page.selectOption('#uiLanguage','en');
-  assert.match(await profilePanel.innerText(),/Sensor roles.*Required.*Device roles.*Planned changes.*Abluft.*Temperature.*Target 25.*lower.*missing.*0 %/is);
+  assert.match(await profilePanel.innerText(),/Sensor roles.*Required.*Device roles.*Planned changes.*Abluft.*Temperature.*Target 25 °C.*lower.*missing.*0 %/is);
   assert.equal(await page.locator('#profile-role-air_temperature').inputValue(),'SHT4x@ch0/0x44');
   assert.equal(await page.locator('#profile-role-exhaust_fan').inputValue(),'5');
   assert(await page.getByRole('button',{name:'Apply and pause'}).isEnabled());
@@ -634,6 +635,28 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert(await page.locator('#applicationProfileBindings').isHidden());
   }
   alterRoles=null;
+  const priorItems=d.virtual_sensors.items;
+  profileSource='virtual/1312111017161514/2';
+  profileSignal='climate.humidity_difference_pp';
+  d.virtual_sensors.items=[{...zone(2),source:profileSource,signals:[
+   {id:'climate.dew_point_c',unit:'C',quality:'OK',value:10},
+   {id:profileSignal,unit:'pp',quality:'OK',value:-3}]}];
+  await refreshFixture();
+  const climateProfile=structuredClone(profileFixture);
+  climateProfile.sensor_roles.air_temperature={label:'Differenz',quantity:profileSignal,required:true};
+  await profileFile.setInputFiles(profileInput('climate.json',Buffer.from(JSON.stringify(climateProfile))));
+  await page.locator('#profile-role-air_temperature').selectOption(profileSource);
+  await page.locator('#profile-role-exhaust_fan').selectOption('5');
+  await page.locator('#applicationProfileValidate').click();
+  await page.getByText('Geplante Änderungen',{exact:true}).waitFor();
+  assert.match(await profilePanel.innerText(),/Zone 2.*Sollwert 25 Prozentpunkte/s);
+  await page.selectOption('#uiLanguage','en');
+  assert.match(await profilePanel.innerText(),/Zone 2.*Target 25 percentage points/s);
+  await page.selectOption('#uiLanguage','de');
+  profileSource='SHT4x@ch0/0x44';
+  profileSignal='climate.temperature_c';
+  d.virtual_sensors.items=priorItems;
+  await refreshFixture();
   await selectProfile();
   const applyProfile=page.getByRole('button',{name:'Pausiert übernehmen',exact:true});
   const reviewProfile=async()=>{

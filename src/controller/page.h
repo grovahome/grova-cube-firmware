@@ -6239,6 +6239,16 @@ function profileButton(parent,key,handler){
  uiNote(element,key);
  return element;
 }
+function profileRuleUnit({source,signal}){
+ if(source.startsWith('mqtt/')){
+  const inputs=state?.mqtt?.inputs;
+  return Array.isArray(inputs)?inputs.find(i=>i&&'mqtt/'+i.id===source&&i.signal===signal)?.unit:undefined;
+ }
+ const items=source.startsWith('virtual/')?state?.virtual_sensors?.items:state?.devices;
+ const sensor=items?.find(item=>item.source===source);
+ const unit=sensor?.signals?.find(item=>item.id===signal)?.unit;
+ return unit||(signal===airVpdQuantity&&sensor?.air_vpd_kpa!==undefined?'kPa':'');
+}
 function renderProfileChanges(parent,profile,preview,approve){
  const title=document.createElement('h4');
  uiNote(title,'pfChanges');
@@ -6252,8 +6262,9 @@ function renderProfileChanges(parent,profile,preview,approve){
   const details=document.createElement('ul');
   for(const rule of device?.automation?.rules||[]){
    const row=document.createElement('li');
+   const unit=profileRuleUnit(rule);
    translatedNote(row,()=>uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+
-    ' · '+uiText('pfTarget')+' '+uiMeasure(rule.target)+' · '+uiText(rule.direction==='raise'?'pfRaise':'pfLower'));
+    ' · '+uiText('pfTarget')+' '+uiMeasure(rule.target,unit)+' · '+uiText(rule.direction==='raise'?'pfRaise':'pfLower'));
    details.append(row);
   }
   const fallback=document.createElement('p');
