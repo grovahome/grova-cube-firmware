@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .512, UI-011. The diagnostic language switch now covers
+  system readings, the OTA hostname, fan recovery and output tests.
+  Changing language preserves drafts and the diagnostic export.
+
 - Founder .511, OTA-001 and SEC-004. Check the running slot before
   boot confirmation. Reject invalid or overlapping application slots
   before receiving an update and recheck the target before activation.

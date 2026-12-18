@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder .512 diagnostics in German and English
+
+On 18 December 2026 Chromium initially reproduced a German-only OTA
+prefix form after selecting English. The diagnostic language now covers
+the form, active hostname, system and transport metrics, fan recovery,
+download controls and manual output test panel. The current name remains
+separate from the name saved for the next start. A missing reply leaves
+the result unknown and causes no automatic retry.
+
+Changing language retained the prefix, voltage draft, output locks and
+diagnostic JSON. Tests covered a refused save, lost reply, confirmed save,
+cancelled fan recovery, missing caption, offline state and reload.
+No switch of language issued an output or configuration command.
+The five HTTP route checks, web source checks, full native controller
+suite and all 14 mocked Chromium suites passed. The compiled dashboard
+was 141,202 bytes compressed and 497,656 bytes decoded.
+
+The Founder S3 application grew by 14,736 bytes from .511 to 2,117,712
+bytes. The build used 136,596 bytes of static RAM. The first-flash package
+verified against SHA-256
+`e80a128f9cc3fa3d066a5ffdf123b33caa8684dd6658eb6570992cc9ad28db25`.
+This release was tested locally. The OLED and individual outputs were
+outside the browser test.
+
 ## Founder .511 application slots
 
 On 18 December 2026 the native OTA tests accepted transfers in both

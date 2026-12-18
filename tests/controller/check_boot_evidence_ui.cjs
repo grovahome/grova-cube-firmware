@@ -107,8 +107,11 @@ const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S
   await refresh(page);
   await page.click('#nav-settings');
   await page.getByText('Erweitert',{exact:true}).click();
-  await page.getByText('Diagnose & Ausgangstests',{exact:true}).click();
+  await page.getByText('Diagnostics and output tests',{exact:true}).click();
+  await evidence.waitFor();
   assert.equal(await language.inputValue(),'en');
+  assert.equal(await page.locator('#system').getAttribute('lang'),'en');
+  assert.equal(await page.locator('#downloadDiagnostics').innerText(),'Download diagnostics');
   assert.equal(await page.locator('#otaWatchPanel').getAttribute('lang'),'en');
   assert.equal(await page.locator('#otaWatch').textContent(),'Start monitoring');
   assert.match(await evidence.innerText(),/Application accepted/);

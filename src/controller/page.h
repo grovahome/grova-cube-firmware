@@ -551,11 +551,11 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button type="button" id="otaWatch" disabled onclick="toggleOtaWatch()">Anzeige starten</button>
 <progress id="otaBytes" hidden max="1" value="0" aria-label="Übertragene Firmware"></progress>
 <p id="otaWatchStatus" role="status"></p></details>
-<details id="otaHostnamePanel" hidden><summary>Lokaler OTA-Hostname</summary>
-<form onsubmit="event.preventDefault();saveOtaHostname()"><label>Namenspräfix<input id="otaPrefix" maxlength="24" pattern="[a-z0-9]([a-z0-9\-]{0,22}[a-z0-9])?" aria-describedby="otaPrefixHelp"></label>
-<p class="sub" id="otaPrefixHelp">Kleinbuchstaben, Ziffern und Bindestriche. Leer lassen für GROVA. Die eindeutige Boardkennung folgt automatisch. Wirksam ab dem nächsten Neustart.</p>
-<p id="otaPrefixFault" role="status" hidden>Der gespeicherte Präfix ist unbestätigt. Der aktuelle OTA-Hostname bleibt bis zum Neustart aktiv. Prüfe den Präfix und speichere ihn in Pause erneut.</p>
-<button type="submit" id="saveOtaPrefix" disabled>Namen speichern</button></form></details>
+<details id="otaHostnamePanel" hidden><summary></summary>
+<form onsubmit="event.preventDefault();saveOtaHostname()"><label><span id="otaPrefixLabel"></span><input id="otaPrefix" maxlength="24" pattern="[a-z0-9]([a-z0-9\-]{0,22}[a-z0-9])?" aria-describedby="otaPrefixHelp"></label>
+<p class="sub" id="otaPrefixHelp"></p>
+<p id="otaPrefixFault" role="status" hidden></p>
+<button type="submit" id="saveOtaPrefix" disabled></button></form></details>
 <details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary>Externe MQTT-Messwerte</summary>
 <ul id="mqttInputList"></ul>
 <form onsubmit="event.preventDefault();saveMqttInput()">
@@ -569,16 +569,16 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <label>Zuweisungen aus Sicherung prüfen<input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
 <p id="mqttInputRestoreReview" role="status"></p>
 <button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()">Geprüfte Zuweisungen in Pause übernehmen</button></details>
-<details><summary>Diagnose &amp; Ausgangstests</summary>
+<details><summary id="diagnosticsTitle"></summary>
 <div id="bootLanguageBar">
-<label><span id="bootLanguageLabel">Sprache für Start, Timer und Update</span>
+<label><span id="bootLanguageLabel"></span>
 <select id="bootLanguage" onchange="setBootLanguage(this.value,true)">
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 <p class="sub" id="bootUnavailable"></p></div>
 <div id="system" tabindex="-1"></div>
-<div id="fanPolicyRepair" class="notice" hidden><p>Die gespeicherten Lüftereinstellungen konnten nicht geladen werden. Pausiere den Betrieb, um den betroffenen Lüfter auf Werkseinstellungen zurückzusetzen.</p>
-<button type="button" id="repairFanPolicy1" onclick="repairFanPolicy(1)" hidden disabled>Lüfter 1 zurücksetzen</button>
-<button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled>Lüfter 2 zurücksetzen</button></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
+<div id="fanPolicyRepair" class="notice" hidden><p id="fanRepairNote"></p>
+<button type="button" id="repairFanPolicy1" onclick="repairFanPolicy(1)" hidden disabled></button>
+<button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled></button></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled></button><details id="outputTests"><summary></summary><p class="notice"></p><div id="outputs"></div></details><details><summary id="rawSensorsTitle"></summary><pre id="devices"></pre></details></details></details></section></div></section>
 <div id="message" role="status" aria-live="polite"></div>
 <script>
 const el=id=>document.getElementById(id);
@@ -659,11 +659,20 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  else if(pendingEquipment.uncertain){pendingEquipment=null;el('message').textContent='Keine neue Belegung bestätigt. Entwurf bleibt erhalten; bei Bedarf erneut übernehmen.';}
 }
 async function send(payload){lastCommandUncertain=false;
+ const diagnostics=['set_ota_hostname','repair_fan_policy','test_output'].includes(payload.cmd);
  if(coreChanged){el('coreChange').scrollIntoView({block:'start'});return false;}
  if(!controlCore||!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
- try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1','X-GROVA-Core':controlCore},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(result.error==='CORE_CHANGED'){blockChangedCore();return false;}if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';await refresh();return true;
- }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
-  el('message').textContent=e.message;
+ try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1','X-GROVA-Core':controlCore},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(result.error==='CORE_CHANGED'){blockChangedCore();return false;}if(!r.ok||!result.ok)throw Object.assign(Error(result.message||'Befehl abgelehnt'),{code:result.error});
+  if(payload.cmd==='set_ota_hostname')showBootMessage('prefixSaved');
+  else if(payload.cmd==='repair_fan_policy')showBootMessage('fanRestored');
+  else if(payload.cmd==='test_output')showBootMessage('testAccepted');
+  else el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';
+  await refresh();return true;
+ }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();if(diagnostics)showBootMessage('commandUncertain');else el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
+  if(payload.cmd==='set_ota_hostname'&&e.code==='OTA_HOSTNAME')showBootMessage('prefixRejected');
+  else if(payload.cmd==='repair_fan_policy'&&e.code==='FAN_POLICY_REPAIR')showBootMessage('fanRejected');
+  else if(payload.cmd==='repair_fan_policy'&&e.code==='SETTINGS_STORAGE')showBootMessage('fanStorage');
+  else el('message').textContent=e.message;
   if(payload.cmd==='stop_all'||payload.cmd==='set_ota_hostname'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
  }return false;}finally{busy=false;gateControls();}}
 
@@ -998,10 +1007,41 @@ function updateDisplayOffset(reset){
 function saveDisplay(){
  send({cmd:'set_display_config',controller:el('displayController').value,rotation:Number(el('displayRotation').value),offset:Number(el('displayOffset').value)});
 }
+function renderOutputReadings(d){
+ for(const output of d?.outputs||[]){
+  const live=el('live_'+output.id);
+  if(!live)continue;
+  const voltage=output.voltage_setpoint;
+  const value=output.kind==='switch'?systemText(output.percent>0?'on':'off'):
+   Number.isFinite(voltage)?systemText('setpoint').replace('{v}',voltage.toLocaleString(
+    eventLanguages[bootLanguage].locale,{minimumFractionDigits:2,maximumFractionDigits:2})):systemText('noValue');
+  live.textContent=connected?systemText(output.assigned?'assigned':'free')+' · '+value:systemText('unknown');
+ }
+}
 function buildControls(d){
- for(const o of d.outputs){const box=document.createElement('div'),title=document.createElement('label'),live=document.createElement('p');title.textContent=o.id;live.id='live_'+o.id;live.className='sub';box.append(title,live);
- if(o.kind==='switch'){for(const on of [true,false]){const b=button(box,on?'Ein':'Aus',()=>send({cmd:'test_output',output:o.id,state:on}),on);b.dataset.output=o.id;}}
- else{const input=numberField(box,'value_'+o.id,'Sollspannung / V',0,0,10,.1);const b=button(box,'Spannung setzen',()=>send({cmd:'test_output',output:o.id,percent:Number(input.value)*10}),true);b.dataset.output=o.id;}el('outputs').append(box);}
+ for(const o of d.outputs){
+  const box=document.createElement('div'),title=document.createElement('label'),live=document.createElement('p');
+  title.textContent=o.id;
+  live.id='live_'+o.id;
+  live.className='sub';
+  box.append(title,live);
+  function control(key,payload,energize){
+   const b=button(box,systemText(key),()=>send({cmd:'test_output',output:o.id,...payload()}),energize);
+   b.dataset.output=o.id;
+   b.dataset.caption=key;
+  }
+  if(o.kind==='switch'){
+   for(const on of [true,false])control(on?'on':'off',()=>({state:on}),on);
+  }else{
+   const input=numberField(box,'value_'+o.id,'',0,0,10,.1);
+   const label=document.createElement('span');
+   label.dataset.caption='voltage';
+   label.textContent=systemText('voltage');
+   input.before(label);
+   control('applyVoltage',()=>({percent:Number(input.value)*10}),true);
+  }
+  el('outputs').append(box);
+ }
 
  el('displayController').value=(d.display.controller||'SSD1317').toLowerCase();updateDisplayOffset(false);
  el('displayRotation').value=d.display.rotation;el('displayOffset').value=d.display.offset;
@@ -1293,9 +1333,10 @@ function clearProfileWidgets(){
  el('overviewZones').replaceChildren();
  updateWidgetVisibility();
 }
-function renderFreeMemory(target,d){
- for(const [field,label] of [['free_heap','Freier interner Heap'],['free_psram','Freier PSRAM']]){
-  if(isUint32(d[field]))row(target,label,measure(d[field]/1024,'KiB'));
+function renderFreeMemory(target,d,lang='de'){
+ for(const [field,label] of [['free_heap','freeHeap'],['free_psram','freePsram']]){
+  if(isUint32(d[field]))row(target,systemText(label,lang),
+   (d[field]/1024).toLocaleString(eventLanguages[lang].locale,{maximumFractionDigits:2})+' KiB');
  }
 }
 function renderOverviewWidgets(){
@@ -2349,7 +2390,7 @@ async function repairFanPolicy(fan){
  const button=el('repairFanPolicy'+fan);
  if(button.hidden||button.disabled)return;
  const boot_session_id=state.boot_session_id;
- if(confirm('Lüfter '+fan+' auf Werkseinstellungen zurücksetzen? Der Betrieb bleibt pausiert.'))
+ if(confirm(systemText('confirmFan').replace('{n}',fan)))
   await send({cmd:'repair_fan_policy',confirm:true,fan,boot_session_id});
 }
 function canResetEquipment(){
@@ -2390,7 +2431,23 @@ function showOtaWatchMessage(key){
  note.textContent=bar.value.toLocaleString(locale)+of+bar.max.toLocaleString(locale)+bootText('written')+'.'+
   (bar.value===bar.max?' '+bootText('watchChecking'):'');
 }
-function renderOtaWatchLanguage(){
+function showBootMessage(key){
+ const text=document.createElement('span');
+ text.dataset.bootMessage=key;
+ text.lang=bootLanguage;
+ text.textContent=bootText(key);
+ el('message').replaceChildren(text);
+}
+function renderOtaLanguage(){
+ const form=el('otaHostnamePanel');
+ form.lang=bootLanguage;
+ form.querySelector('summary').textContent=bootText('prefixTitle');
+ el('otaPrefixLabel').textContent=bootText('prefixLabel');
+ el('otaPrefixHelp').textContent=bootText('prefixHelp');
+ el('otaPrefixFault').textContent=bootText('prefixFault');
+ el('saveOtaPrefix').textContent=bootText('prefixSave');
+ const message=el('message').querySelector('[data-boot-message]');
+ if(message)showBootMessage(message.dataset.bootMessage);
  const panel=el('otaWatchPanel');
  panel.lang=bootLanguage;
  panel.querySelector('summary').textContent=bootText('watchTitle');
@@ -2588,7 +2645,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderFreeMemory(resources,d);
  if(!resources.childElementCount)resources.textContent='Keine Speichermessung verfügbar.';
  renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
- for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
+ renderOutputReadings(d);
  renderFans(d);updateDeviceSummaries(d);renderWarnings(d,true);
  renderEvents(d);
  el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
@@ -2609,166 +2666,322 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   if(visibilityEpoch!==statusVisibilityEpoch&&!document.hidden)refresh();
  }}
 let systemDiagnosticsDirty=true;
+const systemCaptions={
+ board:['Board-ID','Board ID'],
+ unknown:['Unbekannt','Unknown'],
+ readyLan:['Bereit im Heimnetz','Ready on home network'],
+ notReady:['Nicht bereit','Not ready'],
+ software:['Softwarestatus','Software status'],
+ drivers:['Ausgangstreiber','Output drivers'],
+ ready:['Bereit','Ready'],
+ initFailed:['Initialisierung fehlgeschlagen','Initialization failed'],
+ timeSource:['Zeitquelle','Time source'],
+ backup:['Batterieumschaltung','Battery switchover'],
+ configured:['Konfiguriert','Configured'],
+ notConfigured:['Nicht konfiguriert','Not configured'],
+ mux:['I²C-Multiplexer','I²C multiplexer'],
+ detected:['Erkannt','Detected'],
+ notDetected:['Nicht erkannt','Not detected'],
+ scan:['I²C-Root-Scan','I²C root scan'],
+ scanPending:['Erster Durchlauf ausstehend','First scan pending'],
+ lastScan:['Letzter I²C-Root-Scan','Last I²C root scan'],
+ scanErrors:['I²C-Scanfehler (Isolation / Übertragung)','I²C scan errors (isolation / transport)'],
+ memory:['Speicher','Memory'],
+ settingsFault:['Konfiguration nicht verfügbar','Configuration unavailable'],
+ connected:['Verbunden','Connected'],
+ disabled:['Deaktiviert','Disabled'],
+ resolving:['Broker-Adresse wird ermittelt','Resolving broker address'],
+ tcpConnect:['TCP-Verbindung wird aufgebaut','Connecting via TCP'],
+ tlsClock:['Warte auf gültige Uhrzeit für TLS','Waiting for a valid clock for TLS'],
+ tlsCheck:['TLS-Verbindung wird geprüft','Checking TLS connection'],
+ brokerWait:['Warte auf Broker-Antwort','Waiting for broker response'],
+ retry:['Getrennt · Neuer Versuch frühestens in ','Disconnected · Next attempt in at least '],
+ disconnected:['Getrennt','Disconnected'],
+ tlsInit:['TLS konnte nicht initialisiert werden','TLS initialization failed'],
+ tlsTimeout:['Zeitlimit beim TLS-Aufbau','TLS connection timed out'],
+ tlsFailed:['TLS-Aushandlung fehlgeschlagen','TLS handshake failed'],
+ certTrust:['Zertifikatskette nicht vertrauenswürdig','Untrusted certificate chain'],
+ certName:['Brokername passt nicht zum Zertifikat','Broker name does not match certificate'],
+ certExpired:['Zertifikat abgelaufen','Certificate expired'],
+ certFuture:['Zertifikat noch nicht gültig','Certificate not yet valid'],
+ tlsError:['Letzter TLS-Fehler','Last TLS error'],
+ mqttAttempt:['MQTT-Verbindungsversuch','MQTT connection attempt'],
+ mqttReply:['MQTT-Broker-Antwort','MQTT broker response'],
+ lastMax:[' (zuletzt / Maximum)',' (latest / maximum)'],
+ dns:['MQTT-Adressauflösung (zuletzt / Maximum)','MQTT address lookup (latest / maximum)'],
+ tcp:['MQTT-TCP-Aufbau (zuletzt / Maximum)','MQTT TCP connection (latest / maximum)'],
+ tls:['MQTT-TLS-Aufbau (zuletzt / Maximum)','MQTT TLS handshake (latest / maximum)'],
+ tcpErrors:['MQTT-TCP-Fehler','MQTT TCP failures'],
+ mqttStack:['Kleinster freier Stack beim MQTT-Aufbau','Minimum free stack during MQTT connection'],
+ transport:['MQTT-Transportfehler (Auflösung / Empfang / Versand)','MQTT transport failures (lookup / receive / send)'],
+ mqttRejected:['Abgewiesene MQTT-Empfangspakete','Rejected incoming MQTT packets'],
+ sessions:['Aufgebaute MQTT-Sitzungen seit Start','MQTT sessions since boot'],
+ httpSlots:['HTTP-Empfang · belegt / gesamt','HTTP input · active / total'],
+ including:[' · davon ',' · including '],
+ psram:[' im PSRAM',' in PSRAM'],
+ httpDone:['HTTP-Empfang · vollständig / abgelehnt','HTTP input · complete / rejected'],
+ httpErrors:['HTTP-Empfang · Zeitlimit / Abbruch / Fehler','HTTP input · timeout / disconnect / error'],
+ httpTiming:['HTTP-Empfang · längster Schritt / längste Empfangsdauer','HTTP input · longest step / longest receive time'],
+ httpIncomplete:['Unvollständige HTTP-Statussendungen seit Start','Incomplete HTTP status responses since boot'],
+ header:['HTTP-Kopf','HTTP header'],
+ body:['Antwortinhalt','Response body'],
+ httpLast:['Letzter unvollständiger HTTP-Statusversand','Last incomplete HTTP status response'],
+ of:[' von ',' of '],
+ socketBytes:[' Byte an den Socket übergeben',' bytes passed to the socket'],
+ httpOthers:['Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)','Incomplete HTTP responses since boot (history / preview / export)'],
+ mqttStatus:['MQTT-Status','MQTT status'],
+ mqttSignal:['MQTT-Signal','MQTT signal'],
+ build:['aufbau (zuletzt / Maximum)',' build (latest / maximum)'],
+ send:['versand (zuletzt / Maximum)',' send (latest / maximum)'],
+ failures:['fehler (Aufbau / Größe / Versand)',' failures (build / size / send)'],
+ compact:['Kompakte MQTT-Statussendungen','Compact MQTT status messages'],
+ published:['Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)','Successful MQTT sends (status / virtual signals)'],
+ physical:['Physische Sensoren','Physical sensors'],
+ measuring:[' messbereit',' ready'],
+ virtual:['Virtuelle Sensoren','Virtual sensors'],
+ countConfigured:[' konfiguriert',' configured'],
+ missingVirtual:['Fehlende virtuelle Regelquellen','Missing virtual rule inputs'],
+ badPhysical:['Ungültige physische Regelquellen','Invalid physical rule inputs'],
+ sources:['Regelquellen','Rule inputs'],
+ valid:[' gültig · ',' valid · '],
+ unavailable:[' nicht nutzbar · ',' unavailable · '],
+ pending:[' ohne Prüfergebnis',' pending evaluation'],
+ settings:['Konfiguration prüfen','Check configuration'],
+ equipment:['Gerätespeicher','Equipment storage'],
+ optional:['Optionale Einstellungen prüfen','Check optional settings'],
+ uptime:['Betriebszeit','Uptime'],
+ loop:['Hauptschleife (zuletzt / Maximum)','Main loop (latest / maximum)'],
+ peak:['Längster einzelner Schritt','Longest single step'],
+ heapBlock:['Größter freier Heap-Block','Largest free heap block'],
+ minHeap:['Niedrigster freier Heap seit Start','Minimum free heap since boot'],
+ tasks:['FreeRTOS-Tasks','FreeRTOS tasks'],
+ stack:['Kleinster freier Stack der Hauptschleife','Minimum free main loop stack'],
+ minPsram:['Niedrigster freier PSRAM seit Start','Minimum free PSRAM since boot'],
+ psramBlock:['Größter freier PSRAM-Block','Largest free PSRAM block'],
+ signal:['WLAN-Signalstärke','Wi-Fi signal strength'],
+ freeHeap:['Freier interner Heap','Free internal heap'],
+ freePsram:['Freier PSRAM','Free PSRAM'],
+ scanAge:['Vor {age}','{age} ago'],
+ noValue:['Kein gültiger Messwert','No valid reading'],
+ stage_wifi_ota:['WLAN und OTA','Wi-Fi and OTA'],
+ stage_sensors:['Sensoren','Sensors'],
+ stage_clock:['Uhrzeit','Clock'],
+ stage_display_input:['Anzeige und Eingabe','Display and input'],
+ stage_web:['Webserver','Web server'],
+ stage_serial:['USB-Seriell','USB serial'],
+ stage_mqtt:['MQTT','MQTT'],
+ stage_control:['Regelung','Control'],
+ mux_unknown:['Buszustand ungeklärt','Bus state unknown'],
+ mux_absent:['Direktbus','Direct bus'],
+ mux_isolation_required:['Isolation erforderlich','Isolation required'],
+ mux_available:['Erkannt','Detected'],
+ write_no_socket:['Kein Socket','No socket'],
+ write_deadline:['Zeitlimit erreicht','Deadline reached'],
+ write_zero_write:['Socket nahm keine Daten an','Socket did not accept data'],
+ write_socket_error:['Socketfehler','Socket error'],
+ summary:['Diagnose & Ausgangstests','Diagnostics and output tests'],
+ download:['Diagnose herunterladen','Download diagnostics'],
+ raw:['Sensor-Rohdaten','Raw sensor data'],
+ repair:['Die gespeicherten Lüftereinstellungen konnten nicht geladen werden. Pausiere den Betrieb, um den betroffenen Lüfter auf Werkseinstellungen zurückzusetzen.','Could not load saved fan settings. Pause operation to reset the affected fan to factory defaults.'],
+ confirmFan:['Lüfter {n} auf Werkseinstellungen zurücksetzen? Der Betrieb bleibt pausiert.','Reset fan {n} to factory defaults? Operation will remain paused.'],
+ testTitle:['Freie Ausgänge testen','Test unassigned outputs'],
+ testNote:['Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.',
+  'Disconnect sensitive loads before testing. Assigned ports are locked. The 0–10 V values are setpoints. Actual voltage is not measured.'],
+ on:['Ein','On'],off:['Aus','Off'],assigned:['Zugeordnet','Assigned'],free:['Frei','Unassigned'],
+ setpoint:['{v} V Soll','{v} V setpoint'],voltage:['Sollspannung / V','Voltage setpoint / V'],
+ applyVoltage:['Spannung setzen','Set voltage'],
+ resetFan:['Lüfter {n} zurücksetzen','Reset fan {n}']
+};
+function systemText(key,lang=bootLanguage){
+ return localizedCaption(systemCaptions,key,lang);
+}
+function renderSystemLanguage(){
+ const tests=el('outputTests');
+ tests.lang=bootLanguage;
+ tests.querySelector('summary').textContent=systemText('testTitle');
+ tests.querySelector('.notice').textContent=systemText('testNote');
+ for(const node of tests.querySelectorAll('[data-caption]'))node.textContent=systemText(node.dataset.caption);
+ renderOutputReadings(state);
+ for(const [id,key] of [['diagnosticsTitle','summary'],['downloadDiagnostics','download'],['rawSensorsTitle','raw'],['fanRepairNote','repair']]){
+  el(id).lang=bootLanguage;
+  el(id).textContent=systemText(key);
+ }
+ for(const fan of [1,2]){
+  const button=el('repairFanPolicy'+fan);
+  button.lang=bootLanguage;
+  button.textContent=systemText('resetFan').replace('{n}',fan);
+ }
+ systemDiagnosticsDirty=true;
+ renderSystemDiagnostics();
+}
 function renderSystemDiagnostics(){
  if(!state||!systemDiagnosticsDirty||currentView!=='settings'||el('system').closest('details:not([open])'))return;
- const d=state;
- el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
+ const d=state,t=systemText,locale=eventLanguages[bootLanguage].locale;
+ const n=v=>isUint32(v)?v.toLocaleString(locale):'—';
+ const metric=(v,unit)=>v==null?t('noValue'):Number(v).toLocaleString(locale,{maximumFractionDigits:2})+' '+unit;
+ el('system').lang=bootLanguage;
+ el('system').replaceChildren();
+ row(el('system'),t('board'),d.cube_id);
+ row(el('system'),'Firmware',d.firmware_version||t('unknown'));
+ row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));
+ row(el('system'),'OTA',d.ota_ready?t('readyLan'):t('notReady'));
+ row(el('system'),t('software'),d.warning);
+ row(el('system'),t('drivers'),d.outputs_ready?t('ready'):t('initFailed'));
+ row(el('system'),t('timeSource'),d.time_source);
+ row(el('system'),t('backup'),d.rtc.backup_configured?t('configured'):t('notConfigured'));
  const scan=i2cRootDiagnostics(d.i2c_root_scan);
- row(el('system'),'I²C-Multiplexer',muxLabels[scan?.mux_state]??(d.mux_present?'Erkannt':'Nicht erkannt'));
- if(scan?.completed_count===0)row(el('system'),'I²C-Root-Scan','Erster Durchlauf ausstehend');
- else if(Number.isFinite(scan?.inventory_age_ms))row(el('system'),'Letzter I²C-Root-Scan',
-  'Vor '+measure(scan.inventory_age_ms/1000,'s'));
+ row(el('system'),t('mux'),scan?.mux_state?t('mux_'+scan.mux_state):d.mux_present?t('detected'):t('notDetected'));
+ if(scan?.completed_count===0)row(el('system'),t('scan'),t('scanPending'));
+ else if(Number.isFinite(scan?.inventory_age_ms))row(el('system'),t('lastScan'),
+  t('scanAge').replace('{age}',metric(scan.inventory_age_ms/1000,'s')));
  if(scan?.scope_failure_count>0||scan?.transport_failure_count>0){
-  row(el('system'),'I²C-Scanfehler (Isolation / Übertragung)',
-   (scan.scope_failure_count??'—')+' / '+(scan.transport_failure_count??'—'));
+  row(el('system'),t('scanErrors'),
+   (n(scan.scope_failure_count))+' / '+(n(scan.transport_failure_count)));
  }
- row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
+ row(el('system'),t('memory'),Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
  const mqttTransport=mqttTransportDiagnostics(d.mqtt);
- const mqttStatus=d.mqtt?.settings_ok===false?'Konfiguration nicht verfügbar':
-  d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':
-  mqttTransport?.broker_lookup_pending?'Broker-Adresse wird ermittelt':
-  mqttTransport?.tcp_connect_pending?'TCP-Verbindung wird aufgebaut':
-  d.mqtt?.tls&&d.mqtt.tls_clock_ready===false?'Warte auf gültige Uhrzeit für TLS':
-  d.mqtt?.tls_handshake_pending?'TLS-Verbindung wird geprüft':
-  mqttTransport?.broker_handshake_pending?'Warte auf Broker-Antwort':
-  mqttTransport?.retry_remaining_ms>0?'Getrennt · Neuer Versuch frühestens in '+Math.ceil(mqttTransport.retry_remaining_ms/1000)+' s':'Getrennt';
+ const mqttStatus=d.mqtt?.settings_ok===false?t('settingsFault'):
+  d.mqtt_connected?t('connected'):d.mqtt?.configured===false?t('disabled'):
+  mqttTransport?.broker_lookup_pending?t('resolving'):
+  mqttTransport?.tcp_connect_pending?t('tcpConnect'):
+  d.mqtt?.tls&&d.mqtt.tls_clock_ready===false?t('tlsClock'):
+  d.mqtt?.tls_handshake_pending?t('tlsCheck'):
+  mqttTransport?.broker_handshake_pending?t('brokerWait'):
+  mqttTransport?.retry_remaining_ms>0?t('retry')+n(Math.ceil(mqttTransport.retry_remaining_ms/1000))+' s':t('disconnected');
  row(el('system'),'MQTT',mqttStatus);
- const tlsErrors={SETUP:'TLS konnte nicht initialisiert werden',TIMEOUT:'Zeitlimit beim TLS-Aufbau',
-  HANDSHAKE:'TLS-Aushandlung fehlgeschlagen',CERTIFICATE_TRUST:'Zertifikatskette nicht vertrauenswürdig',
-  HOSTNAME_MISMATCH:'Brokername passt nicht zum Zertifikat',CERTIFICATE_EXPIRED:'Zertifikat abgelaufen',
-  CERTIFICATE_NOT_YET_VALID:'Zertifikat noch nicht gültig'};
- if(d.mqtt?.tls&&Object.hasOwn(tlsErrors,d.mqtt.tls_last_error))row(el('system'),'Letzter TLS-Fehler',tlsErrors[d.mqtt.tls_last_error]);
+ const tlsErrors={SETUP:t('tlsInit'),TIMEOUT:t('tlsTimeout'),
+  HANDSHAKE:t('tlsFailed'),CERTIFICATE_TRUST:t('certTrust'),
+  HOSTNAME_MISMATCH:t('certName'),CERTIFICATE_EXPIRED:t('certExpired'),
+  CERTIFICATE_NOT_YET_VALID:t('certFuture')};
+ if(d.mqtt?.tls&&Object.hasOwn(tlsErrors,d.mqtt.tls_last_error))row(el('system'),t('tlsError'),tlsErrors[d.mqtt.tls_last_error]);
  const mqttTiming=mqttConnectTiming(d.mqtt);
  if(mqttTiming){
-  const label=mqttTransport?.max_tcp_connect_ms===undefined?'MQTT-Verbindungsversuch':'MQTT-Broker-Antwort';
-  row(el('system'),label+' (zuletzt / Maximum)',
-   measure(mqttTiming.last_connect_ms,'ms')+' / '+measure(mqttTiming.max_connect_ms,'ms'));
+  const label=mqttTransport?.max_tcp_connect_ms===undefined?t('mqttAttempt'):t('mqttReply');
+  row(el('system'),label+t('lastMax'),
+   metric(mqttTiming.last_connect_ms,'ms')+' / '+metric(mqttTiming.max_connect_ms,'ms'));
  }
  if(mqttTransport?.max_broker_lookup_ms!==undefined){
-  row(el('system'),'MQTT-Adressauflösung (zuletzt / Maximum)',
-   measure(mqttTransport.last_broker_lookup_ms,'ms')+' / '+measure(mqttTransport.max_broker_lookup_ms,'ms'));
+  row(el('system'),t('dns'),
+   metric(mqttTransport.last_broker_lookup_ms,'ms')+' / '+metric(mqttTransport.max_broker_lookup_ms,'ms'));
  }
  if(mqttTransport?.max_tcp_connect_ms!==undefined){
-  row(el('system'),'MQTT-TCP-Aufbau (zuletzt / Maximum)',
-   measure(mqttTransport.last_tcp_connect_ms,'ms')+' / '+measure(mqttTransport.max_tcp_connect_ms,'ms'));
+  row(el('system'),t('tcp'),
+   metric(mqttTransport.last_tcp_connect_ms,'ms')+' / '+metric(mqttTransport.max_tcp_connect_ms,'ms'));
  }
  if(mqttTransport?.max_tls_handshake_ms!==undefined){
-  row(el('system'),'MQTT-TLS-Aufbau (zuletzt / Maximum)',
-   measure(mqttTransport.last_tls_handshake_ms,'ms')+' / '+measure(mqttTransport.max_tls_handshake_ms,'ms'));
+  row(el('system'),t('tls'),
+   metric(mqttTransport.last_tls_handshake_ms,'ms')+' / '+metric(mqttTransport.max_tls_handshake_ms,'ms'));
  }
- if(mqttTransport?.tcp_connect_failures>0)row(el('system'),'MQTT-TCP-Fehler',mqttTransport.tcp_connect_failures);
+ if(mqttTransport?.tcp_connect_failures>0)row(el('system'),t('tcpErrors'),n(mqttTransport.tcp_connect_failures));
  if(mqttTransport?.minimum_free_mqtt_connect_stack!==undefined){
-  row(el('system'),'Kleinster freier Stack beim MQTT-Aufbau',measure(mqttTransport.minimum_free_mqtt_connect_stack,'B'));
+  row(el('system'),t('mqttStack'),metric(mqttTransport.minimum_free_mqtt_connect_stack,'B'));
  }
  const transportFailures=mqttTransportFailureKeys.map(key=>mqttTransport?.[key]);
  if(transportFailures.some(value=>value>0)){
-  row(el('system'),'MQTT-Transportfehler (Auflösung / Empfang / Versand)',
-   transportFailures.map(value=>value??'—').join(' / '));
+  row(el('system'),t('transport'),
+   transportFailures.map(n).join(' / '));
  }
  if(mqttTransport?.receive_frame_disconnects>0){
-  row(el('system'),'Abgewiesene MQTT-Empfangspakete',mqttTransport.receive_frame_disconnects);
+  row(el('system'),t('mqttRejected'),n(mqttTransport.receive_frame_disconnects));
  }
- if(mqttTransport?.session_count>0)row(el('system'),'Aufgebaute MQTT-Sitzungen seit Start',mqttTransport.session_count);
+ if(mqttTransport?.session_count>0)row(el('system'),t('sessions'),n(mqttTransport.session_count));
  const incoming=httpInputDiagnostics(d.http_input);
  if(incoming){
-  row(el('system'),'HTTP-Empfang · belegt / gesamt',incoming.active+' / '+incoming.slots+' · davon '+incoming.external_slots+' im PSRAM');
-  row(el('system'),'HTTP-Empfang · vollständig / abgelehnt',incoming.complete+' / '+incoming.rejected);
-  row(el('system'),'HTTP-Empfang · Zeitlimit / Abbruch / Fehler',incoming.timeouts+' / '+incoming.disconnected+' / '+incoming.errors);
-  row(el('system'),'HTTP-Empfang · längster Schritt / längste Empfangsdauer',incoming.max_step_us+' µs / '+incoming.max_elapsed_ms+' ms');
+  row(el('system'),t('httpSlots'),n(incoming.active)+' / '+n(incoming.slots)+t('including')+n(incoming.external_slots)+t('psram'));
+  row(el('system'),t('httpDone'),n(incoming.complete)+' / '+n(incoming.rejected));
+  row(el('system'),t('httpErrors'),n(incoming.timeouts)+' / '+n(incoming.disconnected)+' / '+n(incoming.errors));
+  row(el('system'),t('httpTiming'),n(incoming.max_step_us)+' µs / '+n(incoming.max_elapsed_ms)+' ms');
  }
  if(isUint32(d.status_http_send_failures)){
-  row(el('system'),'Unvollständige HTTP-Statussendungen seit Start',d.status_http_send_failures);
+  row(el('system'),t('httpIncomplete'),n(d.status_http_send_failures));
  }
  const writeFailure=statusWriteFailure(d.last_status_write_failure);
  if(writeFailure){
-  const phase={header:'HTTP-Kopf',body:'Antwortinhalt'}[writeFailure.phase];
-  row(el('system'),'Letzter unvollständiger HTTP-Statusversand',
-   statusWriteReasons[writeFailure.reason]+(phase?' · '+phase:'')+' · '+writeFailure.accepted_bytes+
-   ' von '+writeFailure.requested_bytes+' Byte an den Socket übergeben');
+  const phase={header:t('header'),body:t('body')}[writeFailure.phase];
+  row(el('system'),t('httpLast'),
+   t('write_'+writeFailure.reason)+(phase?' · '+phase:'')+' · '+n(writeFailure.accepted_bytes)+
+   t('of')+n(writeFailure.requested_bytes)+t('socketBytes'));
  }
  const routeSendFailures=httpRouteSendDiagnostics(d);
  if(routeSendFailures){
-  row(el('system'),'Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',
-   ['history','preview','snapshot'].map(group=>routeSendFailures[group]??'—').join(' / '));
+  row(el('system'),t('httpOthers'),
+   ['history','preview','snapshot'].map(group=>n(routeSendFailures[group])).join(' / '));
  }
  const telemetry=mqttTelemetryDiagnostics(d.mqtt),virtualTelemetry=mqttTelemetryDiagnostics(d.mqtt,true);
- const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
- for(const [label,metrics,failurePrefix] of [['MQTT-Status',telemetry,'telemetry_'],['MQTT-Signal',virtualTelemetry,'']]){
+ const milliseconds=us=>us===undefined?'—':metric(us/1000,'ms');
+ for(const [label,metrics,failurePrefix] of [[t('mqttStatus'),telemetry,'telemetry_'],[t('mqttSignal'),virtualTelemetry,'']]){
   if(!metrics)continue;
-  if(metrics.max_build_us!==undefined)row(el('system'),label+'aufbau (zuletzt / Maximum)',
+  if(metrics.max_build_us!==undefined)row(el('system'),label+t('build'),
    milliseconds(metrics.last_build_us)+' / '+milliseconds(metrics.max_build_us));
-  if(metrics.max_send_us!==undefined)row(el('system'),label+'versand (zuletzt / Maximum)',
+  if(metrics.max_send_us!==undefined)row(el('system'),label+t('send'),
    milliseconds(metrics.last_send_us)+' / '+milliseconds(metrics.max_send_us));
   const failures=mqttTelemetryFailureKeys.map(key=>metrics[failurePrefix+key]);
-  if(failures.some(value=>value>0))row(el('system'),label+'fehler (Aufbau / Größe / Versand)',
-   failures.map(value=>value??'—').join(' / '));
+  if(failures.some(value=>value>0))row(el('system'),label+t('failures'),
+   failures.map(n).join(' / '));
  }
  if(telemetry?.telemetry_compact_published_count>0){
-  row(el('system'),'Kompakte MQTT-Statussendungen',telemetry.telemetry_compact_published_count);
+  row(el('system'),t('compact'),n(telemetry.telemetry_compact_published_count));
  }
  const published=[telemetry?.telemetry_published_count,virtualTelemetry?.virtual_telemetry_published_count];
  if(published.some(value=>value>0)||(d.mqtt?.configured===true&&published.some(value=>value!==undefined))){
-  row(el('system'),'Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)',
-   published.map(value=>value??'—').join(' / '));
+  row(el('system'),t('published'),
+   published.map(n).join(' / '));
  }
  if(connected)renderBootEvidence(d);
  const counts=sensorCounts(d);
- row(el('system'),'Physische Sensoren',counts.physical_ready+' / '+counts.physical_detected+' messbereit');
+ row(el('system'),t('physical'),counts.physical_ready+' / '+counts.physical_detected+t('measuring'));
  const virtualSensorSettings=d.virtual_sensors;
  if(virtualSensorSettings?.settings_ok===false){
-  row(el('system'),'Virtuelle Sensoren','Konfiguration nicht verfügbar');
+  row(el('system'),t('virtual'),t('settingsFault'));
  }else if(counts.virtual_configured!==null){
-  row(el('system'),'Virtuelle Sensoren',counts.virtual_configured+' konfiguriert');
+  row(el('system'),t('virtual'),counts.virtual_configured+t('countConfigured'));
  }
  if(d.missing_virtual_rule_references>0){
-  row(el('system'),'Fehlende virtuelle Regelquellen',d.missing_virtual_rule_references);
+  row(el('system'),t('missingVirtual'),n(d.missing_virtual_rule_references));
  }
  if(d.unsupported_physical_rule_references>0){
-  row(el('system'),'Ungültige physische Regelquellen',d.unsupported_physical_rule_references);
+  row(el('system'),t('badPhysical'),n(d.unsupported_physical_rule_references));
  }
  const ruleInputs=ruleInputCounts(d);
  if(ruleInputs.valid+ruleInputs.unavailable+ruleInputs.pending){
-  row(el('system'),'Regelquellen',ruleInputs.valid+' gültig · '+ruleInputs.unavailable+
-   ' nicht nutzbar · '+ruleInputs.pending+' ohne Prüfergebnis');
+  row(el('system'),t('sources'),ruleInputs.valid+t('valid')+ruleInputs.unavailable+
+   t('unavailable')+ruleInputs.pending+t('pending'));
  }
- const failedSettings=failedSettingsLabels(d);
- if(d.virtual_sensors?.settings_ok===false)failedSettings.push('Virtuelle Sensoren');
- if(failedSettings.length)row(el('system'),'Konfiguration prüfen',failedSettings.join(', '));
- for(const hint of equipmentStorageHints(d))row(el('system'),'Gerätespeicher',hint);
- const optionalFailures=failedOptionalSettingsLabels(d);
- if(optionalFailures.length)row(el('system'),'Optionale Einstellungen prüfen',optionalFailures.join(', '));
+ const failedSettings=failedSettingsLabels(d,bootLanguage);
+ if(d.virtual_sensors?.settings_ok===false)failedSettings.push(t('virtual'));
+ if(failedSettings.length)row(el('system'),t('settings'),failedSettings.join(', '));
+ for(const hint of equipmentStorageHints(d,bootLanguage))row(el('system'),t('equipment'),hint);
+ const optionalFailures=failedOptionalSettingsLabels(d,bootLanguage);
+ if(optionalFailures.length)row(el('system'),t('optional'),optionalFailures.join(', '));
  if(Number.isFinite(d.uptime_s)){
   const days=Math.floor(d.uptime_s/86400),hours=Math.floor(d.uptime_s/3600)%24;
   const minutes=Math.floor(d.uptime_s/60)%60;
-  const duration=days?days+' d '+hours+' h':hours?hours+' h '+minutes+' min'
+  const duration=days?n(days)+' d '+hours+' h':hours?hours+' h '+minutes+' min'
    :minutes?minutes+' min':d.uptime_s+' s';
-  row(el('system'),'Betriebszeit',duration);
+  row(el('system'),t('uptime'),duration);
  }
  if(Number.isFinite(d.loop_timing?.last_us)&&Number.isFinite(d.loop_timing?.max_us)){
-  row(el('system'),'Hauptschleife (zuletzt / Maximum)',
-   measure(d.loop_timing.last_us/1000,'ms')+' / '+measure(d.loop_timing.max_us/1000,'ms'));
-  const [peak]=loopStagePeaks(d.loop_timing).sort((a,b)=>b[2]-a[2]);
-  if(peak)row(el('system'),'Längster einzelner Schritt',peak[1]+' · '+measure(peak[2]/1000,'ms'));
+  row(el('system'),t('loop'),
+   metric(d.loop_timing.last_us/1000,'ms')+' / '+metric(d.loop_timing.max_us/1000,'ms'));
+  const [peak]=loopStagePeaks(d.loop_timing).sort((a,b)=>b[1]-a[1]);
+  if(peak)row(el('system'),t('peak'),t('stage_'+peak[0])+' · '+metric(peak[1]/1000,'ms'));
  }
  if(Number.isFinite(d.largest_free_heap_block)){
-  row(el('system'),'Größter freier Heap-Block',measure(d.largest_free_heap_block/1024,'KiB'));
+  row(el('system'),t('heapBlock'),metric(d.largest_free_heap_block/1024,'KiB'));
  }
- renderFreeMemory(el('system'),d);
+ renderFreeMemory(el('system'),d,bootLanguage);
  if(Number.isFinite(d.minimum_free_heap)){
-  row(el('system'),'Niedrigster freier Heap seit Start',measure(d.minimum_free_heap/1024,'KiB'));
+  row(el('system'),t('minHeap'),metric(d.minimum_free_heap/1024,'KiB'));
  }
- if(isUint32(d.task_count)&&d.task_count>0)row(el('system'),'FreeRTOS-Tasks',d.task_count);
+ if(isUint32(d.task_count)&&d.task_count>0)row(el('system'),t('tasks'),n(d.task_count));
  if(Number.isFinite(d.minimum_free_loop_stack)){
-  row(el('system'),'Kleinster freier Stack der Hauptschleife',measure(d.minimum_free_loop_stack,'B'));
+  row(el('system'),t('stack'),metric(d.minimum_free_loop_stack,'B'));
  }
- for(const [key,label] of [['minimum_free_psram','Niedrigster freier PSRAM seit Start'],
-  ['largest_free_psram_block','Größter freier PSRAM-Block']]){
-  if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
+ for(const [key,label] of [['minimum_free_psram',t('minPsram')],
+  ['largest_free_psram_block',t('psramBlock')]]){
+  if(Number.isFinite(d[key]))row(el('system'),label,metric(d[key]/1024,'KiB'));
  }
- if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
- if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^(?:GROVA|[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)-[0-9A-F]{12}$/.test(d.ota_hostname)){
-  row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
- }
+ if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),t('signal'),metric(d.wifi_rssi_dbm,'dBm'));
  el('devices').textContent=JSON.stringify(d.devices,null,2);
  systemDiagnosticsDirty=false;
 }
@@ -3453,11 +3666,11 @@ function nextPlanAction(d,e,p){
  return 'Nächster regulärer Termin: '+day+' '+timeText(next.minute)+' · '+next.label;
 }
 const diagnosticLabels={...pumpBlockReasons,OK:'Gültig',unknown_sample_time:'Messzeitpunkt unbekannt',MANUAL_OVERRIDE:'Lokaler Handbetrieb hat Vorrang',NONE:'Keine Sperre',REST:'Betrieb pausiert',SETUP:'WLAN-Einrichtung aktiv',OTA:'Firmwareupdate aktiv',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',WAIT_TIME:'Uhrzeit fehlt',STARTUP_LOCK:'Startsperre nach Neustart',DISABLED:'Anschluss deaktiviert',TACHO_FAULT:'Drehzahlfehler',WAIT_EVALUATION:'Noch nicht ausgewertet',MISSING:'Sensor nicht erreichbar',STALE:'Messwert veraltet',INVALID:'Messwert ungültig',FALLBACK:'Anderer Messwert fehlt – Ersatzverhalten',DELAY:'Zustandswechsel verzögert',SAME_DEMAND:'Gleiche Anforderung – Reihenfolge entscheidet',SELECTED:'Bestimmt die Geräteanforderung',LOWER_PRIORITY:'Grenzwertaktion mit höherer Priorität hat Vorrang',LOWER_DEMAND:'Eine andere Regel fordert mehr Leistung',HIGHER_DEMAND:'Eine andere Regel fordert weniger Leistung',NORMAL_PRIORITY:'Eine frühere aktive Regel hat Vorrang',CONDITION_FALSE:'Zusätzliche Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Zusätzliche Bedingung unbekannt',NORMAL_CONFLICT:'Mehrere Regeln fordern gleichzeitig Leistung',TARGET_REACHED:'Zielbereich erreicht'};
-const loopStageLabels={wifi_ota:'WLAN und OTA',sensors:'Sensoren',clock:'Uhrzeit',display_input:'Anzeige und Eingabe',web:'Webserver',serial:'USB-Seriell',mqtt:'MQTT',control:'Regelung'};
+const loopStages=['wifi_ota','sensors','clock','display_input','web','serial','mqtt','control'];
 function loopStagePeaks(timing){
- return Object.entries(loopStageLabels).flatMap(([stage,label])=>{
+ return loopStages.flatMap(stage=>{
   const us=timing?.max_stage_us?.[stage];
-  return Number.isFinite(us)&&us>=0?[[stage,label,us]]:[];
+  return Number.isFinite(us)&&us>=0?[[stage,us]]:[];
  });
 }
 function unitLabel(unit){return unit==='C'?'°C':unit==='pp'?'Prozentpunkte':unit;}
@@ -4470,7 +4683,23 @@ function imageDigest(value){
  return typeof value==='string'&&value.length===64&&!/[^0-9a-f]/i.test(value)&&!/^0+$/.test(value)?value:null;
 }
 const bootCaptions={
- language:['Sprache für Start, Timer und Update','Boot, timer and update language'],
+ language:['Sprache für Diagnose, Timer und Update','Diagnostics, timer and update language'],
+ hostname:['OTA-Hostname','OTA hostname'],
+ prefixTitle:['Lokaler OTA-Hostname','Local OTA hostname'],
+ prefixLabel:['Namenspräfix','Name prefix'],
+ prefixHelp:['Kleinbuchstaben, Ziffern und Bindestriche. Leer lassen für GROVA. Die eindeutige Boardkennung folgt automatisch. Wirksam ab dem nächsten Neustart.',
+  'Use lowercase letters, digits and hyphens. Leave blank for GROVA. The unique board ID is added automatically. Takes effect at the next restart.'],
+ prefixFault:['Das gespeicherte Präfix ist unbestätigt. Der aktuelle OTA-Hostname bleibt bis zum Neustart aktiv. Prüfe das Präfix und speichere es in Pause erneut.',
+  'The saved prefix is unconfirmed. The current OTA hostname stays active until restart. Check the prefix and save it again in Pause.'],
+ prefixSave:['Namen speichern','Save name'],
+ prefixSaved:['Name für den nächsten Neustart gespeichert.','Name saved for the next restart.'],
+ prefixRejected:['Speichern abgelehnt. Pause, Präfix und Speicher prüfen.','Save rejected. Check Pause, prefix and storage.'],
+ commandUncertain:['Antwort fehlt. Ausführung unklar. Keine automatische Wiederholung.','No response. Command status unknown. No automatic retry.'],
+ fanRestored:['Lüfter zurückgesetzt. Der Betrieb bleibt pausiert.','Fan reset. Operation remains paused.'],
+ fanRejected:['Pause, Start und betroffenen Lüfter prüfen.','Check Pause, boot session and affected fan.'],
+ fanStorage:['Pause oder Lüftereinstellungen konnten nicht gespeichert werden.','Could not save Pause or fan settings.'],
+ testAccepted:['Testbefehl angenommen.','Test command accepted.'],
+ downloadLimit:['Diagnosedaten überschreiten das Downloadlimit von 4.096 Byte.','Diagnostics exceed the download limit of 4,096 bytes.'],
  watchTitle:['OTA-Übertragung beobachten','Monitor OTA transfer'],
  watchHelp:['Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.',
   'Open before updating. The monitor waits up to two minutes. Start the transfer separately.'],
@@ -4534,11 +4763,13 @@ const bootCaptions={
   'To verify an update, check the new boot, running image, configuration and Pause separately.']
 };
 let bootLanguage='de';
-function bootText(key){
- const pair=Object.hasOwn(bootCaptions,key)&&bootCaptions[key];
- return pair?.[bootLanguage==='en'?1:0]||pair?.[0]||eventLanguages[bootLanguage].unknown;
+function localizedCaption(catalog,key,lang){
+ const pair=Object.hasOwn(catalog,key)&&catalog[key];
+ return pair?.[lang==='en'?1:0]||pair?.[0]||eventLanguages[lang].unknown;
 }
+function bootText(key){return localizedCaption(bootCaptions,key,bootLanguage);}
 function clearBootEvidence(){
+ renderOutputReadings(state);
  el('bootEvidence')?.remove();
  el('bootUnavailable').hidden=false;
 }
@@ -4548,9 +4779,9 @@ function setBootLanguage(value,save=false){
  el('bootLanguageBar').lang=bootLanguage;
  el('bootLanguageLabel').textContent=bootText('language');
  el('bootUnavailable').textContent=bootText('offline');
- renderOtaWatchLanguage();
+ renderOtaLanguage();
+ renderSystemLanguage();
  if(save){try{localStorage.setItem('grova.bootLanguage',bootLanguage);}catch{}}
- if(connected&&state&&el('bootEvidence'))renderBootEvidence(state);
 }
 function validMeterWindow(item){
  if(!validCommandUsage(item)||item.starts===0xffffffff||
@@ -4637,6 +4868,9 @@ function renderBootEvidence(d){
  const number=n=>n.toLocaleString(language.locale);
  if(d.reset_reason)row(panel,t('reset'),Object.hasOwn(language.resets,d.reset_reason)?
   language.resets[d.reset_reason]:language.unknown);
+ if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^(?:GROVA|[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)-[0-9A-F]{12}$/.test(d.ota_hostname)){
+  row(panel,t('hostname'),d.ota_hostname+'.local');
+ }
  const ota=d.firmware_ota,slot=ota?.running_slot,validSlot=['ota_0','ota_1'].includes(slot);
  const states=new Map([['valid','valid'],['invalid','invalid'],['aborted','aborted'],
   ['new','fresh'],['pending_verify','pending'],['not_recorded','absent']]);
@@ -4698,7 +4932,7 @@ const httpDiagnosticRoutes={
  preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score','restore','sensor_redundancy','history_recipe','pid'],
  snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout','memory_blocks','sensor_descriptors']
 };
-const statusWriteReasons={no_socket:'Kein Socket',deadline:'Zeitlimit erreicht',zero_write:'Socket nahm keine Daten an',socket_error:'Socketfehler'};
+const statusWriteReasons=['no_socket','deadline','zero_write','socket_error'];
 function httpInputDiagnostics(value){
  const fields=['slots','external_slots','active','max_active','complete','rejected','idle','timeouts','disconnected','errors','max_elapsed_ms','max_step_us'];
  if(!fields.every(key=>isUint32(value?.[key]))||value.slots>2||value.external_slots>value.slots||
@@ -4706,7 +4940,7 @@ function httpInputDiagnostics(value){
  return Object.fromEntries(fields.map(key=>[key,value[key]]));
 }
 function statusWriteFailure(value){
- if(typeof value?.reason!=='string'||!Object.hasOwn(statusWriteReasons,value.reason)||
+ if(typeof value?.reason!=='string'||!statusWriteReasons.includes(value.reason)||
     !isUint32(value.requested_bytes)||!isUint32(value.accepted_bytes)||value.accepted_bytes>=value.requested_bytes)return null;
  const result={reason:value.reason,requested_bytes:value.requested_bytes,accepted_bytes:value.accepted_bytes};
  if(['header','body'].includes(value.phase))result.phase=value.phase;
@@ -4812,7 +5046,7 @@ function mqttTelemetryDiagnostics(mqtt,virtual=false){
  }
  return Object.keys(values).length?values:null;
 }
-const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};
+const muxStates=['unknown','absent','isolation_required','available'];
 const scheduleResumeBlockerLabels={
  NO_AUTOMATION:['Keine aktive Automatisierung','No active automation'],
  WAIT_TIME:['Uhrzeit fehlt','Clock unavailable'],OUTPUT_TEST:['Ausgangstest aktiv','Output test active'],
@@ -4827,7 +5061,7 @@ function scheduleResumeBlockerLabel(d){
 }
 function i2cRootDiagnostics(scan){
  const values={};
- if(typeof scan?.mux_state==='string'&&Object.hasOwn(muxLabels,scan.mux_state))values.mux_state=scan.mux_state;
+ if(typeof scan?.mux_state==='string'&&muxStates.includes(scan.mux_state))values.mux_state=scan.mux_state;
  for(const key of ['completed_count','scope_failure_count','transport_failure_count','inventory_age_ms']){
   const value=scan?.[key];
   if(Number.isInteger(value)&&value>=0&&value<=0xffffffff)values[key]=value;
@@ -4929,13 +5163,12 @@ function downloadDiagnostics(){
  if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
     state.loop_timing.max_us>=state.loop_timing.last_us){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};
-  const peaks=loopStagePeaks(state.loop_timing).filter(([, ,us])=>counter(us));
-  if(peaks.length)snapshot.loop_timing.max_stage_us=Object.fromEntries(peaks.map(([stage,,us])=>[stage,us]));
+  const peaks=loopStagePeaks(state.loop_timing).filter(([,us])=>counter(us));
+  if(peaks.length)snapshot.loop_timing.max_stage_us=Object.fromEntries(peaks);
  }
  const usage=diagnosticCommandUsage(state);
  if(Object.keys(usage).length)snapshot.commanded_usage_since_boot=usage;
- if(!downloadJson(snapshot,'grova-diagnose.json',4096,0))
-  el('message').textContent='Diagnosedaten überschreiten das Downloadlimit von 4096 Byte.';
+ if(!downloadJson(snapshot,'grova-diagnose.json',4096,0))showBootMessage('downloadLimit');
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
 let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;
