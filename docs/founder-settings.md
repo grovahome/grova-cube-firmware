@@ -147,6 +147,24 @@ This exercises six states in both directions. It does not authorize a
 downgrade of a real controller. In particular, the older reader ignores
 new recovery metadata.
 
+### Return to the original reader after failed confirmation
+
+With two builds supporting the schema 3 journal and the pending boot
+fixture, use the separate failure path. The first executable creates
+the records and reads them again after the second executable leaves
+the simulated slot pending.
+
+```sh
+python tests/controller/check_settings_upgrade.py .cache/host/522.exe .cache/host/536.exe --failed-boot
+```
+
+The paused schedule and daily budget fixtures must return byte-for-byte
+unchanged. For the released schema 3 fixture only the Rest byte changes
+to Pause. The original application must stay paused through a control
+pass and accept a subsequent explicit release. The [host result](software-validation.md#founder-522-settings-after-a-rejected-536-boot)
+covers application storage. A bootloader still has to select the correct
+slot on hardware.
+
 ## Validation boundary
 
 The [two-version equipment exchange](software-validation.md#checked-equipment-mappings-on-founder-434)

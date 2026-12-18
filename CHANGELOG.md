@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Test a rejected candidate between two runs of the previous
+  application on the host. Check stored settings, Pause and journal retention.
+
 - OTA-001. Optionally compare a saved failed boot and its candidate
   binary alongside the original and recovered applications. Keep the
   SDK state, application decision and return to the original slot distinct.

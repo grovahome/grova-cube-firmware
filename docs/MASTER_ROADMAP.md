@@ -30,6 +30,11 @@ Die Schutzprüfungen, der OTA-Rollback und die
 
 ### Software handover on 18 December 2026
 
+**OTA-001 · Cross-version recovery.** The [.522 reader](software-validation.md#founder-522-settings-after-a-rejected-536-boot)
+recovered all three synthetic configurations after .536 failed boot
+confirmation. The schema 3 journal survived and the original reader
+remained paused. Physical slot selection remains open.
+
 **OTA-001 · Offline recovery.** The [failed boot comparison](software-validation.md#rejected-application-in-recovery-evidence)
 matched a separate rejected candidate to the other slot in synthetic
 data. A return to the original application alone cannot prove rollback.

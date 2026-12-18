@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .522 settings after a rejected .536 boot
+
+The [two-version failure check](founder-settings.md#return-to-the-original-reader-after-failed-confirmation)
+used separate Zig 0.15.2 host builds from .522 (`31cd53d`) and .536
+(`c5ddd97`). The .522 harness wrote each synthetic settings snapshot.
+The .536 harness reported a pending SDK slot after confirmation, rejected
+another transfer and saved the resulting storage. A fresh .522 process
+then loaded that snapshot.
+
+All three round trips passed. The paused schedule and exhausted daily
+budget snapshots were byte-identical. The older reader kept the schedule
+paused at a due time and refused further budget consumption after the
+limit was restored. The released sensor automation retained its schema 3
+journal. Only the Rest byte changed to Pause. The older reader kept both
+tested outputs off until an explicit release. This exercise selected
+the host processes directly. Physical rollback remains unverified.
+
 ## Rejected application in recovery evidence
 
 The optional [failed boot comparison](board-bringup.md#board-1-ota-handoff-from-founder-451)
