@@ -1,5 +1,80 @@
 # Board bring-up and acceptance
 
+## Founder services and history on 18 December 2026
+
+**CORE-001, HIST-002 and VS-004.** The [board identities](#test-004-bench-matrix-on-18-december-2026)
+matched the earlier local installation records. Both ran in Pause. A first
+status observation preceded a group of 13 sequential HTTP GETs per board.
+The group started with `/api/v1/status`, read signals, events and live
+history, then requested three aggregate tiers and five summary windows
+for the selected SHT4x air temperature. It ended with `/api/status`.
+Requests were spaced by at least 350 ms. Both groups returned 13 HTTP
+200 responses with parseable JSON. No control, OTA, reboot or recorder
+operation was requested.
+
+| Observed on the running S3 | Board 1 | Board 2 |
+| --- | ---: | ---: |
+| Founder version, ELF SHA-256 prefix | .336, `00b1dfa3c40c` | .327, `26fe4f865f34` |
+| Equipment revision, running slot | 31, ota_0 | 0, ota_1 |
+| First observation to final status, uptime in seconds | 399,333–399,404 | 770,734–770,811 |
+| Completed root scans | 39,920 → 39,927 | 77,046 → 77,053 |
+| Total history captures | 13,310 → 13,312 | 25,689 → 25,691 |
+| Slowest of the 13 GETs, client elapsed ms | 99.39 | 116.20 |
+| Minimum free internal heap / loop stack, bytes | 168,592 / 2,588 | 160,868 / 2,588 |
+| Minimum free PSRAM, bytes | 6,755,219 | 6,747,211 |
+| Smallest observed largest free PSRAM block, bytes | 6,946,804 | 6,946,804 |
+| SHT4x source | ch2/0x44 | ch3/0x44 |
+| Daily / weekly / monthly buckets | 288 / 222 / 111 | 288 / 336 / 215 |
+
+### Service comparison
+
+The [eight loop stages](architecture.md#founder-cooperative-loop) all
+reported positive peaks. These are independent maxima since boot in µs.
+
+| Board | WLAN and OTA | Sensors | Clock | Display and input | HTTP | Serial | MQTT | Control |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 13,093 | 6,200 | 5,620 | 13,168 | 448,606 | 107 | 888 | 2,247 |
+| 2 | 12,108 | 6,370 | 5,558 | 13,088 | 10,016,116 | 90 | 752 | 2,508 |
+
+Boot, firmware and configuration identities stayed fixed. NTP was synced,
+WLAN and OTA were ready and the last OLED flush succeeded. Both physical
+inventories agreed with Signals. All readings were valid and under 10 s
+old at each status observation. The five outputs and two fans reported
+zero demand with unchanged start and run counters. Board 1 retained prior
+analog activity. MQTT was unconfigured on both. This comparison covers
+service execution in Pause. Broker traffic, USB commands and electrical
+output behavior require separate tests.
+
+The current reads passed the 1,000 ms client limit. Board 2 still reported
+two incomplete status writes and a 10.016 s peak HTTP step. Neither
+counter increased during the comparison. Keep the earlier
+[timeout exceptions](#board-2-24-hour-retry-on-15-and-16-december-2026).
+
+### Sustained storage and statistics
+
+Both tiers of memory stayed above the [workload floors](#board-2-24-hour-retry-on-15-and-16-december-2026),
+including 4,194,304 bytes each for PSRAM low water and largest available
+block. The live rings held 120 samples at 30 s nominal spacing. No series
+or aggregate omissions were reported. All three bucket sequences had
+exact uptime spacing of 300, 1,800 or 3,600 seconds. Counts matched
+elapsed uptime capped at 288, 336 or 720. Each first hourly bucket
+flagged uncertain clock alignment and retained 119 valid temperatures
+from 120 captures.
+
+For 1, 5, 15, 30 and 60 minutes, the last capture matched the summary
+timestamp and 2, 10, 30, 60 and 120 readings were valid. Recomputing the
+minimum, maximum, mean, median and population deviation from the live
+series gave 50 comparisons. For completed buckets, recomputing extrema
+and the mean weighted by valid counts gave 15 more. All 65 differences
+were at most 0.00043 °C, within the 0.0005 °C rounding of the exported
+values. The current partial bucket was excluded. Board 1 withheld its
+seven-day statistics with 110 of 168 completed hours. Board 2 returned
+168 completed hours with 20,157 valid values out of 20,160 nominal samples.
+
+These are observations of retained RAM data. Month-end eviction remains
+covered by the [host retention tests](software-validation.md#founder-aggregate-retention-acceptance).
+The separate supervised Action runs have not begun.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
