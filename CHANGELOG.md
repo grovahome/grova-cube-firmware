@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .544 · VS-003. Disable dew point choices that would create a
+  cycle or a fourth named level, including through existing consumers.
+  Reject an invalid chain in the browser before sending a restore.
+
 - VS-008. Optionally expose named air and leaf VPD measurements through
   Home Assistant discovery. Select the exact source and quantity. The
   template reads the controller value and clears missing or stale samples.

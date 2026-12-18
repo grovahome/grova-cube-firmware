@@ -44,6 +44,12 @@ measurement accuracy.
 GROVA evaluates named dependencies before their consumers. A chain may contain
 up to three named entries. Self-references, indirect cycles, missing named
 sources and unsupported input quantities are rejected during save or restore.
+From .544 the editor disables dew point choices that would create a cycle
+or a fourth level anywhere in the chain. The browser also checks the IDs
+and dew point edges in a backup before allowing a restore request. Check
+the file on the Core for the remaining input, compatibility and storage
+checks. Two entries can compare their physical readings with each other.
+Such comparisons consume no derived value and add no calculation level.
 The editor and firmware protect references from deletion and climate-input
 changes. The margin is available in **Sensoren** and **Messwertverlauf**.
 

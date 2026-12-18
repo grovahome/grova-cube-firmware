@@ -2457,14 +2457,41 @@ function updateNamedLeafInputs(){
  }
  gateNamedClimate();
 }
+// Match compileGraph's three named levels, including consumers of an edited
+// entry. Comparisons read physical inputs directly and do not add a level.
+function validDewGraph(items,edited,dependency){
+ const edges=new Map();
+ for(const item of items){
+  if(!isUint32(item.id)||!item.id||edges.has(item.id))return false;
+  const next=item.margin?.dew_point_source_id;
+  if(item.margin!==undefined&&(!isUint32(next)||!next))return false;
+  edges.set(item.id,next);
+ }
+ if(dependency!==undefined)edges.set(edited??0,dependency);
+ for(const id of edges.keys()){
+  let current=id,levels=0;
+  while(current!==undefined){
+   if(++levels>3||!edges.has(current))return false;
+   current=edges.get(current);
+  }
+ }
+ return true;
+}
 function namedClimateOptions(picker, emptyLabel, selected){
  const options=[['',emptyLabel]];
- for(const item of state?.virtual_sensors?.items||[]){
-  if(item.id!==namedClimateDraft?.id)options.push([String(item.id),item.name]);
+ const items=state?.virtual_sensors?.items||[],edited=namedClimateDraft?.id;
+ for(const item of items){
+  if(item.id===edited)continue;
+  const blocked=picker.id==='namedMarginDewPoint'&&!validDewGraph(items,edited,item.id);
+  options.push([String(item.id),blocked?item.name+' · '+uiText('vDewBlocked'):item.name,blocked]);
  }
  const signature=JSON.stringify(options);
  if(picker.dataset.options!==signature){
-  picker.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+  picker.replaceChildren(...options.map(([value,label,blocked])=>{
+   const option=new Option(label,value);
+   option.disabled=!!blocked;
+   return option;
+  }));
   picker.dataset.options=signature;
  }
  picker.value=String(selected||'');
@@ -5193,6 +5220,7 @@ async function previewVirtualBackup(file){
      !backup.items.every(item=>item&&typeof item.name==='string')){
    return uiNote(status,'restoreWrongCore');
   }
+  if(!validDewGraph(backup.items))return uiNote(status,'restoreDewGraph');
   if(!currentRestoreContext(context))return uiNote(status,'restoreStale');
   virtualBackupDraft={backup,context};
   uiNote(status,'restoreSensorInfo',{count:backup.items.length,
@@ -9036,6 +9064,8 @@ const uiCaptions={
  vStale:["Der Core oder die Sensorliste hat sich geändert. Entwurf abbrechen und den Sensor erneut öffnen.","The Core or sensor list changed. Cancel this draft and reopen the sensor."],
  vDifferent:["Bitte zwei verschiedene CO₂-Messquellen wählen.","Choose two different CO₂ sources."],
  vDewSource:["Taupunktquelle auswählen","Select dew point source"],
+ vDewBlocked:["Zyklus oder mehr als drei Ebenen","Cycle or more than three levels"],
+ restoreDewGraph:["Nicht geladen. Sensor-IDs und Taupunktquellen prüfen. Nur eindeutige IDs und höchstens drei Ebenen ohne Zyklus sind zulässig.","Not loaded. Check sensor IDs and dew point sources. Use unique IDs and up to three levels without cycles."],
  vNone:["Kein Vergleich","No comparison"],
  vNew:["Klimasensor hinzufügen","Add climate sensor"],
  vEdit:["Klimasensor bearbeiten","Edit climate sensor"],

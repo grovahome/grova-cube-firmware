@@ -9080,6 +9080,26 @@ int main(int argc, char** argv) {
     String request;
     serializeJson(restore, request);
     assert(!run(request.c_str()));  // Imported edges must pass the same graph validator.
+    const auto beforeImport = testNvs::writeAttempts;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["next_id"] = 5;
+    auto fourth = restore["backup"]["items"].add<JsonObject>();
+    fourth.set(backup["items"][2].as<JsonObjectConst>());
+    fourth["name"] = "Fourth";
+    fourth["id"] = 4;
+    fourth["source"] = std::string("virtual/") + backup["controller"].as<const char*>() + "/4";
+    fourth["token_high"] = fourth["token_low"] = 0;
+    fourth["margin"]["dew_point_source_id"] = 3;
+    String message;
+    assert(!founderVirtualSensors::restoreBackup(restore.as<JsonObjectConst>(), message, true));
+    assert(message.indexOf("nesting limit") >= 0);
+    request = "";
+    serializeJson(restore, request);
+    assert(!run(request.c_str()));
+    assert(testNvs::writeAttempts == beforeImport && founderVirtualSensors::localRevision() == 3);
+    fourth["margin"]["dew_point_source_id"] = 2;
+    assert(founderVirtualSensors::restoreBackup(restore.as<JsonObjectConst>(), message, true));
+    assert(testNvs::writeAttempts == beforeImport);
     restore["backup"].set(backup.as<JsonObject>());
     request = "";
     serializeJson(restore, request);

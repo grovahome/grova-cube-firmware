@@ -838,6 +838,25 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(packets.at(-1).leaf_vpd,{mode:'measured',
    temperature_source:'SHT4x@ch0/0x44',temperature_signal:'climate.temperature_c'});
   assert((await page.locator('#namedClimateValues3').innerText()).includes('gemessene Blatttemperatur'));
+  const actualSensors=d.virtual_sensors.items,unchangedPackets=packets.length;
+  const zone=(id,dependency)=>({...actualSensors[0],id,source:'virtual/000000000000/'+id,name:'Zone '+id,
+   in_use:false,rule_input_locks:undefined,margin:dependency?{dew_point_source_id:dependency,
+    surface_temperature_source:'SHT4x@ch0/0x44'}:undefined});
+  d.virtual_sensors.items=[zone(3,2),zone(2,1),zone(1),zone(4)];
+  await refreshFixture();
+  await page.locator('#addNamedClimate').click();
+  const blockedDew=id=>page.locator('#namedMarginDewPoint option[value="'+id+'"]').evaluate(option=>option.disabled);
+  assert(!await blockedDew(2));
+  assert(await blockedDew(3));
+  assert(!await page.locator('#namedComparisonReference option[value="3"]').evaluate(option=>option.disabled));
+  await page.locator('#namedClimateForm').getByRole('button',{name:'Abbrechen'}).click();
+  await page.getByRole('button',{name:'Zone 1 bearbeiten'}).click();
+  assert(await blockedDew(2));  // Would close a cycle.
+  assert(await blockedDew(4));  // Existing consumers would reach level four.
+  await page.locator('#namedClimateForm').getByRole('button',{name:'Abbrechen'}).click();
+  assert.equal(packets.length,unchangedPackets);
+  d.virtual_sensors.items=actualSensors;
+  await refreshFixture();
   for(const width of [390,768]){await page.setViewportSize({width,height:900});for(const tab of ['overview','manage','settings']){await page.evaluate(t=>showView(t),tab);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}}
   assert.deepEqual(errors,[]);console.log('Automation UI passed: concrete sensor signals, goals/limits/actions, priority, validation, reload, missing source, fan roles, intervals, bounded pump, removal and mobile');
  }finally{await browser.close();}

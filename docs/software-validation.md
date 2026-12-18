@@ -1,5 +1,30 @@
 # Software validation
 
+## Founder .544 dew point dependencies
+
+VS-003, 18 December 2026. The .543 browser enabled both the Core check
+and restore for a four-level file. The controller already rejected it.
+On .544 the browser blocked both actions for a fourth level, an indirect
+cycle, a self-reference, a missing ID, a duplicate ID and a text ID.
+It accepted three levels in non-topological file order and reciprocal
+comparisons of physical readings. The editor also disabled a change to
+the first sensor that would have put an existing consumer at level four.
+The German and English messages and the automation and backup flows
+passed in Chromium.
+
+The native `--dew-graph` case rejected the four-level import at preview
+and restore with zero storage writes and no revision change. Moving the
+fourth sensor alongside the third passed preview. The same suite
+covered skew, 249 rapid updates across uptime wrap, fallback and recovery.
+The offline archive dependency test passed independently.
+
+Founder-S3 built with 137,260 bytes of RAM and 2,279,825 bytes of flash.
+The staged image check identified `founder-dev.20261218.544`. The 18
+boot cases, 29 return cases, display offsets, replacement controls,
+dashboard delivery and diagnostics also passed. No hardware was used.
+These tests cover the supported dew point dependency. General virtual
+input types and physical update latency remain open.
+
 ## Named VPD discovery on Founder .543
 
 VS-008, 18 December 2026. The earlier generator emitted only the five

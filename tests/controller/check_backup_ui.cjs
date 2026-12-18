@@ -489,6 +489,29 @@ const {chromium}=require(args['--playwright']||'playwright');
   await chooseVirtual({...virtualBackup,controller:'wrong'});
   await page.waitForFunction(()=>el('virtualBackupStatus').textContent.includes('Nicht geladen'));
   assert(await page.locator('#restoreVirtualBackup').isDisabled());
+  const zone=(id,dependency)=>({...virtualBackup.items[0],id,name:'Zone '+id,
+   source:'virtual/'+virtualBackup.controller+'/'+id,token_high:0,token_low:0,
+   ...(dependency===undefined?{}:{margin:{surface_temperature_source:'SHT4x@ch0/0x44',
+    surface_signal:'climate.temperature_c',dew_point_source_id:dependency,dew_point_signal:'climate.dew_point_c'}})});
+  const graph=items=>({...virtualBackup,version:6,next_id:5,items});
+  const showGraph=items=>page.evaluate(async data=>{
+   await previewVirtualBackup(new File([JSON.stringify(data)],'zones.json'));
+   return [el('checkVirtualBackup').disabled,el('restoreVirtualBackup').disabled];
+  },graph(items));
+  const priorCommands=packets.length;
+  assert.deepEqual(await showGraph([zone(3,2),zone(1),zone(2,1)]),[false,false]);
+  for(const entries of [[zone(1,2),zone(2,3),zone(3,4),zone(4)],[zone(1,2),zone(2,1)],
+      [zone(1,1)],[zone(1,2)],[zone(1),zone(1)],[zone(1,'2'),zone(2)]]){
+   assert.deepEqual(await showGraph(entries),[true,true]);
+   assert.match(await page.locator('#virtualBackupStatus').innerText(),/drei Ebenen/);
+   await page.evaluate(()=>importVirtualSensors());
+  }
+  assert.equal(packets.length,priorCommands);
+  await page.selectOption('#uiLanguage','en');
+  assert.match(await page.locator('#virtualBackupStatus').innerText(),/three levels/);
+  await page.selectOption('#uiLanguage','de');
+  assert.deepEqual(await showGraph([{...zone(1),comparison_reference_id:2},
+   {...zone(2),comparison_reference_id:1}]),[false,false]);
   await chooseVirtual(virtualBackup);
   await page.locator('#checkVirtualBackup').click();
   await page.waitForFunction(()=>el('virtualBackupCheck').textContent.includes('geprüft.'));
