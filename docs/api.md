@@ -2816,6 +2816,11 @@ is empty. This does not confirm a reset to the default. Review the draft
 and save explicitly in Pause. On reboot a valid stored record determines
 the active label even if the previous acknowledgement was lost.
 
+From .545 the dashboard also discards a status request already in flight
+when the reply to a command is lost. The System panel hides the active
+hostname and disables saving until a new status succeeds. Reconnection
+does not replay the command. Check the saved prefix separately.
+
 For a post-boot receipt from .358 or later, add `--expect-ota-hostname LABEL`
 to the usual `check_ota.py` command. The check requires a healthy prefix
 record and agreement between the expected label, the active label in local

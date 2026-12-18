@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder .545 late status after a lost command reply
+
+TEST-003, 18 December 2026. [PR run 1226](https://github.com/grovahome/grova-cube-firmware/actions/runs/50399252254)
+failed on `c314966` in the diagnostics browser suite. The panel showed
+the active `.local` hostname after a simulated loss of the reply to a
+hostname change. The test now holds a successful status response that
+started before the command and delivers it after the lost reply. This
+reproduced the assertion locally on .544.
+
+On .545 the browser drops that response. The hostname stayed hidden
+and saving stayed disabled through the language change. A separate
+successful read brought both back. The command count confirmed there
+was no automatic retry. This exercises the mocked control and status
+routes. No board or OTA transfer was involved.
+
+The Founder-S3 build reported 137,260 bytes of RAM and 2,280,049 bytes
+of flash. The image and staged read checks identified
+`founder-dev.20261218.545`, 2,280,416 application bytes and SHA-256
+`f6ae41cd61e14d9280d4ba952704b839a284254b5eacf39138e0f95009b269b2`.
+All 15 Chromium suites passed locally, including the diagnostics test
+and compiled dashboard transport. The 18 boot and 29 return cases,
+sensor replacement controls, display offsets, dew point import, VPD
+discovery and temperature replay isolation passed on the host.
+
 ## Temperature preview during ordinary fan operation
 
 AI-003, 18 December 2026. [Decision 13](founder-decisions.md#13-ai-003)

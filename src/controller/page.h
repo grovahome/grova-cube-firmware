@@ -606,7 +606,7 @@ function blockChangedCore(current){
  changedCoreId=current;showChangedCoreIds();
  el('message').textContent=operationText('blocked');
 }
-let statusVisibilityEpoch=0;
+let statusVisibilityEpoch=0,uncertainCommandEpoch=0;
 let backupDraft=null,equipmentBackupContext=null,backupLoadSerial=0,historyData=null,historyBusy=false,historyFetchedAt=null,historySession=0;
 const airVpdQuantity='climate.air_vpd_kpa';
 const signalNames={'climate.saturation_vapor_pressure_kpa':'Sättigungsdampfdruck','climate.vapor_pressure_kpa':'Wasserdampfpartialdruck',[airVpdQuantity]:'Luft-VPD','climate.dew_point_c':'Taupunkt','climate.wet_bulb_estimated_c':'Feuchtkugeltemperatur (geschätzt)','climate.temperature_difference_k':'Temperaturdifferenz','climate.humidity_difference_pp':'Feuchtedifferenz (relativ)','climate.co2_difference_ppm':'CO₂-Differenz','climate.drying_potential_g_kg':'Trocknungspotenzial','climate.drying_potential_estimated_g_kg':'Trocknungspotenzial (geschätzt)','climate.dew_point_margin_k':'Taupunktabstand','climate.leaf_vpd_kpa':'Blatt-VPD (gemessene Blatttemperatur)','climate.leaf_vpd_estimated_kpa':'Blatt-VPD (geschätzt)','climate.absolute_humidity_g_m3':'Absolute Luftfeuchtigkeit','climate.temperature_c':'Temperatur','climate.humidity_pct':'Luftfeuchtigkeit','climate.pressure_hpa':'Luftdruck','climate.co2_ppm':'CO₂','light.lux':'Helligkeit','light.uv_index':'UV-Index'};
@@ -708,6 +708,7 @@ async function send(payload){lastCommandUncertain=false;
    payload.cmd==='set_rest_mode'?(payload.enabled?'cmdPause':'cmdResume'):'cmdSaved');
   await refresh();return true;
  }catch(e){if(!acknowledged){
+  ++uncertainCommandEpoch;
   lastCommandUncertain=true;showOffline();
   if(diagnostics)showBootMessage('commandUncertain');else uiNote('message','cmdUncertain');
  }else{
@@ -2886,10 +2887,11 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  // Only a status request started after the missing reply can resolve it.
  const profileSave=pendingProfileSave;
  const visibilityEpoch=statusVisibilityEpoch;
+ const commandEpoch=uncertainCommandEpoch;
  try{
  const wasConnected=connected;
  const {response:r,data:d}=await apiRequest('/api/v1/status?compression=deflate',{cache:'no-store'});
- if(visibilityEpoch!==statusVisibilityEpoch)return false;
+ if(visibilityEpoch!==statusVisibilityEpoch||commandEpoch!==uncertainCommandEpoch)return false;
  if(!r.ok)throw Error('Status nicht erreichbar');
  if(typeof d?.cube_id!=='string'||!d.cube_id)throw Error('Controllerkennung fehlt');
  if(!controlCore)controlCore=d.cube_id;
@@ -2954,7 +2956,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   }
  }
  }catch(e){
-  if(visibilityEpoch===statusVisibilityEpoch)showOffline();
+  if(visibilityEpoch===statusVisibilityEpoch&&commandEpoch===uncertainCommandEpoch)showOffline();
   return false;
  }finally{
   statusBusy=false;

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .545 · TEST-003. Discard status responses requested before
+  a lost command acknowledgement. Keep the dashboard offline until
+  a fresh status arrives. No automatic command retry.
+
 - AI-003. Verify in the host application that running the temperature
   comparison during ordinary fan operation leaves the driver, settings
   and stale-input fallback unchanged. Predictive control stays disabled.

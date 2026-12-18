@@ -585,13 +585,33 @@ const {chromium}=require(args['--playwright']||'playwright');
   const prefixCommand={cmd:'set_ota_hostname',prefix:'row-a',boot_session_id:d.boot_session_id};
   assert.deepEqual(packets.splice(beforePrefix),[prefixCommand,prefixCommand]);
   assert.equal(d.ota_hostname_prefix,'row-a');
+  // A successful poll started before the lost acknowledgement cannot
+  // confirm the current state. Deliver that response after the failure.
+  let releaseRead,notifyRead;
+  const received=new Promise(resolve=>{notifyRead=resolve;});
+  const held=new Promise(resolve=>{releaseRead=resolve;});
+  await page.route('http://grova.test/api/v1/status?compression=deflate',async route=>{
+   const snapshot=structuredClone(d);
+   notifyRead();
+   await held;
+   await route.fulfill({json:snapshot});
+  },{times:1});
+  await page.evaluate(()=>{pollStatus();});
+  await received;
+  statusOffline=true;
   await page.route('http://grova.test/api/v1/control',route=>route.abort(),{times:1});
   await page.locator('#saveOtaPrefix').click();
   await page.waitForFunction(()=>!busy&&lastCommandUncertain);
+  releaseRead();
+  await page.waitForFunction(()=>!statusBusy);
   await bootLocale.selectOption('en');
   assert.match(await page.locator('#message').textContent(),/No response.*No automatic retry/);
   assert.doesNotMatch(await system.textContent(),/\.local/);
+  assert(await page.locator('#saveOtaPrefix').isDisabled());
+  statusOffline=false;
   await refreshFixture();
+  assert.match(await system.textContent(),/OTA hostnamerack-2-001122AABBCC\.local/);
+  assert(await page.locator('#saveOtaPrefix').isEnabled());
   await bootLocale.selectOption('de');
   assert.equal(packets.length,beforePrefix);
   const savedPause=d.rest_mode.enabled;
