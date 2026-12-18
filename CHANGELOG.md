@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- VS-008. Optionally expose named air and leaf VPD measurements through
+  Home Assistant discovery. Select the exact source and quantity. The
+  template reads the controller value and clears missing or stale samples.
+  The new MQTT read permission is opt-in per controller.
+
 - Founder .543 · SENS-003. Remember the first SHT4x or SCD4x serial at
   each connector and address. After a detected change, hold readings
   until local confirmation in Pause and a fresh sample. Keep display

@@ -9457,6 +9457,11 @@ int main(int argc, char** argv) {
     assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":1,"id":1})"));
     assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"id":1,"name":"Change","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
     assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"id":1,"name":"Renamed","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    std::ofstream vpdCapture;
+    if (argc == 3) {
+      vpdCapture.open(argv[2]);
+      assert(vpdCapture);
+    }
     const auto checkVpdConsumers = [&](bool available) {
       auto state = statusJson();
       const auto item = state["virtual_sensors"]["items"][0];
@@ -9467,6 +9472,10 @@ int main(int argc, char** argv) {
       assert(!deserializeJson(history, readLiveHistory()));
       const auto published = telemetry["items"][0];
       assert(item["source"] == source && published["source"] == source && decision["source"] == source);
+      if (vpdCapture.is_open()) {
+        vpdCapture << packet.c_str() << '\n';
+        assert(vpdCapture);
+      }
       const auto value = item["air_vpd_kpa"];
       assert(value.isNull() == !available && decision["value"].isNull() == !available);
       if (available) assert(fabsf(decision["value"].as<float>() - value.as<float>()) < 0.001f);

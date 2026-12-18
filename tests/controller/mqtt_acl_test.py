@@ -94,14 +94,15 @@ def broker(directory, port):
 
 
 @contextmanager
-def broker_fixture(inputs=(), shares=(), nodes=(), automation_shares=()):
+def broker_fixture(inputs=(), shares=(), nodes=(), automation_shares=(), ha_virtual_signals=()):
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         with socket.socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             port = reserved.getsockname()[1]
         (directory / "acl").write_text(render_acl([FIRST, SECOND], home_assistant=True, inputs=inputs, shares=shares,
-                                                  nodes=nodes, automation_shares=automation_shares),
+                                                  nodes=nodes, automation_shares=automation_shares,
+                                                  ha_virtual_signals=ha_virtual_signals),
                                        encoding="ascii")
         users = [FIRST, SECOND, "operator-" + FIRST, "observer-" + FIRST]
         password = secrets.token_hex(16)
@@ -371,6 +372,34 @@ class FounderAclTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             discovery_payload("grova-core-#")
         self.assertNotIn("homeassistant", render_acl([FIRST, SECOND]))
+
+    def test_virtual_discovery_subscription(self):
+        topic = f"grova/v1/cubes/{FIRST}/virtual-signals"
+        other = f"grova/v1/cubes/{SECOND}/virtual-signals"
+        ids = [FIRST, SECOND]
+        base = render_acl(ids, home_assistant=True)
+        self.assertNotIn(topic, base.split("user founder-homeassistant\n")[1])
+        enabled = render_acl(ids, home_assistant=True, ha_virtual_signals=[FIRST])
+        before, after = (text.split("user founder-homeassistant\n") for text in (base, enabled))
+        self.assertEqual(before[0], after[0])
+        self.assertEqual(after[1].replace(f"topic read {topic}\n", ""), before[1])
+        self.assertNotIn(other, after[1])
+        for selected in ([FIRST, FIRST], ["grova-core-000000000000"], ["+"]):
+            with self.assertRaises(ValueError):
+                render_acl(ids, home_assistant=True, ha_virtual_signals=selected)
+        with self.assertRaises(ValueError):
+            render_acl(ids, ha_virtual_signals=[FIRST])
+
+        with broker_fixture(ha_virtual_signals=[FIRST]) as (directory, port, password, _):
+            with broker(directory, port), ExitStack() as clients:
+                publisher = Peer(FIRST, password, port)
+                clients.callback(publisher.close)
+                reader = Peer("founder-homeassistant", password, port)
+                clients.callback(reader.close)
+                reader.subscribe(topic)
+                packet = b'{"version":1,"revision":4,"settings_ok":true,"items":[]}'
+                self.assertEqual(publisher.publish(topic, packet), 0)
+                self.assertEqual(reader.messages.get(timeout=5), (topic, packet, False))
 
     def test_two_controllers_and_operator_and_observer_permissions(self):
         with broker_fixture() as (directory, port, password, users):

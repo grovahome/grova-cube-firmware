@@ -3197,6 +3197,9 @@ for this boot. None of these counters measures load current or water flow.
 
 ### Founder Home Assistant discovery
 
+The default configuration includes five environmental measurements.
+For named virtual VPD, see [the optional selection](#named-vpd-in-home-assistant).
+
 Generate the optional Mosquitto ACL with `python tools/founder_mqtt_acl.py --home-assistant grova-core-001122334455`, listing all commissioned cube IDs. Provision the generated users. Configure the Home Assistant MQTT integration with `founder-homeassistant`, the default discovery prefix and birth/last-will messages disabled for this read-only account. Use `founder-discovery` for provisioning. The controller continues to publish its existing telemetry and availability.
 
 Generate the document and publish to the exact topic printed by the tool. The example assumes broker address, authentication and TLS are configured in the publisher's Mosquitto client settings.
@@ -3207,3 +3210,32 @@ mosquitto_pub -q 1 -r -t homeassistant/device/grova-core-001122334455/config -f 
 ```
 
 Re-publish on the same topic to update the same entities. Temperature, humidity, pressure, CO2 and illuminance use the selected environmental readings in full and compact Founder telemetry. A missing reading maps to unknown. Availability follows the board's retained online/offline state and readings expire after 60 seconds without telemetry. To remove this device's discovery entry, publish an empty retained payload with `mosquitto_pub -q 1 -r -t homeassistant/device/grova-core-001122334455/config -n`. [Home Assistant device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) and [numeric MQTT sensor states](https://www.home-assistant.io/integrations/sensor.mqtt/)
+
+#### Named VPD in Home Assistant
+
+Use the exact `source` and signal `id` from a healthy
+[virtual snapshot](#founder-mqtt-virtual-climate-signals). The source
+token stays stable across renames. Choose `climate.air_vpd_kpa` for air
+VPD, `climate.leaf_vpd_kpa` for measured leaf temperature or
+`climate.leaf_vpd_estimated_kpa` for estimated leaf temperature. Repeat
+`--vpd SOURCE QUANTITY` for each desired entity in the same document.
+
+```sh
+python tools/founder_ha_discovery.py grova-core-001122334455 discovery.json --vpd virtual/12AB34CD56EF7890/1 climate.air_vpd_kpa
+python tools/founder_mqtt_acl.py --home-assistant --ha-virtual-signals grova-core-001122334455 grova-core-001122334455
+```
+
+The example authorizes the Home Assistant reader for this Core's
+**entire** `virtual-signals` snapshot, including other named signals.
+Selection affects which entities appear. Keep the existing full list
+of controllers and other options when generating the broker ACL.
+Grant this extra subscription only on selected Cores. The tools generate
+local output. Provision the topics through the existing workflow above.
+
+Each entity uses the Core, stable source and quantity for its unique ID.
+The template passes through the controller's kPa value. Ambiguous rows,
+missing sources, unavailable settings and non-OK or expired samples
+produce `None`, which [Home Assistant maps to unknown](https://www.home-assistant.io/integrations/sensor.mqtt/#state_topic).
+The sensor expires after 30 seconds without a snapshot. An omitted
+source clears its value. Removing the discovery entity itself requires
+a separate [discovery update](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload).

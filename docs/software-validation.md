@@ -1,5 +1,28 @@
 # Software validation
 
+## Named VPD discovery on Founder .543
+
+VS-008, 18 December 2026. The earlier generator emitted only the five
+environmental sensors and rejected the new `--vpd` selection. The
+[optional generator](api.md#named-vpd-in-home-assistant) now consumes
+the existing named signal without calculating VPD again.
+
+The native `--named-vpd-fan` case compared the rule, status, chart
+history and MQTT snapshot for the same source and quantity. The
+generated Jinja template rendered 2.118325 kPa, unknown when stale
+and 2.118325 kPa on recovery. The fan used its configured 25% fallback.
+Separate cases covered an omitted source, unhealthy settings, a renamed
+source, duplicate rows, expired samples, wrong units and the two leaf
+VPD IDs. The native registry test also verified deletion and damaged
+settings. Chromium kept a selected card and its history link pinned to
+the same ID through a stale sample and recovery.
+
+On a temporary Mosquitto broker the optional reader received a virtual
+snapshot from the selected controller. The generated default permissions
+were unchanged. No configuration was published to an installed system.
+The template tests ran with Jinja2. A running Home Assistant instance
+and a physical sensor driving a fan remain to be checked.
+
 ## Founder .543 sensor replacement
 
 SENS-003, 18 December 2026. Before the change a simulated SCD41 with

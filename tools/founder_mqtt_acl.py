@@ -15,8 +15,13 @@ def validate_ids(controller_ids):
         raise ValueError("Duplicate controller ID")
 
 
-def render_acl(controller_ids, home_assistant=False, inputs=(), shares=(), nodes=(), automation_shares=()):
+def render_acl(controller_ids, home_assistant=False, inputs=(), shares=(), nodes=(), automation_shares=(),
+               ha_virtual_signals=()):
     validate_ids(controller_ids)
+    if ha_virtual_signals:
+        validate_ids(ha_virtual_signals)
+        if not home_assistant or not set(ha_virtual_signals).issubset(controller_ids):
+            raise ValueError("Virtual signal access requires Home Assistant and listed controller IDs")
     blocks = []
     discovery_writer = ["user founder-discovery"]
     discovery_reader = ["user founder-homeassistant"]
@@ -67,6 +72,8 @@ def render_acl(controller_ids, home_assistant=False, inputs=(), shares=(), nodes
             discovery_writer.append(f"topic write {discovery}")
             for topic in (discovery, *state[:2]):
                 discovery_reader.append(f"topic read {topic}")
+            if cube in ha_virtual_signals:
+                discovery_reader.append(f"topic read {base}/virtual-signals")
     if home_assistant:
         blocks.extend([discovery_writer, discovery_reader])
     return "\n\n".join("\n".join(block) for block in blocks) + "\n"
@@ -76,6 +83,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("controller", nargs="+", help="Exact cube_id from Founder status")
     parser.add_argument("--home-assistant", action="store_true", help="Include read-only discovery and provisioning accounts")
+    parser.add_argument("--ha-virtual-signals", action="append", default=[], metavar="CUBE",
+                        help="Also allow Home Assistant to read this Core's virtual-signals snapshot (repeatable)")
     parser.add_argument("--input", nargs=2, action="append", default=[], metavar=("CUBE", "ID"),
                         help="Add a sensor publisher restricted to this Core and input")
     parser.add_argument("--share", nargs=3, action="append", default=[], metavar=("SOURCE", "TARGET", "ID"),
@@ -87,6 +96,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         print(render_acl(args.controller, args.home_assistant, args.input, args.share, args.node,
-                         args.automation_share), end="")
+                         args.automation_share, args.ha_virtual_signals), end="")
     except ValueError as error:
         parser.error(str(error))
