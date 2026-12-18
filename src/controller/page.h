@@ -365,11 +365,11 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="wizardProgress" class="wizard-bar" aria-hidden="true" hidden></div>
 <div id="wizardPorts" class="wizard-ports" hidden></div>
 <p id="wizardIdentityHint" class="sub"></p>
-<div id="bulkSelect" hidden><label>Gehe zu Anschluss<select id="connectorSelect" onchange="selectConnector(this.value)"><option value="all">Alle Anschlüsse</option></select></label></div>
+<div id="bulkSelect" hidden><label><span data-ui="editGoto">Gehe zu Anschluss</span><select id="connectorSelect" onchange="selectConnector(this.value)"><option value="all" data-ui="editAll">Alle Anschlüsse</option></select></label></div>
 <p class="notice" id="assignmentHelp"></p>
-<details id="assignment" open><summary>Belegung bearbeiten</summary><div id="equipmentEditor"></div><div class="actions" id="bulkSave"><button id="saveEquipment" class="primary" onclick="saveEquipment()" disabled>Pausiert speichern</button><button id="discardEquipment" onclick="buildEquipmentEditor(state)">Entwurf verwerfen / neu laden</button></div><p class="sub">0–10 V liefert das Steuersignal. Das Gerät wird separat versorgt.</p></details>
+<details id="assignment" open><summary data-ui="editHeading">Belegung bearbeiten</summary><div id="equipmentEditor"></div><div class="actions" id="bulkSave"><button id="saveEquipment" class="primary" onclick="saveEquipment()" disabled data-ui="editSave">Pausiert speichern</button><button id="discardEquipment" onclick="buildEquipmentEditor(state)" data-ui="editDiscard">Entwurf verwerfen / neu laden</button></div><p class="sub" data-ui="editAnalog">0–10 V liefert das Steuersignal. Das Gerät wird separat versorgt.</p></details>
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
-<div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
+<div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()" data-ui="editCancel">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)" data-ui="editBack">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden data-ui="editRemove">Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
@@ -590,6 +590,13 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 const el=id=>document.getElementById(id);
 let selectedConnector='all', currentView='overview', bulkOpen=false, wizard=null, equipmentSaving=false;
 let state=null,initialized=false,busy=false,connected=false,equipmentRevision=-1,equipmentDirty=false;
+let equipmentBoot='',equipmentStale=false;
+function equipmentConflict(d){
+ if(!d||equipmentRevision<0)return false;
+ if(!d.boot_session_id||d.boot_session_id!==equipmentBoot||d.equipment_revision!==equipmentRevision||
+    !isUint32(d.equipment_revision)||coreChanged)equipmentStale=true;
+ return equipmentStale;
+}
 let pendingEquipment=null,statusBusy=false,lastCommandUncertain=false;
 let controlCore=null,coreChanged=false;
 function blockChangedCore(current){
@@ -651,15 +658,21 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  sensorNotice.textContent=sensorOfflineText();
  sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
+ if(pendingEquipment.boot&&pendingEquipment.boot!==d.boot_session_id){
+  pendingEquipment=null;
+  equipmentStale=true;
+  uiNote('message','edUnknown');
+  return;
+ }
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
   pendingEquipment=null;
   if(wasWizard)closeWizard();
   buildEquipmentEditor(d);
   if(wasWizard)el('view-manage').querySelector('.device-links button, [data-add-device]:enabled')?.focus();
-  el('message').textContent='Belegung vom Core bestätigt. Die Ausgänge bleiben pausiert.';
+  uiNote('message','edConfirmed');
  }
- else if(pendingEquipment.uncertain){pendingEquipment=null;el('message').textContent='Keine neue Belegung bestätigt. Entwurf bleibt erhalten; bei Bedarf erneut übernehmen.';}
+ else if(pendingEquipment.uncertain){pendingEquipment=null;uiNote('message','edUnconfirmed');}
 }
 async function send(payload){lastCommandUncertain=false;
  const diagnostics=['set_ota_hostname','repair_fan_policy','test_output'].includes(payload.cmd);
@@ -2694,6 +2707,7 @@ async function toggleOtaWatch(){
  }
 }
 function gateControls(){
+ wizardNotice();
  renderPanelGuide();
  syncPidPreview();
  gatePhaseClock();
@@ -2722,7 +2736,7 @@ function gateControls(){
  el('pumpBudgetRepairPanel').hidden=!repair;
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
- el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
+ el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
  gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
@@ -2740,7 +2754,7 @@ function gateControls(){
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
- if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;
+ if(wizard&&conflict&&!pendingEquipment)uiNote('wizardError','edConflict');el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;
  const backupCurrent=currentRestoreContext(equipmentBackupContext);
  if(connected&&backupDraft&&!backupCurrent)uiNote('backupPreview','restoreStale');
  invalidateRestoreCheck('equipment');
@@ -3338,14 +3352,22 @@ for(const node of document.querySelectorAll('#controllerMap [data-connector]')){
  node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();mapAction(id);}};
 }
 
-const protectionNames={current_monitoring:'Stromüberwachung',overtemperature_monitoring:'Übertemperaturüberwachung',dry_run_detection:'Trockenlauferkennung',flow_monitoring:'Durchflussmessung',water_level_detection:'Wasserstandserkennung',tacho_feedback:'Drehzahlrückmeldung'};
-function protectionSummary(p){if(!p)return 'Gerätetyp auswählen, um Schutzfunktionen und Grenzen zu sehen.';let text='Vorhanden: Ausgangssperre, Setup-/Update-Sperre und exklusive Belegung.';if(p.timed)text+=' Zeitabschaltung, höchstens '+p.max_runtime_ms/1000+' s pro Impuls; letzte 16 Ereignisse gegen Wiederholung gespeichert.';if(p.startup_lock_ms)text+=' Startsperre nach Neustart: '+p.startup_lock_ms/60000+' min.';text+=' Nicht vorhanden: '+(p.missing_protections||['current_monitoring','overtemperature_monitoring']).map(v=>protectionNames[v]||v).join(', ')+'.';return text+' Physische Abnahme offen.';}
+const protectionNames={current_monitoring:'edCurrent',overtemperature_monitoring:'edHeat',dry_run_detection:'edDry',flow_monitoring:'edFlow',water_level_detection:'edLevel',tacho_feedback:'edRpm'};
+function protectionSummary(p){
+ if(!p)return uiText('edProtect');
+ const text=[uiText('edHas')];
+ if(p.timed)text.push(uiFormat('edCutoff',{max:uiMeasure(p.max_runtime_ms/1000)}));
+ if(p.startup_lock_ms)text.push(uiFormat('edBoot',{time:uiMeasure(p.startup_lock_ms/60000)}));
+ const items=(p.missing_protections||['current_monitoring','overtemperature_monitoring'])
+  .map(v=>Object.hasOwn(protectionNames,v)?uiText(protectionNames[v]):v).join(', ');
+ return [...text,uiFormat('edAbsent',{items})].join(' ');
+}
 function portLabel(c,output='Ausgang'){
  return (c.kind==='dc_switch'?c.supply_voltage:'0–10')+' V · '+output+' '+(c.id.endsWith('_2')?'2':'1');
 }
 function orderedPorts(d){return ['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2'].map(id=>d.output_capabilities.find(c=>c.id===id)).filter(Boolean);}
-function markEquipmentDirty(){equipmentDirty=true;el('resetEquipment').disabled=true;el('assignmentHelp').textContent='Änderungen noch nicht gespeichert. Mit „Speichern“ übernehmen.';}
-function portShell(id,title,subtitle,active){const card=document.createElement('article');card.className='port';card.dataset.port=id;const heading=document.createElement('label');heading.className='port-toggle';const toggle=document.createElement('input');toggle.id='port_'+id+'_active';toggle.type='checkbox';toggle.checked=active;const text=document.createElement('span');text.textContent=title;heading.append(toggle,text);const info=document.createElement('p');info.className='sub';info.textContent=subtitle;const linked=document.createElement('p');linked.id='port_'+id+'_linked';linked.className='sub';linked.hidden=true;const fields=document.createElement('div');fields.id='port_'+id+'_fields';fields.hidden=!active;card.append(heading,info,linked,fields);el('equipmentEditor').append(card);return {toggle,fields};}
+function markEquipmentDirty(){equipmentDirty=true;el('resetEquipment').disabled=true;uiNote('assignmentHelp',equipmentStale?'edOther':'edDraft');}
+function portShell(id,title,subtitle,active){const card=document.createElement('article');card.className='port';card.dataset.port=id;const heading=document.createElement('label');heading.className='port-toggle';const toggle=document.createElement('input');toggle.id='port_'+id+'_active';toggle.type='checkbox';toggle.checked=active;const text=document.createElement('span');translatedNote(text,title);heading.append(toggle,text);const info=document.createElement('p');info.className='sub';translatedNote(info,subtitle);const linked=document.createElement('p');linked.id='port_'+id+'_linked';linked.className='sub';linked.hidden=true;const fields=document.createElement('div');fields.id='port_'+id+'_fields';fields.hidden=!active;card.append(heading,info,linked,fields);el('equipmentEditor').append(card);return {toggle,fields};}
 function timeText(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');}
 function editorCaption(node,key){
  node.dataset.ui=key;
@@ -3363,11 +3385,11 @@ function editorSelect(parent,id,key,options,value){
  options.forEach(([,label],i)=>editorCaption(field.options[i],label));
  return field;
 }
-function editorError(key){
- return Object.assign(Error(uiText(key)),{uiKey:key});
+function editorError(key,values={}){
+ return Object.assign(Error(uiFormat(key,values)),{uiKey:key,values});
 }
 function showEditorError(target,error){
- if(error.uiKey)uiNote(target,error.uiKey);
+ if(error.uiKey)uiNote(target,error.uiKey,error.values);
  else el(target).textContent=error.message;
 }
 function pulseMilliseconds(field,max,key='schedBadPulse'){
@@ -3674,11 +3696,11 @@ function makeSensorEditor(parent,id,p,initial={}){
 function makeOperationEditor(parent,id,p,old={}){
  const fan=p?.id?.startsWith('fan_')||p?.connection==='pwm';
  const initial=old.mode==='automatic'?'automatic':old.plan?.enabled?'scheduled':'manual';
- const role=selectField(parent,id+'_role','Lüfterfunktion',[['circulation','Umluft'],['intake','Zuluft'],['exhaust','Abluft']],old.fan_role||'circulation');role.parentElement.hidden=!fan;role.onchange=markEquipmentDirty;
- const mode=selectField(parent,id+'_mode','Betriebsart',[['manual','Manuell'],['scheduled','Zeitgesteuert'],['automatic','Sensorgesteuert']],initial);
+ const role=editorSelect(parent,id+'_role','edFanRole',[['circulation','edCirculation'],['intake','edIntake'],['exhaust','edExhaust']],old.fan_role||'circulation');role.parentElement.hidden=!fan;role.onchange=markEquipmentDirty;
+ const mode=editorSelect(parent,id+'_mode','edMode',[['manual','edManual'],['scheduled','edScheduled'],['automatic','edAutomatic']],initial);
  mode.parentElement.classList.add('mode-field');role.parentElement.classList.add('operation-details');
  const modeHint=document.createElement('p');modeHint.className='sub mode-hint';mode.parentElement.after(modeHint);
- const modeHelp={manual:'Über die Gerätekarte bedienen.',scheduled:'Nach Uhrzeit oder in einem wiederkehrenden Intervall steuern.',automatic:'Auf eine ausgewählte Messgröße reagieren.'};
+ const modeHelp={manual:'edManualHelp',scheduled:'edScheduledHelp',automatic:'edAutomaticHelp'};
  const plan=makePlanEditor(parent,id,p,old.plan||{});plan.classList.add('operation-details');el(id+'_plan_enabled').parentElement.hidden=true;
  const sensors=makeSensorEditor(parent,id,p,old.automation||{});sensors.box.classList.add('operation-details');
  let clockLoss;
@@ -3688,11 +3710,11 @@ function makeOperationEditor(parent,id,p,old={}){
   clockLoss.type='checkbox';clockLoss.id=id+'_continue_on_clock_loss';clockLoss.style.width='auto';
   clockLoss.checked=old.continue_on_clock_loss===true;clockLoss.onchange=markEquipmentDirty;
   hint.id=clockLoss.id+'_hint';
-  hint.textContent='Wirkt nach Freigabe mit gültiger Uhr. Bei fehlenden Messwerten gilt die eingestellte Ersatzleistung.';
+  editorCaption(hint,'edClockHelp');
   clockLoss.setAttribute('aria-describedby',hint.id);
-  label.append(clockLoss,' Bei Uhrausfall weiter regeln');sensors.box.append(label,hint);
+  label.append(clockLoss,' ',uiFragment('edClock'));sensors.box.append(label,hint);
  }
- function update(){modeHint.textContent=modeHelp[mode.value];plan.hidden=mode.value!=='scheduled'||!p;sensors.box.hidden=mode.value!=='automatic'||!p;const enabled=el(id+'_plan_enabled');if(mode.value==='scheduled'&&!enabled.checked){enabled.checked=true;enabled.onchange();}else if(mode.value!=='scheduled')enabled.checked=false;}
+ function update(){editorCaption(modeHint,modeHelp[mode.value]);plan.hidden=mode.value!=='scheduled'||!p;sensors.box.hidden=mode.value!=='automatic'||!p;const enabled=el(id+'_plan_enabled');if(mode.value==='scheduled'&&!enabled.checked){enabled.checked=true;enabled.onchange();}else if(mode.value!=='scheduled')enabled.checked=false;}
  mode.onchange=()=>{update();markEquipmentDirty();};update();
  return {read(){
   const selected=mode.value;
@@ -3703,9 +3725,18 @@ function makeOperationEditor(parent,id,p,old={}){
 }
 function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentEditor').replaceChildren();const group=document.createElement('fieldset');group.id='portEditorFields';el('equipmentEditor').append(group);
  for(const c of orderedPorts(d)){
-  const old=d.equipment.find(v=>v.output===c.id)||{},id='port_'+c.id,{toggle,fields}=portShell(c.id,portLabel(c),c.id+(c.kind==='dc_switch'?' · feste Versorgungsspannung':' · Steuersignal, externe Versorgung'),!!old.profile);group.append(fields.parentElement);
-  const compatible=d.device_catalog.filter(p=>p.connection===c.kind),profile=selectField(fields,id+'_profile','Angeschlossenes Gerät',[['','Bitte Gerätetyp auswählen'],...compatible.map(p=>[p.id,({light_switch:'Licht',light_0_10v:'Licht (dimmbar)',pump:'Pumpe',valve_pulse:'Ventil (Impuls)',fan_switch:'Lüfter',fan_0_10v:'Lüfter (0–10 V)'})[p.id]||p.label])],old.profile||'');
-  const name=inputField(fields,id+'_name','Name (frei wählbar)',old.name||'');name.maxLength=39;
+  const old=d.equipment.find(v=>v.output===c.id)||{},id='port_'+c.id;
+  const {toggle,fields}=portShell(c.id,()=>portLabel(c,uiText('edOutput')),
+   ()=>c.id+' · '+uiText(c.kind==='dc_switch'?'edFixed':'edControl'),!!old.profile);
+  group.append(fields.parentElement);
+  const labels={light_switch:'edLight',light_0_10v:'edDim',pump:'edPump',valve_pulse:'edValve',
+   fan_switch:'edFan',fan_0_10v:'edAnalogFan',switch:'edSwitch'};
+  const compatible=d.device_catalog.filter(p=>p.connection===c.kind);
+  const profile=selectField(fields,id+'_profile','',[['',''],...compatible.map(p=>[p.id,p.label])],old.profile||'');
+  profile.before(uiFragment('edType'));
+  editorCaption(profile.options[0],'edChoose');
+  for(const option of profile.options)if(Object.hasOwn(labels,option.value))editorCaption(option,labels[option.value]);
+  const name=editorInput(fields,id+'_name','edName',old.name||'');name.maxLength=39;
   profile.parentElement.classList.add('identity-field');name.parentElement.classList.add('identity-field');
   if(old.power_output)profile.disabled=true;
   const runtime=editorInput(fields,id+'_runtime','schedMax',(old.max_runtime_ms||10000)/1000,'number');runtime.min='.001';runtime.max='10';runtime.step='.001';runtime.parentElement.classList.add('identity-field');
@@ -3714,13 +3745,14 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   function selected(){return compatible.find(p=>p.id===profile.value);}
   function controls(value){operation.replaceChildren();operationEditors[id]=makeOperationEditor(operation,id,selected(),value);}
   controls(old);
-  function update(){const p=selected();fields.hidden=!toggle.checked;daily.parentElement.hidden=runtime.parentElement.hidden=!p?.timed;runtime.max=(p?.max_runtime_ms||10000)/1000;protection.textContent=protectionSummary(p);refreshPortUse();}
+  function update(){const p=selected();fields.hidden=!toggle.checked;daily.parentElement.hidden=runtime.parentElement.hidden=!p?.timed;runtime.max=(p?.max_runtime_ms||10000)/1000;translatedNote(protection,()=>protectionSummary(p));refreshPortUse();}
   toggle.onchange=()=>{if(toggle.checked&&!name.value)name.value=selected()?.label||'';update();markEquipmentDirty();};
   profile.onchange=()=>{const p=selected();if(!name.value)name.value=profile.selectedOptions[0]?.textContent||'';const light=p?.id.startsWith('light_');controls({plan:{enabled:!!light,slots:light?[{start_minute:480,end_minute:1200,percent:100}]:[]}});update();markEquipmentDirty();};
   name.oninput=runtime.oninput=daily.oninput=markEquipmentDirty;update();
  }
- for(let n=1;n<=2;n++){const old=d.fan_ports?.[n-1]||{enabled:false,name:'Lüfter '+n},id='port_FAN'+n,{toggle,fields}=portShell('FAN'+n,'PWM-Lüfter · Anschluss '+n,'Fester Lüfteranschluss mit Drehzahlrückmeldung',old.enabled);group.append(fields.parentElement);const name=inputField(fields,id+'_name','Name',old.name);name.maxLength=39;name.parentElement.classList.add('identity-field');name.oninput=markEquipmentDirty;const operation=document.createElement('div');operation.className='operation';fields.append(operation);operationEditors[id]=makeOperationEditor(operation,id,{id:'fan_pwm',connection:'pwm',timed:false},old);toggle.onchange=()=>{fields.hidden=!toggle.checked;markEquipmentDirty();};}
- equipmentRevision=d.equipment_revision;equipmentDirty=false;el('assignmentHelp').textContent='Speichern pausiert alle Ausgänge. Starte den Betrieb anschließend bei Bedarf wieder.';refreshPortUse();gateControls();filterConnectorEditor();}
+ for(let n=1;n<=2;n++){const old=d.fan_ports?.[n-1]||{enabled:false,name:'Lüfter '+n},id='port_FAN'+n,{toggle,fields}=portShell('FAN'+n,()=>uiFormat('edPwm',{n}),()=>uiText('edTacho'),old.enabled);group.append(fields.parentElement);const name=inputField(fields,id+'_name','Name',old.name);name.maxLength=39;name.parentElement.classList.add('identity-field');name.oninput=markEquipmentDirty;const operation=document.createElement('div');operation.className='operation';fields.append(operation);operationEditors[id]=makeOperationEditor(operation,id,{id:'fan_pwm',connection:'pwm',timed:false},old);toggle.onchange=()=>{fields.hidden=!toggle.checked;markEquipmentDirty();};}
+ equipmentBoot=d.boot_session_id;equipmentStale=false;equipmentRevision=d.equipment_revision;equipmentDirty=false;
+ uiNote('assignmentHelp','edPause');refreshPortUse();gateControls();filterConnectorEditor();}
 function refreshPortUse(){
  if(!state)return;
  const claims=new Map();
@@ -3732,7 +3764,7 @@ function refreshPortUse(){
   if(!active)continue;
   const owner=claims.get(c.id),info=el(id+'_linked');
   active.disabled=!!owner;
-  if(owner){info.textContent='Teil der vorhandenen Belegung für '+owner.name+'.';}
+  if(owner)uiNote(info,'edOwner',{name:owner.name});
   info.hidden=!owner;
   el(id+'_fields').hidden=!!owner||!active.checked;
  }
@@ -3743,7 +3775,7 @@ function conditionUsesCalendar(condition){
 }
 function equipmentPayload(){
  const active=orderedPorts(state).filter(c=>el('port_'+c.id+'_active').checked&&!el('port_'+c.id+'_active').disabled),kept=state.equipment.filter(e=>active.some(c=>c.id===e.output)),used=new Set(kept.map(e=>e.id)),free=['dev1','dev2','dev3','dev4','dev5'].filter(id=>!used.has(id)),equipment=[],fan_ports=[];
- for(const c of active){const id='port_'+c.id,profile=state.device_catalog.find(p=>p.id===el(id+'_profile').value);if(!profile)throw Error('Bitte für '+portLabel(c)+' einen Gerätetyp auswählen.');const name=el(id+'_name').value;if(!name.trim()||new TextEncoder().encode(name).length>39)throw Error('Bitte einen gültigen, kürzeren Gerätenamen eingeben.');
+ for(const c of active){const id='port_'+c.id,profile=state.device_catalog.find(p=>p.id===el(id+'_profile').value);if(!profile)throw editorError('edMissing',{port:mapPortName(c.id)});const name=el(id+'_name').value;if(!name.trim()||new TextEncoder().encode(name).length>39)throw editorError('edInvalid');
    const row={id:kept.find(e=>e.output===c.id)?.id||free.shift(),name,profile:profile.id,output:c.id,...operationEditors[id].read()};if(c.kind==='dc_switch')row.voltage=c.supply_voltage;
    if(profile.timed){
     row.max_runtime_ms=pulseMilliseconds(el(id+'_runtime'),profile.max_runtime_ms,'schedMaxError');
@@ -3763,7 +3795,7 @@ function equipmentPayload(){
    if(existing?.power_output){row.power_output=existing.power_output;row.power_voltage=existing.power_voltage;}
    equipment.push(row);
   }
-  for(let n=1;n<=2;n++){const id='port_FAN'+n,enabled=el(id+'_active').checked,name=el(id+'_name').value||'Lüfter '+n;if(new TextEncoder().encode(name).length>39||!name.trim())throw Error('Lüftername ist ungültig.');fan_ports.push({enabled,name,...(enabled?operationEditors[id].read():{mode:'manual',fan_role:el(id+'_role').value,plan:{enabled:false,slots:[]}})});}
+  for(let n=1;n<=2;n++){const id='port_FAN'+n,enabled=el(id+'_active').checked,name=el(id+'_name').value||'Lüfter '+n;if(new TextEncoder().encode(name).length>39||!name.trim())throw editorError('edInvalidFan');fan_ports.push({enabled,name,...(enabled?operationEditors[id].read():{mode:'manual',fan_role:el(id+'_role').value,plan:{enabled:false,slots:[]}})});}
  for(const [i,fan] of fan_ports.entries()){
   const current=state.fan_ports[i];
   if(fan.enabled&&fan.mode==='automatic'&&validEquipmentZone(current,true))fan.zone=current.zone;
@@ -3771,19 +3803,21 @@ function equipmentPayload(){
  const payload={cmd:'configure_equipment',expected_revision:equipmentRevision,equipment,fan_ports,start_plans:false};
  if(wizard?.step==='review'&&!wizard.removing)wizard.applyCondition?.(payload);
  if([...equipment,...fan_ports].some(row=>row.continue_on_clock_loss&&conditionUsesCalendar(row.automation?.condition))){
-  throw Error('Bei einer Zeit- oder Datumsbedingung muss „Bei Uhrausfall weiter regeln“ deaktiviert sein.');
+   throw editorError('edCalendar');
  }
- if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw Error('Konfiguration zu groß. Bitte weniger Regeln oder Zeiten verwenden.');
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw editorError('edSize');
  return payload;
 }
 async function saveEquipment(){
- if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving||equipmentRevision!==state.equipment_revision)return;
+ if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving||equipmentConflict(state))return;
  let payload;
  try{payload=equipmentPayload();}catch(e){showEditorError(wizard?'wizardError':'message',e);return;}
  equipmentSaving=true;gateControls();
  try{
-  if(!state.rest_mode.enabled&&!await send({cmd:'set_rest_mode',enabled:true}))return;
-  pendingEquipment={expected:payload.expected_revision,uncertain:false,wizard:!!wizard};
+  if(!confirmedPause(state)&&!await send({cmd:'set_rest_mode',enabled:true}))return;
+  if(!connected||equipmentConflict(state)||state.equipment_revision!==payload.expected_revision)return;
+  if(!confirmedPause(state))return uiNote('message','edPauseFailed');
+  pendingEquipment={expected:payload.expected_revision,boot:equipmentBoot,uncertain:false,wizard:!!wizard};
   const saved=await send(payload);
   if(saved){if(connected)settleEquipment(state);}
   else if(lastCommandUncertain)pendingEquipment.uncertain=true;
@@ -3791,10 +3825,11 @@ async function saveEquipment(){
  }finally{equipmentSaving=false;gateControls();}
 }
 
-const wizardLabels={
- port:'Anschluss wählen',identity:'Gerät benennen',mode:'Steuerung wählen',
- details:'Steuerung einstellen',review:'Prüfen und speichern'
-};
+const wizardLabels={port:'wPort',identity:'wIdentity',mode:'wMode',details:'wDetails',review:'wReview'};
+function wizardNotice(){
+ const node=el('wizardPauseNotice');
+ if(node&&wizard?.step==='review')editorCaption(node,confirmedPause(state)?'wPause':'wWillPause');
+}
 function wizardSteps(){
  const id=wizard.id;
  if(!id)return ['port'];
@@ -3806,7 +3841,7 @@ function wizardSteps(){
 function openBulk(){
  if(!state||equipmentSaving||pendingEquipment||wizard)return;
  bulkOpen=!bulkOpen;
- el('bulkEquipment').textContent=bulkOpen?'Anschlussbearbeitung schließen':'Alle Anschlüsse bearbeiten';
+ editorCaption(el('bulkEquipment'),bulkOpen?'editClose':'editPorts');
  el('bulkSelect').hidden=!bulkOpen;
  el('assignmentCard').hidden=!bulkOpen;
  if(bulkOpen)selectConnector('all');
@@ -3841,6 +3876,7 @@ function closeWizard(){
  wizard=null;delete document.body.dataset.wizardStep;delete document.body.dataset.wizardQuick;
  for(const id of ['wizardHeader','wizardProgress','wizardPorts','wizardReview','wizardActions','assignmentCard'])el(id).hidden=true;
  el('wizardError').textContent='';el('wizardIdentityHint').textContent='';
+ el('wizardReview').replaceChildren();el('wizardPorts').replaceChildren();
 }
 function cancelWizard(focus=true){
  if(!wizard||pendingEquipment||equipmentSaving)return;
@@ -3859,26 +3895,28 @@ function renderWizard(){
  selectConnector(id||'all');
  for(const key of ['assignmentCard','wizardHeader','wizardProgress','wizardActions'])el(key).hidden=false;
  el('assignment').open=true;
- el('wizardTitle').textContent=removing?'Gerät entfernen':editing?'Gerät bearbeiten':'Gerät hinzufügen';
- el('wizardCaption').textContent=(id?mapPortName(id)+' · ':'')+wizardLabels[step]+(position>0?' · Schritt '+position+(steps.length>1?' von '+steps.length:''):'');
+ editorCaption(el('wizardTitle'),removing?'editRemove':editing?'wEdit':'wAdd');
+ translatedNote('wizardCaption',()=>(id?mapPortName(id)+' · ':'')+uiText(wizardLabels[step])+
+  (position>0?' · '+uiFormat(steps.length>1?'wSteps':'wStep',{n:position,total:steps.length}):''));
  const progress=el('wizardProgress');progress.replaceChildren();
  for(let i=0;i<steps.length;i++){const bar=document.createElement('span');if(i<position)bar.className='done';progress.append(bar);}
  const choices=el('wizardPorts');choices.hidden=step!=='port';choices.replaceChildren();
  if(!choices.hidden){
   for(const port of availablePorts()){
    const c=state.output_capabilities.find(c=>c.id===port);
-   const purpose=!c?'Versorgung und Drehzahlsteuerung':c.kind==='dc_switch'?'Geschaltete '+c.supply_voltage+'-V-Versorgung':'Steuersignal · Gerät separat versorgt';
-   addPortLink(choices,port,mapPortName(port),purpose,false,()=>chooseWizardPort(port));
+   addPortLink(choices,port,'','',false,()=>chooseWizardPort(port));
+   const link=choices.lastElementChild;
+   translatedNote(link.querySelector('strong'),()=>mapPortName(port));
+   uiNote(link.querySelector('small'),!c?'wFanPort':c.kind==='dc_switch'?'wSupply':'wSignal',{v:c?.supply_voltage});
   }
-  if(!choices.childElementCount)choices.textContent='Keine freien Anschlüsse verfügbar.';
+  if(!choices.childElementCount)uiNote(choices,'wNone');
  }
  const existing=id?portDevice(id):null;
- el('wizardIdentityHint').textContent=existing?.power_output
-  ?'Die vorhandene Belegung verwendet zusätzlich '+mapPortName(existing.power_output)+'. Neue Geräte werden mit einem Anschluss eingerichtet.'
-  :id?.startsWith('0_10V')?'0–10 V liefert das Steuersignal. Das Gerät wird separat versorgt.':'';
+ translatedNote('wizardIdentityHint',()=>existing?.power_output?
+  uiFormat('wExisting',{port:mapPortName(existing.power_output)}):id?.startsWith('0_10V')?uiText('editAnalog'):'');
  el('wizardBack').hidden=position<=1||removing;
  el('wizardNext').hidden=step==='port';
- el('wizardNext').textContent=step==='review'?'Pausiert speichern':'Weiter';
+ editorCaption(el('wizardNext'),step==='review'?'editSave':'wNext');
  el('wizardRemove').hidden=!editing||step!=='identity';
  el('wizardReview').hidden=step!=='review';
  el('wizardError').textContent='';
@@ -3894,30 +3932,47 @@ function describeWizard(payload){
  review.replaceChildren();
  wizard.applyCondition=null;
  const p=document.createElement('p');p.className='notice';
- p.textContent=(state.rest_mode.enabled?'Die Ausgänge bleiben nach dem Speichern pausiert.':'Beim Speichern werden alle Ausgänge pausiert. Danach kannst du den Betrieb separat freigeben.');
+ p.id='wizardPauseNotice';review.append(p);wizardNotice();
  if(wizard.removing){
-  const removed=document.createElement('p');removed.textContent=(portDevice(id)?.name||mapPortName(id))+' wird aus der Belegung entfernt.';
+  const removed=document.createElement('p');
+  translatedNote(removed,()=>uiFormat('wRemoved',{name:portDevice(id)?.name||mapPortName(id)}));
   review.append(removed,p);return;
  }
  const device=isFan?payload.fan_ports[Number(id.slice(-1))-1]:payload.equipment.find(e=>e.output===id);
  const profile=isFan?{connection:'pwm',label:'PWM-Lüfter'}:state.device_catalog.find(p=>p.id===device.profile);
- const fields=[['Name',device.name],['Anschluss',mapPortName(id)],['Gerätetyp',profile.label]];
- if(device.plan.enabled)fields.push(['Zeitplan',planText(device,profile)]);
- else if(device.mode==='automatic'){
+ const list=document.createElement('dl');
+ function field(key,value,index){
+  const term=document.createElement('dt'),description=document.createElement('dd');
+  translatedNote(term,()=>uiText(key)+(index===undefined?'':' '+(index+1)));
+  translatedNote(description,value);
+  list.append(term,description);
+ }
+ field('vName',()=>device.name);
+ field('wPortName',()=>mapPortName(id));
+ field('wType',()=>isFan?uiText('wFan'):deviceProfileLabel(device.profile));
+ if(device.plan.enabled){
+  field('wSchedule',()=>planText(device,profile));
+  if(profile.timed)field('schedCatch',()=>{
+   const minutes=device.plan.catch_up_minutes;
+   return minutes>1?uiFormat('schedDelay',{minutes}):uiText(minutes?'schedOne':'schedSkip');
+  });
+ }else if(device.mode==='automatic'){
   for(const [index,rule] of device.automation.rules.entries()){
    const sensor=rule.source_policy?rule.source_policy.sources.join(' → ')+' · Quorum '+rule.source_policy.quorum:rule.source;
-   const signal=signalNames[rule.signal]||rule.signal;
-   const direction=rule.direction==='raise'?'Unterhalb des Zielwerts':'Oberhalb des Zielwerts';
-   fields.push(['Regel '+(index+1),signal+' · '+sensor+(rule.curve?' · '+rule.curve.length+' Kennlinienpunkte':' · Ziel '+rule.target+' · '+direction)]);
+   field('wRule',()=>uiSignal(rule.signal)+' · '+sensor+(rule.curve?
+    ' · '+rule.curve.length+' '+uiText('wPoints'):' · '+uiText('wTarget')+' '+deviceNumber(rule.target)+' · '+
+    uiText(rule.direction==='raise'?'wBelow':'wAbove')),index);
   }
-  fields.push(['Normale Anforderungen',({highest:'Höchste Anforderung',lowest:'Niedrigste Anforderung',priority:'Erste aktive Regel',exclusive:'Nur eine aktive Regel'})[device.automation.demand_policy||'highest']]);
-  fields.push(['Bei Sensorausfall',profile.timed?'Kein Impuls':device.automation.fallback_percent+' %']);
-  if(!profile.timed)fields.push(['Bei Uhrausfall',device.continue_on_clock_loss?'Sensorregelung fortsetzen':'Automatik anhalten']);
- }else fields.push(['Steuerung','Manuell']);
- if(profile.timed){fields.push(['Maximale Laufzeit',device.max_runtime_ms/1000+' s']);if(device.max_daily_runtime_ms)fields.push(['Tageslimit (UTC)',device.max_daily_runtime_ms/1000+' s']);}
- const list=document.createElement('dl');
- for(const [label,value] of fields){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;list.append(term,description);}
- review.append(list,p);
+  const policies={highest:'wHigh',lowest:'wLow',priority:'wPriority',exclusive:'wExclusive'};
+  field('wDemand',()=>uiText(policies[device.automation.demand_policy||'highest']));
+  field('wMissing',()=>profile.timed?uiText('wNoPulse'):deviceNumber(device.automation.fallback_percent)+' %');
+  if(!profile.timed)field('wClock',()=>uiText(device.continue_on_clock_loss?'wContinue':'wStop'));
+ }else field('wControl',()=>uiText('edManual'));
+ if(profile.timed){
+  field('wMax',()=>deviceNumber(device.max_runtime_ms/1000)+' s');
+  if(device.max_daily_runtime_ms)field('wDaily',()=>deviceNumber(device.max_daily_runtime_ms/1000)+' s');
+ }
+ review.prepend(list);
  if(device.mode==='automatic'){
   const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
   wizard.applyCondition=automationPreviewPanel(review,slot,device,profile,payload);
@@ -3932,7 +3987,7 @@ function advanceWizard(delta){
  if(wizard.step==='identity'||(wizard.step==='mode'&&wizard.entry==='quick')){
   const name=el(id+'_name').value,profile=el(id+'_profile');
   if((profile&&!profile.value)||!name.trim()||new TextEncoder().encode(name).length>39){
-   el('wizardError').textContent='Wähle einen Gerätetyp und gib einen gültigen Namen ein.';return;
+   uiNote('wizardError','wInvalid');return;
   }
  }
  const next=steps[index+1];
@@ -3952,7 +4007,7 @@ function removeWizardDevice(){
  toggle.checked=false;toggle.onchange();
  wizard.step='review';renderWizard();
  try{describeWizard(equipmentPayload());}
- catch(e){el('wizardError').textContent=e.message;el('wizardNext').disabled=true;}
+ catch(e){showEditorError('wizardError',e);el('wizardNext').disabled=true;}
 }
 
 function eventId(){const a=new Uint32Array(4);crypto.getRandomValues(a);return Array.from(a,v=>v.toString(16).padStart(8,'0')).join('');}
@@ -8148,7 +8203,7 @@ function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automat
   if(f.enabled&&f.mode==='automatic')renderDiagnostics(f,'FAN'+(i+1),{connection:'pwm'},d['fan'+(i+1)].current_pct);
  }
 }
-function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentRevision!==d.equipment_revision))buildEquipmentEditor(d);
+function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentConflict(d)))buildEquipmentEditor(d);
  const context={boot_session_id:d.boot_session_id,expected_revision:d.equipment_revision};
  const setAssigned=payload=>{
   if(!context.boot_session_id||!isUint32(context.expected_revision)||
@@ -8197,6 +8252,110 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ wPort:["Anschluss wählen","Choose port"],
+ wIdentity:["Gerät benennen","Name device"],
+ wMode:["Steuerung wählen","Choose control mode"],
+ wDetails:["Steuerung einstellen","Configure controls"],
+ wReview:["Prüfen und speichern","Review and save"],
+ wEdit:["Gerät bearbeiten","Edit device"],
+ wAdd:["Gerät hinzufügen","Add device"],
+ wStep:["Schritt {n}","Step {n}"],
+ wSteps:["Schritt {n} von {total}","Step {n} of {total}"],
+ wFanPort:["Versorgung und Drehzahlsteuerung","Power and speed control"],
+ wSupply:["Geschaltete {v}-V-Versorgung","Switched {v} V supply"],
+ wSignal:["Steuersignal · Gerät separat versorgt","Control signal · separate device supply"],
+ wNone:["Keine freien Anschlüsse verfügbar.","No free ports available."],
+ wExisting:["Die vorhandene Belegung verwendet zusätzlich {port}. Neue Geräte werden mit einem Anschluss eingerichtet.","The current assignment also uses {port}. New devices use a single port."],
+ wNext:["Weiter","Next"],
+ wPause:["Die Ausgänge bleiben nach dem Speichern pausiert.","Outputs will remain paused after saving."],
+ wWillPause:["Beim Speichern werden alle Ausgänge pausiert. Danach kannst du den Betrieb separat freigeben.","Saving will pause all outputs. Resume operation separately afterwards."],
+ wRemoved:["{name} wird aus der Belegung entfernt.","{name} will be removed from the assignments."],
+ wPortName:["Anschluss","Port"],
+ wType:["Gerätetyp","Device type"],
+ wFan:["PWM-Lüfter","PWM fan"],
+ wSchedule:["Zeitplan","Schedule"],
+ wBelow:["Unterhalb des Zielwerts","Below target"],
+ wAbove:["Oberhalb des Zielwerts","Above target"],
+ wTarget:["Ziel","Target"],
+ wPoints:["Kennlinienpunkte","curve points"],
+ wRule:["Regel","Rule"],
+ wDemand:["Normale Anforderungen","Normal demands"],
+ wHigh:["Höchste Anforderung","Highest demand"],
+ wLow:["Niedrigste Anforderung","Lowest demand"],
+ wPriority:["Erste aktive Regel","First active rule"],
+ wExclusive:["Nur eine aktive Regel","Only one active rule"],
+ wMissing:["Bei Sensorausfall","On sensor loss"],
+ wNoPulse:["Kein Impuls","No pulse"],
+ wClock:["Bei Uhrausfall","On clock loss"],
+ wContinue:["Sensorregelung fortsetzen","Continue sensor control"],
+ wStop:["Automatik anhalten","Stop automatic control"],
+ wControl:["Steuerung","Control"],
+ wMax:["Maximale Laufzeit","Maximum run time"],
+ wDaily:["Tageslimit (UTC)","Daily limit (UTC)"],
+ wInvalid:["Wähle einen Gerätetyp und gib einen gültigen Namen ein.","Choose a device type and enter a valid name."],
+ edPauseFailed:['Pause nicht bestätigt. Belegung wurde nicht gesendet.','Pause not confirmed. Assignments were not sent.'],
+ editGoto:["Gehe zu Anschluss","Go to port"],
+ editAll:["Alle Anschlüsse","All ports"],
+ editHeading:["Belegung bearbeiten","Edit assignments"],
+ editSave:["Pausiert speichern","Save in Pause"],
+ editDiscard:["Entwurf verwerfen / neu laden","Discard draft / reload"],
+ editAnalog:["0–10 V liefert das Steuersignal. Das Gerät wird separat versorgt.","0–10 V provides the control signal. The device needs a separate power supply."],
+ editCancel:["Abbrechen","Cancel"],
+ editBack:["Zurück","Back"],
+ editRemove:["Gerät entfernen","Remove device"],
+ editClose:["Anschlussbearbeitung schließen","Close port editor"],
+ edOther:["Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.","Assignments or controller session changed. Discard the draft and reload before saving."],
+ edConflict:["Belegung wurde auf dem Core geändert. Brich den Entwurf ab und beginne erneut.","Assignments or controller session changed. Cancel this draft and start again."],
+ edDraft:["Änderungen noch nicht gespeichert. Mit „Speichern“ übernehmen.","Unsaved changes. Use Save in Pause to apply."],
+ edPause:["Speichern pausiert alle Ausgänge. Starte den Betrieb anschließend bei Bedarf wieder.","Saving pauses all outputs. Resume operation separately when ready."],
+ edFanRole:["Lüfterfunktion","Fan role"],
+ edCirculation:["Umluft","Circulation"],
+ edIntake:["Zuluft","Intake"],
+ edExhaust:["Abluft","Exhaust"],
+ edMode:["Betriebsart","Operating mode"],
+ edManual:["Manuell","Manual"],
+ edScheduled:["Zeitgesteuert","Scheduled"],
+ edAutomatic:["Sensorgesteuert","Sensor control"],
+ edManualHelp:["Über die Gerätekarte bedienen.","Control from the device card."],
+ edScheduledHelp:["Nach Uhrzeit oder in einem wiederkehrenden Intervall steuern.","Use daily windows or a repeating interval."],
+ edAutomaticHelp:["Auf eine ausgewählte Messgröße reagieren.","Respond to a selected measurement."],
+ edClock:["Bei Uhrausfall weiter regeln","Continue control on clock loss"],
+ edClockHelp:["Wirkt nach Freigabe mit gültiger Uhr. Bei fehlenden Messwerten gilt die eingestellte Ersatzleistung.","Applies after release with a valid clock. Missing measurements use the configured fallback."],
+ edChoose:["Bitte Gerätetyp auswählen","Select a device type"],
+ edType:["Angeschlossenes Gerät","Connected device"],
+ edName:["Name (frei wählbar)","Device name"],
+ edLight:["Licht","Light"],
+ edDim:["Licht (dimmbar)","Light (dimmable)"],
+ edPump:["Pumpe","Pump"],
+ edValve:["Ventil (Impuls)","Valve (pulse)"],
+ edFan:["Lüfter","Fan"],
+ edAnalogFan:["Lüfter (0–10 V)","Fan (0–10 V)"],
+ edSwitch:["Schalter","Switch"],
+ edOutput:["Ausgang","Output"],
+ edFixed:["feste Versorgungsspannung","fixed supply voltage"],
+ edControl:["Steuersignal, externe Versorgung","control signal, external supply"],
+ edPwm:["PWM-Lüfter · Anschluss {n}","PWM fan · Port {n}"],
+ edTacho:["Fester Lüfteranschluss mit Drehzahlrückmeldung","Fixed fan port with speed feedback"],
+ edOwner:["Teil der vorhandenen Belegung für {name}.","Part of the existing assignment for {name}."],
+ edMissing:["Bitte für {port} einen Gerätetyp auswählen.","Choose a device type for {port}."],
+ edInvalid:["Bitte einen gültigen, kürzeren Gerätenamen eingeben.","Enter a valid, shorter device name."],
+ edInvalidFan:["Lüftername ist ungültig.","Invalid fan name."],
+ edCalendar:["Bei einer Zeit- oder Datumsbedingung muss „Bei Uhrausfall weiter regeln“ deaktiviert sein.","Disable “Continue control on clock loss” for time or date conditions."],
+ edSize:["Konfiguration zu groß. Bitte weniger Regeln oder Zeiten verwenden.","Configuration too large. Use fewer rules or times."],
+ edProtect:["Gerätetyp auswählen, um Schutzfunktionen und Grenzen zu sehen.","Select a device type to see protections and limits."],
+ edHas:["Vorhanden: Ausgangssperre, Setup-/Update-Sperre und exklusive Belegung.","Available: output lock, setup and update interlock, exclusive assignment."],
+ edCutoff:["Zeitabschaltung, höchstens {max} s pro Impuls. Letzte 16 Ereignisse gegen Wiederholung gespeichert.","Timed cutoff, maximum {max} s per pulse. The last 16 events are stored to prevent repetition."],
+ edBoot:["Startsperre nach Neustart: {time} min.","Startup lock after reboot: {time} min."],
+ edAbsent:["Nicht vorhanden: {items}. Physische Abnahme offen.","Unavailable: {items}. Physical qualification pending."],
+ edCurrent:["Stromüberwachung","current monitoring"],
+ edHeat:["Übertemperaturüberwachung","overtemperature monitoring"],
+ edDry:["Trockenlauferkennung","dry run detection"],
+ edFlow:["Durchflussmessung","flow measurement"],
+ edLevel:["Wasserstandserkennung","water level detection"],
+ edRpm:["Drehzahlrückmeldung","speed feedback"],
+ edConfirmed:["Belegung vom Core bestätigt. Die Ausgänge bleiben pausiert.","Assignments confirmed by the Core. Outputs remain paused."],
+ edUnconfirmed:["Keine neue Belegung bestätigt. Entwurf bleibt erhalten. Prüfe ihn vor einem neuen Versuch.","No new assignment confirmed. Review your retained draft before retrying."],
+ edUnknown:["Neustart während des Speicherns. Belegung erneut prüfen.","Controller restarted during save. Check the assignments again."],
  schedTitle:["Täglicher Ablauf","Daily schedule"],
  schedUse:["Zeitplan verwenden","Use schedule"],
  schedPattern:["Zeitsteuerung","Timing"],

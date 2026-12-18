@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .531 Device assignment review
+
+An equipment draft now records the boot as well as the equipment revision.
+Changing either blocks the draft until the user discards it. A simulated
+restart with an unchanged revision followed by the original status did
+not re-enable saving. In two further cases the Core either rebooted or
+reported a failed Pause save between commands. The only command sent
+was the request to pause.
+
+The wizard displayed the same two daily windows and 40% level in both
+languages. Its Pause notice followed external state changes while open.
+The watering review included a 1 ms pulse and the 15 minute catch-up
+setting. Canceling sent no command. No board or physical output was used.
+
+The Founder S3 build and package verification (2,240,768 application bytes),
+controller suite, web and five route checks and all 14 browser suites passed.
+
 ## Founder .530 Schedule drafts
 
 The controller allows every integer from 0 to 60 minutes for a missed

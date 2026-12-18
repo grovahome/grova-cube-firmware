@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .531, CFG-001 and UI-011. Reject obsolete assignment drafts and
+  verify saved Pause before submitting the configuration. Translate the
+  editor, protection information and wizard review in place.
+
 - Founder .530, AUTO-005, CORE-003 and UI-011. Preserve imported watering
   catch-up times outside the presets. Reject sub-millisecond rounding and
   translate daily windows, intervals and validation messages.

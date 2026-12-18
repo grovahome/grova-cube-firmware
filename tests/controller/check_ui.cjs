@@ -118,6 +118,8 @@ const {chromium}=require(args['--playwright']||'playwright');
      for(const o of d.outputs)o.assigned=d.equipment.some(e=>e.output===o.id||e.power_output===o.id);
     }
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
+    if(p.cmd==='set_rest_mode'&&mode==='boot-after-pause')d.boot_session_id='1122334455667788';
+    if(p.cmd==='set_rest_mode'&&mode==='unsaved-pause')d.pause_save_failed=true;
     if(mode==='drop-ack')return route.abort();
     if(mode==='ack-offline')offline=true;
     return route.fulfill({json:{ok:true,message:'Applied'}});
@@ -574,12 +576,55 @@ const {chromium}=require(args['--playwright']||'playwright');
   for(const cb of await page.locator('#portEditorFields input[type="checkbox"]').all())assert.equal(await cb.isChecked(),false);
   await page.locator('#port_OUT5_1_active').check();await page.locator('#port_OUT5_1_profile').selectOption('pump');await page.locator('#port_OUT5_1_name').fill('Pumpe A');await page.locator('#port_OUT5_1_runtime').fill('1.5');
   assert((await page.locator('#port_OUT5_1_protection').innerText()).includes('Trockenlauferkennung'));
+  const setEditorLanguage=lang=>page.evaluate(value=>setUiLanguage(value),lang);
+  const beforeEditor=packets.length;
+  await setEditorLanguage('en');
+  assert.match(await page.locator('#port_OUT5_1_protection').innerText(),/Timed cutoff.*dry run detection.*Physical qualification pending/);
+  assert.equal(await page.locator('#port_OUT5_1_profile option:checked').textContent(),'Pump');
+  assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Pumpe A');
+  assert.equal(await page.locator('#port_OUT5_1_runtime').inputValue(),'1.5');
+  assert.equal(await page.locator('#bulkEquipment').innerText(),'Close port editor');
+  assert.equal(await page.locator('#saveEquipment').innerText(),'Save in Pause');
+  await setEditorLanguage('de');
+  assert.equal(packets.length,beforeEditor);
   await refreshFixture();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Pumpe A');
   await page.locator('#saveEquipment').click();await idle();assert.equal(d.equipment[0].voltage,5);assert.equal(d.equipment[0].max_runtime_ms,1500);assert.equal(await page.locator('#saveEquipment').isDisabled(),false);
   // Another client changes the saved configuration while this browser has a draft.
   await page.locator('#port_OUT5_1_name').fill('Mein Entwurf');d.equipment_revision++;d.equipment[0].name='Extern';await refreshFixture();
   assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Mein Entwurf');assert.equal(await page.locator('#saveEquipment').isDisabled(),true);
   await page.locator('#discardEquipment').click();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Extern');
+  const editorBoot=d.boot_session_id,beforeBootChange=packets.length;
+  await page.locator('#port_OUT5_1_name').fill('Draft');
+  d.boot_session_id='1234567890abcdef';
+  await refreshFixture();
+  assert(await page.locator('#saveEquipment').isDisabled());
+  await setEditorLanguage('en');
+  assert.match(await page.locator('#assignmentHelp').innerText(),/controller session changed/);
+  d.boot_session_id=editorBoot;
+  await refreshFixture();
+  await setEditorLanguage('de');
+  assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Draft');
+  assert(await page.locator('#saveEquipment').isDisabled());
+  await page.evaluate(()=>saveEquipment());
+  assert.equal(packets.length,beforeBootChange);
+  await page.locator('#discardEquipment').click();
+  assert(await page.locator('#saveEquipment').isEnabled());
+  for(const fault of ['boot-after-pause','unsaved-pause']){
+   const start=packets.length;
+   d.rest_mode.enabled=false;
+   await refreshFixture();
+   await page.locator('#port_OUT5_1_name').fill('Edited');
+   mode=fault;
+   await page.locator('#saveEquipment').click();await idle();
+   mode='';
+   assert.deepEqual(packets.slice(start).map(p=>p.cmd),['set_rest_mode']);
+   assert.equal(d.equipment[0].name,'Extern');
+   if(fault==='boot-after-pause')assert(await page.locator('#saveEquipment').isDisabled());
+   else assert.match(await page.locator('#message').innerText(),/Pause nicht bestätigt/);
+   d.boot_session_id=editorBoot;delete d.pause_save_failed;
+   await refreshFixture();
+   await page.locator('#discardEquipment').click();
+  }
   // Control the next poll: it can reconcile a lost ACK before Playwright
   // observes the disabled save button. Drain any request already in flight.
   const pollDelay=await page.evaluate(()=>{
