@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .549 · VS-003. Leaf VPD can use the exact vapor pressure from
+  another named sensor. The editor, controller and offline backup checks
+  enforce a shared three-level limit across dew point and leaf VPD links.
+
 - Founder .548 · VS-003, VS-008. Reuse both named vapor pressures for
   drying potential. Leaf VPD, dew point margin and drying potential
   preserve the full sampling interval of their inputs.

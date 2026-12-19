@@ -59,6 +59,8 @@ def virtual_rule_inputs(item, signal, items):
             reference = option["dew_point_source_id"]
     elif signal in ("climate.leaf_vpd_kpa", "climate.leaf_vpd_estimated_kpa"):
         option = item.get("leaf_vpd")
+        if option:
+            reference = option.get("vapor_pressure_source_id")
     elif signal == "climate.co2_difference_ppm":
         option = item.get("co2_comparison")
     elif signal in ("climate.temperature_difference_k", "climate.humidity_difference_pp"):

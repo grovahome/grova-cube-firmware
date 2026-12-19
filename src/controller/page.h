@@ -452,6 +452,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <option value="estimated" data-ui="vLeafEstimated">Blatttemperatur geschätzt</option>
 </select></label>
 <label id="namedLeafSourceField" hidden><span data-ui="vLeafSensor">Temperatur am Blatt</span><select id="namedLeafSource" required></select></label>
+<label id="namedLeafAirField" hidden><span data-ui="vLeafAir">Dampfdruck für Blatt-VPD</span><select id="namedLeafAir"></select></label>
 <label id="namedLeafOffsetField" hidden><span data-ui="vLeafOffset">Abweichung zur Lufttemperatur in K</span><input type="number" id="namedLeafOffset" min="-100" max="100" step="any" required></label>
 <p id="namedClimateStaleHint" role="status" hidden data-ui="vStale"></p>
 <p id="namedClimatePauseHint" role="status" hidden data-ui="vPause">Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.</p>
@@ -2358,6 +2359,7 @@ function updateNamedClimateImpact(registry,saved){
  for(const item of registry.items){
   const quantities=[];
   if(item.margin?.dew_point_source_id===saved.id)quantities.push('climate.dew_point_margin_k');
+  if(item.leaf_vpd?.vapor_pressure_source_id===saved.id)quantities.push(leafSignal(item.leaf_vpd));
   if(item.comparison_reference_id===saved.id){
    quantities.push('climate.temperature_difference_k','climate.humidity_difference_pp',
     'climate.drying_potential_g_kg','climate.drying_potential_estimated_g_kg');
@@ -2420,6 +2422,7 @@ function gateNamedClimate(){
  leafMode.disabled=!editable||!!locks?.leaf_vpd;
  el('namedLeafSource').disabled=leafMode.disabled||leafMode.value!=='measured';
  el('namedLeafOffset').disabled=leafMode.disabled||leafMode.value!=='estimated';
+ el('namedLeafAir').disabled=leafMode.disabled||!leafMode.value;
  el('namedCo2Availability').hidden=available||co2.checked;
 }
 function updateNamedMarginInputs(){
@@ -2451,39 +2454,45 @@ function updateNamedCo2Inputs(){
  }
  gateNamedClimate();
 }
+function leafModeOf(leaf){
+ return leaf?.mode==='estimated_named_air'?'estimated':leaf?.mode==='measured_named_air'?'measured':leaf?.mode||'';
+}
+function leafSignal(leaf){
+ return leafModeOf(leaf)==='estimated'?'climate.leaf_vpd_estimated_kpa':'climate.leaf_vpd_kpa';
+}
 function updateNamedLeafInputs(){
  const mode=el('namedLeafMode').value;
+ el('namedLeafAirField').hidden=!mode;
  for(const [field,match] of [['namedLeafSourceField','measured'],['namedLeafOffsetField','estimated']]){
   el(field).hidden=mode!==match;
  }
  gateNamedClimate();
 }
-// Match compileGraph's three named levels, including consumers of an edited
-// entry. Comparisons read physical inputs directly and do not add a level.
-function validDewGraph(items,edited,dependency){
+// Only explicit named dependencies add levels. Independent comparisons
+// consume base values and can run in both directions.
+function validClimateGraph(items,edited,dependency,version=7){
  const edges=new Map();
  for(const item of items){
   if(!isUint32(item.id)||!item.id||edges.has(item.id))return false;
-  const next=item.margin?.dew_point_source_id;
-  if(item.margin!==undefined&&(!isUint32(next)||!next))return false;
-  edges.set(item.id,next);
+  const dew=item.margin?.dew_point_source_id,leaf=item.leaf_vpd,air=leaf?.vapor_pressure_source_id;
+  if(item.margin!==undefined&&(!isUint32(dew)||!dew))return false;
+  if(leaf?.mode==='measured_named_air'||leaf?.mode==='estimated_named_air'){
+   if(version<7||!isUint32(air)||!air||leaf.vapor_pressure_signal!=='climate.vapor_pressure_kpa')return false;
+  }else if(air!==undefined||leaf?.vapor_pressure_signal!==undefined)return false;
+  edges.set(item.id,[dew,air].filter(id=>id!==undefined));
  }
- if(dependency!==undefined)edges.set(edited??0,dependency);
- for(const id of edges.keys()){
-  let current=id,levels=0;
-  while(current!==undefined){
-   if(++levels>3||!edges.has(current))return false;
-   current=edges.get(current);
-  }
- }
- return true;
+ // Each proposed edge must fit every consumer path through the edited node.
+ // Its sibling edge was validated separately and cannot extend that path.
+ if(dependency!==undefined)edges.set(edited??0,[dependency]);
+ const fits=(id,depth)=>depth<=3&&edges.has(id)&&edges.get(id).every(parent=>fits(parent,depth+1));
+ return [...edges.keys()].every(id=>fits(id,1));
 }
 function namedClimateOptions(picker, emptyLabel, selected){
  const options=[['',emptyLabel]];
  const items=state?.virtual_sensors?.items||[],edited=namedClimateDraft?.id;
  for(const item of items){
   if(item.id===edited)continue;
-  const blocked=picker.id==='namedMarginDewPoint'&&!validDewGraph(items,edited,item.id);
+  const blocked=picker.id!=='namedComparisonReference'&&!validClimateGraph(items,edited,item.id);
   options.push([String(item.id),blocked?item.name+' · '+uiText('vDewBlocked'):item.name,blocked]);
  }
  const signature=JSON.stringify(options);
@@ -2518,7 +2527,8 @@ function editNamedClimate(id){
  climateSourceOptions(el('namedCo2Source'),'climate.co2_ppm',item?.co2_comparison?.source);
  climateSourceOptions(el('namedCo2Reference'),'climate.co2_ppm',item?.co2_comparison?.reference_source);
  updateNamedCo2Inputs();
- el('namedLeafMode').value=item?.leaf_vpd?.mode||'';
+ el('namedLeafMode').value=leafModeOf(item?.leaf_vpd);
+ namedClimateOptions(el('namedLeafAir'),uiText('vLocalAir'),item?.leaf_vpd?.vapor_pressure_source_id);
  climateSourceOptions(el('namedLeafSource'),'climate.temperature_c',item?.leaf_vpd?.temperature_source);
  el('namedLeafOffset').value=item?.leaf_vpd?.offset_k??'';
  updateNamedLeafInputs();
@@ -2576,6 +2586,12 @@ async function saveNamedClimate(remove){
    request.leaf_vpd={mode:leafMode,offset_k:Number(el('namedLeafOffset').value)};
   }else if(state.virtual_sensors.items.some(item=>item.id===draft.id&&item.leaf_vpd)){
    request.leaf_vpd=null;
+  }
+  const air=el('namedLeafAir').value;
+  if(request.leaf_vpd&&air){
+   request.leaf_vpd.mode+='_named_air';
+   request.leaf_vpd.vapor_pressure_source_id=Number(air);
+   request.leaf_vpd.vapor_pressure_signal='climate.vapor_pressure_kpa';
   }
  }
  if(await send(request)&&namedClimateDraft===draft)closeNamedClimate();
@@ -2645,8 +2661,11 @@ function renderNamedClimateList(registry){
    row(values,uiSignal('climate.drying_potential_g_kg')+' ('+basis+')',sensorValue(item.drying_potential_g_kg,'g/kg'));
   }
   if(item.co2_comparison)value('co2_difference_ppm','ppm');
-  if(item.leaf_vpd)row(values,uiSignal(item.leaf_vpd.mode==='estimated'?'climate.leaf_vpd_estimated_kpa':'climate.leaf_vpd_kpa'),
+  if(item.leaf_vpd){
+   const air=registry.items.find(other=>other.id===item.leaf_vpd.vapor_pressure_source_id);
+   row(values,uiSignal(leafSignal(item.leaf_vpd))+(air?' · '+uiText('vLeafAir')+' · '+air.name:''),
     sensorValue(item.leaf_vpd_kpa,'kPa'));
+  }
  }
  focusTarget?.focus({preventScroll:true});
 }
@@ -2661,6 +2680,8 @@ function renderNamedClimate(registry){
   climateSourceOptions(surface,'climate.temperature_c',surface.value);
   const dewPoint=el('namedMarginDewPoint'),reference=el('namedComparisonReference');
   namedClimateOptions(dewPoint,uiText('vDewSource'),dewPoint.value);
+  const leafAir=el('namedLeafAir');
+  namedClimateOptions(leafAir,uiText('vLocalAir'),leafAir.value);
   namedClimateOptions(reference,uiText('vNone'),reference.value);
   const dryLocal=el('namedDryingLocal'),dryReference=el('namedDryingReference');
   climateSourceOptions(dryLocal,'climate.pressure_hpa',dryLocal.value);
@@ -5216,13 +5237,13 @@ async function previewVirtualBackup(file){
  try{
   const backup=JSON.parse(await file.text());
   if(serial!==virtualBackupRequest)return;
-  if(backup.format!=='grova-virtual-climate'||![1,2,3,4,5,6].includes(backup.version)||
+  if(backup.format!=='grova-virtual-climate'||![1,2,3,4,5,6,7].includes(backup.version)||
      'grova-core-'+backup.controller!==state?.cube_id||!Array.isArray(backup.items)||
      backup.items.length>state.virtual_sensors.capacity||
      !backup.items.every(item=>item&&typeof item.name==='string')){
    return uiNote(status,'restoreWrongCore');
   }
-  if(!validDewGraph(backup.items))return uiNote(status,'restoreDewGraph');
+  if(!validClimateGraph(backup.items,undefined,undefined,backup.version))return uiNote(status,'restoreDewGraph');
   if(!currentRestoreContext(context))return uiNote(status,'restoreStale');
   virtualBackupDraft={backup,context};
   uiNote(status,'restoreSensorInfo',{count:backup.items.length,
@@ -9063,6 +9084,8 @@ const uiCaptions={
  vLeafMeasured:["Blatttemperatur gemessen","Measured leaf temperature"],
  vLeafEstimated:["Blatttemperatur geschätzt","Estimated leaf temperature"],
  vLeafSensor:["Temperatur am Blatt","Temperature at the leaf"],
+ vLeafAir:["Dampfdruck für Blatt-VPD","Vapor pressure for leaf VPD"],
+ vLocalAir:["Dieser Klimasensor","This climate sensor"],
  vLeafOffset:["Abweichung zur Lufttemperatur in K","Difference from air temperature in K"],
  vPause:["Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.","Save Pause again before saving or removing virtual sensors."],
  vSave:["Speichern","Save"],
@@ -9078,7 +9101,7 @@ const uiCaptions={
  vDifferent:["Bitte zwei verschiedene CO₂-Messquellen wählen.","Choose two different CO₂ sources."],
  vDewSource:["Taupunktquelle auswählen","Select dew point source"],
  vDewBlocked:["Zyklus oder mehr als drei Ebenen","Cycle or more than three levels"],
- restoreDewGraph:["Nicht geladen. Sensor-IDs und Taupunktquellen prüfen. Nur eindeutige IDs und höchstens drei Ebenen ohne Zyklus sind zulässig.","Not loaded. Check sensor IDs and dew point sources. Use unique IDs and up to three levels without cycles."],
+ restoreDewGraph:["Nicht geladen. Sensor-IDs, Taupunktquellen und Dampfdruckquellen prüfen. Nur eindeutige IDs und höchstens drei Ebenen ohne Zyklus sind zulässig.","Not loaded. Check sensor IDs, dew point sources and vapor pressure sources. Use unique IDs and up to three levels without cycles."],
  vNone:["Kein Vergleich","No comparison"],
  vNew:["Klimasensor hinzufügen","Add climate sensor"],
  vEdit:["Klimasensor bearbeiten","Edit climate sensor"],

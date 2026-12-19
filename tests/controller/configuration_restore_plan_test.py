@@ -61,6 +61,37 @@ class RestorePlanTest(unittest.TestCase):
                        dashboard_layout_sha256=bundles.dashboard_layout_digest(self.layout), **options)
         bundles.write_backup(self.archive, receipt, self.equipment, self.registry, self.layout)
 
+    def test_named_leaf_air_checks_both_edges_and_parent_identity(self):
+        def zone(number, **extra):
+            return {**VIRTUAL_ITEM, "id": number, "source": f"virtual/001122AABBCC/{number}",
+                    "name": f"Zone {number}", **extra}
+
+        def margin(parent):
+            return {"surface_temperature_source": VIRTUAL_ITEM["temperature_source"],
+                    "surface_signal": "climate.temperature_c", "dew_point_source_id": parent,
+                    "dew_point_signal": "climate.dew_point_c"}
+
+        air = {"mode": "estimated_named_air", "offset_k": -1, "vapor_pressure_source_id": 1,
+               "vapor_pressure_signal": "climate.vapor_pressure_kpa"}
+        linked = zone(2, leaf_vpd=air)
+        registry = {**self.registry, "version": 7, "next_id": 5,
+                    "items": [zone(3, margin=margin(2), leaf_vpd=air), linked, zone(1)]}
+        self.assertTrue(bundles.virtual_sensor_digest(registry, BOARD))
+        for rows in ([linked], [zone(1, margin=margin(2)), linked], [*registry["items"], zone(4, margin=margin(3))],
+                     [zone(1), zone(2, leaf_vpd={**air, "vapor_pressure_signal": "climate.air_vpd_kpa"})],
+                     [zone(1), zone(2, leaf_vpd={**air, "vapor_pressure_source_id": True})]):
+            with self.assertRaises(ValueError):
+                bundles.virtual_sensor_digest({**registry, "items": rows}, BOARD)
+        requirements = {(linked["source"], "climate.leaf_vpd_estimated_kpa")}
+        for change in ({"humidity_source": "SHT4x@ch5/0x44"},
+                       {"token_low": 15, "source": "virtual/000000000000000F/1"}):
+            altered = deepcopy(registry)
+            altered["items"][2].update(change)
+            self.assertTrue(bundles.virtual_sensor_digest(altered, BOARD))
+            missing, changed = preview.virtual_rule_conflicts(requirements, registry, altered)
+            self.assertFalse(missing)
+            self.assertEqual([row["source"] for row in changed], [linked["source"]])
+
     def test_restore_plan_checks_live_nvs_only_for_a_pending_write(self):
         self.save()
         self.status["mqtt"]["inputs"] = [self.live_binding]

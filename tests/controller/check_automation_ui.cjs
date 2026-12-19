@@ -838,6 +838,28 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(packets.at(-1).leaf_vpd,{mode:'measured',
    temperature_source:'SHT4x@ch0/0x44',temperature_signal:'climate.temperature_c'});
   assert((await page.locator('#namedClimateValues3').innerText()).includes('gemessene Blatttemperatur'));
+  const namedAir=page.locator('#namedLeafAir');
+  await page.getByRole('button',{name:'Scheibe bearbeiten'}).click();
+  assert.equal(await namedAir.inputValue(),'');
+  await namedAir.selectOption('2');
+  await language('en');
+  assert.equal(await namedAir.inputValue(),'2');
+  assert.match(await page.locator('#namedLeafAirField').innerText(),/Vapor pressure for leaf VPD/);
+  await language('de');
+  await page.locator('#saveNamedClimateButton').click();
+  await idle();
+  assert.deepEqual(packets.at(-1).leaf_vpd,{mode:'measured_named_air',temperature_source:'SHT4x@ch0/0x44',
+   temperature_signal:'climate.temperature_c',vapor_pressure_source_id:2,vapor_pressure_signal:'climate.vapor_pressure_kpa'});
+  await page.getByRole('button',{name:'Scheibe bearbeiten'}).click();
+  assert.equal(await namedAir.inputValue(),'2');
+  assert.equal(await page.locator('#namedLeafMode').inputValue(),'measured');
+  await page.locator('#namedLeafMode').selectOption('estimated');
+  await page.locator('#namedLeafOffset').fill('-1');
+  await page.locator('#saveNamedClimateButton').click();
+  await idle();
+  assert.deepEqual(packets.at(-1).leaf_vpd,{mode:'estimated_named_air',offset_k:-1,
+   vapor_pressure_source_id:2,vapor_pressure_signal:'climate.vapor_pressure_kpa'});
+  assert.match(await page.locator('#namedClimateValues3').innerText(),/Blatt-VPD \(geschätzt\).*Dampfdruck für Blatt-VPD.*Abluftzone/s);
   const actualSensors=d.virtual_sensors.items,unchangedPackets=packets.length;
   const zone=(id,dependency)=>({...actualSensors[0],id,source:'virtual/000000000000/'+id,name:'Zone '+id,
    in_use:false,rule_input_locks:undefined,margin:dependency?{dew_point_source_id:dependency,
@@ -848,11 +870,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   const blockedDew=id=>page.locator('#namedMarginDewPoint option[value="'+id+'"]').evaluate(option=>option.disabled);
   assert(!await blockedDew(2));
   assert(await blockedDew(3));
+  assert(await namedAir.locator('option[value="3"]').evaluate(option=>option.disabled));
   assert(!await page.locator('#namedComparisonReference option[value="3"]').evaluate(option=>option.disabled));
   await page.locator('#namedClimateForm').getByRole('button',{name:'Abbrechen'}).click();
   await page.getByRole('button',{name:'Zone 1 bearbeiten'}).click();
   assert(await blockedDew(2));  // Would close a cycle.
   assert(await blockedDew(4));  // Existing consumers would reach level four.
+  assert(await namedAir.locator('option[value="2"]').evaluate(option=>option.disabled));
   await page.locator('#namedClimateForm').getByRole('button',{name:'Abbrechen'}).click();
   assert.equal(packets.length,unchangedPackets);
   d.virtual_sensors.items=actualSensors;

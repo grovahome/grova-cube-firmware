@@ -495,12 +495,18 @@ const {chromium}=require(args['--playwright']||'playwright');
    ...(dependency===undefined?{}:{margin:{surface_temperature_source:'SHT4x@ch0/0x44',
     surface_signal:'climate.temperature_c',dew_point_source_id:dependency,dew_point_signal:'climate.dew_point_c'}})});
   const graph=items=>({...virtualBackup,version:6,next_id:5,items});
-  const showGraph=items=>page.evaluate(async data=>{
+  const showGraph=(items,version=6)=>page.evaluate(async data=>{
    await previewVirtualBackup(new File([JSON.stringify(data)],'zones.json'));
    return [el('checkVirtualBackup').disabled,el('restoreVirtualBackup').disabled];
-  },graph(items));
+  },{...graph(items),version});
   const priorCommands=packets.length;
   assert.deepEqual(await showGraph([zone(3,2),zone(1),zone(2,1)]),[false,false]);
+  const linkedLeaf={...zone(2),leaf_vpd:{mode:'estimated_named_air',offset_k:-2,
+   vapor_pressure_source_id:1,vapor_pressure_signal:'climate.vapor_pressure_kpa'}};
+  assert.deepEqual(await showGraph([zone(1),linkedLeaf,zone(3,2)],7),[false,false]);
+  assert.deepEqual(await showGraph([zone(1),linkedLeaf],6),[true,true]);
+  assert.deepEqual(await showGraph([zone(1,2),linkedLeaf],7),[true,true]);
+  assert.deepEqual(await showGraph([zone(1),linkedLeaf,zone(3,2),zone(4,3)],7),[true,true]);
   for(const entries of [[zone(1,2),zone(2,3),zone(3,4),zone(4)],[zone(1,2),zone(2,1)],
       [zone(1,1)],[zone(1,2)],[zone(1),zone(1)],[zone(1,'2'),zone(2)]]){
    assert.deepEqual(await showGraph(entries),[true,true]);

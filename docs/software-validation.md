@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder .549 named air for leaf VPD
+
+VS-003. The previous firmware rejected a named vapor pressure for
+leaf VPD. The native `--leaf-air` test exercises measured and estimated
+leaf temperature, a shared parent and mixed dew point and vapor pressure
+links. It accepts three levels and rejects a fourth level, a mixed cycle,
+self-reference, a missing parent and an air VPD ID in place of vapor
+pressure. Bad selections leave storage untouched. After the parent
+expired, the simulated fan used its 17% fallback even with fresh local
+inputs. A fresh reference restored the previous demand.
+
+Backup version 7 survived restore and reload. Changing the input of a
+parent used by an active rule failed. Storage grew from 3,148 to 3,180
+bytes only with a link and returned to 3,148 after the last link was
+removed. The offline archive and restore planner checked both dependency
+types, parent identity and changed physical inputs. Chromium covered both
+leaf modes, language changes, disabled cycle choices and mixed backup graphs.
+The existing skew, burst and recovery tests passed. Hardware timing is open.
+
+The local Founder-S3 build produced `founder-dev.20261219.549` with
+2,284,016 application bytes and SHA-256
+`e937020dd18ce4654cc6929f144c72551c07a98ad3a5fc37d8768e0c319309eb`.
+
 ## Founder .548 vapor pressure inputs
 
 VS-003 and VS-008. On the native host, 18 °C at 40% RH and 20 °C at

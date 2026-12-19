@@ -182,7 +182,7 @@ def unsigned_32(value):
     return type(value) is int and 0 <= value <= UINT32_MAX
 
 
-def valid_virtual_option(field, value):
+def valid_virtual_option(field, value, version):
     if field == "comparison_reference_id":
         return unsigned_32(value) and value > 0
     if not isinstance(value, dict):
@@ -193,10 +193,19 @@ def valid_virtual_option(field, value):
                 and value["surface_signal"] == "climate.temperature_c" and value["dew_point_signal"] == "climate.dew_point_c"
                 and unsigned_32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
     if field == "leaf_vpd":
-        if value.get("mode") == "estimated":
-            return (set(value) == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
+        mode = value.get("mode")
+        fields = set(value)
+        if mode in ("estimated_named_air", "measured_named_air"):
+            source = value.get("vapor_pressure_source_id")
+            if (version < 7 or not unsigned_32(source) or not source or
+                    value.get("vapor_pressure_signal") != "climate.vapor_pressure_kpa"):
+                return False
+            fields -= {"vapor_pressure_source_id", "vapor_pressure_signal"}
+            mode = mode.removesuffix("_named_air")
+        if mode == "estimated":
+            return (fields == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
                     and -100 <= value["offset_k"] <= 100)
-        return (set(value) == {"mode", "temperature_source", "temperature_signal"} and value["mode"] == "measured"
+        return (fields == {"mode", "temperature_source", "temperature_signal"} and mode == "measured"
                 and physical_source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
     if field == "co2_comparison":
         return (set(value) == {"source", "reference_source"} and all(physical_source_id(source) for source in value.values())
@@ -216,7 +225,8 @@ def valid_virtual_item(item, backup):
     if not isinstance(item, dict) or not required.issubset(item):
         return False
     for field in item.keys() - required:
-        if introduced.get(field, 7) > backup["version"] or not valid_virtual_option(field, item[field]):
+        if (field not in introduced or introduced[field] > backup["version"] or
+                not valid_virtual_option(field, item[field], backup["version"])):
             return False
     if not all(unsigned_32(item[key]) for key in ("id", "token_high", "token_low")) or not 0 < item["id"] < backup["next_id"]:
         return False
@@ -232,7 +242,7 @@ def valid_virtual_item(item, backup):
 def virtual_sensor_digest(backup, board_id):
     if (not isinstance(backup, dict) or set(backup) != {"format", "version", "controller", "next_id", "items"} or
             backup.get("format") != "grova-virtual-climate" or
-            type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
+            type(backup.get("version")) is not int or not 1 <= backup["version"] <= 7 or
             backup.get("controller") != board_id.removeprefix("grova-core-") or
             type(backup.get("next_id")) is not int or not 0 < backup["next_id"] < 2**32 or
             not isinstance(backup.get("items"), list)):
@@ -242,20 +252,22 @@ def virtual_sensor_digest(backup, board_id):
             len({item["id"] for item in items}) != len(items) or len({item["name"] for item in items}) != len(items)):
         raise ValueError("Invalid fields or identity in virtual sensor backup")
     definitions = {item["id"]: item for item in items}
+
+    def check_dependencies(node, depth):
+        for option, key in (("margin", "dew_point_source_id"), ("leaf_vpd", "vapor_pressure_source_id")):
+            dependency = node.get(option, {}).get(key)
+            if dependency is None:
+                continue
+            if dependency not in definitions or depth >= 3:
+                raise ValueError("Invalid climate dependency chain in virtual sensor backup")
+            check_dependencies(definitions[dependency], depth + 1)
+
     for item in items:
         reference = item.get("comparison_reference_id")
         if ((reference is not None and (reference == item["id"] or reference not in definitions)) or
                 ("drying_potential" in item and reference is None)):
             raise ValueError("Invalid comparison reference in virtual sensor backup")
-        # Founder permits at most three definitions in a dew-point dependency chain.
-        node = item
-        depth = 1
-        while "margin" in node:
-            dependency = node["margin"]["dew_point_source_id"]
-            depth += 1
-            if dependency not in definitions or depth > 3:
-                raise ValueError("Invalid dew-point dependency chain in virtual sensor backup")
-            node = definitions[dependency]
+        check_dependencies(item, 1)
     return json_digest(backup)
 
 

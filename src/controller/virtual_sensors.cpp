@@ -89,19 +89,29 @@ struct StoredSettings {
   uint32_t references[Capacity] = {};
   Co2Inputs co2[Capacity];
   DryingInputs drying[Capacity];
+  uint32_t leafAir[Capacity] = {};
 };
-constexpr uint32_t CurrentStorageVersion = 7;
+constexpr uint32_t CurrentStorageVersion = 8;
 // Append-only layout. Keep previously persisted prefixes byte-compatible.
 constexpr size_t StorageSizes[] = {
     sizeof(Settings), offsetof(StoredSettings, margins), offsetof(StoredSettings, leaves),
     offsetof(StoredSettings, references), offsetof(StoredSettings, co2),
-    offsetof(StoredSettings, drying), sizeof(StoredSettings),
+    offsetof(StoredSettings, drying), offsetof(StoredSettings, leafAir), sizeof(StoredSettings),
 };
 static_assert(sizeof(StorageSizes) / sizeof(StorageSizes[0]) == CurrentStorageVersion,
               "Every storage version needs its persisted size");
 constexpr unsigned MaxGraphDepth = 3;
 constexpr char TemperatureQuantity[] = "climate.temperature_c";
 constexpr char DewPointQuantity[] = "climate.dew_point_c";
+constexpr char VaporQuantity[] = "climate.vapor_pressure_kpa";
+
+// Retain the v7 record layout unless a named leaf air input is actually selected.
+uint32_t storageVersion(const StoredSettings& candidate) {
+  for (auto id : candidate.leafAir) {
+    if (id) return CurrentStorageVersion;
+  }
+  return 7;
+}
 
 StoredSettings stored;
 Settings& settings = stored.definitions;
@@ -112,6 +122,7 @@ founderDevices::SignalSample temperatureDifferences[Capacity], humidityDifferenc
 founderDevices::SignalSample co2Differences[Capacity], dryingPotentials[Capacity];
 struct Graph {
   uint8_t dependency[Capacity] = {};
+  uint8_t leafAir[Capacity] = {};
   uint8_t reference[Capacity] = {};
   uint8_t order[Capacity] = {};
   unsigned count = 0;
@@ -219,11 +230,13 @@ bool visit(unsigned slot, Graph& next, uint8_t (&depths)[Capacity]) {
     return depth != Visiting;
   }
   depth = Visiting;
-  const unsigned dependency = next.dependency[slot];
-  if (dependency < Capacity && !visit(dependency, next, depths)) {
-    return false;
+  uint8_t levels = 1;
+  for (const unsigned dependency : {next.dependency[slot], next.leafAir[slot]}) {
+    if (dependency >= Capacity) continue;
+    if (!visit(dependency, next, depths)) return false;
+    if (depths[dependency] >= levels) levels = depths[dependency] + 1;
   }
-  depth = dependency < Capacity ? depths[dependency] + 1 : 1;
+  depth = levels;
   if (depth > MaxGraphDepth) {
     return false;
   }
@@ -281,6 +294,10 @@ bool compileGraph(const StoredSettings& candidate, Graph& next) {
     if (!validLeaf(leaf) || (!candidate.definitions.definitions[i].id && leaf.mode != LeafMode::Off)) {
       return false;
     }
+    next.leafAir[i] = findDefinition(candidate.definitions, candidate.leafAir[i]);
+    if (candidate.leafAir[i] && (leaf.mode == LeafMode::Off || next.leafAir[i] == Capacity)) {
+      return false;
+    }
     const auto& co2 = candidate.co2[i];
     if (co2.enabled() && (!candidate.definitions.definitions[i].id || !validCo2(co2))) {
       return false;
@@ -309,7 +326,8 @@ bool compileGraph(const StoredSettings& candidate, Graph& next) {
 bool isReferenced(unsigned slot) {
   for (unsigned i = 0; i < graph.count; ++i) {
     const unsigned dependent = graph.order[i];
-    if (graph.dependency[dependent] == slot || graph.reference[dependent] == slot) {
+    if (graph.dependency[dependent] == slot || graph.leafAir[dependent] == slot ||
+        graph.reference[dependent] == slot) {
       return true;
     }
   }
@@ -381,15 +399,23 @@ void appendMargin(JsonObject item, const MarginInputs& margin) {
   target["dew_point_signal"] = DewPointQuantity;
 }
 
-bool readLeaf(JsonObjectConst object, LeafInputs& leaf) {
-  if (object["mode"] == "measured") {
+bool readLeaf(JsonObjectConst object, LeafInputs& leaf, uint32_t& airId) {
+  const auto mode = object["mode"];
+  const bool linked = mode == "measured_named_air" || mode == "estimated_named_air";
+  if (linked) {
+    if (object["vapor_pressure_signal"] != VaporQuantity || !object["vapor_pressure_source_id"].is<uint32_t>() ||
+        !object["vapor_pressure_source_id"].as<uint32_t>()) return false;
+    airId = object["vapor_pressure_source_id"];
+  }
+  if ((mode == "measured" || mode == "measured_named_air") && object.size() == (linked ? 5u : 3u)) {
     leaf.mode = LeafMode::Measured;
     return object["temperature_signal"] == TemperatureQuantity &&
            object["offset_k"].isUnbound() &&
            copyText(object["temperature_source"].as<JsonString>(), leaf.temperature,
                     sizeof(leaf.temperature)) && validLeaf(leaf);
   }
-  if (object["mode"] == "estimated" && object["offset_k"].is<float>() &&
+  if ((mode == "estimated" || mode == "estimated_named_air") && object.size() == (linked ? 4u : 2u) &&
+      object["offset_k"].is<float>() &&
       object["temperature_source"].isUnbound() && object["temperature_signal"].isUnbound()) {
     leaf.mode = LeafMode::Estimated;
     leaf.offsetK = object["offset_k"];
@@ -398,19 +424,23 @@ bool readLeaf(JsonObjectConst object, LeafInputs& leaf) {
   return false;
 }
 
-void appendLeaf(JsonObject item, const LeafInputs& leaf) {
+void appendLeaf(JsonObject item, const LeafInputs& leaf, uint32_t airId) {
   auto output = item["leaf_vpd"].to<JsonObject>();
+  if (airId) {
+    output["vapor_pressure_source_id"] = airId;
+    output["vapor_pressure_signal"] = VaporQuantity;
+  }
   if (leaf.mode == LeafMode::Measured) {
-    output["mode"] = "measured";
+    output["mode"] = airId ? "measured_named_air" : "measured";
     output["temperature_source"] = leaf.temperature;
     output["temperature_signal"] = TemperatureQuantity;
   } else {
-    output["mode"] = "estimated";
+    output["mode"] = airId ? "estimated_named_air" : "estimated";
     output["offset_k"] = leaf.offsetK;
   }
 }
 
-bool commit(const StoredSettings& next, String& message, bool validateOnly = false) {
+bool commit(StoredSettings& next, String& message, bool validateOnly = false) {
   Graph plan;
   if (!compileGraph(next, plan)) {
     message = "Invalid virtual dependency: check references, cycles and nesting limit";
@@ -419,7 +449,11 @@ bool commit(const StoredSettings& next, String& message, bool validateOnly = fal
   if (validateOnly) {
     return true;
   }
-  const auto result = founderStorage::writeVerified(*storage, StorageKey, &next, sizeof(next));
+  next.definitions.version = storageVersion(next);
+  const size_t bytes = StorageSizes[next.definitions.version - 1];
+  const auto result = founderStorage::writeVerified(*storage, StorageKey, &next, bytes);
+  const auto fingerprint = fingerprintBytes(next, bytes);
+  next.definitions.version = CurrentStorageVersion;
   if (result == founderStorage::StorageWrite::Unverified) {
     writeUnverified = true;
     message = "Could not verify virtual sensor settings; review and save again";
@@ -430,7 +464,7 @@ bool commit(const StoredSettings& next, String& message, bool validateOnly = fal
     return false;
   }
   writeUnverified = false;
-  registryFingerprint = fingerprintBytes(next, sizeof(next));
+  registryFingerprint = fingerprint;
   stored = next;
   graph = plan;
   settingsValid = true;
@@ -458,7 +492,7 @@ constexpr QuantityInfo Quantities[] = {
     {"climate.leaf_vpd_kpa", "kPa", "leaf_vpd_kpa", "leaf_vpd_quality"},
     {"climate.leaf_vpd_estimated_kpa", "kPa", "leaf_vpd_kpa", "leaf_vpd_quality"},
     {"climate.saturation_vapor_pressure_kpa", "kPa", "saturation_vapor_pressure_kpa", nullptr},
-    {"climate.vapor_pressure_kpa", "kPa", "vapor_pressure_kpa", nullptr},
+    {VaporQuantity, "kPa", "vapor_pressure_kpa", nullptr},
 };
 static_assert(sizeof(Quantities) / sizeof(Quantities[0]) == unsigned(Quantity::Count),
               "Each named quantity needs metadata");
@@ -725,7 +759,8 @@ void loop(uint32_t now) {
       auto leafTemperature = read(leaf.mode == LeafMode::Measured ? leaf.temperature : entry.temperature,
                                   SIGNAL_CLIMATE_TEMPERATURE_C);
       if (leaf.mode == LeafMode::Estimated) leafTemperature.value += leaf.offsetK;
-      leafVpd[i] = founderVirtualClimate::leafVpd(readings[i], leafTemperature);
+      const unsigned airSlot = graph.leafAir[i] < Capacity ? graph.leafAir[i] : i;
+      leafVpd[i] = founderVirtualClimate::leafVpd(readings[airSlot], leafTemperature);
     } else {
       leafVpd[i] = {};
     }
@@ -775,6 +810,7 @@ bool change(JsonObjectConst request, bool remove, String& message) {
     nextStore.tokens[slot] = {};
     nextStore.margins[slot] = {};
     nextStore.leaves[slot] = {};
+    nextStore.leafAir[slot] = 0;
     nextStore.references[slot] = 0;
     nextStore.co2[slot] = {};
     nextStore.drying[slot] = {};
@@ -824,8 +860,9 @@ bool change(JsonObjectConst request, bool remove, String& message) {
     if (!requestedLeaf.isUnbound()) {
       auto& leaf = nextStore.leaves[slot];
       leaf = {};
+      nextStore.leafAir[slot] = 0;
       if (!requestedLeaf.isNull() &&
-          (!readLeaf(requestedLeaf.as<JsonObjectConst>(), leaf) ||
+          (!readLeaf(requestedLeaf.as<JsonObjectConst>(), leaf, nextStore.leafAir[slot]) ||
            (leaf.mode == LeafMode::Measured &&
             strcmp(stored.leaves[slot].temperature, leaf.temperature) &&
             !founderDevices::knowsInstance({leaf.temperature, SIGNAL_CLIMATE_TEMPERATURE_C})))) {
@@ -833,7 +870,8 @@ bool change(JsonObjectConst request, bool remove, String& message) {
         return false;
       }
     }
-    if (!creating && leafRuleBound(keys[slot]) && !sameLeaf(stored.leaves[slot], nextStore.leaves[slot])) {
+    if (!creating && leafRuleBound(keys[slot]) &&
+        (!sameLeaf(stored.leaves[slot], nextStore.leaves[slot]) || stored.leafAir[slot] != nextStore.leafAir[slot])) {
       message = "Remove fan rule binding before changing leaf VPD inputs";
       return false;
     }
@@ -932,7 +970,7 @@ static void fillSnapshotRow(JsonObject row, unsigned i, uint32_t now, bool detai
     if (stored.co2[i].enabled()) appendCo2(row, stored.co2[i]);
     if (stored.references[i]) row["comparison_reference_id"] = stored.references[i];
     if (stored.margins[i].dewPointId) appendMargin(row, stored.margins[i]);
-    if (stored.leaves[i].mode != LeafMode::Off) appendLeaf(row, stored.leaves[i]);
+    if (stored.leaves[i].mode != LeafMode::Off) appendLeaf(row, stored.leaves[i], stored.leafAir[i]);
     row["temperature_source"] = entry.temperature;
     row["humidity_source"] = entry.humidity;
   }
@@ -1079,7 +1117,7 @@ bool backup(String& output) {
       if (root["version"].as<unsigned>() < 3) {
         root["version"] = 3;
       }
-      appendLeaf(item, stored.leaves[i]);
+      appendLeaf(item, stored.leaves[i], stored.leafAir[i]);
     }
     if (stored.references[i]) {
       if (root["version"].as<unsigned>() < 4) {
@@ -1098,6 +1136,7 @@ bool backup(String& output) {
       appendDrying(item, stored.drying[i]);
     }
   }
+  if (storageVersion(stored) == 8) root["version"] = 7;
   return founderJson::writeBoundedObject(output, root, founderEquipment::BackupMaxBytes);
 }
 
@@ -1108,7 +1147,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
   if (!storage || !revision.is<uint32_t>() || revision.as<uint32_t>() != settings.revision ||
       settings.revision == UINT32_MAX || document.size() != 5 || document["format"] != "grova-virtual-climate" ||
       !document["version"].is<unsigned>() ||
-      document["version"].as<unsigned>() < 1 || document["version"].as<unsigned>() > 6 ||
+      document["version"].as<unsigned>() < 1 || document["version"].as<unsigned>() > 7 ||
       document["controller"] != boardSuffix || !document["next_id"].is<uint32_t>() ||
       !document["next_id"].as<uint32_t>() || items.isNull() || items.size() > Capacity) {
     message = "Invalid virtual sensor backup, controller, or revision";
@@ -1126,6 +1165,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
     auto& token = next.tokens[slot];
     auto& margin = next.margins[slot];
     auto& leaf = next.leaves[slot];
+    auto& leafAir = next.leafAir[slot];
     auto& reference = next.references[slot];
     auto& co2 = next.co2[slot];
     auto& drying = next.drying[slot++];
@@ -1153,7 +1193,8 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
       return false;
     }
     if (!item["leaf_vpd"].isUnbound() &&
-        (document["version"].as<unsigned>() < 3 || item["leaf_vpd"].size() != (item["leaf_vpd"]["mode"] == "estimated" ? 2u : 3u) || !readLeaf(item["leaf_vpd"].as<JsonObjectConst>(), leaf))) {
+        (document["version"].as<unsigned>() < 3 || !readLeaf(item["leaf_vpd"].as<JsonObjectConst>(), leaf, leafAir) ||
+         (leafAir && document["version"].as<unsigned>() < 7))) {
       message = "Invalid leaf VPD source in virtual backup";
       return false;
     }
@@ -1207,11 +1248,13 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
     }
   }
   bool boundMargin[Capacity] = {};
+  bool boundLeaf[Capacity] = {};
   bool boundComparison[Capacity] = {};
   for (unsigned i = 0; i < Capacity; ++i) {
     boundMargin[i] = *keys[i] &&
         founderEquipment::usesVirtualSource(keys[i], founderAutomation::DewPointMarginSignal);
     boundComparison[i] = *keys[i] && comparisonRuleBound(keys[i]);
+    boundLeaf[i] = *keys[i] && leafRuleBound(keys[i]);
   }
   for (unsigned i = 0; i < Capacity; ++i) {
     if (!*keys[i]) continue;
@@ -1219,11 +1262,11 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
     for (unsigned n = 0; n < Capacity && !used; ++n) {
       const auto id = settings.definitions[i].id;
       used = (boundMargin[n] && stored.margins[n].dewPointId == id) ||
+             (boundLeaf[n] && stored.leafAir[n] == id) ||
              (boundComparison[n] && stored.references[n] == id);
     }
     if (!used) continue;
     const bool boundDrying = dryingRuleBound(keys[i]);
-    const bool boundLeaf = leafRuleBound(keys[i]);
     const bool boundCo2 = founderEquipment::usesVirtualSource(keys[i], founderAutomation::Co2DifferenceSignal);
     bool preserved = false;
     for (unsigned j = 0; j < Capacity; ++j) {
@@ -1235,7 +1278,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
           !strcmp(existing.humidity, candidate.humidity) &&
           (!boundMargin[i] ||
            sameMargin(stored.margins[i], next.margins[j])) &&
-          (!boundLeaf || sameLeaf(stored.leaves[i], next.leaves[j])) &&
+          (!boundLeaf[i] || (sameLeaf(stored.leaves[i], next.leaves[j]) && stored.leafAir[i] == next.leafAir[j])) &&
           (!boundCo2 || sameCo2(stored.co2[i], next.co2[j])) &&
           (!boundComparison[i] || stored.references[i] == next.references[j]) &&
           (!boundDrying || sameDrying(stored.drying[i], next.drying[j]))) {
@@ -1248,7 +1291,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
       return false;
     }
   }
-  if (validateOnly && recordBytes) *recordBytes = sizeof(next);
+  if (validateOnly && recordBytes) *recordBytes = StorageSizes[storageVersion(next) - 1];
   return commit(next, message, validateOnly);
 }
 }  // namespace founderVirtualSensors

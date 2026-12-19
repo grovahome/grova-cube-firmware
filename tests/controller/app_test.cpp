@@ -9102,6 +9102,113 @@ int main(int argc, char** argv) {
     std::cout << "Climate comparison: exact references, migration, backup, freshness and history passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--leaf-air")) {
+    const auto publish = [] {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    };
+    publish();
+    founderDevices::secondClimateSample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Canopy",
+      "temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+    const auto& storage = testNvs::data.at("founder-app/virtual-sensors");
+    const auto localBytes = storage.size();
+    assert(storage[0] == 7);
+    founderApp::settingsBegin();
+    JsonDocument leaf;
+    assert(!deserializeJson(leaf, R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Leaf",
+      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+      "leaf_vpd":{"mode":"measured_named_air","temperature_source":"SHT4x@ch0/0x44",
+        "temperature_signal":"climate.temperature_c","vapor_pressure_source_id":1,
+        "vapor_pressure_signal":"climate.vapor_pressure_kpa"}})"));
+    const auto send = [](const JsonDocument& document) {
+      String encoded;
+      serializeJson(document, encoded);
+      return run(encoded.c_str());
+    };
+    const auto writes = testNvs::writeAttempts;
+    for (auto id : {0, 2, 99}) {
+      leaf["leaf_vpd"]["vapor_pressure_source_id"] = id;
+      assert(!send(leaf));
+    }
+    leaf["leaf_vpd"]["vapor_pressure_source_id"] = 1;
+    leaf["leaf_vpd"]["vapor_pressure_signal"] = "climate.air_vpd_kpa";
+    assert(!send(leaf));
+    leaf["leaf_vpd"]["vapor_pressure_signal"] = "climate.vapor_pressure_kpa";
+    assert(testNvs::writeAttempts == writes);
+    assert(send(leaf));
+    assert(storage[0] == 8 && storage.size() == localBytes + 8 * sizeof(uint32_t));
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"name":"Estimate",
+      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+      "margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c",
+        "dew_point_source_id":2,"dew_point_signal":"climate.dew_point_c"},
+      "leaf_vpd":{"mode":"estimated_named_air","offset_k":-2,"vapor_pressure_source_id":1,
+        "vapor_pressure_signal":"climate.vapor_pressure_kpa"}})"));
+    leaf["expected_revision"] = 3;
+    leaf["leaf_vpd"]["vapor_pressure_source_id"] = 3;
+    assert(!send(leaf));  // Fourth level across a margin and leaf dependency.
+    leaf["id"] = 2;
+    assert(!send(leaf));  // Cycle back through the margin of entry 3.
+    String exported;
+    JsonDocument restore;
+    assert(founderVirtualSensors::backup(exported));
+    JsonDocument backup;
+    assert(!deserializeJson(backup, exported) && backup["version"] == 7);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObjectConst>());
+    restore["backup"]["version"] = 6;
+    assert(!send(restore));
+    restore["backup"]["version"] = 7;
+    restore["backup"]["items"][1]["leaf_vpd"]["vapor_pressure_source_id"] = 3;
+    assert(!send(restore));
+    restore["backup"].set(backup.as<JsonObjectConst>());
+    assert(send(restore));
+    founderApp::settingsBegin();
+    auto state = statusJson();
+    const auto items = state["virtual_sensors"]["items"].as<JsonArrayConst>();
+    const auto vapor = grovaClimate::airValues(30, 75).vaporKpa;
+    assert(items[0]["in_use"] == true && items[1]["leaf_vpd"]["vapor_pressure_source_id"] == 1);
+    assert(fabsf(items[1]["leaf_vpd_kpa"].as<float>() - grovaClimate::leafVpd(20, vapor)) < 0.0001f);
+    assert(fabsf(items[2]["leaf_vpd_kpa"].as<float>() - grovaClimate::leafVpd(18, vapor)) < 0.0001f);
+    JsonDocument fan;
+    assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],
+      "fan_ports":[{"enabled":true,"name":"Canopy fan","mode":"automatic","automation":{"fallback_percent":17,
+      "rules":[{"signal":"climate.leaf_vpd_kpa","direction":"lower","target":-2,"band":4,"hysteresis":0,"delay_s":0}]}},
+      {"enabled":false,"name":"Unused"}]})"));
+    fan["fan_ports"][0]["automation"]["rules"][0]["source"] = items[1]["source"];
+    assert(send(fan));
+    founderApp::loop();
+    const int demand = manualFans[0];
+    assert(demand > 17);
+    nowMs += founderAutomation::InputMaxAgeMs;
+    publish();
+    founderApp::loop();
+    assert(manualFans[0] == 17);
+    assert(statusJson()["virtual_sensors"]["items"][1]["leaf_vpd_quality"] == "STALE");
+    nowMs += 250;
+    founderDevices::secondClimateSample = nowMs;
+    founderApp::loop();
+    assert(manualFans[0] == demand);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    restore["expected_revision"] = 4;
+    restore["backup"]["items"][0]["temperature_source"] = "SHT4x@ch0/0x44";
+    assert(!send(restore));  // The parent of a bound leaf must retain its inputs.
+    leaf["expected_revision"] = 4;
+    leaf["leaf_vpd"]["mode"] = "measured";
+    leaf["leaf_vpd"].remove("vapor_pressure_source_id");
+    leaf["leaf_vpd"].remove("vapor_pressure_signal");
+    assert(!send(leaf));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"One"},{"enabled":false,"name":"Two"}]})"));
+    assert(send(leaf));
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":5,"id":3})"));
+    assert(storage.size() == localBytes && storage[0] == 7);
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][1]["leaf_vpd"]["mode"] == "measured");
+    std::cout << "Named leaf air: mixed graph, measured and offset, backup, storage, rule locks and fallback passed\n";
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--leaf-vpd")) {
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");

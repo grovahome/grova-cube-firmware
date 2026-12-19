@@ -1333,7 +1333,27 @@ two forms.
 Omit the object to preserve it or send null to disable it. Status includes
 the selected input configuration, `leaf_vpd_kpa` and `leaf_vpd_quality`.
 History distinguishes `climate.leaf_vpd_kpa` and
-`climate.leaf_vpd_estimated_kpa`. Leaf VPD requires backup version 3 or later.
+`climate.leaf_vpd_estimated_kpa`. Local leaf VPD requires backup version 3 or later.
+
+From Founder .549, either leaf temperature mode can take the air vapor
+pressure from another named sensor. These examples refer to sensor 2.
+
+```json
+{"leaf_vpd":{"mode":"measured_named_air","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c","vapor_pressure_source_id":2,"vapor_pressure_signal":"climate.vapor_pressure_kpa"}}
+```
+
+```json
+{"leaf_vpd":{"mode":"estimated_named_air","offset_k":-2,"vapor_pressure_source_id":2,"vapor_pressure_signal":"climate.vapor_pressure_kpa"}}
+```
+
+The offset still applies to the local definition's temperature. Only
+the vapor pressure changes source. An unavailable reference makes the
+leaf value unavailable. The controller never substitutes local humidity.
+The reference must supply vapor pressure, even when another signal also
+uses kPa. All readings must fit the same 2,000 ms window. Named leaf and
+dew point references share the maximum of three named levels. A saved
+fan rule locks the leaf settings and the selected air source's input pair.
+
 An optional `comparison_reference_id` on `save_virtual_sensor` selects
 another named climate sensor by numeric ID. Omit the field to retain a
 comparison or set it to null to remove the comparison. The server rejects
@@ -1388,8 +1408,8 @@ pressure give zero. Temperature and humidity differences still use
 their own independent input pairs.
 History separates `climate.drying_potential_g_kg` (measured pressure) and
 `climate.drying_potential_estimated_g_kg` (standard pressure), both in g/kg.
-Backups with drying potential use version 6. The current firmware restores
-versions 1 through 6.
+Drying potential requires backup version 6 or later. Named leaf air
+references require version 7. Founder .549 restores versions 1 through 7.
 
 Each named climate sensor's status includes a `signals` array. Every
 configured quantity has an `id`, `unit`, `quality`, `value`,

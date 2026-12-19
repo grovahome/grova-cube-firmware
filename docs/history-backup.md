@@ -446,6 +446,12 @@ For recovery, restore virtual sensors first and devices and rules second.
 The sensor file preserves names, exact physical inputs and stable source keys.
 It excludes measurements, output configuration and credentials.
 
+Choosing another sensor's vapor pressure for leaf VPD requires Founder
+.549 or later. Such a registry uses backup version 7 and storage version 8.
+Earlier firmware cannot read that record. Without these links the next
+save writes storage version 7 and exports the existing backup version for
+the configured features. Preserve a compatible backup before downgrading.
+
 The sensor restore validates the file, controller identifier and current
 revision before durably pausing. It replaces the named sensor definitions
 as one settings record. A definition used by an existing fan rule must keep
