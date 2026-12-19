@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .557 · The local dashboard groups warnings by device in a
+  collapsible bar. Protection messages remain visible. After a connection
+  loss the dashboard waits for a fresh status before displaying a count.
+
 - Founder .556 · LED-001. Added a manual 12 V PWM LED profile with
   immediate cancellation and a bilingual brightness control. Both
   candidate ports remain disabled pending electrical and thermal checks.

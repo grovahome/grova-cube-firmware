@@ -184,7 +184,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   await page.waitForFunction(()=>state?.warning==='SETTINGS');
   const operation=page.locator('#operationState'),warnings=page.locator('#warningPanel');
-  const contrastTargets=['#nav-overview','#nav-settings','#lockState','#lockHelp','#warningList p'];
+  const contrastTargets=['#nav-overview','#nav-settings','#lockState','#lockHelp','#warningProtection p'];
   for(const colorScheme of ['light','dark']){
    await page.emulateMedia({colorScheme});
    const ratios=await page.evaluate(selectors=>{
@@ -485,7 +485,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#nav-overview').press('Enter');
   assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
   assert.match(await operation.innerText(),/Ausgangszustand unbekannt/);
-  assert.match(await warnings.innerText(),/Warnungsstand unbekannt/);
+  assert.match(await warnings.innerText(),/Warnstatus unbekannt/);
   assert.equal(await page.locator('#rest').isDisabled(),true);
   offline=false;d.warning=originalWarning;
   await refreshFixture();

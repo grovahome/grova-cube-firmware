@@ -2386,7 +2386,10 @@ int main(int argc, char** argv) {
     server.request("/api/v1/status", HTTP_GET);
     assert(server.code == 200);
     testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
-    for (unsigned i = 0; i < 24; ++i) {
+    // Two alternating sockets, one header step and one step per 16 KiB of payload.
+    constexpr size_t chunk = 16 * 1024;
+    const size_t rounds = 1 + (gzip.size() + chunk - 1) / chunk;
+    for (size_t i = 0; i < 2 * rounds; ++i) {
       const auto before = testSocket::attempts;
       founderWeb::loop();
       assert(testSocket::attempts == before + 1);

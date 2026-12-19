@@ -147,6 +147,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   assert.equal(await page.locator('#'+pump.id+'_live').innerText(),'Off');
   assert.match(await page.locator('#'+pump.id+'_reason').innerText(),/daily limit.*pump pulse/i);
+  assert.match(await page.locator('#warningProtection').innerText(),/daily budget insufficient for this pulse/i);
   await chooseLanguage('de');
   assert.equal(await page.locator('#'+pump.id+'_live').innerText(),'Aus');
   assert.match(await page.locator('#'+pump.id+'_reason').innerText(),/Tageslimit.*Pumpenimpuls/);

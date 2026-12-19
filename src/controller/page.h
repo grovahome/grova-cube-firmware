@@ -20,8 +20,22 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-vi
 .safety{margin:0 0 14px;padding:12px 15px;background:var(--selected)}
 .safety[data-paused="true"]{color:var(--pause-text);background:var(--pause);border-color:transparent}
 .safety[data-paused="true"] .sub{color:inherit}
-#warningPanel{display:block;border-color:var(--line);background:var(--panel)}
-#warningList{gap:6px}#warningList p{margin:0}
+#warningPanel{margin:0 0 14px;overflow-wrap:anywhere}
+#warningDetails,#warningUnknown,#warningProtection{margin:0;border:1px solid #89632c;border-radius:10px;background:var(--panel)}
+#warningDetails>summary,#warningUnknown{display:flex;align-items:center;gap:9px;min-height:44px;padding:8px 12px;border-radius:9px;font-size:15px;font-weight:650;color:#ffdb93;background:#392b15}
+#warningDetails>summary::-webkit-details-marker{display:none}
+#warningDetails svg{flex:none}
+#warningDetails>summary:after{content:'';width:8px;height:8px;margin:0 4px 4px auto;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#warningDetails[open]>summary:after{transform:rotate(225deg);margin-bottom:-4px}
+#warningDetails[open]>summary{border-radius:9px 9px 0 0}
+#warningProtection{padding:10px 12px;border-color:#c27a60;background:#36221e}
+#warningProtection h2{font-size:16px;color:#ffbaa5}
+#warningProtection:not([hidden])+#warningDetails{margin-top:8px}
+#warningProtection p,#warningList p{margin:4px 0 8px}
+#warningStatus{margin:10px 12px}
+#warningList{padding:0 12px 12px}
+#warningList>div+div{border-top:1px solid var(--line);padding-top:10px}
+
 .heading{margin:20px 0 12px}h2{font-size:clamp(23px,4vw,31px);letter-spacing:-.04em}
 .heading .sub{margin:3px 0 0}.card{padding:16px}.controller-card{margin:0}
 .overview-stack{display:grid;gap:13px}#trendHistory{margin:0}
@@ -144,7 +158,14 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 
 
 <dialog id="resumeDialog" aria-labelledby="resumeTitle" aria-describedby="resumeDescription resumeDevices"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>
-<section id="warningPanel" class="safety" aria-labelledby="warningHeading" hidden><h2 id="warningHeading"><span id="warningTitle">Warnungen</span> <span id="warningCount"></span></h2><p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div></section>
+<section id="warningPanel" aria-label="Warnungen" hidden>
+<p id="warningUnknown" role="status" hidden></p>
+<div id="warningProtection" hidden><h2></h2><div role="alert"></div>
+<button type="button" onclick="openWarningSystem()"></button></div>
+<details id="warningDetails" hidden>
+<summary><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3 1.5 21h21Z M12 9v5 M12 17v.2"/></svg><span id="warningCount" aria-live="polite"></span></summary>
+<p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div>
+</details></section>
 <section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
 <h2 id="onboardingTitle">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
 <div class="actions">
@@ -658,7 +679,7 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=sensorOfflineText();
- sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');showWarningStatus(0);el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');invalidateWarnings();el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(pendingEquipment.boot&&pendingEquipment.boot!==d.boot_session_id){
   pendingEquipment=null;
@@ -3001,7 +3022,7 @@ function gateControls(){
 async function refresh(){if(statusBusy)return false;statusBusy=true;
  // Only a status request started after the missing reply can resolve it.
  const profileSave=pendingProfileSave;
- const visibilityEpoch=statusVisibilityEpoch;
+ const visibilityEpoch=statusVisibilityEpoch,requestWarningEpoch=warningEpoch;
  const commandEpoch=uncertainCommandEpoch;
  try{
  const wasConnected=connected;
@@ -3059,7 +3080,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderOverviewMemory(d);
  renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  renderOutputReadings(d);
- renderFans(d);updateDeviceSummaries(d);renderWarnings(d,true);
+ renderFans(d);updateDeviceSummaries(d);
+ if(requestWarningEpoch===warningEpoch)renderWarnings(d,true);
  renderEvents(d);
  renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
@@ -3404,7 +3426,7 @@ function pollStatus(){if(!document.hidden)refresh();}
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)return;
  ++statusVisibilityEpoch;
- interruptRedundancy();connected=false;
+ interruptRedundancy();connected=false;invalidateWarnings();
  clearBootEvidence();
  clearPeriodHistory('loading');
  renderOperationStatus('checking');
@@ -4962,9 +4984,9 @@ function drawDiagnostics(content,e,p,applied){
 }
 const warningCaptions={
  title:['Warnungen','Warnings'],status:['Aktueller Boardstand','Latest board status'],
- unknown:['Stand unbekannt','Status unknown'],
- offline:['Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.',
-          'Board offline. Current warnings are unknown. Showing the last received diagnostics.'],
+ unknown:['Warnstatus unbekannt','Warning status unknown'],
+ caution:['Achtung: ','Caution: '],one:[' aktive Warnung',' active warning'],many:[' aktive Warnungen',' active warnings'],
+ protection:['Schutzmeldungen','Protection messages'],
  system:['Zur Systemdiagnose','Open system diagnostics'],rule:['Zur Regeldiagnose','Open rule diagnostics'],
  check:['Board prüfen','Check board'],settings:['Einstellungen oder Speicher prüfen','Check settings or storage'],
  OUTPUT_INIT:['Ausgangstreiber nicht bereit','Output driver unavailable'],FAN_FAULT:['Drehzahlfehler','Fan speed fault'],
@@ -5047,10 +5069,10 @@ function warningEntries(d){
   for(const [n,r] of (status.rules||[]).entries()){
    const rule=e.automation?.rules?.[n]||{};
    const signal=Object.hasOwn(language.signals,r.signal)?language.signals[r.signal]:r.signal;
-   const label=e.name+' · '+signal+' · '+(r.selected_source||r.source);
+   const label=signal+' · '+(r.selected_source||r.source);
    if(r.input_state!=='OK'){
     const reason=Object.hasOwn(language.quality,r.input_state)?language.quality[r.input_state]:t('missing');
-    entries.push({id,text:label+': '+reason+'. '+t('fallback')+': '+demand(e.automation?.fallback_percent??0)+
+    entries.push({id,name:e.name,text:label+': '+reason+'. '+t('fallback')+': '+demand(e.automation?.fallback_percent??0)+
      (blocked?' · '+blocked:'')+'.'});
     continue;
    }
@@ -5058,7 +5080,7 @@ function warningEntries(d){
    const active=r.active_limit&&r.active_limit!=='NONE'?r.active_limit:null,limit=observed||active;
    if(!limit)continue;
    if(!['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(limit)){
-    entries.push({id,text:label+' · '+t('unknownLimit')+' ('+limit+')'});
+    entries.push({id,name:e.name,text:label+' · '+t('unknownLimit')+' ('+limit+')'});
     continue;
    }
    const low=limit==='BELOW_MINIMUM',action=low?rule.below_percent:rule.above_percent;
@@ -5069,64 +5091,138 @@ function warningEntries(d){
    else if(status.reason==='SENSOR_MISSING')text+=' '+t('precedence');
    else if(!active)text+=' '+t('pending')+(r.pending_ms?' · '+t('delay')+' '+Math.ceil(r.pending_ms/1000)+' s':'')+'.';
    else if(action!==undefined&&!r.selected)text+=' '+t('priority');
-   entries.push({id,text});
+   entries.push({id,name:e.name,text});
   }
  }
  const references=[];
  if(d.missing_virtual_rule_references>0)references.push(d.missing_virtual_rule_references+t('virtual'));
  if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+t('physical'));
- if(references.length)entries.push({text:t('references')+' · '+references.join(', '),system:true});
- if(d.virtual_sensors?.settings_ok===false){
-  entries.push({text:t(d.virtual_sensors.write_unverified?'virtualWrite':'virtualMissing'),system:true});
- }
+ if(references.length)entries.push({text:t('references')+' · '+references.join(', ')});
  const optionalFailures=failedOptionalSettingsLabels(d,eventLanguage);
- if(optionalFailures.length)entries.push({text:t('optional')+' · '+optionalFailures.join(', '),system:true});
- for(const text of equipmentStorageHints(d,eventLanguage))entries.push({text,system:true});
- if(d.warning==='SETTINGS'){
-  const failed=failedSettingsLabels(d,eventLanguage);
-  entries.push({text:t('check')+' · '+t('settings')+(failed.length?' · '+failed.join(', '):''),system:true});
- }else if(d.warning&&d.warning!=='OK'){
-  const known=['OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','PAUSE_SAVE_FAILED','OTA_BOOT'];
-  entries.push({text:t('check')+' · '+(known.includes(d.warning)?t(d.warning):d.warning),system:d.warning==='PAUSE_SAVE_FAILED'});
- }
+ if(optionalFailures.length)entries.push({text:t('optional')+' · '+optionalFailures.join(', ')});
  return entries;
 }
-let warningReceivedAt;
-function showWarningStatus(count){
- const panel=el('warningPanel'),t=warningText;
- panel.lang=eventLanguage;
- panel.hidden=connected&&!count;
- el('warningTitle').textContent=t('title');
- el('warningCount').textContent='('+(connected?count:t('unknown'))+')';
- el('warningStatus').textContent=connected&&warningReceivedAt
-  ?t('status')+' · '+warningReceivedAt.toLocaleTimeString(eventLanguages[eventLanguage].locale):t('offline');
+// Keep board faults and interlocks visible even when no rule is warning.
+function protectionMessages(d){
+ const t=warningText,messages=equipmentStorageHints(d,eventLanguage);
+ if(d.virtual_sensors?.settings_ok===false)messages.push(t(d.virtual_sensors.write_unverified?'virtualWrite':'virtualMissing'));
+ const faults=new Set([...(d.active_faults||[]),d.warning]);
+ if(d.pause_save_failed)faults.add('PAUSE_SAVE_FAILED');
+ if(d.outputs_ready===false)faults.add('OUTPUT_INIT');
+ for(const code of faults){
+  if(!code||code==='OK')continue;
+  if(code==='SETTINGS'){
+   const failed=failedSettingsLabels(d,eventLanguage);
+   messages.push(t('check')+' · '+t('settings')+(failed.length?' · '+failed.join(', '):''));
+  }else{
+   const known=['OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','PAUSE_SAVE_FAILED','OTA_BOOT'];
+   messages.push(t('check')+' · '+(known.includes(code)?t(code):code));
+  }
+ }
+ const blocker=scheduleResumeBlockerLabel(d,eventLanguage);
+ if(blocker)messages.push(blocker);
+ const blocks=eventLanguage==='en'?warningBlocksEn:diagnosticLabels;
+ for(const device of [...d.equipment,...(d.fan_ports||[])]){
+  if(device.enabled===false)continue;
+  const block=device.mode==='automatic'?device.automation_status?.execution_block:null;
+  const reason=device.reason;
+  const interlock=Object.hasOwn(pumpBlockReasons,reason)||['STORAGE','OUTPUT_INIT','WAIT_TIME','OTA'].includes(reason);
+  const code=block&&block!=='NONE'?block:interlock?reason:null;
+  // Pause is already displayed in the header. Manual and idle states are not faults.
+  if(!code||['DISABLED','WAIT_EVALUATION','MANUAL_OVERRIDE'].includes(code)||
+     (code==='REST'&&d.rest_mode.enabled))continue;
+  messages.push(device.name+' · '+(Object.hasOwn(blocks,code)?blocks[code]:code));
+ }
+ return messages;
 }
-function renderWarnings(d,received=false){
- if(received)warningReceivedAt=new Date();
- const entries=warningEntries(d);
- showWarningStatus(entries.length);
- const list=el('warningList'),signature=JSON.stringify([eventLanguage,entries]);
-
- if(list.dataset.signature===signature)return;
- list.dataset.signature=signature;
- list.replaceChildren();
- for(const w of entries){const box=document.createElement('div'),text=document.createElement('p');text.textContent=w.text;box.append(text);if(w.system)button(box,warningText('system'),()=>{
+function openWarningSystem(){
  showView('settings');
  const system=el('system');
  for(let parent=system.parentElement;parent;parent=parent.parentElement){
   if(parent.tagName==='DETAILS')parent.open=true;
  }
  renderSystemDiagnostics();system.focus();
-});else if(w.id)button(box,warningText('rule'),()=>{
+}
+function openWarningRule(id){
  showView('overview');
- const target=el('diagnosis_'+w.id);
+ const target=el('diagnosis_'+id);
  if(!target)return;
  const device=target.closest('.device-row');
  if(device)device.open=true;
  target.open=true;
  target.querySelector('summary')?.focus({preventScroll:true});
  target.scrollIntoView({behavior:'smooth'});
-});list.append(box);}}
+}
+function warningParagraphs(parent,lines){
+ const content=JSON.stringify(lines);
+ if(parent.dataset.content===content)return;
+ parent.dataset.content=content;
+ parent.replaceChildren(...lines.map(line=>{
+  const p=document.createElement('p');p.textContent=line;return p;
+ }));
+}
+function renderWarningGroups(entries){
+ const list=el('warningList'),groups=new Map();
+ for(const {id,name,text} of entries){
+  if(!groups.has(id))groups.set(id,{name,lines:[]});
+  groups.get(id).lines.push(text);
+ }
+ // Update the readings separately so a focused diagnosis button stays in place.
+ const boxes=new Map([...list.children].map(box=>[box.dataset.device,box]));
+ for(const [id,{name,lines}] of groups){
+  let box=boxes.get(id);
+  if(!box){
+   box=document.createElement('div');
+   if(id){box.dataset.device=id;box.append(document.createElement('h3'));}
+   box.append(document.createElement('div'));
+   button(box,'',id?()=>openWarningRule(id):openWarningSystem);
+   list.append(box);
+  }
+  if(id)box.querySelector('h3').textContent=name;
+  warningParagraphs(box.querySelector('div'),lines);
+  box.querySelector('button').textContent=warningText(id?'rule':'system');
+  boxes.delete(id);
+ }
+ for(const box of boxes.values()){
+  if(box.contains(document.activeElement))el('warningDetails').querySelector('summary').focus({preventScroll:true});
+  box.remove();
+ }
+}
+let warningReceivedAt,warningEpoch=0;
+function invalidateWarnings(){
+ ++warningEpoch;
+ warningReceivedAt=undefined;
+ renderWarnings();
+}
+window.addEventListener('offline',invalidateWarnings);
+window.addEventListener('online',invalidateWarnings);
+function renderWarnings(d,received=false){
+ if(received)warningReceivedAt=new Date();
+ const panel=el('warningPanel'),details=el('warningDetails'),protection=el('warningProtection'),t=warningText;
+ panel.lang=eventLanguage;
+ panel.setAttribute('aria-label',t('title'));
+ const fresh=!!(connected&&warningReceivedAt&&d);
+ el('warningUnknown').hidden=fresh;
+ el('warningUnknown').textContent=t('unknown');
+ if(!fresh){
+  panel.hidden=false;
+  details.hidden=protection.hidden=true;
+  el('warningCount').textContent='';
+  return;
+ }
+ const entries=warningEntries(d),count=entries.length,messages=protectionMessages(d);
+ panel.hidden=!count&&!messages.length;
+ protection.hidden=!messages.length;
+ protection.querySelector('h2').textContent=t('protection');
+ warningParagraphs(protection.querySelector('div'),messages);
+ protection.querySelector('button').textContent=t('system');
+ details.hidden=!count;
+ if(!count)details.open=false;
+ const label=count?t('caution')+count+t(count===1?'one':'many'):'';
+ if(el('warningCount').textContent!==label)el('warningCount').textContent=label;
+ el('warningStatus').textContent=t('status')+' · '+warningReceivedAt.toLocaleTimeString(eventLanguages[eventLanguage].locale);
+ renderWarningGroups(entries);
+}
 function downloadJson(payload,name,maxBytes=Infinity,indent=2){
  const file=new Blob([JSON.stringify(payload,null,indent)],{type:'application/json'});
  if(file.size>maxBytes)return false;
@@ -5809,10 +5905,10 @@ const scheduleResumeBlockerLabels={
  OUTPUT_INIT:['Ausgangstreiber nicht bereit','Output drivers unavailable'],
  OTA:['Ausgänge nach Firmwareupdate gesperrt','Outputs locked after firmware update'],
  SETUP:['WLAN-Einrichtung aktiv','Wi-Fi setup active']};
-function scheduleResumeBlockerLabel(d){
+function scheduleResumeBlockerLabel(d,lang=bootLanguage){
  const key=d.schedule_resume_blocker;
  return d.schedule_resume_pending===true&&typeof key==='string'&&Object.hasOwn(scheduleResumeBlockerLabels,key)
-  ?scheduleResumeBlockerLabels[key][bootLanguage==='en'?1:0]:null;
+  ?scheduleResumeBlockerLabels[key][lang==='en'?1:0]:null;
 }
 function i2cRootDiagnostics(scan){
  const values={};
@@ -8337,7 +8433,7 @@ function setEventLanguage(language,save=false){
  overlay.querySelector('summary').textContent=eventChartText('title');
  if(state&&overlay.open)drawHistory();
  if(state){renderEvents(state);renderWarnings(state);}
- else if(!el('warningPanel').hidden)showWarningStatus(0);
+ else if(!el('warningPanel').hidden)renderWarnings();
 }
 function eventMeasure(value,unit,language){
  const label=unit==='C'?'°C':unit==='pp'?language.percentagePoints:unit;
