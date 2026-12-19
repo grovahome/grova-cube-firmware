@@ -861,6 +861,37 @@ const {chromium}=require(args['--playwright']||'playwright');
    vapor_pressure_source_id:2,vapor_pressure_signal:'climate.vapor_pressure_kpa'});
   assert.match(await page.locator('#namedClimateValues3').innerText(),/Blatt-VPD \(geschätzt\).*Dampfdruck für Blatt-VPD.*Abluftzone/s);
   const actualSensors=d.virtual_sensors.items,unchangedPackets=packets.length;
+  // Current firmware supplies a signals array even when a result is stale.
+  const liveLeaf={...actualSensors.find(x=>x.id===3),source:'virtual/000000000000/3',
+   comparison_reference_id:2,
+   margin:{surface_temperature_source:'SHT4x@ch0/0x44',dew_point_source_id:2},
+   drying_potential:{pressure_mode:'measured',pressure_source:'BME280@ch5/0x76',reference_pressure_source:'BME280@ch6/0x76'},
+   signals:[{id:'climate.leaf_vpd_estimated_kpa',unit:'kPa',quality:'STALE',value:null}]};
+  d.virtual_sensors.items=actualSensors.map(item=>item.id===3?liveLeaf:item);
+  await refreshFixture();
+  const detail=page.locator('#namedClimateValues3');
+  assert.match(await detail.innerText(),/Dampfdruck für Blatt-VPD\s*Abluftzone/);
+  assert.match(await detail.innerText(),/Taupunkt von\s*Abluftzone/);
+  assert.match(await detail.innerText(),/Temperatur am Messpunkt\s*SHT4x@ch0/);
+  assert.match(await detail.innerText(),/Luftdruck am Messort\s*BME280@ch5.*Luftdruck an der Referenz\s*BME280@ch6/s);
+  assert.match(await detail.innerText(),/Blatttemperatur-Offset\s*-1 K/);
+  await language('en');
+  assert.match(await detail.innerText(),/Vapor pressure for leaf VPD\s*Abluftzone/);
+  assert.match(await detail.innerText(),/Leaf temperature offset\s*-1 K/);
+  liveLeaf.leaf_vpd={...liveLeaf.leaf_vpd,offset_k:-0.004,vapor_pressure_source_id:99};
+  await refreshFixture();
+  assert.match(await detail.innerText(),/Vapor pressure for leaf VPD\s*Missing reference/);
+  assert.match(await detail.innerText(),/Leaf temperature offset\s*-0\.004 K/);
+  liveLeaf.leaf_vpd={mode:'measured',temperature_source:'SHT4x@ch1/0x44',temperature_signal:'climate.temperature_c'};
+  liveLeaf.signals=[{id:'climate.leaf_vpd_kpa',unit:'kPa',quality:'OK',value:1.25}];
+  liveLeaf.drying_potential={pressure_mode:'standard'};
+  await refreshFixture();
+  assert.match(await detail.innerText(),/Temperature at the leaf\s*SHT4x@ch1/);
+  assert.match(await detail.innerText(),/Vapor pressure for leaf VPD\s*This climate sensor/);
+  assert.doesNotMatch(await detail.innerText(),/Leaf temperature offset|BME280|NaN/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(packets.length,unchangedPackets);
+  await language('de');
   const zone=(id,dependency)=>({...actualSensors[0],id,source:'virtual/000000000000/'+id,name:'Zone '+id,
    in_use:false,rule_input_locks:undefined,margin:dependency?{dew_point_source_id:dependency,
     surface_temperature_source:'SHT4x@ch0/0x44'}:undefined});

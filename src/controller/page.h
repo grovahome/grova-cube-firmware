@@ -2669,6 +2669,29 @@ async function saveNamedClimate(remove){
  }
  if(await send(request)&&namedClimateDraft===draft)closeNamedClimate();
 }
+function renderClimateBindings(values,item,registry){
+ const reference=id=>registry.items.find(other=>other.id===id)?.name||uiText('noReference');
+ const leaf=item.leaf_vpd,margin=item.margin,drying=item.drying_potential;
+ if(leaf){
+  if(leafModeOf(leaf)==='measured')row(values,uiText('vLeafSensor'),leaf.temperature_source);
+  else if(leafModeOf(leaf)==='estimated'){
+   const offset=Number.isFinite(leaf.offset_k)
+    ?leaf.offset_k.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:9})+' K'
+    :uiText('invalidValue');
+   row(values,uiText('vLeafDelta'),offset);
+  }
+  row(values,uiText('vLeafAir'),leaf.vapor_pressure_source_id?
+   reference(leaf.vapor_pressure_source_id):uiText('vLocalAir'));
+ }
+ if(margin){
+  row(values,uiText('vSurface'),margin.surface_temperature_source);
+  row(values,uiText('vDew'),reference(margin.dew_point_source_id));
+ }
+ if(drying?.pressure_mode==='measured'){
+  row(values,uiText('vLocal'),drying.pressure_source);
+  row(values,uiText('vRefPressure'),drying.reference_pressure_source);
+ }
+}
 function renderNamedClimateList(registry){
  const panel=el('namedClimatePanel'),list=el('namedClimateList');
  const focusedCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
@@ -2715,6 +2738,7 @@ function renderNamedClimateList(registry){
      if(key===focusedCard)focusTarget=toggle;
     }
    }
+   renderClimateBindings(values,item,registry);
    continue;
   }
   const value=(field,unit)=>row(values,uiSignal('climate.'+field),sensorValue(item[field],unit));
@@ -2734,11 +2758,8 @@ function renderNamedClimateList(registry){
    row(values,uiSignal('climate.drying_potential_g_kg')+' ('+basis+')',sensorValue(item.drying_potential_g_kg,'g/kg'));
   }
   if(item.co2_comparison)value('co2_difference_ppm','ppm');
-  if(item.leaf_vpd){
-   const air=registry.items.find(other=>other.id===item.leaf_vpd.vapor_pressure_source_id);
-   row(values,uiSignal(leafSignal(item.leaf_vpd))+(air?' · '+uiText('vLeafAir')+' · '+air.name:''),
-    sensorValue(item.leaf_vpd_kpa,'kPa'));
-  }
+  if(item.leaf_vpd)row(values,uiSignal(leafSignal(item.leaf_vpd)),sensorValue(item.leaf_vpd_kpa,'kPa'));
+  renderClimateBindings(values,item,registry);
  }
  focusTarget?.focus({preventScroll:true});
 }
@@ -9182,6 +9203,7 @@ const uiCaptions={
  vLeafMeasured:["Blatttemperatur gemessen","Measured leaf temperature"],
  vLeafEstimated:["Blatttemperatur geschätzt","Estimated leaf temperature"],
  vLeafSensor:["Temperatur am Blatt","Temperature at the leaf"],
+ vLeafDelta:["Blatttemperatur-Offset","Leaf temperature offset"],
  vLeafAir:["Dampfdruck für Blatt-VPD","Vapor pressure for leaf VPD"],
  vLocalAir:["Dieser Klimasensor","This climate sensor"],
  vLeafOffset:["Abweichung zur Lufttemperatur in K","Difference from air temperature in K"],

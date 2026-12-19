@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .555 · UI-004. Named sensor cards show the actual leaf, air,
+  dew point and pressure inputs alongside the current signal values.
+
 - Founder .554 · CFG-001. The controller rejects a version 8 sensor
   record that lost all named air references and stays paused.
 

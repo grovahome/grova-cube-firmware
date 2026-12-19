@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .555 climate inputs on sensor cards
+
+UI-004. With the current `signals` array, Chromium initially displayed
+only the comparison name, stale leaf VPD and a dashboard button. The
+card now identifies the vapor pressure and dew point references, surface
+temperature probe, both measured pressure sources and leaf offset.
+The German and English fixture preserved a stale reading and showed
+a missing reference explicitly. An offset of −0.004 K retained its sign
+and precision. Switching to a measured leaf with local air and standard
+pressure cleared the prior offset and pressure probes. These checks sent
+no commands.
+
+Automation, diagnostics, main browser, accessibility, layout and dashboard
+transfer suites passed. Native leaf, vapor pressure, rule and restore
+tests passed. The local Founder-S3 build produced
+`founder-dev.20261219.555` with 2,293,904 application bytes and SHA-256
+`1628c2065d91bf9ffecc2916719d5d003382f51096559042e55980a84202b30a`.
+
 ## Founder .554 named air storage
 
 CFG-001. The host cleared the final 32 bytes of a 3,180-byte version 8

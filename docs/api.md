@@ -1209,6 +1209,12 @@ that the defaults were saved.
 
 ### Named virtual climate sensors
 
+Founder .555 shows the configured inputs on each named sensor card even
+when a signal is stale. For leaf VPD, check the leaf probe or temperature
+offset and the sensor providing vapor pressure. The dew point margin lists
+the surface probe and dew point source. Measured drying potential lists
+both pressure sources. The card updates these fields from status.
+
 `GET /api/v1/status` includes `virtual_sensors` with `settings_ok`, `revision`,
 `capacity` and an `items` array. Every item carries a stable numeric `id`,
 `name`, `source`, `in_use`, `temperature_source`, `humidity_source`,
