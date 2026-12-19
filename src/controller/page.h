@@ -2953,7 +2953,7 @@ function gateControls(){
  el('pumpBudgetRepairPanel').hidden=!repair;
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
- el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
+ el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0||(e?.profile==='light_pwm_12v'&&(!state.healthy||e.reason==='OUTPUT_INIT'))));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
  gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
@@ -3530,7 +3530,7 @@ function updateDeviceSummaries(d){
  for(const card of el('deviceLinks').querySelectorAll('button')){
   const port=card.dataset.connector,device=portDevice(port),fan=/^FAN[12]$/.test(port);
   const percent=fan?d['fan'+port.slice(-1)]?.current_pct:device.applied_percent;
-  const live=deviceLevel(percent,fan||d.device_catalog.find(p=>p.id===device.profile)?.connection==='0_10v');
+  const live=deviceLevel(percent,fan||['0_10v','led_pwm_12v'].includes(d.device_catalog.find(p=>p.id===device.profile)?.connection));
   const reason=fan?el('fanReason'+port.slice(-1))?.textContent:equipmentReason(d,device);
   let badge=card.querySelector('b'),note=card.querySelector('.device-note');
   if(!badge){badge=document.createElement('b');note=document.createElement('span');note.className='device-note';card.append(badge,note);}
@@ -3943,10 +3943,13 @@ function makeOperationEditor(parent,id,p,old={}){
  const fan=p?.id?.startsWith('fan_')||p?.connection==='pwm';
  const initial=old.mode==='automatic'?'automatic':old.plan?.enabled?'scheduled':'manual';
  const role=editorSelect(parent,id+'_role','edFanRole',[['circulation','edCirculation'],['intake','edIntake'],['exhaust','edExhaust']],old.fan_role||'circulation');role.parentElement.hidden=!fan;role.onchange=markEquipmentDirty;
- const mode=editorSelect(parent,id+'_mode','edMode',[['manual','edManual'],['scheduled','edScheduled'],['automatic','edAutomatic']],initial);
+ const led=p?.connection==='led_pwm_12v';
+ const modes=[['manual','edManual']];
+ if(!led)modes.push(['scheduled','edScheduled'],['automatic','edAutomatic']);
+ const mode=editorSelect(parent,id+'_mode','edMode',modes,initial);
  mode.parentElement.classList.add('mode-field');role.parentElement.classList.add('operation-details');
  const modeHint=document.createElement('p');modeHint.className='sub mode-hint';mode.parentElement.after(modeHint);
- const modeHelp={manual:'edManualHelp',scheduled:'edScheduledHelp',automatic:'edAutomaticHelp'};
+ const modeHelp={manual:led?'edLedHelp':'edManualHelp',scheduled:'edScheduledHelp',automatic:'edAutomaticHelp'};
  const plan=makePlanEditor(parent,id,p,old.plan||{});plan.classList.add('operation-details');el(id+'_plan_enabled').parentElement.hidden=true;
  const sensors=makeSensorEditor(parent,id,p,old.automation||{});sensors.box.classList.add('operation-details');
  let clockLoss;
@@ -3975,9 +3978,10 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   const {toggle,fields}=portShell(c.id,()=>portLabel(c,uiText('edOutput')),
    ()=>c.id+' · '+uiText(c.kind==='dc_switch'?'edFixed':'edControl'),!!old.profile);
   group.append(fields.parentElement);
-  const labels={light_switch:'edLight',light_0_10v:'edDim',pump:'edPump',valve_pulse:'edValve',
+  const labels={light_switch:'edLight',light_pwm_12v:'edLedPwm',light_0_10v:'edDim',pump:'edPump',valve_pulse:'edValve',
    fan_switch:'edFan',fan_0_10v:'edAnalogFan',switch:'edSwitch'};
-  const compatible=d.device_catalog.filter(p=>p.connection===c.kind);
+  const compatible=d.device_catalog.filter(p=>p.connection==='led_pwm_12v'?
+   c.kind==='dc_switch'&&c.supply_voltage===12&&c.led_pwm_12v===true:p.connection===c.kind);
   const profile=selectField(fields,id+'_profile','',[['',''],...compatible.map(p=>[p.id,p.label])],old.profile||'');
   profile.before(uiFragment('edType'));
   editorCaption(profile.options[0],'edChoose');
@@ -3993,7 +3997,7 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   controls(old);
   function update(){const p=selected();fields.hidden=!toggle.checked;daily.parentElement.hidden=runtime.parentElement.hidden=!p?.timed;runtime.max=(p?.max_runtime_ms||10000)/1000;translatedNote(protection,()=>protectionSummary(p));refreshPortUse();}
   toggle.onchange=()=>{if(toggle.checked&&!name.value)name.value=selected()?.label||'';update();markEquipmentDirty();};
-  profile.onchange=()=>{const p=selected();if(!name.value)name.value=profile.selectedOptions[0]?.textContent||'';const light=p?.id.startsWith('light_');controls({plan:{enabled:!!light,slots:light?[{start_minute:480,end_minute:1200,percent:100}]:[]}});update();markEquipmentDirty();};
+  profile.onchange=()=>{const p=selected();if(!name.value)name.value=profile.selectedOptions[0]?.textContent||'';const light=p?.id.startsWith('light_')&&p.connection!=='led_pwm_12v';controls({plan:{enabled:!!light,slots:light?[{start_minute:480,end_minute:1200,percent:100}]:[]}});update();markEquipmentDirty();};
   name.oninput=runtime.oninput=daily.oninput=markEquipmentDirty;update();
  }
  for(let n=1;n<=2;n++){const old=d.fan_ports?.[n-1]||{enabled:false,name:'Lüfter '+n},id='port_FAN'+n,{toggle,fields}=portShell('FAN'+n,()=>uiFormat('edPwm',{n}),()=>uiText('edTacho'),old.enabled);group.append(fields.parentElement);const name=inputField(fields,id+'_name','Name',old.name);name.maxLength=39;name.parentElement.classList.add('identity-field');name.oninput=markEquipmentDirty;const operation=document.createElement('div');operation.className='operation';fields.append(operation);operationEditors[id]=makeOperationEditor(operation,id,{id:'fan_pwm',connection:'pwm',timed:false},old);toggle.onchange=()=>{fields.hidden=!toggle.checked;markEquipmentDirty();};}
@@ -6444,7 +6448,7 @@ function uiNote(target,key,values={}){
 }
 function deviceProfileLabel(id){
  const labels={switch:'Switched load',pump:'DC pump',valve_pulse:'Normally closed solenoid valve',
-  light_switch:'DC light (on/off)',light_0_10v:'Light with 0–10 V control input',
+  light_switch:'DC light (on/off)',light_pwm_12v:'12 V LED (PWM-rated)',light_0_10v:'Light with 0–10 V control input',
   fan_switch:'DC fan (on/off, no tachometer)',fan_0_10v:'Fan with 0–10 V control input'};
  if(uiLanguage==='en')return Object.hasOwn(labels,id)?labels[id]:id;
  return state.device_catalog.find(p=>p.id===id)?.label||id;
@@ -8416,6 +8420,7 @@ const deviceCaptions={
  editFan:['Betriebsart / Zeitplan bearbeiten','Edit mode or schedule'],
  outputCommand:['Ausgangsbefehl','Output command'],operate:['Bedienen','Controls'],
  power:['Leistung / %','Power / %'],brightness:['Helligkeit / %','Brightness / %'],
+ ledBrightness:['Helligkeits-Sollwert (0–100 %, 0 = Aus)','Brightness setpoint (0–100%, 0 = off)'],
  duration:['Laufzeit / Sekunden','Runtime / seconds'],run:['Für diese Zeit starten','Run for this duration'],
  max:['maximal ','maximum '],apply:['Übernehmen','Apply'],stop:['Stopp','Stop'],start:['Einschalten','Switch on'],
  fan:['Lüfter','Fan'],circulation:['Umluft','Circulation'],intake:['Zuluft','Intake'],exhaust:['Abluft','Exhaust'],
@@ -8549,7 +8554,16 @@ function renderEquipmentStates(d){
    el(e.id+'_history').textContent=text+' '+deviceText('flow');
   }
   if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);
-  el(e.id+'_live').textContent=deviceLevel(e.applied_percent,p.connection==='0_10v');
+  if(p.connection==='led_pwm_12v'){
+   const slider=el(e.id+'_percent');
+   const target=d.rest_mode.enabled||!d.healthy||e.reason==='OUTPUT_INIT'?0:e.requested_percent;
+   if(slider&&(slider.dataset.target!==String(target)||d.rest_mode.enabled||!d.healthy)){
+    slider.value=String(target);
+    slider.dataset.target=String(target);
+    slider.oninput();
+   }
+  }
+  el(e.id+'_live').textContent=deviceLevel(e.applied_percent,['0_10v','led_pwm_12v'].includes(p.connection));
   el(e.id+'_reason').textContent=equipmentReason(d,e);
  }
 }
@@ -8575,7 +8589,7 @@ function planText(e,p){
  return deviceText('daily')+' · '+(e.plan?.slots||[]).map(s=>timeText(s.start_minute)+
   (p.timed?deviceText('durationFor')+deviceNumber(s.runtime_ms/1000)+' s':'–'+timeText(s.end_minute)+level(s))).join(' / ');
 }
-function percentSlider(parent,id,initial=0){const input=deviceInput(parent,id,'power',initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
+function percentSlider(parent,id,initial=0,key='power'){const input=deviceInput(parent,id,key,initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
 function appendDeviceRow(parent,box){
  const details=document.createElement('details'),summary=document.createElement('summary');
  details.className='device-row';
@@ -8612,6 +8626,11 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentC
  if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';deviceInfo(note,()=>automationInfo(e));box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);deviceButton(actions,'editMode',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box);continue;}
  if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';deviceInfo(summary,()=>planText(e,p));box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);deviceButton(actions,'editPlan',()=>{startWizard(e.output);});panel.remove();box.append(actions);appendDeviceRow(el('equipment'),box);continue;}
  if(p.timed){const input=deviceInput(panel,e.id+'_duration','duration',Math.min(1000,e.max_runtime_ms)/1000,.001,e.max_runtime_ms/1000,.001);start=deviceButton(actions,'run',()=>setAssigned({cmd:'run_device',id:e.id,runtime_ms:Math.round(Number(input.value)*1000),event_id:eventId()}),true);}
+ else if(p.connection==='led_pwm_12v'){
+  panel.open=true;
+  const input=percentSlider(panel,e.id+'_percent',e.requested_percent||0,'ledBrightness');
+  start=deviceButton(actions,'apply',()=>setAssigned({cmd:'set_device',id:e.id,percent:Number(input.value)}),true);
+ }
  else if(p.connection==='0_10v'){const input=p.id==='fan_0_10v'?percentSlider(panel,e.id+'_percent',e.requested_percent||0):deviceInput(panel,e.id+'_percent',p.id==='light_0_10v'?'brightness':'power',0,0,100);start=deviceButton(actions,'apply',()=>setAssigned({cmd:'set_device',id:e.id,percent:Number(input.value)}),true);}
  else start=deviceButton(actions,'start',()=>setAssigned({cmd:'set_device',id:e.id,state:true}),true);
  start.dataset.device=e.id;deviceButton(actions,'stop',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';deviceInfo(info,()=>e.output+(p.timed?' · '+deviceText('max')+deviceNumber(e.max_runtime_ms/1000)+' s':''));panel.append(info);appendDeviceRow(el('equipment'),box);}}
@@ -8983,6 +9002,8 @@ const uiCaptions={
  edChoose:["Bitte Gerätetyp auswählen","Select a device type"],
  edType:["Angeschlossenes Gerät","Connected device"],
  edName:["Name (frei wählbar)","Device name"],
+ edLedPwm:["12-V-LED (PWM-tauglich)","12 V LED (PWM-rated)"],
+ edLedHelp:["Nur für ausdrücklich PWM-taugliche 12-V-LEDs. Nach einer Sperre Helligkeit neu setzen.","Only for 12 V LEDs rated for PWM. Set brightness again after a lockout."],
  edLight:["Licht","Light"],
  edDim:["Licht (dimmbar)","Light (dimmable)"],
  edPump:["Pumpe","Pump"],

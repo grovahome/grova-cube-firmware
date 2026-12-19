@@ -296,6 +296,12 @@ the control was created. MQTT clients should include the revision with
 their required boot session. Use `stop_device` for a revision-independent
 stop.
 
+The optional [LED-001 profile](equipment.md#manual-led-control) on .556
+requires both `boot_session_id` and `expected_revision` for local
+`set_device` with integer `percent` from 0 to 100. Zero cancels any ramp.
+`stop_device` remains available without that context. Existing profiles
+retain their previous command forms. No port is qualified in this build.
+
 Founder .456 [local action groups](equipment.md#local-action-groups) require
 the current boot and equipment revision even over HTTP. These requests use
 the same 16-entry output deadline window. MQTT cannot submit a group.

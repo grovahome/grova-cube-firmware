@@ -1,10 +1,12 @@
 #include "controller/outputs.h"
 
 #include "boards/grova_core_s3.h"
+#include "controller/led_pwm.h"
 #include "controller/output_policy.h"
 #include "controller/timed_digital.h"
 #include "modules/json_append.h"
 #include <esp_timer.h>
+#include <algorithm>
 namespace founderOutputs {
 static Policy policy;
 static const int pins[] = {founder::OUTPUTS[0].pin, founder::OUTPUTS[1].pin,
@@ -17,6 +19,33 @@ static float values[5] = {};
 static bool pwmReady[2] = {};
 static int8_t owners[5] = {-1, -1, -1, -1, -1};
 static bool timed[5] = {};
+static LedDrive leds[] = {{founder::OUT12_1, LEDC_CHANNEL_4}, {founder::OUT12_2, LEDC_CHANNEL_5}};
+static unsigned ledMask = 0;
+static bool ledTimerReady = false;
+bool ledCapable(unsigned i) {
+  return (i == 0 || i == 2) && founder::OUTPUTS[i].voltage == 12 &&
+         founder::LedPwmHz && (founder::LedPwmQualifiedMask & (1U << i));
+}
+static bool isLed(unsigned i) {
+  return i < 3 && (ledMask & (1U << i));
+}
+bool ledFault(unsigned i) {
+  return isLed(i) && leds[i / 2].fault;
+}
+unsigned ledTarget(unsigned i) {
+  return isLed(i) ? leds[i / 2].target : 0;
+}
+void serviceLeds(bool allowed) {
+  if (!ledMask) return;
+  for (unsigned i : {0U, 2U}) {
+    if (!isLed(i)) continue;
+    auto& led = leds[i / 2];
+    if (!allowed || !policy.allows(led.target) || !led.advance()) {
+      for (auto& drive : leds) drive.stop();
+      break;
+    }
+  }
+}
 static int testChannel = -1;
 struct AnalogUsage {
   bool active = false;
@@ -32,6 +61,11 @@ bool assigned(unsigned channel) {
   return channel < 5 && owners[channel] >= 0;
 }
 static void write(int i, float value) {
+  if (isLed(i)) {
+    // Generic writes can only cancel LED drive. Positive requests require the owner.
+    leds[i / 2].stop();
+    return;
+  }
   values[i] = value;
   if (i < 3) {
     founderDigital::set(i, value > 0);
@@ -88,6 +122,12 @@ void stopTest() {
 }
 void preinit() {
   policy = Policy{};
+  for (auto& led : leds) {
+    led.stop();
+    led = LedDrive(led.pin, led.channel);
+  }
+  ledMask = 0;
+  ledTimerReady = false;
   testChannel = -1;
   for (int i = 0; i < 5; ++i) {
     values[i] = 0;
@@ -156,17 +196,32 @@ bool set(const char* name, float value) {
   }
   return false;
 }
-void assignOwners(const int8_t (&next)[5], const bool (&pulse)[5]) {
+void assignOwners(const int8_t (&next)[5], const bool (&pulse)[5], unsigned nextLeds) {
   stopAll();
+  ledMask = 0;
   for (int i = 0; i < 5; ++i) {
     owners[i] = next[i];
     timed[i] = pulse[i];
+    if (next[i] >= 0 && !pulse[i] && ledCapable(i) && (nextLeds & (1U << i)))
+      ledMask |= 1U << i;
   }
 }
 bool setDevice(unsigned owner, unsigned channel, float percent) {
-  if (channel >= 5 || owner >= 5 || owners[channel] != int(owner) || !policy.allows(percent)) {
+  if (channel >= 5 || owner >= 5 || owners[channel] != int(owner)) {
     return false;
   }
+  if (isLed(channel)) {
+    auto& led = leds[channel / 2];
+    if (!percent) return led.stop();
+    if (!policy.allows(percent) || percent != floorf(percent)) {
+      led.stop();
+      return false;
+    }
+    if (led.request(unsigned(percent), ledTimerReady)) return true;
+    serviceLeds(false);
+    return false;
+  }
+  if (!policy.allows(percent)) return false;
   if (channel < 3 && percent != 0 && percent != 100) {
     return false;
   }
@@ -188,6 +243,7 @@ bool pulseDevice(unsigned owner, unsigned channel, unsigned durationMs) {
   return true;
 }
 float applied(unsigned channel) {
+  if (isLed(channel)) return leds[channel / 2].level;
   if (channel >= 5) {
     return 0;
   }
@@ -207,13 +263,18 @@ bool appendJson(String& output) {
     j += "{\"id\":\"";
     j += names[i];
     j += "\",\"kind\":\"";
-    j += isSwitch ? "switch" : "0_10v";
+    j += isLed(i) ? "led_pwm_12v" : isSwitch ? "switch" : "0_10v";
     j += "\",\"percent\":";
     CommandUsage usage;
     if (isSwitch) {
       const auto state = founderDigital::snapshot(i);
-      j.fixed<2>(state.on ? 100.0f : 0.0f);
+      j.fixed<2>(isLed(i) ? applied(i) : state.on ? 100.0f : 0.0f);
       usage = state.usage;
+      if (ledCapable(i)) {
+        const auto& led = leds[i / 2];
+        usage.onMs += led.usage.onUs(led.level > 0, esp_timer_get_time()) / 1000;
+        usage.starts += std::min(UINT32_MAX - usage.starts, led.usage.starts);
+      }
     } else {
       j.fixed<2>(values[i]);
       const auto& port = analogUsage[i - 3];
@@ -234,7 +295,7 @@ bool appendJson(String& output) {
     if (assigned) j += owners[i];
     else j += "null";
     j += " ,\"ready\":";
-    j += policy.ready ? "true" : "false";
+    j += policy.ready && !ledFault(i) ? "true" : "false";
     j += '}';
   }
   j += ']';

@@ -286,6 +286,10 @@ with build_directory('grova-founder-tests-') as temp:
     blank=subprocess.run([str(api_binary),'--blank'],cwd=root,check=True,text=True,capture_output=True)
     if a.blank_output:a.blank_output.write_text(blank.stdout.strip(),encoding='utf-8')
     snapshot=Path(temp)/'nvs-snapshot.bin'
+    for scenario in ('save', 'load', 'fault'):
+        subprocess.run([str(api_binary), '--led-pwm', scenario, str(Path(temp)/'led-nvs.bin')],
+                       cwd=root, check=True)
+    print("LED-001 simulated 12 V PWM: both ports, 0/50/100, interlocks, restart and driver faults passed", flush=True)
     for args in [('--virtual-climate',),('--named-virtual',),('--named-vpd-fan',),('--virtual-recovery',),('--virtual-scope-reset',),('--dew-graph',),('--leaf-vpd',),('--climate-comparison',),('--co2-comparison',),('--drying-potential',),('--vpd-fan',),('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
         if a.check_ha_discovery and args[0] == '--named-vpd-fan':
             from ha_discovery_test import check_discovery, check_climate_signals

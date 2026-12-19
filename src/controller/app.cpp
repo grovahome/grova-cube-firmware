@@ -807,7 +807,7 @@ static uint8_t activeHealthFaults(bool settingsOk, bool outputsReady) {
   if (pauseNeedsSave()) faults |= PauseSaveFault;
   if (resumeFailed) faults |= ResumeFault;
   if (!settingsOk) faults |= SettingsFault;
-  if (!outputsReady) faults |= OutputInitFault;
+  if (!outputsReady || founderOutputs::ledFault(0) || founderOutputs::ledFault(2)) faults |= OutputInitFault;
   if (fan_hasTachoFault()) faults |= FanFault;
   return faults;
 }
@@ -1868,7 +1868,7 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     }
     founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
     String message;
-    ok = founderEquipment::operate(j.as<JsonObjectConst>(), message, commandEpoch);
+    ok = founderEquipment::operate(j.as<JsonObjectConst>(), message, commandEpoch, remote);
     return result(response, ok, message.c_str());
   } else if (!strcmp(cmd, "test_output") && !remote && j["output"].is<const char*>()) {
     founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());

@@ -1,5 +1,40 @@
 # Software validation
 
+## Founder .556 LED PWM
+
+LED-001 reached its software milestone on 19 December 2026. The normal
+build has no qualified PWM supply outputs. The [port review](equipment.md#led-001-port-qualification)
+records the schematic, pin assignment, timer allocation and missing
+evidence for the assembled boards. The following results use simulated
+hardware only.
+
+| Offline check | Observed result |
+| --- | --- |
+| Profile and port | The default catalog retained seven profiles. A synthetic one-port qualification rejected the other 12 V port. The 5 V, fan and analog ports, incorrect voltage, duplicate owner, companion power, automatic mode and active plan were rejected. |
+| Brightness | Both simulated 12 V outputs reached 512 and 1024 counts at 50% and 100%. Zero interrupted a downward ramp and disconnected the pin. Raw, wrong-owner, timed, Boolean and out-of-range demands could not start the LED. |
+| Stop and restart | Pause, setup testing, a storage fault and the OTA preparation callback interrupted simultaneous ramps. Clearing the recoverable blocks left both ports off. A separate process loaded the saved mapping from an active transition and stayed at zero after release. |
+| Driver errors | Synthetic timer, attachment, duty write, update and stop failures left the GPIO latch low, detached the output where applicable and blocked a new start on the failed port. |
+| Isolation | The 5 V timed pulse expired while both LED ramps advanced and the analog duties remained at 2048 and 4095. A reassigned 12 V switch accepted Boolean levels only. Fan PWM isolation, deadline and stall regressions passed. |
+| Chromium | The existing device wizard offered the profile only for the advertised 12 V port. The German and English slider sent 50, 100 and 0 with the displayed boot and revision. Pause reset the input, a driver fault blocked Apply and the 320 px view fit. |
+
+The Founder and legacy host suites, all 15 browser suites and the
+three PlatformIO builds passed. The offline image check identified
+`founder-dev.20261219.556` with 2,298,112 application bytes and SHA-256
+`4ed4d8c2cd6906af5f3586ca5a5268081d79625ed14de7d300320e37cb088240`.
+No board access, OTA, electrical OFF measurement or thermal test took
+place. The seven prior functional results were retained.
+
+## Minimum pulse width for sampled OFF traces
+
+TEST-004. All 20 tests in `tests/controller/pump_trace_test.py` passed.
+Synthetic traces for both 12 V ports used opposite polarities, 1 ms
+sample spacing and ±0.1 ms timestamp uncertainty. With the optional
+[`--min-pulse-ms` check](board-bringup.md#off-state-trace-check),
+a width of 1.2 ms or less left the all-off series inconclusive.
+At 1.200000000001 ms the sample gap was strictly smaller. An observed
+ON level on either port still failed the check. These numbers test
+the comparison boundary only. They specify no fixture limits.
+
 ## Founder .555 climate inputs on sensor cards
 
 UI-004. With the current `signals` array, Chromium initially displayed

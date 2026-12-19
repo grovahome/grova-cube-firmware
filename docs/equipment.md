@@ -69,6 +69,7 @@ feedback is available in this implementation.
 | `pump` | DC pump | Switched 5 V or 12 V | Timed pulse only, boot lock 10 min, maximum 10 s (configurable lower), persistent recent event IDs |
 | `valve_pulse` | Monostable, normally closed DC valve | Switched 5 V or 12 V | Timed pulse only, maximum 10 s (configurable lower), persistent recent event IDs |
 | `light_switch` | DC light | Switched 5 V or 12 V | Boolean on/off |
+| `light_pwm_12v` | 12 V LED explicitly rated for supply PWM | Qualified 12 V port only, none enabled on .556 | Local manual brightness 0–100%, immediate off at zero |
 | `light_0_10v` | Light with compatible dimming input | 0-10 V | 0-100%; optional exclusively assigned 5/12 V power output; power on before setpoint, setpoint zero before power off |
 | `fan_switch` | DC fan | Switched 5 V or 12 V | Boolean on/off; no tacho feedback |
 | `fan_0_10v` | Fan with compatible control input | 0-10 V | 0-100%; no tacho feedback |
@@ -81,6 +82,59 @@ and 0-10 V pumps are not selectable native profiles yet: their required feedback
 failure handling and protections must be defined and implemented first.
 The two dedicated PWM/tacho fan connectors retain the existing fan service and
 its controls. They are not interchangeable with the switched or 0-10 V outputs.
+
+### LED-001 port qualification
+
+On Founder .556 the [board qualification](../include/boards/led_pwm_qualification.h)
+has no approved channels or frequency. The standard catalog stays at seven
+profiles. A request, backup or old light assignment cannot enable PWM.
+The [Core S3 schematic](hardware/core-s3/SCH_Schematic1_2026-11-01.pdf)
+dated 1 November 2026 matches the supplied copy byte for byte.
+
+| Candidate | S3 GPIO | Schematic low-side stage | Proposed LEDC channel |
+| --- | ---: | --- | ---: |
+| `OUT12_1` | 4 | CN1, Q1/Q2, R3/R5, D1 | 4 |
+| `OUT12_2` | 6 | CN8, Q5/Q6, R37/R39, D3 | 5 |
+
+The drawing shows two parallel AOD4184A devices per port, a 100 Ω gate
+resistor, 10 kΩ pulldown and indicator branch. The [prototype photo](hardware/core-s3/photos/core-s3-board.jpg)
+shows two 12 V terminals. It does not establish the fitted revision or
+parts on either current board. The RTC part number is also unconfirmed
+and does not enter this output mapping.
+
+The pinned S3 Arduino HAL maps each channel pair to one LEDC timer.
+The [fan driver](../src/modules/fan_hw_driver.cpp) uses 0/1 on timer 0
+at 25 kHz, 8 bits. The [0–10 V outputs](../src/controller/outputs.cpp)
+use 2/3 on timer 1 at 5 kHz, 12 bits. LED-001 uses the vacant 4/5 pair
+on timer 2 with the same XTAL source, initialized only on first demand.
+The pump cutoff uses general-purpose timer group 1, timer 0. GPIO 5
+is the 5 V switch. No LED request may claim it.
+
+Before enabling either port, match the PCB revision, fitted MOSFETs
+and gate network to the drawing. Under a documented PWM-rated load
+measure gate drive and load waveform, qualify frequency, current,
+switching losses and temperature. Scope zero, both ramp directions,
+Pause, startup/reset, OTA and fault stops for unintended pulses.
+Keep unverified or failed ports disabled. The original on/off
+observations stand independently.
+
+### Manual LED control
+
+Only an explicitly qualified port advertises `led_pwm_12v: true` in
+`output_capabilities`. In Pause assign `light_pwm_12v` with `voltage: 12`
+and manual mode. The existing German/English device card sends integer
+`percent` via [set_device](api.md). No schedule, sensor rule, switched
+power companion, MQTT setpoint, group or encoder start is available.
+The stored mapping contains no brightness. No schema change is required.
+
+Positive targets ramp by one percentage point per 10 ms of elapsed time,
+starting with one step immediately. The loop can skip intermediate steps.
+Zero, Stop, reassignment and interlocks cancel the target and disconnect
+PWM immediately. A driver failure also latches the affected port off
+until reinitialization. Clearing a block never replays a level.
+`requested_percent` is the target and `applied_percent` is the commanded
+level. Runtime counts positive drive time. Fixed-rate consumption estimates
+exclude variable LED loads.
 
 ## Assignment and manual controls
 

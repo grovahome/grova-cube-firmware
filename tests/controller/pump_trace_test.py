@@ -71,6 +71,33 @@ class OffTraceTest(unittest.TestCase):
             with self.subTest(opts=opts), self.assertRaises(ValueError):
                 self.check(**opts)
 
+    def test_led_pulse_between_samples(self):
+        channels = [("OUT12_1", "1", "4", "0.1"), ("OUT12_2", "4", "1", "0.1")]
+        trace = self.trace.replace("OUT5_1", "OUT12_1").replace("FAN1", "OUT12_2")
+        self.assertNotIn("min_pulse_ms", self.check(trace, channels))
+        for width in ("1", "1.2", "1.199999999999"):
+            report = self.check(trace, channels, min_pulse_ms=width)
+            self.assertEqual(report["electrical_verdict"], "INCONCLUSIVE")
+            self.assertEqual(report["reason"], "pulse_can_fit_between_samples")
+            self.assertEqual(report["min_pulse_ms"], width)
+        self.assertEqual(self.check(trace, channels, min_pulse_ms="1.200000000001")["electrical_verdict"], "PASS")
+        for invalid in ("0", "-1", "2.000000000001", "NaN", "1e-3"):
+            with self.subTest(width=invalid), self.assertRaises(ValueError):
+                self.check(trace, channels, min_pulse_ms=invalid)
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "led.csv"
+            args = [sys.executable, ROOT / "tools/analyze_off_trace.py", path,
+                    "--cover-ms", "0", "2", "--time-uncertainty-ms", "0.1",
+                    "--max-gap-ms", "1.2", "--min-pulse-ms", "1.2"]
+            for channel in channels:
+                args.extend(["--channel", *channel])
+            for row, code in (("1,0,5", 2), ("1,5,5", 1), ("1,0,0", 1)):
+                path.write_text(trace.replace("1,0,5\n2", row + "\n2"), encoding="utf-8")
+                result = subprocess.run(args, capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                expected = "INCONCLUSIVE" if code == 2 else "FAIL"
+                self.assertEqual(json.loads(result.stdout)["electrical_verdict"], expected)
+
     def test_ota_trace_matches_exact_bytes_even_when_both_files_grade_off(self):
         ports = sorted(FOUNDER_OUTPUT_IDS)
         with tempfile.TemporaryDirectory() as work:

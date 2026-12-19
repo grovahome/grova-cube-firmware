@@ -7,6 +7,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <driver/timer.h>
+#include <driver/ledc.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <nvs.h>
@@ -2173,8 +2174,146 @@ static void configureNamedClimate() {
     "leaf_vpd":{"mode":"estimated","offset_k":-2}})"));
 }
 
+static void checkLedPwm(const char* scenario, const char* snapshot) {
+  using namespace testLed;
+  const auto advance = [](unsigned ms) {
+    nowMs += ms;
+    founderApp::loop();
+  };
+  const auto off = [] {
+    for (unsigned port : {0U, 2U}) {
+      assert(!founderOutputs::applied(port) && !founderOutputs::ledTarget(port));
+      assert(!attached[4 + port / 2] && gpio[4 + port] == LOW && !highWrites[4 + port]);
+    }
+  };
+  if (!strcmp(scenario, "load")) {
+    const auto j = statusJson();
+    assert(j["equipment"].size() == 2 && j["equipment"][0]["profile"] == "light_pwm_12v");
+    assert(j["equipment"][1]["requested_percent"] == 0);
+    assert(founderApp::setRest(false));
+    advance(5000);
+    off();
+    assert(!setups);
+    return;
+  }
+  const auto configure = [](const char* output, unsigned voltage, const char* extra = "") {
+    std::string body = R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","name":"LED","profile":"light_pwm_12v","output":")";
+    body += output;
+    body += R"(","voltage":)" + std::to_string(voltage) + extra + "}]}";
+    return run(body.c_str());
+  };
+  assert(!configure("OUT12_1", 12));  // No qualified revision by default.
+  founder::LedPwmHz = 1000;  // Synthetic timer input only.
+  founder::LedPwmQualifiedMask = 1;
+  assert(!configure("OUT12_2", 12));
+  founder::LedPwmQualifiedMask = 5;
+  assert(!configure("OUT5_1", 5) && !configure("FAN1", 12) && !configure("0_10V_OUT_2", 12));
+  assert(!configure("OUT12_1", 5));
+  assert(!configure("OUT12_1", 12, R"(,"power_output":"OUT5_1","power_voltage":5)"));
+  assert(!configure("OUT12_1", 12, R"(,"mode":"automatic")"));
+  assert(!configure("OUT12_2", 12, R"(,"plan":{"enabled":true,"slots":[{"start_minute":1,"end_minute":100,"percent":100}]})"));
+  assert(!configure("OUT12_2", 12, R"(},{"id":"dev2","profile":"pump","output":"OUT12_2","name":"Pump","voltage":12)"));
+  assert(run(R"({"cmd":"configure_equipment","equipment":[
+    {"id":"dev1","profile":"light_pwm_12v","name":"LED A","output":"OUT12_1","voltage":12,"mode":"manual"},
+    {"id":"dev2","profile":"light_pwm_12v","name":"LED B","output":"OUT12_2","voltage":12}]})"));
+  const auto j = statusJson();
+  assert(j["output_capabilities"][0]["led_pwm_12v"] == true && j["output_capabilities"][2]["led_pwm_12v"] == true);
+  assert(j["output_capabilities"][1]["led_pwm_12v"].isUnbound());
+  const auto set = [](unsigned id, const char* value) {
+    std::string body = R"({"cmd":"set_device","id":"dev)" + std::to_string(id) +
+        R"(","boot_session_id":")" + founderApp::bootSession() +
+        R"(","expected_revision":)" + std::to_string(founderEquipment::localRevision()) +
+        R"(,"percent":)" + value + "}";
+    return run(body.c_str());
+  };
+  assert(!set(1, "50") && !founderOutputs::startTest(0, 100, 100));
+  assert(founderApp::setRest(false));
+  assert(!run(R"({"cmd":"set_device","id":"dev1","percent":50})"));
+  assert(!run(R"({"cmd":"set_device","id":"dev1","state":true})"));
+  assert(!founderEquipment::setLocalLevel(0, 100) && !founderOutputs::set("OUT12_1", 100));
+  assert(!founderOutputs::setDevice(1, 0, 100) && !founderOutputs::pulseDevice(0, 0, 50));
+  for (auto value : {"-1", "101", "0.5", "true", "\"50\""}) assert(!set(1, value));
+  off();
+  if (!strcmp(scenario, "fault")) {
+    for (auto fault : {Timer, Attach, Write, Update, Stop}) {
+      founderOutputs::preinit();
+      founderOutputs::begin();
+      founderEquipment::begin();
+      assert(founderApp::setRest(false));
+      if (fault == Timer || fault == Attach) {
+        failure = fault;
+        assert(!set(1, "50"));
+      } else {
+        assert(set(1, "100"));
+        failure = fault;
+        if (fault == Stop) assert(!set(1, "0"));
+        else advance(40);
+      }
+      failure = None;
+      assert(founderOutputs::ledFault(0) && founderApp::hasFault() && !set(1, "50"));
+      assert(statusJson()["equipment"][0]["reason"] == "OUTPUT_INIT");
+      advance(2000);
+      off();
+    }
+    return;
+  }
+  for (unsigned id : {1U, 2U}) {
+    const unsigned ch = 3 + id, port = (id - 1) * 2;
+    assert(set(id, "50"));
+    advance(1000);
+    assert(duty[ch] == 512 && founderOutputs::applied(port) == 50);
+    assert(set(id, "100"));
+    advance(1000);
+    assert(duty[ch] == 1024 && statusJson()["outputs"][port]["percent"] == 100);
+    assert(set(id, "50"));
+    advance(200);
+    assert(duty[ch] < 1024 && duty[ch] > 512);
+    assert(set(id, "0") && !duty[ch]);
+    advance(2000);
+    off();
+  }
+  assert(setups == 1);
+  const auto startBoth = [&] {
+    assert(set(1, "50") && set(2, "100"));
+    advance(100);
+    assert(duty[4] && duty[4] < 512 && duty[5] && duty[5] < 1024);
+  };
+  nowMs = UINT32_MAX - 50;
+  startBoth();
+  assert(founderApp::setRest(true));
+  off();
+  assert(founderApp::setRest(false));
+  advance(2000);
+  off();
+  startBoth();
+  wifiStorageOk = false;
+  advance(100);
+  assert(!set(2, "100"));
+  wifiStorageOk = true;
+  advance(2000);
+  off();
+  startBoth();
+  testing = true;
+  advance(100);
+  testing = false;
+  advance(1000);
+  off();
+  startBoth();
+  saveNvs(snapshot);  // Re-open in a fresh process during a fade.
+  assert(founderApp::prepareOtaTransfer());
+  off();
+  assert(!founderApp::setRest(false) && !set(2, "50"));
+  advance(2000);
+  off();
+}
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
+  if (!strcmp(mode, "--led-pwm") && !strcmp(argv[2], "load")) {
+    founder::LedPwmHz = 1000;
+    founder::LedPwmQualifiedMask = 5;
+    loadNvs(argv[3]);
+  }
   if (!strcmp(mode, "--dashboard-transfer")) {
     assert(argc == 4 || argc == 5);
     founderWeb::begin();
@@ -6946,6 +7085,10 @@ int main(int argc, char** argv) {
     assert(statusJson()["pause_save_failed"] == true);
   }
   assert(!confirmCalls);
+  if (!strcmp(mode, "--led-pwm")) {
+    checkLedPwm(argv[2], argv[3]);
+    return 0;
+  }
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
     return 0;

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "firmware_info.h"
+#include "controller/app.h"
 #include "controller/automation.h"
 #include "controller/clock.h"
 #include "controller/virtual_sensors.h"
@@ -829,7 +830,8 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
       error = "Unknown profile/channel, duplicate assignment or invalid name";
       return false;
     }
-    if (channels()[out].analog != p->analog) {
+    if (channels()[out].analog != p->analog ||
+        (p->kind == Kind::PwmLight && !founderOutputs::ledCapable(out))) {
       error = "Device requires a different output capability";
       return false;
     }
@@ -886,6 +888,12 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
     if (!parsePlan(row["plan"], device, error)) {
       return false;
     }
+    if (p->kind == Kind::PwmLight &&
+        ((!row["mode"].isNull() && row["mode"].as<JsonString>() != "manual") ||
+         device.plan.enabled || device.plan.count || device.plan.interval.enabled || device.automation.count)) {
+      error = "12V PWM LEDs require manual operation without plans or rules";
+      return false;
+    }
     if (device.automatic && device.plan.enabled) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
@@ -922,16 +930,18 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
 static void apply(const Device (&next)[Count]) {
   int8_t owners[5] = {-1, -1, -1, -1, -1};
   bool pulse[5] = {};
+  unsigned leds = 0;
   for (unsigned i = 0; i < Count; ++i) {
     if (next[i].profile) {
       owners[next[i].output] = i;
       pulse[next[i].output] = next[i].profile->timed;
+      if (next[i].profile->kind == Kind::PwmLight) leds |= 1U << next[i].output;
       if (next[i].power >= 0) {
         owners[next[i].power] = i;
       }
     }
   }
-  founderOutputs::assignOwners(owners, pulse);
+  founderOutputs::assignOwners(owners, pulse, leds);
   clearTemporaryOperation();
   for (unsigned i = 0; i < Count; ++i) {
     devices[i] = next[i];
@@ -1825,7 +1835,7 @@ bool validPulseFields(JsonObjectConst request) {
          cleanText(completeText(request["event_id"]), sizeof(Action::id) - 1);
 }
 
-bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch) {
+bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch, bool remote) {
   const char* id = completeText(request["id"]);
   if (!id) {
     message = "Missing device id";
@@ -1866,7 +1876,20 @@ bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch) {
     return false;
   }
   float value = 0;
-  if (d.profile->analog) {
+  if (d.profile->kind == Kind::PwmLight) {
+    // The app has already validated any supplied boot and revision values.
+    if (remote || request["boot_session_id"].isUnbound() || request["expected_revision"].isUnbound() ||
+        !request["percent"].is<unsigned>() || request["percent"].as<unsigned>() > 100) {
+      message = "12V PWM LEDs require a local, revision-bound brightness from 0 to 100";
+      return false;
+    }
+    value = request["percent"].as<unsigned>();
+    if (value && founderApp::hasFault()) {
+      founderOutputs::serviceLeds(false);
+      message = "Controller fault blocks LED brightness";
+      return false;
+    }
+  } else if (d.profile->analog) {
     if (!request["percent"].is<float>()) {
       message = "Analogue device requires percent";
       return false;
@@ -1931,7 +1954,8 @@ bool fixedRateLoad(unsigned channel, bool flow) {
   if (channel >= 3 || !settingsReady()) return false;
   for (const auto& device : devices) {
     if (device.profile && device.output == int(channel))
-      return !device.profile->analog && (!flow || device.profile->timed);
+      return !device.profile->analog && device.profile->kind != Kind::PwmLight &&
+             (!flow || device.profile->timed);
   }
   return false;
 }
@@ -1943,7 +1967,8 @@ bool localDevice(unsigned index, LocalDevice& out) {
   const unsigned seconds = (overrideRemaining(index) + 999) / 1000;
   if (index < Count) {
     const auto& d = devices[index];
-    if (!d.profile) return false;
+    // The local encoder and action groups do not own the LED setpoint.
+    if (!d.profile || d.profile->kind == Kind::PwmLight) return false;
     out = {d.name, localMode(d.automatic, d.plan), d.profile->timed, d.profile->analog,
            unsigned(lroundf(founderOutputs::applied(d.output))), seconds};
     return true;
@@ -2153,6 +2178,7 @@ static bool samePulseInputs(const founderAutomation::Config& config, const found
 void loop(const founderClock::CalendarTime& calendar) {
   for (auto& block : pulseBlock) block = nullptr;
   const bool operationReady = manualAllowed();
+  if (founder::LedPwmHz) founderOutputs::serviceLeds(operationReady && !founderApp::hasFault());
   const bool allowed = operationReady && calendar.epoch;
   const bool canArmClockLoss = operationReady && !wifiOTA_provisioningActive();
   const auto finishOrPause = [&](unsigned slot, RunState result) {
@@ -2495,7 +2521,8 @@ bool appendJson(String& out, uint32_t epoch) {
     auto row = catalog.add<JsonObject>();
     row["id"] = all[i].id;
     row["label"] = all[i].label;
-    row["connection"] = all[i].analog ? "0_10v" : "dc_switch";
+    row["connection"] = all[i].kind == Kind::PwmLight ? "led_pwm_12v" :
+                        all[i].analog ? "0_10v" : "dc_switch";
     row["timed"] = all[i].timed;
     row["optional_power"] = all[i].optionalPower;
     row["max_runtime_ms"] = all[i].maxRuntimeMs;
@@ -2533,6 +2560,7 @@ bool appendJson(String& out, uint32_t epoch) {
     row["id"] = channels()[i].id;
     row["kind"] = channels()[i].analog ? "0_10v" : "dc_switch";
     row["supply_voltage"] = channels()[i].voltage;
+    if (founderOutputs::ledCapable(i)) row["led_pwm_12v"] = true;
     row["max_current_a"] = nullptr;
     row["electrical_type"] = channels()[i].analog ? "0_10v_control" : "low_side_switch";
     if (channels()[i].analog) {
@@ -2625,14 +2653,15 @@ bool appendJson(String& out, uint32_t epoch) {
       }
       row["startup_lock_ms"] = d.profile->startupLockMs;
       row["startup_remaining_ms"] = startupRemaining(d.profile->startupLockMs);
-      row["requested_percent"] = requested[i];
+      row["requested_percent"] = d.profile->kind == Kind::PwmLight ?
+                                 founderOutputs::ledTarget(d.output) : requested[i];
       row["override_remaining_s"] = (overrideRemaining(i) + 999) / 1000;
       row["applied_percent"] = founderOutputs::applied(d.output);
       row["remaining_ms"] = founderOutputs::remainingMs(d.output);
       row["reason"] = founderOutputs::inhibited()                          ? "OTA"
                       : restMode_isEnabled()                               ? "REST"
                       : !settingsReady()                                   ? "STORAGE"
-                      : !founderOutputs::ready()                           ? "OUTPUT_INIT"
+                      : !founderOutputs::ready() || founderOutputs::ledFault(d.output) ? "OUTPUT_INIT"
                       : (d.plan.enabled || d.automatic) && !automationTimeAllows(epoch, i) ? "WAIT_TIME"
                       : pulseBlock[i]                                      ? pulseBlock[i]
                       : overrideRemaining(i)                               ? "MANUAL_OVERRIDE"

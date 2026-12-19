@@ -51,7 +51,7 @@ bool configure(JsonObjectConst request, String& message, bool validateOnly = fal
                founderStorage::RestoreSize* estimate = nullptr);
 bool resetAssignments(uint32_t expectedRevision, String& message);
 bool validPulseFields(JsonObjectConst request);
-bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch);
+bool operate(JsonObjectConst request, String& message, uint32_t commandEpoch, bool remote);
 enum class ActionResult { Rejected, Applied, Failed };
 ActionResult applyActions(JsonArrayConst actions, String& message, uint32_t commandEpoch, uint32_t expiry);
 void stopAll();

@@ -141,12 +141,19 @@ Schutzgrenzen umgehen.
 
 ### 12. LED-001
 
-**Optionale PWM-Dimmung nach dem Founder-Launch.** `OUT12_1` und
-`OUT12_2` bleiben zunächst Schaltausgänge. Für PWM-geeignete LEDs ist
-ein eigenes Profil mit sanften Übergängen für Sonnenaufgang und
-Sonnenuntergang vorgesehen. Die Freigabe setzt die elektrische und
-thermische Qualifikation voraus. Pumpen, Schaltprofile und die
-bisherige 0–10-V-Dimmung bleiben unverändert.
+**Ergänzung von Kai am 19. Dezember 2026.** LED-001 darf bereits vor
+dem Founder-Abschluss umgesetzt werden. Über die Freigabe je Ausgang
+entscheiden die Ergebnisse der elektrischen und thermischen Prüfung
+an der bestückten Revision mit ausdrücklich PWM-tauglicher 12-V-LED-Last.
+Bei fehlendem oder negativem Nachweis bleibt PWM gesperrt.
+
+`OUT12_1` und `OUT12_2` behalten ihre Schaltprofile. Das separate,
+standardmässig deaktivierte LED-Profil erlaubt sanfte Sollwertwechsel.
+0 %, Pause, Neustart, OTA und Fehler brechen den Übergang sofort ab.
+Erst ein neuer Befehl nach Freigabe darf wieder Licht anfordern.
+Pumpen und die 0–10-V-Dimmung bleiben unabhängig. LED-001 zählt einmal
+unter den 117 Punkten. Die [Langzeitläufe](MASTER_ROADMAP.md#action-after-development)
+beginnen weiterhin erst in «Action» nach 117 von 117 Entwicklungspunkten.
 
 ## P3 · Prädiktive Steuerung
 

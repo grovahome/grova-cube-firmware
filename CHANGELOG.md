@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .556 · LED-001. Added a manual 12 V PWM LED profile with
+  immediate cancellation and a bilingual brightness control. Both
+  candidate ports remain disabled pending electrical and thermal checks.
+- TEST-004. The offline OFF trace analyzer can flag gaps long enough
+  to hide a specified pulse, including timestamp uncertainty.
+
 - Founder .555 · UI-004. Named sensor cards show the actual leaf, air,
   dew point and pressure inputs alongside the current signal values.
 

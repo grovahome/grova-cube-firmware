@@ -960,6 +960,18 @@ The required interval must be bracketed even after applying the time
 uncertainty, with at least one sample fully inside. The worst-case gap
 includes twice the per-sample timestamp error.
 
+For TEST-004, optionally add `--min-pulse-ms WIDTH` to check whether a
+specified pulse could fit between samples. For example, the LED-001
+fixture can capture `OUT12_1` and `OUT12_2` with separate thresholds.
+Choose the shortest relevant pulse width from the fixture requirements
+before capture. It must be positive and fit within the requested interval.
+The worst-case sample gap must be strictly shorter. At equality the
+observations could lie on the edges. The result is then inconclusive
+unless a confirmed ON sample already failed the trace. This check cannot
+establish probe bandwidth, switching behavior or absence of shorter
+pulses. The [LED load qualification](equipment.md#led-001-port-qualification)
+remains separate from the seven completed functional checks.
+
 Keep an independent SHA-256 of the original CSV with the private fixture
 record. Add `--expect-trace-sha256 HEX` during review. The CLI computes
 `trace_sha256` while reading the file, including any byte-order mark and

@@ -1,5 +1,6 @@
 #include <Wire.h>
 #include <driver/timer.h>
+#include <driver/ledc.h>
 
 #include <cassert>
 #include <cstdlib>
@@ -7,6 +8,7 @@
 #include <limits>
 
 #include "boards/grova_core_s3.h"
+#include "boards/led_pwm_qualification.h"
 #include "device_identity.h"
 #include "drivers/ssd1317.h"
 #include "drivers/ssd1317_protocol.h"
@@ -360,6 +362,29 @@ int main(int argc, char**) {
   founderOutputs::interlock(false, false);
   assert(pins[4] == 0 && pwm[2] == 0);
   assert(founderOutputs::set("0_10V_OUT_2", 100) && pwm[3] == 4095);
+  // LED-001 shares neither the pump cutoff nor either 0-10 V duty register.
+  founder::LedPwmHz = 1000;
+  founder::LedPwmQualifiedMask = 5;
+  const int8_t allOwners[5] = {0, 1, 2, 3, 4};
+  const bool pumpOnFive[5] = {false, true, false, false, false};
+  founderOutputs::assignOwners(allOwners, pumpOnFive, 5);
+  assert(founderOutputs::setDevice(3, 3, 50) && founderOutputs::setDevice(4, 4, 100));
+  assert(founderOutputs::pulseDevice(1, 1, 100));
+  assert(founderOutputs::setDevice(0, 0, 100) && founderOutputs::setDevice(2, 2, 50));
+  nowMs += 100;
+  testTimer::fire();
+  founderOutputs::serviceLeds(true);
+  assert(!pins[5] && !founderOutputs::remainingMs(1));
+  assert(pwm[2] == 2048 && pwm[3] == 4095 && testLed::duty[4] && testLed::duty[5]);
+  assert(founderOutputs::setDevice(0, 0, 0));
+  nowMs += 900;
+  founderOutputs::serviceLeds(true);
+  assert(!testLed::attached[4] && testLed::duty[5] == 512 && pwm[2] == 2048 && pwm[3] == 4095);
+  founderOutputs::assignOwners(allOwners, untimed);
+  assert(!testLed::attached[5] && !pins[6] && !pwm[2] && !pwm[3]);
+  assert(!founderOutputs::setDevice(2, 2, 50));
+  assert(founderOutputs::setDevice(2, 2, 100) && pins[6] == HIGH);
+  assert(founderOutputs::setDevice(2, 2, 0) && pins[6] == LOW);
   const int8_t concurrentOwners[5] = {0, -1, -1, 1, -1};
   const bool timedChannels[5] = {true, false, false, false, false};
   founderOutputs::assignOwners(concurrentOwners, timedChannels);

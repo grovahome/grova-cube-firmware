@@ -7,6 +7,7 @@ const { chromium } = require(args['--playwright'] || 'playwright');
 
 (async () => {
   const d = JSON.parse(fs.readFileSync(args['--blank'], 'utf8'));
+  const blank = structuredClone(d);
   const requests = [], errors = [];
   d.equipment.push({
     id:'dev1', name:'Älterer Dimmer', profile:'light_0_10v', output:'0_10V_OUT_1',
@@ -180,8 +181,75 @@ const { chromium } = require(args['--playwright'] || 'playwright');
     await idle();
     assert.deepEqual(requests.at(-1),{cmd:'set_rest_mode',enabled:false,
       expected_revision:d.equipment_revision,boot_session_id:d.boot_session_id});
+    // LED-001. The real unqualified build offers no PWM option. Advertise
+    // only one simulated port, including a second 12 V port as a negative.
+    const pwmOption='option[value="light_pwm_12v"]';
+    assert.equal(await page.locator(pwmOption).count(),0);
+    Object.assign(d,blank);
+    d.device_catalog.push({id:'light_pwm_12v',label:'12-V-LED (PWM-tauglich)',
+      connection:'led_pwm_12v',timed:false,optional_power:false,max_runtime_ms:0,startup_lock_ms:0});
+    d.output_capabilities.find(c=>c.id==='OUT12_2').led_pwm_12v=true;
+    await page.reload();
+    await idle();
+    await language('de');
+    assert.equal(await page.locator(pwmOption).count(),1);
+    await page.locator('#nav-manage').click();
+    await page.locator('#manageActions [data-add-device]').click();
+    await page.locator('#wizardPorts [data-connector="OUT12_2"]').click();
+    await page.locator('#port_OUT12_2_profile').selectOption('light_pwm_12v');
+    await page.locator('#port_OUT12_2_name').fill('LED Cube');
+    await next();
+    assert.equal(await page.locator('#port_OUT12_2_mode option').count(),1);
+    assert.match(await page.locator('#assignmentCard').innerText(),/PWM-taugliche/);
+    await next();
+    await next();
+    await idle();
+    const led=d.equipment[0];
+    assert.equal(led.voltage,12);
+    assert.equal(led.profile,'light_pwm_12v');
+    assert.equal(led.mode,'manual');
+    assert.equal(led.plan.enabled,false);
+    await page.locator('#nav-overview').click();
+    const card=page.locator('#equipment .device-row').filter({hasText:'LED Cube'});
+    await card.locator('> summary').click();
+    const slider=card.getByRole('slider'),apply=card.locator('[data-device]');
+    assert.equal(await slider.inputValue(),'0');
+    assert.ok(await apply.isDisabled());
+    assert.match(await card.innerText(),/Helligkeits-Sollwert.*0 = Aus/);
+    await language('en');
+    assert.match(await card.innerText(),/Brightness setpoint.*0 = off/);
+    assert.equal(await slider.getAttribute('min'),'0');
+    assert.equal(await slider.getAttribute('max'),'100');
+    d.rest_mode.enabled=false;
+    led.reason='OFF';
+    await refreshFixture();
+    for(const percent of [50,100,0]){
+      await slider.fill(String(percent));
+      await apply.click();
+      await idle();
+      const sent=requests.at(-1);
+      assert.equal(sent.cmd,'set_device');
+      assert.equal(sent.id,led.id);
+      assert.equal(sent.percent,percent);
+      assert.equal(sent.boot_session_id,d.boot_session_id);
+      assert.equal(sent.expected_revision,d.equipment_revision);
+      assert.ok(!('state' in sent));
+      led.applied_percent=led.requested_percent=percent;
+      await refreshFixture();
+      assert.equal(await page.locator('#'+led.id+'_live').innerText(),percent?percent+' %':'Off');
+    }
+    await slider.fill('72');
+    d.rest_mode.enabled=true;
+    await refreshFixture();
+    assert.equal(await slider.inputValue(),'0');
+    d.rest_mode.enabled=false;
+    led.reason='OUTPUT_INIT';
+    await refreshFixture();
+    assert.ok(await apply.isDisabled());
+    await page.setViewportSize({width:320,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.deepEqual(errors,[]);
-    console.log('Device wizard passed: free ports, existing wiring, map shortcuts, two daily slots, separate resume and responsive views');
+    console.log('Device wizard passed: free ports, existing wiring, map shortcuts, two daily slots, separate resume, LED PWM setpoints and responsive views');
   } finally {
     await browser.close();
   }

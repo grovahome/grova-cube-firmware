@@ -34,11 +34,15 @@ def measurement(value):
     return Decimal(value)
 
 
-def analyze(stream, channels, cover_ms, max_gap_ms, time_uncertainty_ms, *, require_all_outputs=False):
+def analyze(stream, channels, cover_ms, max_gap_ms, time_uncertainty_ms, *,
+            require_all_outputs=False, min_pulse_ms=None):
     start, end = map(measurement, cover_ms)
     gap, uncertainty = map(measurement, (max_gap_ms, time_uncertainty_ms))
     if start >= end or gap <= 0 or uncertainty < 0:
         raise ValueError("Invalid requested interval, sample gap or timestamp uncertainty")
+    pulse = measurement(min_pulse_ms) if min_pulse_ms is not None else None
+    if pulse is not None and not 0 < pulse <= end - start:
+        raise ValueError("Minimum pulse width must be positive and fit in the requested interval")
     limits, observations = {}, {}
     for port, off, on, error in channels:
         if port not in FOUNDER_OUTPUT_IDS or port in limits:
@@ -99,11 +103,15 @@ def analyze(stream, channels, cover_ms, max_gap_ms, time_uncertainty_ms, *, requ
         verdict, reason = "INCONCLUSIVE", "insufficient_coverage"
     elif worst_gap > gap:
         verdict, reason = "INCONCLUSIVE", "sampling_gap_exceeded"
+    elif pulse is not None and worst_gap >= pulse:
+        # At equality both observations could land on pulse boundaries.
+        verdict, reason = "INCONCLUSIVE", "pulse_can_fit_between_samples"
     elif any(port["ambiguous_samples"] for port in observations.values()):
         verdict, reason = "INCONCLUSIVE", "ambiguous_level"
     else:
         verdict, reason = "PASS", "all_samples_off"
     return {"scope": "sampled_off_trace", "all_outputs": limits.keys() == FOUNDER_OUTPUT_IDS,
+            **({"min_pulse_ms": min_pulse_ms} if pulse is not None else {}),
             "electrical_verdict": verdict, "reason": reason, "channels": observations,
             "sample_count": samples, "samples_inside_interval": interior, "required_interval_ms": list(cover_ms),
             "trace_interval_ms": [format(first, "f"), format(previous, "f")], "coverage_met": covers,
@@ -122,6 +130,7 @@ def main():
     parser.add_argument("--cover-ms", nargs=2, metavar=("START", "END"), required=True,
                         help="Minimum required interval on the trace clock. All samples are graded.")
     parser.add_argument("--max-gap-ms", required=True)
+    parser.add_argument("--min-pulse-ms", help="Require the worst-case gap to be shorter than this pulse width")
     parser.add_argument("--time-uncertainty-ms", required=True, help="Absolute uncertainty per timestamp")
     args = parser.parse_args()
     try:
@@ -130,7 +139,7 @@ def main():
             raise ValueError("Expected a 64-digit trace SHA-256")
         with TraceReader(args.trace) as raw, io.TextIOWrapper(io.BufferedReader(raw), encoding="utf-8-sig", newline="") as stream:
             report = analyze(stream, args.channel, args.cover_ms, args.max_gap_ms, args.time_uncertainty_ms,
-                             require_all_outputs=args.require_all_outputs)
+                             require_all_outputs=args.require_all_outputs, min_pulse_ms=args.min_pulse_ms)
             digest = raw.digest.hexdigest()
         if expected is not None and expected.lower() != digest:
             raise ValueError("Trace SHA-256 differs from the expected observation")
