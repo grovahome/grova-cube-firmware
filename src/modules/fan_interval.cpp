@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "modules/fan_interval.h"
+#include "modules/json_append.h"
 
 // Code-only defaults. Both channels have the same interval capability and the
 // producer remains disabled until a channel policy explicitly enables it.
@@ -67,7 +68,7 @@ FanIntervalDemand fanInterval_evaluate(int fan) {
   return demand;
 }
 
-void fanInterval_appendJson(String& json, int fan) {
+void fanInterval_appendJson(JsonAppender& json, int fan) {
   const FanIntervalConfig& config = fanInterval_getConfig(fan);
   json += "\"interval\":{";
   json += "\"enabled\":";

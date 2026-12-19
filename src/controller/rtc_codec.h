@@ -1,6 +1,9 @@
 #pragma once
 #include <stdint.h>
 namespace rv3032 {
+constexpr uint32_t EarliestEpoch = 1704067200u;  // 2024-01-01 00:00:00 UTC
+constexpr uint32_t LatestEpoch = 4102444799u;    // 2099-12-31 23:59:59 UTC
+
 inline int unbcd(uint8_t value) {
   return (value & 15) > 9 || (value >> 4) > 9 ? -1 : (value >> 4) * 10 + (value & 15);
 }
@@ -36,15 +39,13 @@ inline bool decode(const uint8_t* r, uint8_t status, uint8_t control, uint32_t& 
   return true;
 }
 inline bool encode(uint32_t epoch, uint8_t* regs) {
+  if (epoch < EarliestEpoch || epoch > LatestEpoch) return false;
   uint32_t days = epoch / 86400, rem = epoch % 86400;
   int year = 1970, month = 1;
   uint32_t weekday = (days + 4) % 7;
   while (days >= uint32_t(leap(year) ? 366 : 365)) {
     days -= leap(year) ? 366 : 365;
     ++year;
-  }
-  if (year < 2024 || year > 2099) {
-    return false;
   }
   while (days >= uint32_t(monthDays(year, month))) {
     days -= monthDays(year, month);

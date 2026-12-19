@@ -2,9 +2,14 @@
 
 ## Current ESP32-S3 controller
 
+- [Master roadmap, repository audit and feature matrix](MASTER_ROADMAP.md)
+- [Confirmed Founder architecture decisions, 18 December 2026 (German)](founder-decisions.md)
+- [Portable application profile format draft](PROFILE_FORMAT.md)
+
 - [Architecture and build separation](architecture.md)
 - [OLED menu and encoder guide](display-ui.md)
 - [Equipment and port assignment](equipment.md)
+- [Virtual climate readings and source selection](virtual-sensors.md)
 - [Automation rules](automation.md) and [scheduling](scheduling.md)
 - [Event log](event-log.md), [history and backup](history-backup.md)
 - [Board bring-up and physical acceptance record](board-bringup.md)

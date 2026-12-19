@@ -6,8 +6,8 @@ const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const options = {};
 for (let i = 0; i < args.length; i += 2) {
-  if (!['--blank', '--browser', '--playwright'].includes(args[i]) || !args[i + 1]) {
-    console.error('Usage: npm run test:browser -- --blank PATH [--browser PATH] [--playwright PATH]');
+  if (!['--blank', '--browser', '--playwright', '--dashboard-gzip'].includes(args[i]) || !args[i + 1]) {
+    console.error('Usage: npm run test:browser -- --blank PATH [--browser PATH] [--playwright PATH] [--dashboard-gzip PATH]');
     process.exit(1);
   }
   options[args[i]] = path.resolve(args[i + 1]);
@@ -17,18 +17,27 @@ if (!options['--blank'] || !fs.existsSync(options['--blank'])) {
   process.exit(1);
 }
 const suites = [
-  'check_ui.cjs', 'check_automation_ui.cjs', 'check_backup_ui.cjs',
-  'check_diagnostics_ui.cjs', 'check_events_ui.cjs', 'check_fan_ui.cjs',
-  'check_history_ui.cjs', 'check_schedule_ui.cjs',
-  'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
+  'check_ui.cjs', 'check_accessibility_ui.cjs', 'check_automation_ui.cjs', 'check_backup_ui.cjs',
+  'check_diagnostics_ui.cjs', 'check_warnings_ui.cjs', 'check_boot_evidence_ui.cjs', 'check_events_ui.cjs', 'check_fan_ui.cjs',
+  'check_history_ui.cjs', 'check_history_view.cjs', 'check_mobile_history.cjs', 'check_schedule_ui.cjs',
+  'check_core_layout.cjs', 'check_setup_ui.cjs', 'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
 ];
+if (options['--dashboard-gzip']) suites.push('check_dashboard_transport.cjs');
+// A stuck mock response should identify its suite before the whole CI job expires.
+const suiteTimeoutMs = 180_000;
 const forwarded = Object.entries(options).flat();
 for (const suite of suites) {
   console.log(`\nBrowser suite: ${suite}`);
   const result = spawnSync(process.execPath,
     [path.join(root, 'tests/controller', suite), ...forwarded],
-    { cwd: root, stdio: 'inherit' });
-  if (result.error) console.error(result.error.message);
-  if (result.status !== 0) process.exit(result.status || 1);
+    { cwd: root, stdio: 'inherit', timeout: suiteTimeoutMs });
+  if (result.error || result.status !== 0) {
+    const reason = result.error?.code === 'ETIMEDOUT'
+      ? 'timed out after ' + suiteTimeoutMs / 1000 + ' seconds'
+      : result.error?.message || result.signal || 'exit ' + result.status;
+    const prefix = process.env.GITHUB_ACTIONS ? '::error file=tests/controller/' + suite + '::' : '';
+    console.error(prefix + suite + ' failed (' + reason + ')');
+    process.exit(result.status || 1);
+  }
 }
 console.log(`\nAll ${suites.length} browser suites passed.`);

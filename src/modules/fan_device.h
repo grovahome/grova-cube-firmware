@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 #include "modules/fan_control.h"
 
 struct FanDeviceStatus {
@@ -27,7 +29,9 @@ class FanDevice {
   int requestedPercent_ = 0;
   int appliedPwm_ = 0;
   bool faultLatched_ = false;
-  unsigned long spinDemandSince_ = 0;
-  unsigned long boostUntil_ = 0;
-  unsigned long lastRampUpdate_ = 0;
+  bool checkingSpin_ = false;
+  bool boostActive_ = false;
+  uint32_t spinDemandSince_ = 0;
+  uint32_t boostStarted_ = 0;
+  uint32_t lastRampUpdate_ = 0;
 };

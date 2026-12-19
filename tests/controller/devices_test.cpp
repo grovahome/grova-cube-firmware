@@ -1,15 +1,25 @@
 #include "controller/devices.h"
 
 #include <Wire.h>
+#include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cassert>
+#include <fstream>
 #include <iostream>
+#include <vector>
 
 #include "controller/i2c_bus.h"
+#include "controller/mqtt_inputs.h"
+#include "controller/sensor_binding.h"
+#include "controller/sensor_offsets.h"
+#include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
-static unsigned long nowMs = 100;
+static unsigned long nowMs = 100, millisStep = 0;
 unsigned long millis() {
-  return nowMs;
+  const auto now = nowMs;
+  nowMs += millisStep;
+  return now;
 }
 void delay(unsigned long ms) {
   nowMs += ms;
@@ -17,18 +27,544 @@ void delay(unsigned long ms) {
 static void advance(unsigned ms) {
   unsigned long end = nowMs + ms;
   while (nowMs < end) {
+    const auto before = nowMs;
+    const auto commands = Wire.shtCommands;
+    const auto reads = Wire.shtReads;
+    const auto vemlStart = Wire.vemlStartedAt;
+    const auto vemlOperations = Wire.vemlRegisterOperations;
+    const auto ahtCommands = Wire.ahtResets + Wire.ahtMeasurements;
+    const auto ahtReads = Wire.ahtReads;
     founderDevices::loop();
+    if (Wire.shtCommands != commands) {
+      assert(nowMs == before && Wire.shtReads == reads && Wire.mask == 0);
+    }
+    if (Wire.vemlStartedAt != vemlStart) assert(nowMs == before && Wire.mask == 0);
+    assert(Wire.vemlRegisterOperations - vemlOperations <= 1);
+    if (Wire.ahtResets + Wire.ahtMeasurements != ahtCommands) {
+      assert(Wire.ahtReads == ahtReads && Wire.mask == 0);
+    }
+    if (Wire.aht) assert(nowMs == before);
     nowMs += 5;
   }
 }
-int main() {
+static void testSharedRuleInputs() {
+  auto& inputs = founderMqttInputs::bank();
+  JsonDocument bindings;
+  assert(!deserializeJson(bindings, R"([{"id":"north","signal":"climate.humidity_pct"},{"id":"south","signal":"climate.humidity_pct"}])"));
+  assert(inputs.parse(bindings.as<JsonVariantConst>()));
+  founderAutomation::Config rules;
+  rules.count = 2;
+  rules.fallbackPercent = 35;
+  for (unsigned i = 0; i < rules.count; ++i) {
+    auto& rule = rules.rules[i];
+    strcpy(rule.source, inputs.entries[i].source);
+    rule.signal = SIGNAL_CLIMATE_HUMIDITY_PCT;
+    rule.target = 50;
+    rule.band = 10;
+    rule.delaySeconds = 0;
+  }
+  const auto savedNow = nowMs;
+  uint32_t epoch = 100000;
+  const auto receive = [&](unsigned slot, uint32_t measured, unsigned value) {
+    char packet[100];
+    int length = snprintf(packet, sizeof(packet), R"({"v":1,"unit":"%%","epoch_s":%u,"value":%u})", measured, value);
+    return inputs.accept(slot, packet, length, epoch, nowMs);
+  };
+  founderAutomation::State state{};
+  const auto decide = [&]() {
+    return founderAutomation::evaluate(rules, state, nowMs, true, [](unsigned id, const char* source) {
+      return founderDevices::readSignal(static_cast<SignalId>(id), source);
+    });
+  };
+  assert(receive(0, epoch, 80) && receive(1, epoch, 52));
+  auto decision = decide();
+  assert(decision.percent == 100 && decision.winner == 0);
+  rules.demandPolicy = founderAutomation::DemandPolicy::Lowest;
+  decision = decide();
+  assert(decision.percent == 20 && decision.winner == 1);
+  rules.demandPolicy = founderAutomation::DemandPolicy::Highest;
+  rules.rules[1].hasMaximum = true;
+  rules.rules[1].maximum = 51;
+  rules.rules[1].abovePercent = 0;
+  decision = decide();
+  assert(decision.percent == 0 && decision.winner == 1 && !strcmp(decision.reason, "ABOVE_MAXIMUM"));
+  rules.rules[1].hasMaximum = false;
+  nowMs += 8000;
+  epoch += 8;
+  assert(receive(1, epoch, 52));
+  nowMs += 1000;
+  ++epoch;
+  inputs.expire(epoch, nowMs);
+  decision = decide();
+  assert(decision.percent == 35 && decision.missingMask == 1);
+  assert(!receive(0, epoch - 9, 80) && decide().percent == 35);
+  assert(receive(0, epoch, 53));
+  decision = decide();
+  assert(decision.percent == 30 && decision.winner == 0 && decision.missingMask == 0);
+  inputs = founderMqttInputs::Bank{};
+  nowMs = savedNow;
+}
+
+// A zero count alone cannot distinguish missing hardware from stale samples.
+static void checkCommissionedPair(const char* fault, const char* output) {
+  std::ofstream evidence;
+  if (output) evidence.open(output);
+  const bool stalled = !strcmp(fault, "stale");
+  const bool isolation = !strcmp(fault, "mux");
+  assert(stalled || isolation || !strcmp(fault, "channels"));
   founderBus::begin();
   signalRegistry_begin();
-  Wire.sht[0] = Wire.sht[1] = true;
+  Wire.sht[3] = Wire.scd = true;
   founderDevices::begin();
+  const founderDevices::SignalRef co2{"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM};
+  const founderDevices::SignalRef temp{"SHT4x@ch3/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const auto checkRows = [&](unsigned present, bool fresh) {
+    String catalog;
+    assert(founderDevices::appendJson(catalog));
+    JsonDocument doc;
+    assert(!deserializeJson(doc, std::string("{") + catalog.c_str() + "}"));
+    const auto rows = doc["devices"].as<JsonArrayConst>();
+    assert(rows.size() == present);
+    unsigned valid = 0;
+    for (auto row : rows) {
+      bool any = false;
+      for (auto signal : row["signals"].as<JsonArrayConst>()) any |= signal["valid"] == true;
+      valid += any;
+      assert(row["ready"] == true && row["valid"] == fresh);
+    }
+    assert(valid == (fresh ? 2U : 0U));
+    if (output) {
+      const auto scan = founderDevices::rootScanStatus();
+      doc["uptime_s"] = nowMs / 1000;
+      doc["mux_present"] = founderBus::hasMux();
+      auto root = doc["i2c_root_scan"].to<JsonObject>();
+      root["mux_state"] = founderBus::muxStateName();
+      root["completed_count"] = scan.completed;
+      root["scope_failure_count"] = scan.scopeFailures;
+      root["transport_failure_count"] = scan.transportFailures;
+      root["inventory_age_ms"] = nowMs - scan.completedAtMs;
+      std::string line;
+      serializeJson(doc, line);
+      evidence << line << '\n';
+      assert(evidence.good());
+    }
+    for (const auto ref : {co2, temp}) {
+      const auto reading = founderDevices::readInstance(ref);
+      assert((reading.quality == grovaSignal::Quality::Valid) == fresh);
+      assert(founderDevices::readSignal(ref.quantity, ref.source).valid == fresh);
+    }
+  };
+  advance(15000);
+  checkRows(2, true);
+  const auto before = founderDevices::rootScanStatus();
+  const auto started = nowMs;
+  if (stalled) {
+    nowMs += 27000;
+    founderDevices::loop();
+  } else {
+    Wire.failMask = isolation;
+    Wire.timedOutMask = isolation ? 0 : (1U << 2) | (1U << 3);
+    advance(27000);
+  }
+  checkRows(stalled ? 2 : 0, false);
+  const auto after = founderDevices::rootScanStatus();
+  assert(after.transportFailures == before.transportFailures);
+  assert(founderBus::hasMux() == !isolation);
+  if (isolation) assert(after.scopeFailures > before.scopeFailures);
+  else assert(after.scopeFailures == before.scopeFailures);
+  if (!isolation && !stalled) assert(Wire.downstreamTimeouts && after.completed > before.completed);
+  Wire.failMask = false;
+  Wire.timedOutMask = 0;
+  advance(15000);
+  checkRows(2, true);
+  assert(founderBus::hasMux() && Wire.mask == 0);
+  for (const auto ref : {co2, temp}) assert(founderDevices::readInstance(ref).sampledAtMs > started + 27000);
+  std::cout << "Commissioned sensor pair: " << fault << " gave zero valid sources and recovered\n";
+}
+
+static void checkSampleRollover() {
+  // Start near the end of one millis() cycle, then keep both lanes offline.
+  nowMs = UINT32_MAX - 18000U;
+  founderBus::begin();
+  signalRegistry_begin();
+  Wire.sht[3] = Wire.scd = true;
+  founderDevices::begin();
+  advance(15000);
+  const founderDevices::SignalRef temp{"SHT4x@ch3/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const founderDevices::SignalRef co2{"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM};
+  using grovaSignal::Quality;
+  Wire.failMask = true;
+  nowMs = 20;
+  founderDevices::loop();
+  for (const auto ref : {temp, co2}) {
+    const auto fresh = founderDevices::readInstance(ref);
+    assert(fresh.quality == Quality::Valid && fresh.ageMs < founderAutomation::InputMaxAgeMs);
+  }
+  advance(27000);
+  const auto savedTemp = founderDevices::readInstance(temp);
+  const auto savedCo2 = founderDevices::readInstance(co2);
+  assert(savedTemp.quality == Quality::Stale && savedCo2.quality == Quality::Stale);
+  assert(savedTemp.sampledAtMs > UINT32_MAX - founderAutomation::InputMaxAgeMs);
+  assert(savedCo2.sampledAtMs > UINT32_MAX - founderAutomation::InputMaxAgeMs);
+  assert(!signalRegistry_read(temp.quantity).valid && !signalRegistry_read(co2.quantity).valid);
+  // The low 32 bits now coincide with the old samples. No new read succeeded.
+  nowMs = std::max(savedTemp.sampledAtMs, savedCo2.sampledAtMs);
+  for (const auto ref : {temp, co2}) {
+    assert(founderDevices::readInstance(ref).quality == Quality::Missing);
+    assert(founderDevices::readClimate(ref.source).quality == Quality::Missing);
+  }
+  founderDevices::loop();
+  for (const auto ref : {temp, co2}) {
+    assert(founderDevices::readInstance(ref).quality == Quality::Missing);
+    assert(!founderDevices::readSignal(ref.quantity, ref.source).valid);
+    assert(!signalRegistry_read(ref.quantity).valid);
+    assert(founderDevices::readClimate(ref.source).quality == Quality::Missing);
+  }
+  Wire.failMask = false;
+  nowMs = 100;
+  advance(15000);
+  for (const auto ref : {temp, co2}) {
+    assert(founderDevices::readInstance(ref).quality == Quality::Valid);
+    assert(founderDevices::readClimate(ref.source).quality == Quality::Valid);
+    assert(signalRegistry_read(ref.quantity).valid);
+  }
+  std::cout << "Physical sensor cache survived rollover, stayed expired and accepted new samples\n";
+}
+
+static void checkBindingStorage() {
+  using founderDevices::SensorBinding;
+  const auto key = "founder-app/sensor-00";
+  const uint64_t original = 0x1234ABCD, replacement = 0x80706050;
+  SensorBinding first;
+  assert(first.bind(0, original));
+  const auto saved = testNvs::data.at(key);
+  const auto attempts = testNvs::writeAttempts;
+  auto unreadable = [&](unsigned position) {
+    SensorBinding slot;
+    assert(!slot.bind(position, replacement) && !slot.readable());
+    assert(!slot.bind(position, replacement, true));
+  };
+  for (size_t index = 0; index < saved.size(); ++index) {
+    testNvs::data[key] = saved;
+    testNvs::data[key][index] ^= 1;
+    unreadable(0);
+    testNvs::data[key].resize(index);
+    unreadable(0);
+  }
+  testNvs::data["founder-app/sensor-01"] = saved;
+  unreadable(1);
+  testNvs::data[key] = saved;
+  testNvs::missKeyOnce = key;
+  unreadable(0);
+  testNvs::failReadKey = key;
+  unreadable(0);
+  testNvs::failReadKey.clear();
+  assert(testNvs::writeAttempts == attempts);
+  testNvs::failKey = key;
+  assert(!first.bind(0, replacement, true) && !first.allows(replacement));
+  testNvs::failKey.clear();
+  SensorBinding afterFailure;
+  assert(!afterFailure.bind(0, replacement) && afterFailure.allows(original));
+  testNvs::failCommitKey = key;
+  assert(!afterFailure.bind(0, replacement, true) && !afterFailure.readable());
+  testNvs::failCommitKey.clear();
+  assert(testNvs::data.at(key) != saved);
+  testNvs::data.clear();
+  std::cout << "Sensor identity records: damaged, misplaced and uncertain storage held readings\n";
+}
+
+static void checkReplacementAtBoot() {
+  using namespace founderDevices;
+  // Both channels now report the same serial. Only ch1 is still approved.
+  assert(SensorBinding{}.bind(3, 0x00001234));
+  assert(SensorBinding{}.bind(6, 0x00005678));
+  const auto attempts = testNvs::writeAttempts;
+  Wire.sht[0] = Wire.sht[1] = true;
+  Wire.shtSerial[0] = Wire.shtSerial[1] = 0x00005678;
+  founderBus::begin();
+  signalRegistry_begin();
+  begin();
+  const SignalRef changed{"SHT4x@ch0/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT};
+  const SignalRef original{"SHT4x@ch1/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT};
+  for (unsigned length = 0; length < 6; ++length) {
+    Wire.shtSerialLength = length;
+    advance(3500);
+    assert(!readSignal(changed.quantity, changed.source).valid);
+    assert(!confirmReplacement(changed.source, "00001234", "00005678", 0));
+  }
+  Wire.shtSerialLength = 6;
+  Wire.badCrc = true;
+  advance(3500);
+  assert(!confirmReplacement(changed.source, "00001234", "00005678", 0));
+  Wire.badCrc = false;
+  advance(5500);
+  assert(readSignal(original.quantity, original.source).valid);
+  assert(!readSignal(changed.quantity, changed.source).valid);
+  assert(!strcmp(signalRegistry_read(changed.quantity).source, original.source));
+  founderAutomation::Config rules;
+  rules.count = 1;
+  rules.fallbackPercent = 35;
+  auto& rule = rules.rules[0];
+  strcpy(rule.source, changed.source);
+  rule.signal = changed.quantity;
+  rule.target = 45;
+  rule.band = 10;
+  founderAutomation::State state{};
+  const auto decide = [&]() {
+    return founderAutomation::evaluate(rules, state, nowMs, true, [](unsigned id, const char* source) {
+      return readSignal(static_cast<SignalId>(id), source);
+    });
+  };
+  const auto held = decide();
+  assert(held.missingMask && held.percent == 35);
+  assert(testNvs::writeAttempts == attempts);
+  assert(confirmReplacement(changed.source, "00001234", "00005678", 0));
+  assert(decide().missingMask);
+  advance(3000);
+  assert(!decide().missingMask && readSignal(original.quantity, original.source).valid);
+  assert(testNvs::writeAttempts == attempts + 1);
+  std::cout << "Changed SHT at startup: truncated reads, CRC, duplicate serial and rule fallback passed\n";
+}
+
+int main(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "replacement")) {
+    checkReplacementAtBoot();
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "rollover")) {
+    checkSampleRollover();
+    return 0;
+  }
+  if (argc == 2 || argc == 3) {
+    checkCommissionedPair(argv[1], argc == 3 ? argv[2] : nullptr);
+    return 0;
+  }
+  checkBindingStorage();
+  testSharedRuleInputs();
+  auto& inputs = founderMqttInputs::bank();
+  JsonDocument settings;
+  assert(!deserializeJson(settings, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
+  assert(inputs.parse(settings.as<JsonVariantConst>()));
+  const founderDevices::SignalRef external{"mqtt/room", SIGNAL_CLIMATE_HUMIDITY_PCT};
+  assert(founderDevices::supportsReference(external) && founderDevices::knowsInstance(external));
+  String externalInventory;
+  assert(founderDevices::descriptorJson(externalInventory, "core", "boot"));
+  JsonDocument descriptor;
+  assert(!deserializeJson(descriptor, externalInventory.c_str()));
+  auto remote = descriptor["mqtt_inputs"][0].as<JsonObjectConst>();
+  assert(remote["source"] == "mqtt/room" && remote["minimum"] == 0 && remote["maximum"] == 100 &&
+         remote["timestamp_resolution_ms"] == 1000 && remote["serial_hex"].isUnbound());
+  assert(!founderDevices::knowsInstance({"mqtt/room", SIGNAL_CLIMATE_TEMPERATURE_C}));
+  founderAutomation::Config rules;
+  rules.count = 1;
+  rules.fallbackPercent = 35;
+  auto& rule = rules.rules[0];
+  strcpy(rule.source, external.source);
+  rule.signal = external.quantity;
+  rule.target = 50;
+  rule.band = 10;
+  founderAutomation::State ruleState{};
+  const auto decision = [&]() {
+    return founderAutomation::evaluate(rules, ruleState, nowMs, true, [](unsigned id, const char* source) {
+      return founderDevices::readSignal(static_cast<SignalId>(id), source);
+    });
+  };
+  assert(decision().percent == 35 && decision().missingMask);
+  constexpr char payload[] = R"({"v":1,"unit":"%","epoch_s":100000,"value":50})";
+  assert(inputs.accept(0, payload, sizeof(payload)-1, 100000, nowMs));
+  assert(!founderDevices::readSignal(external.quantity, external.source).sampleTimeKnown);
+  const founderDevices::SignalSample localTemperature{21, nowMs, 0, grovaSignal::Quality::Valid};
+  const auto externalHumidity = founderDevices::readInstance(external, nowMs);
+  assert(externalHumidity.quality == grovaSignal::Quality::Valid && externalHumidity.value == 50);
+  assert(founderVirtualClimate::evaluate(localTemperature, externalHumidity).quality == grovaSignal::Quality::Missing);
+  auto preciselyTimed = externalHumidity;
+  preciselyTimed.sampleTimeKnown = true;
+  assert(founderVirtualClimate::evaluate(localTemperature, preciselyTimed).quality == grovaSignal::Quality::Valid);
+  assert(founderVirtualClimate::pairTiming(founderDevices::readInstance(external), founderDevices::readInstance(external)).quality ==
+         grovaSignal::Quality::Missing);
+  assert(!decision().missingMask && decision().percent == 0);
+  inputs.expire(0, nowMs);
+  assert(decision().missingMask && decision().percent == 35);
+  inputs = founderMqttInputs::Bank{};
+  using founderDevices::supportsReference;
+  assert(supportsReference({"SHT4x@ch7/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  assert(supportsReference({"BME280@root0/0x76", SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  assert(supportsReference({"BMP280@root0/0x77", SIGNAL_CLIMATE_PRESSURE_HPA}));
+  assert(!supportsReference({"BMP280@root0/0x77", SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  assert(!supportsReference({"SHT4x@ch8/0x44", SIGNAL_CLIMATE_TEMPERATURE_C}));
+  assert(!supportsReference({"SHT4x@ch7/0x46", SIGNAL_CLIMATE_TEMPERATURE_C}));
+  assert(!supportsReference({"SHT4x@ch7/0x44", SIGNAL_CLIMATE_CO2_PPM}));
+  assert(!supportsReference({nullptr, SIGNAL_CLIMATE_TEMPERATURE_C}));
+  founderBus::begin();
+  signalRegistry_begin();
+  Wire.sht[0] = Wire.sht[1] = Wire.sht[3] = true;
+  Wire.veml = Wire.scd = true;
+  Wire.wrongVemlConfig = true;
+  Wire.shtTemperatureOffset[1] = 2048;
+  Wire.shtSerial[0] = 0x1234ABCD;
+  founderDevices::begin();
+  assert(founderDevices::rootScanStatus().completed == 0);
+  Wire.rootTimeoutAddress = 0x45;
+  advance(2000);
+  assert(founderDevices::rootScanStatus().transportFailures == 1);
+  assert(founderDevices::rootScanStatus().completed == 0);
+  assert(Wire.shtCommands == 0 && Wire.vemlStartedAt == 0 && Wire.scdStops == 0);
+  Wire.rootTimeoutAddress = -1;
+  nowMs += 10000;
+  const unsigned initialRootProbes = Wire.rootProbes;
+  founderDevices::loop();
+  assert(Wire.rootProbes == initialRootProbes);
+  for (unsigned i = 1; i <= 8; ++i) {
+    founderDevices::loop();
+    assert(Wire.rootProbes == initialRootProbes + i);
+    assert(Wire.mask == 0);
+  }
+  const auto initialScan = founderDevices::rootScanStatus();
+  assert(initialScan.completed == 1 && initialScan.completedAtMs == nowMs);
+  assert(initialScan.scopeFailures == 0 && initialScan.transportFailures == 1);
   advance(4000);
+  assert(Wire.shtCommands >= 6 && Wire.shtReads >= 6);
+  const auto rejectedLux = founderDevices::readInstance({"VEML7700@ch0/0x10", SIGNAL_LIGHT_LUX});
+  assert(rejectedLux.quality != grovaSignal::Quality::Valid);
+  Wire.wrongVemlConfig = false;
+  advance(4000);
+  const auto lux = founderDevices::readInstance({"VEML7700@ch0/0x10", SIGNAL_LIGHT_LUX});
+  assert(lux.quality == grovaSignal::Quality::Valid && fabsf(lux.value - 12.4416f) < 0.0001f);
+  assert(Wire.vemlStartedAt && Wire.vemlFirstReadAt - Wire.vemlStartedAt >= 200);
+  assert(Wire.shtReadsAtVemlFirstRead >= Wire.shtReadsAtVemlStart);
+  const auto co2 = founderDevices::readInstance({"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM});
+  assert(co2.quality == grovaSignal::Quality::Valid && co2.value == 525);
+  assert(Wire.scdStops == 1 && Wire.scdStarts == 1);
+  const founderDevices::SignalRef co2Ref{"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM};
+  Wire.scdDataReady = false;
+  const auto firstPollCount = Wire.scdPolls;
+  const auto shtReadsBeforeScd = Wire.shtReads;
+  advance(3200);
+  assert(Wire.scdPolls - firstPollCount >= 2 && Wire.scdPolls - firstPollCount <= 4);
+  assert(Wire.shtReads > shtReadsBeforeScd);
+  assert(founderDevices::readInstance(co2Ref).sampledAtMs == co2.sampledAtMs);
+
+  Wire.scdFailPoll = true;
+  for (int n = 0; n < 4 && !Wire.scdPollFailures; ++n) advance(500);
+  assert(Wire.scdPollFailures == 1);
+  Wire.scdFailPoll = false;
+  Wire.scdDataReady = true;
+  assert(founderDevices::readInstance(co2Ref).sampledAtMs == co2.sampledAtMs);
+  advance(4500);
+  assert(Wire.scdStops == 2 && Wire.scdStarts == 2);
+  assert(founderDevices::readInstance(co2Ref).sampledAtMs > co2.sampledAtMs);
+  String identified;
+  const unsigned reads = Wire.shtReads, polls = Wire.scdPolls;
+  assert(founderDevices::descriptorJson(identified, "cube", "boot"));
+  assert(identified.indexOf("1234ABCD") >= 0 && identified.indexOf("00000000007B") >= 0);
+  assert(identified.indexOf("00000000\",\"replacements_since_boot\":0") >= 0);
+  assert(identified.indexOf("\"cube_id\":\"cube\",\"boot_session_id\":\"boot\"") >= 0);
+  assert(identified.indexOf("\"reference_readings\":[{\"signal\":\"climate.temperature_c\",\"quality\":\"OK\"") >= 0);
+  assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"OK\",\"raw_value\":525") >= 0);
+  JsonDocument descriptors;
+  assert(!deserializeJson(descriptors, identified.c_str()));
+  unsigned scdRows = 0;
+  for (auto device : descriptors["items"].as<JsonArrayConst>()) {
+    if (device["serial_hex"] != "00000000007B") continue;
+    assert(device["source"] == co2Ref.source);
+    const auto readings = device["reference_readings"].as<JsonArrayConst>();
+    assert(readings.size() == 3);
+    for (auto id : {SIGNAL_CLIMATE_CO2_PPM, SIGNAL_CLIMATE_TEMPERATURE_C, SIGNAL_CLIMATE_HUMIDITY_PCT}) {
+      auto sample = founderDevices::readInstance({co2Ref.source, id});
+      unsigned matches = 0;
+      for (auto reading : readings) {
+        if (reading["signal"] != signalRegistry_name(id)) continue;
+        assert(reading["quality"] == "OK" && reading["raw_value"] == sample.value);
+        assert(reading["sampled_at_ms"] == sample.sampledAtMs && reading["age_ms"] == sample.ageMs);
+        ++matches;
+      }
+      assert(matches == 1);
+    }
+    ++scdRows;
+  }
+  assert(scdRows == 1 && Wire.shtReads == reads && Wire.scdPolls == polls);
+  assert(founderDevices::matchesSerial(co2Ref.source, "00000000007B") &&
+         !founderDevices::matchesSerial(co2Ref.source, "00000000007C"));
+  auto& offset = founderOffsets::registry().table.entries[0];
+  strcpy(offset.source, co2Ref.source);
+  strcpy(offset.serial, "00000000007B");
+  offset.channel = founderOffsets::Channel::Temperature;
+  offset.milli = -1250;
+  identified = "";
+  assert(founderDevices::descriptorJson(identified, "cube", "boot"));
+  assert(!deserializeJson(descriptors, identified.c_str()));
+  unsigned corrected = 0;
+  for (auto device : descriptors["items"].as<JsonArrayConst>()) {
+    for (auto reading : device["reference_readings"].as<JsonArrayConst>()) {
+      if (device["source"] != co2Ref.source || reading["signal"] != "climate.temperature_c") {
+        assert(reading["corrected_value"].isUnbound());
+        continue;
+      }
+      const auto raw = founderDevices::readInstance({co2Ref.source, SIGNAL_CLIMATE_TEMPERATURE_C});
+      assert(reading["raw_value"] == raw.value && reading["offset_milli"] == -1250);
+      assert(reading["corrected_value"] == raw.value - 1.25f);
+      ++corrected;
+    }
+  }
+  assert(corrected == 1 && Wire.shtReads == reads && Wire.scdPolls == polls);
+  Wire.scdFailPoll = true;
+  for (unsigned i = 0; i < 6 && Wire.scdPollFailures < 2; ++i) advance(500);
+  assert(Wire.scdPollFailures == 2);
+  identified = "";
+  assert(founderDevices::descriptorJson(identified, "cube", "boot"));
+  assert(identified.indexOf("corrected_value") < 0 && !founderDevices::matchesSerial(co2Ref.source, "00000000007B"));
+  assert(!deserializeJson(descriptors, identified.c_str()));
+  for (auto device : descriptors["items"].as<JsonArrayConst>()) assert(device["serial_hex"] != "00000000007B");
+  Wire.scdFailPoll = false;
+  Wire.scdDataReady = false;
+  Wire.scdSerial = 0x0123456789AB;
+  for (unsigned i = 0; i < 8 && Wire.scdStarts < 3; ++i) advance(500);
+  assert(Wire.scdStarts == 3);
+  identified = "";
+  assert(founderDevices::descriptorJson(identified, "cube", "boot"));
+  assert(identified.indexOf("0123456789AB\",\"replacements_since_boot\":1") >= 0);
+  assert(!founderDevices::matchesSerial(co2Ref.source, "00000000007B") &&
+         !founderDevices::matchesSerial(co2Ref.source, "0123456789AB"));
+  assert(identified.indexOf("\"previous_serial_hex\":\"00000000007B\"") >= 0);
+  assert(identified.indexOf("corrected_value") < 0);
+  assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"MISSING\",\"raw_value\":null") >= 0);
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
+  Wire.scdDataReady = true;
+  advance(2500);
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
+  assert(!signalRegistry_read(SIGNAL_CLIMATE_CO2_PPM).valid);
+  assert(!founderDevices::readSignal(SIGNAL_CLIMATE_CO2_PPM, co2Ref.source).valid);
+  assert(founderDevices::readClimate(co2Ref.source).quality == grovaSignal::Quality::Missing);
+  const auto writes = testNvs::writeAttempts;
+  using founderDevices::confirmReplacement;
+  assert(!confirmReplacement(co2Ref.source, "00000000007B", "0123456789AB", 0));
+  assert(!confirmReplacement(co2Ref.source, "00000000007C", "0123456789AB", 1));
+  assert(!confirmReplacement(co2Ref.source, "00000000007B", "0123456789AC", 1));
+  assert(!confirmReplacement("SCD41@ch1/0x62", "00000000007B", "0123456789AB", 1));
+  assert(testNvs::writeAttempts == writes);
+  founderDevices::SensorBinding restarted;
+  assert(!restarted.bind(11, Wire.scdSerial) && restarted.accepted() == 123);
+  assert(confirmReplacement(co2Ref.source, "00000000007B", "0123456789AB", 1));
+  assert(!confirmReplacement(co2Ref.source, "00000000007B", "0123456789AB", 1));
+  assert(founderDevices::matchesSerial(co2Ref.source, "0123456789AB"));
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
+  advance(2500);
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Valid);
+  assert(signalRegistry_read(SIGNAL_CLIMATE_CO2_PPM).valid);
+  assert(founderDevices::SensorBinding{}.bind(11, Wire.scdSerial));
+  assert(testNvs::writeAttempts == writes + 1);
+  identified = "";
+  assert(founderDevices::descriptorJson(identified, "cube", "boot") && identified.indexOf("corrected_value") < 0);
+  offset = {};
+  Wire.scd = false;  // Isolate the existing SHT4x-only fault tests below.
   String inventory;
-  founderDevices::appendJson(inventory);
+  assert(founderDevices::appendJson(inventory));
+  for (size_t limit = 0; limit < inventory.length(); ++limit) {
+    String partial;
+    testString::appendLimit = limit;
+    assert(!founderDevices::appendJson(partial));
+  }
+  testString::appendLimit = testString::NoLimit;
   std::string text = inventory.c_str();
   assert(text.find("\"channel\":0") != std::string::npos &&
          text.find("\"channel\":1") != std::string::npos);
@@ -36,8 +572,97 @@ int main() {
   assert(first.valid && std::string(first.source).find("ch0") != std::string::npos);
   assert(first.value > 24 && first.value < 26);
   assert(founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, first.source).valid);
+  using founderDevices::readInstance;
+  using grovaSignal::Quality;
   const std::string source = first.source;
+  const founderDevices::SignalRef firstTemp{source.c_str(), SIGNAL_CLIMATE_TEMPERATURE_C};
+  const founderDevices::SignalRef secondTemp{"SHT4x@ch1/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const auto left = readInstance(firstTemp);
+  const auto right = readInstance(secondTemp);
+  assert(left.quality == Quality::Valid && right.quality == Quality::Valid);
+  assert(left.value == first.value && right.value > 30 && right.value < 31);
+  assert(left.sampledAtMs == first.updatedAtMs && left.ageMs == nowMs - left.sampledAtMs);
+  assert(right.ageMs == nowMs - right.sampledAtMs);
+  const auto firstClimate = founderDevices::readClimate(firstTemp.source);
+  const auto secondClimate = founderDevices::readClimate(secondTemp.source);
+  assert(firstClimate.quality == Quality::Valid && secondClimate.quality == Quality::Valid);
+  assert(firstClimate.values.vpdKpa < secondClimate.values.vpdKpa);
+  assert(firstClimate.sampledAtMs == left.sampledAtMs);
+  const auto same = founderDevices::readClimatePair(firstTemp.source, firstTemp.source, nowMs);
+  assert(same.quality == Quality::Valid && same.sampledAtMs == left.sampledAtMs &&
+         same.values.vpdKpa == firstClimate.values.vpdKpa);
+  const auto mixed = founderDevices::readClimatePair(firstTemp.source, secondTemp.source, nowMs);
+  const auto humidity = readInstance({secondTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT});
+  const auto expected = founderVirtualClimate::evaluate(left, humidity);
+  assert(mixed.quality == Quality::Valid && mixed.values.vpdKpa == expected.values.vpdKpa &&
+         mixed.sampledAtMs == expected.sampledAtMs);
+  using Choices = std::vector<std::pair<std::string, std::string>>;
+  const auto collect = [](void* context, const char* source, const char* quality) {
+    static_cast<Choices*>(context)->emplace_back(source, quality);
+    return true;
+  };
+  const auto choiceFor = [](const Choices& choices, const std::string& source) -> std::string {
+    for (const auto& choice : choices) {
+      if (choice.first == source) return choice.second;
+    }
+    return {};
+  };
+  Choices choices;
+  assert(founderDevices::visitSourceQuality("climate.temperature_c", nowMs, collect, &choices));
+  assert(choiceFor(choices, firstTemp.source) == "OK" && choiceFor(choices, secondTemp.source) == "OK");
+  assert(choiceFor(choices, "VEML7700@ch0/0x10").empty());
+  choices.clear();
+  const auto staleAt = left.sampledAtMs + founderAutomation::InputMaxAgeMs;
+  assert(founderDevices::visitSourceQuality("climate.temperature_c", staleAt, collect, &choices));
+  assert(choiceFor(choices, firstTemp.source) == "STALE");
+  choices.clear();
+  assert(founderDevices::visitSourceQuality("climate.air_vpd_kpa", staleAt, collect, &choices));
+  assert(choiceFor(choices, firstTemp.source) == "UNAVAILABLE");
+  assert(!founderDevices::visitSourceQuality("climate.air_vpd_kpa", nowMs,
+      [](void*, const char*, const char* quality) {
+        assert(!strcmp(quality, "OK"));
+        return false;
+      }, nullptr));
+  assert(text.find("\"air_vpd_kpa\":") != std::string::npos);
+  assert(readInstance({secondTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT}).quality == Quality::Valid);
+  const auto unsupported = readInstance({secondTemp.source, SIGNAL_CLIMATE_CO2_PPM});
+  assert(unsupported.quality == Quality::Missing && unsupported.ageMs == UINT32_MAX &&
+         isnan(unsupported.value));
+  assert(readInstance({"SHT4x@ch2/0x44", firstTemp.quantity}).quality == Quality::Missing);
+  assert(readInstance({nullptr, firstTemp.quantity}).quality == Quality::Missing);
+  assert(text.find("\"quality\":\"OK\"") != std::string::npos &&
+         text.find("\"sampled_at_ms\":") != std::string::npos);
   assert(text.find("\"signals\":") != std::string::npos);
+  const auto originalNow = nowMs;
+  const uint32_t capturedAt = left.sampledAtMs + founderAutomation::InputMaxAgeMs - 1;
+  nowMs = capturedAt;
+  millisStep = 1;
+  String boundary;
+  assert(founderDevices::appendJson(boundary));
+  millisStep = 0;
+  assert(nowMs == capturedAt + 1);
+  const std::string boundaryJson = boundary.c_str();
+  const auto sourceOffset = boundaryJson.find("\"source\":\"" + source + "\"");
+  const auto start = boundaryJson.rfind("{\"type\"", sourceOffset);
+  const auto end = boundaryJson.find("{\"type\"", sourceOffset);
+  assert(sourceOffset != std::string::npos && start != std::string::npos);
+  const auto row = boundaryJson.substr(start, end - start);
+  assert(row.find("\"valid\":true") != std::string::npos &&
+         row.find("\"age_ms\":9999") != std::string::npos &&
+         row.find("\"quality\":\"STALE\"") == std::string::npos);
+  static unsigned physicalSamples = 0, airSamples = 0;
+  founderDevices::forEachSignal(capturedAt, [](const char* id, SignalId, const founderDevices::SignalSample& sample) {
+    if (strcmp(id, "SHT4x@ch0/0x44") == 0) {
+      assert(sample.quality == grovaSignal::Quality::Valid && sample.ageMs == 9999);
+      ++physicalSamples;
+    }
+  });
+  founderDevices::forEachAirVpd(capturedAt, [](const char* id, float, uint32_t age) {
+    if (strcmp(id, "SHT4x@ch0/0x44") == 0) { assert(age == 9999); ++airSamples; }
+  });
+  assert(physicalSamples == 2 && airSamples == 1);
+  nowMs = originalNow;
+
   // Brief CRC failures retain the exact source and original sample timestamp.
   Wire.badCrc = true;
   advance(3000);
@@ -54,21 +679,154 @@ int main() {
   // Boundary is measured from last success, not from detecting the failure.
   nowMs += 9999 - held.ageMs;
   assert(founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
+  const auto heldSample = readInstance(firstTemp);
+  assert(heldSample.quality == Quality::Valid && heldSample.ageMs == 9999);
   ++nowMs;
+  const auto stale = readInstance(firstTemp);
+  assert(stale.quality == Quality::Stale && stale.ageMs == 10000 &&
+         stale.sampledAtMs == heldSample.sampledAtMs);
   assert(!founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
   advance(1000);
   assert(!founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
   auto fallback = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   assert(fallback.valid && std::string(fallback.source).find("ch1") != std::string::npos);
+  assert(readInstance(secondTemp).value == fallback.value);
+  assert(readInstance(firstTemp).quality == Quality::Stale);
+  assert(founderDevices::readClimate(firstTemp.source).quality == Quality::Stale);
+  assert(founderDevices::readClimate(secondTemp.source).quality == Quality::Valid);
+  assert(founderDevices::readClimatePair(firstTemp.source, secondTemp.source, nowMs).quality == Quality::Stale);
   Wire.badCrc = true;
   advance(14000);
   assert(!signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
   Wire.badCrc = false;
   Wire.sht[0] = true;
+  Wire.shtSerial[0] = 0x9ABCDEF0;
+  advance(14000);
+  assert(readInstance(firstTemp).quality == Quality::Missing);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  assert(founderDevices::readClimatePair(firstTemp.source, secondTemp.source, nowMs).quality == Quality::Missing);
+  assert(!strcmp(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source, secondTemp.source));
+  assert(confirmReplacement(firstTemp.source, "1234ABCD", "9ABCDEF0", 1));
+  assert(readInstance(firstTemp).quality == Quality::Missing);
   advance(14000);
   auto recovered = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   assert(recovered.valid && std::string(recovered.source).find("ch0") != std::string::npos);
+  const auto fresh = readInstance(firstTemp);
+  assert(fresh.quality == Quality::Valid && fresh.value == left.value &&
+         fresh.sampledAtMs > stale.sampledAtMs);
+  std::swap(Wire.shtTemperatureOffset[0], Wire.shtTemperatureOffset[1]);
+  advance(3000);
+  assert(readInstance(firstTemp).value == right.value);
+  assert(readInstance(secondTemp).value == left.value);
+  const auto selected = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
+  assert(selected.valid && !strcmp(selected.source, firstTemp.source) && selected.value == right.value);
+  const auto healthyBefore = readInstance(secondTemp);
+  Wire.timedOutMask = 1;  // All sensor transfers on mux channel zero fail.
+  advance(15000);
+  const auto failed = readInstance(firstTemp);
+  const auto isolated = readInstance(secondTemp);
+  assert(Wire.downstreamTimeouts > 0 && Wire.mask == 0);
+  assert(failed.quality == Quality::Stale && failed.sampledAtMs == selected.updatedAtMs);
+  assert(isolated.quality == Quality::Valid && isolated.sampledAtMs > healthyBefore.sampledAtMs);
+  assert(!strcmp(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source, secondTemp.source));
+  Wire.timedOutMask = 0;
+  advance(15000);
+  const auto repaired = readInstance(firstTemp);
+  assert(repaired.quality == Quality::Valid && repaired.sampledAtMs > isolated.sampledAtMs);
+  assert(!strcmp(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source, firstTemp.source));
+  std::swap(Wire.shtTemperatureOffset[0], Wire.shtTemperatureOffset[1]);
   assert(Wire.mask == 0);
+  const auto beforeScopeFailure = founderDevices::rootScanStatus();
+  nowMs += 10000;
+  founderDevices::loop();  // Start a new scan.
+  assert(!signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
+  assert(readInstance(firstTemp).quality == Quality::Stale);
+  Wire.shtRoot = true;
+  founderDevices::loop();  // Stage a root ACK at the first address.
+  {
+    founderBus::Scope busyBus;
+    assert(busyBus);
+    founderDevices::loop();  // The second address cannot be isolated.
+  }
+  const auto scopeFailure = founderDevices::rootScanStatus();
+  assert(scopeFailure.scopeFailures == beforeScopeFailure.scopeFailures + 1);
+  assert(scopeFailure.completedAtMs == beforeScopeFailure.completedAtMs);
+  Wire.shtRoot = false;
+  advance(1000);
+  assert(readInstance(firstTemp).quality == Quality::Valid);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  nowMs += 10000;
+  founderDevices::loop();  // Start a fresh scan with the previously committed inventory.
+  const auto probes = Wire.rootProbes;
+  Wire.shtRoot = true;
+  Wire.rootTimeoutAddress = 0x45;
+  founderDevices::loop();  // Stage a root ACK.
+  founderDevices::loop();  // Abort on the next address's transport timeout.
+  assert(Wire.rootProbes == probes + 2);
+  const auto transportFailure = founderDevices::rootScanStatus();
+  assert(transportFailure.transportFailures == scopeFailure.transportFailures + 1);
+  assert(transportFailure.completedAtMs == scopeFailure.completedAtMs);
+  Wire.shtRoot = false;
+  Wire.rootTimeoutAddress = -1;
+  const auto sampledBeforeTimeout = readInstance(firstTemp).sampledAtMs;
+  advance(3000);
+  assert(readInstance(firstTemp).quality == Quality::Valid);
+  assert(readInstance(firstTemp).sampledAtMs > sampledBeforeTimeout);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  advance(8000);
+  assert(readInstance(firstTemp).quality == Quality::Valid);
+  const auto recovery = founderDevices::rootScanStatus();
+  assert(recovery.completed == transportFailure.completed + 1);
+  assert(recovery.completedAtMs > transportFailure.completedAtMs);
+
+  const founderDevices::SignalRef ahtTemp{"AHT20@ch4/0x38", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const founderDevices::SignalRef ahtHumidity{ahtTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT};
+  Wire.aht = true;
+  advance(4000);
+  const auto goodAht = readInstance(ahtTemp);
+  assert(goodAht.quality == Quality::Valid && goodAht.value == 25.0f);
+  assert(readInstance(ahtHumidity).value == 50.0f);
+  assert(Wire.ahtReads > 0 && Wire.ahtResets == 1);
+
+  Wire.ahtStuckBusy = true;
+  const unsigned readsBeforeBusy = Wire.shtReads;
+  advance(3500);
+  assert(Wire.ahtResets > 1 && Wire.shtReads > readsBeforeBusy && Wire.mask == 0);
+  assert(readInstance(ahtTemp).sampledAtMs == goodAht.sampledAtMs);
+  advance(10000);
+  assert(readInstance(ahtTemp).quality == Quality::Stale);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+
+  Wire.ahtStuckBusy = false;
+  Wire.ahtShortRead = true;
+  advance(4000);
+  assert(readInstance(ahtTemp).sampledAtMs == goodAht.sampledAtMs);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  Wire.ahtShortRead = false;
+  advance(4000);
+  assert(readInstance(ahtTemp).quality == Quality::Valid);
+  assert(readInstance(ahtTemp).sampledAtMs > goodAht.sampledAtMs);
+
+  const founderDevices::SignalRef bmePressure{"BME280@ch5/0x76", SIGNAL_CLIMATE_PRESSURE_HPA};
+  Wire.bme = true;
+  Wire.bmeStuck = true;
+  const auto readsBeforeBme = Wire.shtReads;
+  advance(3500);
+  assert(Wire.bmeResets >= 2 && Wire.bmeSamples == 0 && Wire.shtReads > readsBeforeBme && Wire.mask == 0);
+  assert(readInstance(bmePressure).quality == Quality::Missing);
+
+  Wire.bmeStuck = false;
+  Wire.bmeShortCalibration = true;
+  advance(2500);
+  assert(!Wire.bmeConfiguredAt && Wire.bmeSamples == 0);
+  Wire.bmeShortCalibration = false;
+  advance(4000);
+  const auto pressure = readInstance(bmePressure);
+  assert(pressure.quality == Quality::Valid && pressure.value == 1012.0f && Wire.bmeSamples > 0);
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
-               "recovery passed\n";
+               "root scan timeout recovery passed\n";
+  std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";
+  std::cout << "Founder BME280 busy timeout, calibration short-read recovery and warm-up passed\n";
+  std::cout << "Founder SCD41 data-ready pacing and stop/restart on a failed poll passed\n";
+  std::cout << "Founder VEML7700 register pacing, configuration readback and integration wait passed\n";
 }

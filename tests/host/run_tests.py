@@ -2,7 +2,10 @@
 import argparse
 from pathlib import Path
 import subprocess
-import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host_build import build_directory
 
 SCENARIOS = (
     "pump_next_day",
@@ -16,9 +19,11 @@ SCENARIOS = (
 
 WIFI_SCENARIOS = (
     "first_boot", "radio_start_elapsed", "legacy_fallback", "saved_precedence", "success_and_ap_close",
+    "credentials_probe", "credentials_namespace",
     "failed_trial_preserves_old", "storage_failure", "power_loss_during_trial", "dhcp_required",
     "first_save_failure", "corrupt_record", "recovery_without_run_reset", "input_and_scan",
     "millis_wrap", "ap_failure", "setup_key_write_failure", "key_failure_preserves_saved",
+    "key_read_failure", "key_probe_failure", "key_unverified", "replacement_unverified",
 )
 
 
@@ -28,22 +33,22 @@ def main():
     parser.add_argument("--zig", action="store_true", help="compiler is a Zig executable")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    with tempfile.TemporaryDirectory(prefix="grova-run-tests-") as directory:
-        binary = Path(directory) / "local_run_tests.exe"
+    with build_directory("grova-run-tests-") as build_dir:
+        binary = build_dir / "local_run_tests.exe"
         command = [args.compiler] + (["c++"] if args.zig else [])
         command += ["-std=c++17", "-Wall", "-Wextra", "-Itests/host/include", "-Isrc", "-Iinclude",
                     "tests/host/local_run_test.cpp", "src/modules/local_run.cpp", "src/modules/rest_mode.cpp", "-o", str(binary)]
         subprocess.run(command, cwd=root, check=True)
         for scenario in SCENARIOS:
             subprocess.run([str(binary), scenario], cwd=root, check=True)
-        wifi_binary = Path(directory) / "wifi_setup_tests.exe"
+        wifi_binary = build_dir / "wifi_setup_tests.exe"
         command = [args.compiler] + (["c++"] if args.zig else [])
         command += ["-std=c++17", "-Wall", "-Wextra", "-Itests/host/wifi_include", "-Itests/host/include", "-Isrc", "-Iinclude",
                     "tests/host/wifi_setup_test.cpp", "src/modules/wifi_ota.cpp", "src/modules/rest_mode.cpp", "-o", str(wifi_binary)]
         subprocess.run(command, cwd=root, check=True)
         for scenario in WIFI_SCENARIOS:
             subprocess.run([str(wifi_binary), scenario], cwd=root, check=True)
-        web_binary = Path(directory) / "wifi_web_tests.exe"
+        web_binary = build_dir / "wifi_web_tests.exe"
         command = [args.compiler] + (["c++"] if args.zig else [])
         command += ["-std=c++17", "-Wall", "-Wextra", "-Itests/host/wifi_include", "-Itests/host/include", "-Isrc", "-Iinclude",
                     "tests/host/wifi_web_test.cpp", "src/modules/wifi_web.cpp", "src/modules/wifi_ota.cpp",
