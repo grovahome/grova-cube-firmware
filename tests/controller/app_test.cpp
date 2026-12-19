@@ -9123,7 +9123,7 @@ int main(int argc, char** argv) {
     founderDevices::secondClimateSample = nowMs;
     assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Canopy",
       "temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
-    const auto& storage = testNvs::data.at("founder-app/virtual-sensors");
+    auto& storage = testNvs::data.at("founder-app/virtual-sensors");
     const auto localBytes = storage.size();
     assert(storage[0] == 7);
     founderApp::settingsBegin();
@@ -9150,6 +9150,29 @@ int main(int argc, char** argv) {
     assert(testNvs::writeAttempts == writes);
     assert(send(leaf));
     assert(storage[0] == 8 && storage.size() == localBytes + 8 * sizeof(uint32_t));
+    // A v8 record is only written for named air. Losing its last link
+    // must not silently change a measured leaf to use the local air pair.
+    const auto linked = storage;
+    const auto checkRejected = [&]() {
+      const auto before = storage;
+      founderApp::settingsBegin();
+      auto status = statusJson();
+      const auto registry = status["virtual_sensors"];
+      assert(registry["settings_ok"] == false && registry["items"].size() == 0);
+      String unexpected;
+      assert(!founderVirtualSensors::backup(unexpected));
+      assert(!founderApp::setRest(false) && restMode_isEnabled());
+      assert(storage == before);
+      storage = linked;
+    };
+    memset(storage.data() + localBytes, 0, storage.size() - localBytes);
+    checkRejected();
+    storage.resize(localBytes);
+    checkRejected();
+    storage[0] = 7;
+    checkRejected();
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][1]["leaf_vpd"]["vapor_pressure_source_id"] == 1);
     assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
     assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"name":"Estimate",
       "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",

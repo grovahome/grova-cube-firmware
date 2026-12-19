@@ -105,12 +105,16 @@ constexpr char TemperatureQuantity[] = "climate.temperature_c";
 constexpr char DewPointQuantity[] = "climate.dew_point_c";
 constexpr char VaporQuantity[] = "climate.vapor_pressure_kpa";
 
+bool hasNamedLeafAir(const StoredSettings& candidate) {
+  for (auto id : candidate.leafAir) {
+    if (id) return true;
+  }
+  return false;
+}
+
 // Retain the v7 record layout unless a named leaf air input is actually selected.
 uint32_t storageVersion(const StoredSettings& candidate) {
-  for (auto id : candidate.leafAir) {
-    if (id) return CurrentStorageVersion;
-  }
-  return 7;
+  return hasNamedLeafAir(candidate) ? CurrentStorageVersion : 7;
 }
 
 StoredSettings stored;
@@ -689,6 +693,9 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
     if (length == StorageSizes[version - 1]) {
       found = storage->getBytes(StorageKey, &saved, length) == length &&
               saved.definitions.version == version;
+      // The v8 writer always records at least one link. An empty suffix
+      // would reinterpret named air as local air for the same leaf signal.
+      if (found && version == 8 && !hasNamedLeafAir(saved)) found = false;
       break;
     }
   }
@@ -1136,7 +1143,7 @@ bool backup(String& output) {
       appendDrying(item, stored.drying[i]);
     }
   }
-  if (storageVersion(stored) == 8) root["version"] = 7;
+  if (hasNamedLeafAir(stored)) root["version"] = 7;
   return founderJson::writeBoundedObject(output, root, founderEquipment::BackupMaxBytes);
 }
 

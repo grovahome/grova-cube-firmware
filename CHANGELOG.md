@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .554 · CFG-001. The controller rejects a version 8 sensor
+  record that lost all named air references and stays paused.
+
 - Founder .553 · MQTT-005, UI-004, CFG-002. MQTT assignments show the
   rules and climate inputs affected by removal or replacement. The browser
   and offline plan flag the one-second time resolution for climate calculations.

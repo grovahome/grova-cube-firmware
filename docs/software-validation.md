@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder .554 named air storage
+
+CFG-001. The host cleared the final 32 bytes of a 3,180-byte version 8
+record that held a single named air reference. The old loader accepted
+the empty table, which selected local air for the same leaf signal.
+The version 8 writer always includes at least one named reference.
+The loader now rejects that inconsistent record. It also rejected a
+record truncated to 3,148 bytes and a version 7 header on the longer
+record. Each case left the stored bytes intact, exposed no sensor items,
+refused export and kept Pause on a release attempt.
+
+Restoring the intact fixture recovered the original source. Removing
+the last link through the supported command still produced a readable
+version 7 record. The native registry, rule, backup and plan regressions
+passed, including 81 release-record faults. These checks model stored
+bytes on the host. Real power loss during a write remains open.
+
+The Founder-S3 build produced `founder-dev.20261219.554` with 2,292,656
+application bytes and SHA-256
+`00d06106d209d1a2df245e0b686595391031ae418d7ac72861a08bc2a00736eb`.
+
 ## Founder .553 MQTT input dependencies
 
 MQTT-005, UI-004, CFG-002. The browser initially showed only the humidity

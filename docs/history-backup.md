@@ -456,6 +456,12 @@ Earlier firmware cannot read that record. Without these links the next
 save writes storage version 7 and exports the existing backup version for
 the configured features. Preserve a compatible backup before downgrading.
 
+The version 8 writer always stores at least one named air reference.
+Founder .554 rejects a version 8 record with an empty reference table
+on load. The same leaf rule could otherwise start using local air.
+If this check fails, operation stays paused. Review the sensor backup
+before restoring any settings.
+
 The sensor restore validates the file, controller identifier and current
 revision before durably pausing. It replaces the named sensor definitions
 as one settings record. A definition used by an existing fan rule must keep
