@@ -17,6 +17,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.virtual_sensors={settings_ok:true,backup_restore_available:true,reset_available:true,revision:2,capacity:8,items:[]};
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
   next_id:2,items:[{id:1,name:'Nord',temperature_source:'SHT4x@ch0/0x44',humidity_source:'SHT4x@ch1/0x44'}]};
+ let sensorExport=virtualBackup;
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
@@ -80,7 +81,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     alterReview?.(preview,preview.changes[0],preview.configuration.fan_ports[0].automation.rules[0]);
     return route.fulfill({json:preview});
    }
-   if(req.url().endsWith('/api/v1/virtual-sensors/configuration'))return route.fulfill({json:virtualBackup});
+   if(req.url().endsWith('/api/v1/virtual-sensors/configuration'))return route.fulfill({json:sensorExport});
    if(req.url().endsWith('/api/v1/configuration')){
     if(backupUnavailable)return route.fulfill({status:503,json:{message:'Backup unavailable'}});
     return route.fulfill({json:{...backup,configuration:{...backup.configuration,revision:d.equipment_revision}}});
@@ -337,6 +338,28 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(savedBeforeProfile.format,'grova-core-equipment');
   assert.equal(packets.length,0);
   const choose=async value=>{await page.locator('#backupFile').setInputFiles({name:'grova-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});await page.waitForFunction(()=>!el('backupPreview').textContent.startsWith('Sicherung wird geprüft'));};
+  const loadEquipment=buffer=>page.evaluate(async content=>{
+   await previewConfiguration(new File([content],'equipment.json'));
+   return [el('checkEquipmentBackup').disabled,el('restoreConfiguration').disabled];
+  },buffer);
+  const original=JSON.stringify(backup);
+  const padded=original+' '.repeat(65536-Buffer.byteLength(original));
+  const paddedState=await loadEquipment(padded);
+  assert.deepEqual(paddedState,[false,false],await page.locator('#backupPreview').innerText());
+  assert.deepEqual(await loadEquipment(padded+' '),[true,true]);
+  const requestBoundary=async (record,virtual)=>page.evaluate(({record,virtual})=>{
+   const target=virtual?record.items[0]:record.configuration.equipment[0];
+   target.name='Grün';
+   const size=new TextEncoder().encode(JSON.stringify(restoreCommand(record,restoreContext(),virtual))).byteLength;
+   target.name+='x'.repeat(16384-size);
+   const atLimit=JSON.stringify(record);
+   target.name+='x';
+   return [atLimit,JSON.stringify(record)];
+  },{record,virtual});
+  const [exactEquipment,overEquipment]=await requestBoundary(backup,false);
+  assert.deepEqual(await loadEquipment(exactEquipment),[false,false]);
+  assert.deepEqual(await loadEquipment(overEquipment),[true,true]);
+  assert.match(await page.locator('#backupPreview').innerText(),/16 KiB/);
   await choose({...backup,hardware_profile:'wrong'});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert((await page.locator('#backupPreview').innerText()).includes('Nicht geladen'));assert.equal(packets.length,0);
   await choose({...backup,configuration:{...backup.configuration,equipment:[null]}});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert.equal(packets.length,0);
   const primary='SHT4x@ch0/0x44', signal='climate.temperature_c';
@@ -500,6 +523,35 @@ const {chromium}=require(args['--playwright']||'playwright');
    return [el('checkVirtualBackup').disabled,el('restoreVirtualBackup').disabled];
   },{...graph(items),version});
   const priorCommands=packets.length;
+  sensorExport={...virtualBackup,version:7,next_id:9,items:Array.from({length:8},(_,i)=>({
+   ...zone(i+1,i?1:undefined),name:'Temperatur und Feuchte im Bereich '+(i+1),
+   comparison_reference_id:i?1:2,
+   co2_comparison:{source:'SCD41@ch1/0x62',reference_source:'SCD41@ch2/0x62'},
+   drying_potential:{pressure_mode:'measured',pressure_source:'BME280@ch2/0x76',reference_pressure_source:'BME280@ch2/0x76'},
+   leaf_vpd:i?{mode:'measured_named_air',temperature_signal:'climate.temperature_c',temperature_source:'SHT4x@ch0/0x44',
+     vapor_pressure_source_id:1,vapor_pressure_signal:'climate.vapor_pressure_kpa'}:{mode:'estimated',offset_k:-2}
+  }))};
+  const formatted=Buffer.from(JSON.stringify(sensorExport,null,2));
+  const compact=Buffer.from(JSON.stringify(sensorExport));
+  assert(formatted.length>8192&&compact.length<8192);
+  const [largeDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#downloadVirtualBackup').click()]);
+  const bytes=fs.readFileSync(await largeDownload.path());
+  assert.deepEqual(JSON.parse(bytes),sensorExport);
+  const loadVirtual=buffer=>page.evaluate(async content=>{
+   await previewVirtualBackup(new File([content],'sensors.json'));
+   return [el('checkVirtualBackup').disabled,el('restoreVirtualBackup').disabled];
+  },buffer.toString('utf8'));
+  assert.deepEqual(await loadVirtual(bytes),[false,false],`Reopen ${bytes.length} downloaded bytes`);
+  assert.equal(bytes.length,compact.length);
+  assert.deepEqual(await loadVirtual(formatted),[false,false]);
+  assert.deepEqual(await loadVirtual(Buffer.alloc(65537,32)),[true,true]);
+  const [exactSensors,overSensors]=await requestBoundary(sensorExport,true);
+  assert.deepEqual(await loadVirtual(exactSensors),[false,false]);
+  assert.deepEqual(await loadVirtual(overSensors),[true,true]);
+  assert.match(await page.locator('#virtualBackupStatus').innerText(),/16 KiB/);
+  assert.equal(packets.length,priorCommands);
+  console.log('Eight sensor backup:',formatted.length,'formatted bytes,',bytes.length,'downloaded bytes');
+  sensorExport=virtualBackup;
   assert.deepEqual(await showGraph([zone(3,2),zone(1),zone(2,1)]),[false,false]);
   const linkedLeaf={...zone(2),leaf_vpd:{mode:'estimated_named_air',offset_k:-2,
    vapor_pressure_source_id:1,vapor_pressure_signal:'climate.vapor_pressure_kpa'}};

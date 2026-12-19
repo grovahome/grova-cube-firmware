@@ -7078,6 +7078,18 @@ int main(int argc, char** argv) {
   }
   if (!strcmp(mode, "--status-capacity") || !strcmp(mode, "--status-capacity-complex")) {
     checkStatusCapacity(!strcmp(mode, "--status-capacity-complex"));
+    String exported;
+    JsonDocument payload;
+    assert(founderEquipment::backup(exported) && !deserializeJson(payload, exported));
+    JsonDocument command;
+    command["cmd"] = "restore_equipment";
+    command["boot_session_id"] = founderApp::bootSession();
+    command["expected_revision"] = founderEquipment::localRevision();
+    command["expected_dependency_revision"] = founderVirtualSensors::localRevision();
+    command["backup"].set(payload.as<JsonObjectConst>());
+    assert(!command.overflowed() && measureJson(command) <= founderEquipment::BackupMaxBytes);
+    std::cout << "Equipment export: " << exported.length() << " compact bytes, " << measureJsonPretty(payload)
+              << " pretty bytes, " << measureJson(command) << " restore bytes\n";
     return 0;
   }
   if (!strcmp(mode, "--snapshot-http-timing")) {

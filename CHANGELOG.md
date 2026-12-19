@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .550 · CFG-002. The browser downloads compact equipment and
+  sensor backups and can reopen larger, indented files. It checks the full
+  restore request against the controller's 16 KiB limit.
+
 - Founder .549 · VS-003. Leaf VPD can use the exact vapor pressure from
   another named sensor. The editor, controller and offline backup checks
   enforce a shared three-level limit across dew point and leaf VPD links.

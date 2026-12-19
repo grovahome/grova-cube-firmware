@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .550 compact backup downloads
+
+CFG-002. An eight-sensor browser fixture with leaf air, margin, CO₂
+and pressure bindings produced an 8,288-byte download. The old file
+picker refused it above 8,192 bytes. The new download contains the same
+JSON in 6,157 bytes. Chromium reopened both files. The browser accepted
+a 65,536-byte file with whitespace and refused the next byte. For both
+scopes a separate size test used a synthetic padded field with a multibyte
+character to check the exact 16,384-byte request boundary. Neither size
+test sent a restore command. The controller still validates the contents.
+
+The complex native equipment fixture produced 12,335 compact export bytes
+and a 12,465-byte command. The controller restore preflight, session and
+revision tests passed. The local Founder-S3 build produced
+`founder-dev.20261219.550` with 2,285,360 application bytes and SHA-256
+`85dc45e99ffd919e47807547dd63c350d87a8ccdc7322655cea46db7e3fad761`.
+
 ## Founder .549 named air for leaf VPD
 
 VS-003. The previous firmware rejected a named vapor pressure for

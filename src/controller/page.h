@@ -5050,6 +5050,19 @@ function restoreFields(context,virtual){
  return {boot_session_id:context.boot,expected_revision:virtual?context.sensors:context.equipment,
   expected_dependency_revision:virtual?context.equipment:context.sensors};
 }
+// Older browser downloads include indentation. Bound the file separately
+// from the actual UTF-8 control request, including both revision guards.
+const restoreFileKiB=64,restoreRequestKiB=16;
+function restoreCommand(backup,context,virtual){
+ return {cmd:virtual?'restore_virtual_sensors':'restore_equipment',...restoreFields(context,virtual),backup};
+}
+function fitsRestoreRequest(backup,context,virtual){
+ const body=JSON.stringify(restoreCommand(backup,context,virtual));
+ return new TextEncoder().encode(body).byteLength<=restoreRequestKiB*1024;
+}
+function downloadRestoreFile(backup,filename){
+ if(!downloadJson(backup,filename,restoreRequestKiB*1024,0))throw Error('restoreUnavailable');
+}
 function gateVirtualBackup(){
  const registry=state?.virtual_sensors;
  const panel=el('virtualBackupPanel');
@@ -5071,7 +5084,7 @@ async function exportVirtualSensors(){
  try{
   const {response,data}=await apiRequest('/api/v1/virtual-sensors/configuration',{cache:'no-store'});
   if(!response.ok||data.format!=='grova-virtual-climate')throw Error();
-  downloadJson(data,'grova-klimasensoren.json');
+  downloadRestoreFile(data,'grova-klimasensoren.json');
  }catch{uiNote('virtualBackupStatus','restoreUnavailable');}
 }
 let settingDraft=null,settingRead=0;
@@ -5232,7 +5245,7 @@ async function previewVirtualBackup(file){
  virtualBackupDraft=null;
  gateVirtualBackup();
  if(!file)return uiNote(status,'noBackup');
- if(file.size>8192)return uiNote(status,'restoreLarge',{size:8});
+ if(file.size>restoreFileKiB*1024)return uiNote(status,'restoreLarge',{size:restoreFileKiB});
  uiNote(status,'restoreRead');
  try{
   const backup=JSON.parse(await file.text());
@@ -5244,6 +5257,7 @@ async function previewVirtualBackup(file){
    return uiNote(status,'restoreWrongCore');
   }
   if(!validClimateGraph(backup.items,undefined,undefined,backup.version))return uiNote(status,'restoreDewGraph');
+  if(!fitsRestoreRequest(backup,context,true))return uiNote(status,'restoreRequestLarge',{size:restoreRequestKiB});
   if(!currentRestoreContext(context))return uiNote(status,'restoreStale');
   virtualBackupDraft={backup,context};
   uiNote(status,'restoreSensorInfo',{count:backup.items.length,
@@ -5268,7 +5282,7 @@ async function resetVirtualSensors(){
 async function importVirtualSensors(){
  if(el('restoreVirtualBackup').disabled||!currentRestoreContext(virtualBackupDraft?.context))return;
  const {backup,context}=virtualBackupDraft;
- const saved=await send({cmd:'restore_virtual_sensors',...restoreFields(context,true),backup});
+ const saved=await send(restoreCommand(backup,context,true));
  if(saved||lastCommandUncertain){
   virtualBackupDraft=null;
   el('virtualBackupFile').value='';
@@ -5811,7 +5825,7 @@ async function downloadConfiguration(){
  try{
   const {response,data}=await apiRequest('/api/v1/configuration',{cache:'no-store'});
   if(!response.ok||data.format!=='grova-core-equipment')throw Error();
-  downloadJson(data,'grova-geraete-regeln.json');
+  downloadRestoreFile(data,'grova-geraete-regeln.json');
   uiNote('message','restoreDownloaded');
  }catch{uiNote('message','restoreUnavailable');}
 }
@@ -6163,7 +6177,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
      if(!isCurrent()||busy||pendingEquipment||equipmentSaving||equipmentDirty){
       throw Error('pfStateChanged');
      }
-     downloadJson(backup,'grova-geraete-vor-profilimport.json');
+     downloadRestoreFile(backup,'grova-geraete-vor-profilimport.json');
      const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
       expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});
      if(!saved&&!lastCommandUncertain){
@@ -6357,7 +6371,7 @@ async function previewConfiguration(file){
  gateControls();
  const status=(key,values)=>uiNote('backupPreview',key,values);
  if(!file)return status('noBackup');
- if(file.size>16384)return status('restoreLarge',{size:16});
+ if(file.size>restoreFileKiB*1024)return status('restoreLarge',{size:restoreFileKiB});
  status('restoreRead');
  try{
   const text=await file.text();
@@ -6374,6 +6388,7 @@ async function previewConfiguration(file){
   if([c.equipment,c.fan_ports].some((entries,n)=>entries.some(item=>'zone'in item&&
      (c.schema!==9||!validEquipmentZone(item,n===1)))))return status('restoreZone');
   if(!currentRestoreContext(context))return status('restoreStale');
+  if(!fitsRestoreRequest(b,context,false))return status('restoreRequestLarge',{size:restoreRequestKiB});
   backupDraft=b;
   equipmentBackupContext=context;
   renderBackupItems();
@@ -6392,7 +6407,7 @@ async function previewConfiguration(file){
 async function restoreConfiguration(){
  if(el('restoreConfiguration').disabled||!backupDraft||!currentRestoreContext(equipmentBackupContext))return;
  pendingEquipment={expected:equipmentBackupContext.equipment,uncertain:false};
- const saved=await send({cmd:'restore_equipment',...restoreFields(equipmentBackupContext,false),backup:backupDraft});
+ const saved=await send(restoreCommand(backupDraft,equipmentBackupContext,false));
  if(saved){
   backupDraft=null;equipmentBackupContext=null;el('backupFile').value='';
   el('backupDetails').hidden=true;el('backupItems').replaceChildren();
@@ -9241,6 +9256,7 @@ const uiCaptions={
  restoreSpaceLow:["Prüfung fehlgeschlagen. Zu wenig Speicherplatz auf dem Core. Mindestens {required} Einträge nötig, {free} frei.","Check failed. Insufficient space on the Core. At least {required} entries needed, {free} free."],
  restoreRead:["Sicherung wird geprüft …","Checking the backup …"],
  restoreLarge:["Nicht geladen. Sicherung ist zu groß (maximal {size} KiB).","Not loaded. Backup exceeds {size} KiB."],
+ restoreRequestLarge:["Nicht geladen. Die Wiederherstellung überschreitet {size} KiB.","Not loaded. The restore request exceeds {size} KiB."],
  restoreBadFile:["Nicht geladen. Datei ist kein gültiges JSON.","Not loaded. The file does not contain valid JSON."],
  restoreHardware:["Nicht geladen. Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.","Not loaded. File format, version or hardware profile does not match this board."],
  restoreStructure:["Nicht geladen. Geräte- oder Regelstruktur ist ungültig.","Not loaded. Invalid device or rule structure."],

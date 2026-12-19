@@ -410,7 +410,7 @@ measurements are empty fields. The filename identifies the selected period.
 ## Equipment backup
 
 GET /api/v1/configuration exports JSON format grova-core-equipment, version 1,
-hardware_profile and an equipment configuration using the schema required by its settings (1 through 7). Device/port assignment,
+hardware_profile and an equipment configuration using the schema required by its settings (1 through 9). Device/port assignment,
 mode, fan function, plans, sensor rules and device protection settings are included.
 WLAN/MQTT credentials, instantaneous output/manual demand, operation intent, time
 history, event history and watering/command journals are excluded. Pulse creation
@@ -422,8 +422,12 @@ has a file-size/format/hardware preview and device mapping summary; malformed or
 superseded asynchronous selections are rejected. The Restore button is explicit
 and guarded by the current equipment revision. The request is local-only through
 the existing protected control route (restore_equipment); setup/OTA and remote
-MQTT control restrictions remain in place. File/request limit is 16 KiB and the
-canonical stored configuration remains bounded to 12 KiB.
+MQTT control restrictions remain in place. The controller accepts a
+16 KiB request. The canonical stored configuration remains bounded to
+12 KiB. From Founder .550 the browser downloads compact equipment and
+virtual sensor files. To support older indented downloads it reads files
+up to 64 KiB and checks the actual compact UTF-8 restore request, including
+the command, boot session and both revisions, before enabling the controls.
 
 The backend first dry-validates the complete configuration using the production
 profile/voltage/assignment/plan/rule/protection parser, without NVS writes or output
