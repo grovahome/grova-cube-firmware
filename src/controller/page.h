@@ -9348,11 +9348,11 @@ function contributionText(e,status,p,reading){
 function controllerReason(e,p,note){
  const a=e.automation_status;
  if(a?.execution_block&&a.execution_block!=='NONE')return deviceReason(a.execution_block,diagnosticLabels);
- if(!isUint32(a?.evaluated_age_ms))return uiText('dxWait');
- const selected=selectedContribution(e,a);
+ const selected=isUint32(a?.evaluated_age_ms)&&selectedContribution(e,a);
  if(!selected){
   note.decision=null;
-  return Object.hasOwn(deviceCaptions,a.reason)&&a.reason!=='TARGET_CONTROL'?deviceText(a.reason):uiText('ruleUnknown');
+  if(a?.reason==='TARGET_CONTROL')return deviceText(a.reason)+' · '+uiText('ruleUnknown');
+  return Object.hasOwn(deviceCaptions,a?.reason)?deviceText(a.reason):uiText('ruleUnknown');
  }
  const previous=note.decision;
  if(!previous||previous.core!==state.cube_id||previous.boot!==state.boot_session_id||previous.revision!==state.equipment_revision)
