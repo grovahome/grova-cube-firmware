@@ -467,14 +467,15 @@ bool namedSample(unsigned slot, Quantity quantity, uint32_t now, founderDevices:
   using grovaSignal::Quality;
   const auto& air = readings[slot];
   const founderDevices::SignalSample* derived = nullptr;
-  float airValue = NAN;
+  using Air = grovaClimate::AirValues;
+  float Air::*field = nullptr;
   switch (quantity) {
-    case Quantity::AirVpd: airValue = air.values.vpdKpa; break;
-    case Quantity::DewPoint: airValue = air.values.dewPointC; break;
-    case Quantity::AbsoluteHumidity: airValue = air.values.absoluteHumidityGm3; break;
-    case Quantity::WetBulb: airValue = air.values.wetBulbEstimatedC; break;
-    case Quantity::SaturationVaporPressure: airValue = air.values.saturationKpa; break;
-    case Quantity::VaporPressure: airValue = air.values.vaporKpa; break;
+    case Quantity::AirVpd: field = &Air::vpdKpa; break;
+    case Quantity::DewPoint: field = &Air::dewPointC; break;
+    case Quantity::AbsoluteHumidity: field = &Air::absoluteHumidityGm3; break;
+    case Quantity::WetBulb: field = &Air::wetBulbEstimatedC; break;
+    case Quantity::SaturationVaporPressure: field = &Air::saturationKpa; break;
+    case Quantity::VaporPressure: field = &Air::vaporKpa; break;
     case Quantity::TemperatureDifference:
       if (graph.reference[slot] >= Capacity) return false;
       derived = &temperatureDifferences[slot];
@@ -505,14 +506,8 @@ bool namedSample(unsigned slot, Quantity quantity, uint32_t now, founderDevices:
       break;
     case Quantity::Count: return false;
   }
-  if (derived) {
-    sample = *derived;
-  } else {
-    sample.value = airValue;
-    sample.sampledAtMs = air.sampledAtMs;
-    sample.ageMs = air.ageMs;
-    sample.quality = air.quality;
-  }
+  if (!derived && !field) return false;
+  sample = derived ? *derived : air.signal(field);
   if (sample.quality != Quality::Missing) {
     sample.ageMs = now - sample.sampledAtMs;
     sample.quality = grovaSignal::classify(sample.value, sample.quality == Quality::Valid,
@@ -689,29 +684,34 @@ void loop(uint32_t now) {
   const auto read = [now](const char* source, SignalId quantity) {
     return founderDevices::readInstance({source, quantity}, now);
   };
+  // Capture every air signal first. A comparison can reference a later slot
+  // or run in both directions without depending on the opposite comparison.
   for (unsigned n = 0; n < graph.count; ++n) {
     const unsigned i = graph.order[n];
     const auto& entry = settings.definitions[i];
     readings[i] = founderDevices::readClimatePair(entry.temperature, entry.humidity, now);
+  }
+  for (unsigned n = 0; n < graph.count; ++n) {
+    const unsigned i = graph.order[n];
+    const auto& entry = settings.definitions[i];
     const unsigned referenceSlot = graph.reference[i];
     if (referenceSlot < Capacity) {
       const auto& reference = settings.definitions[referenceSlot];
       const auto& drying = stored.drying[i];
-      founderVirtualClimate::MoistAirSamples localAir{
+      temperatureDifferences[i] = founderVirtualClimate::difference(
           read(entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C),
-          read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT), {}};
-      founderVirtualClimate::MoistAirSamples referenceAir{
-          read(reference.temperature, SIGNAL_CLIMATE_TEMPERATURE_C),
-          read(reference.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT), {}};
-      temperatureDifferences[i] = founderVirtualClimate::difference(localAir.temperature, referenceAir.temperature);
-      humidityDifferences[i] = founderVirtualClimate::difference(localAir.humidity, referenceAir.humidity);
+          read(reference.temperature, SIGNAL_CLIMATE_TEMPERATURE_C));
+      humidityDifferences[i] = founderVirtualClimate::difference(
+          read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT),
+          read(reference.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT));
       if (drying.mode != PressureMode::Off) {
+        founderVirtualClimate::PressurePair pressures;
         if (drying.mode == PressureMode::Measured) {
-          localAir.pressure = read(drying.local, SIGNAL_CLIMATE_PRESSURE_HPA);
-          referenceAir.pressure = read(drying.reference, SIGNAL_CLIMATE_PRESSURE_HPA);
+          pressures.local = read(drying.local, SIGNAL_CLIMATE_PRESSURE_HPA);
+          pressures.reference = read(drying.reference, SIGNAL_CLIMATE_PRESSURE_HPA);
         }
         dryingPotentials[i] = founderVirtualClimate::dryingPotential(
-            localAir, referenceAir, drying.mode == PressureMode::Standard);
+            readings[i], readings[referenceSlot], drying.mode == PressureMode::Measured ? &pressures : nullptr);
       }
     }
     const auto& co2 = stored.co2[i];
@@ -722,15 +722,10 @@ void loop(uint32_t now) {
     }
     const auto& leaf = stored.leaves[i];
     if (leaf.mode != LeafMode::Off) {
-      const auto temperature = read(entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C);
-      const auto humidity = read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT);
-      auto leafTemperature = temperature;
-      if (leaf.mode == LeafMode::Measured) {
-        leafTemperature = read(leaf.temperature, SIGNAL_CLIMATE_TEMPERATURE_C);
-      } else {
-        leafTemperature.value += leaf.offsetK;
-      }
-      leafVpd[i] = founderVirtualClimate::leafVpd(readings[i], temperature, humidity, leafTemperature);
+      auto leafTemperature = read(leaf.mode == LeafMode::Measured ? leaf.temperature : entry.temperature,
+                                  SIGNAL_CLIMATE_TEMPERATURE_C);
+      if (leaf.mode == LeafMode::Estimated) leafTemperature.value += leaf.offsetK;
+      leafVpd[i] = founderVirtualClimate::leafVpd(readings[i], leafTemperature);
     } else {
       leafVpd[i] = {};
     }

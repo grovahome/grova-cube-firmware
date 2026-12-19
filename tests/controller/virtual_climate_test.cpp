@@ -119,7 +119,7 @@ int main() {
   leaf.value = 18;
   leaf.sampledAtMs = 500;
   leaf.ageMs = 3500;
-  assert(founderVirtualClimate::leafVpd(founderVirtualClimate::evaluate(t, h), t, h, leaf).quality ==
+  assert(founderVirtualClimate::leafVpd(founderVirtualClimate::evaluate(t, h), leaf).quality ==
          Quality::Invalid);  // The leaf aligns with T, but not RH.
   near(grovaClimate::mixingRatioGKg(20, 50, 1013.25f), 7.245183f);
   near(grovaClimate::mixingRatioGKg(20, 50, 900), 8.168842f);
@@ -132,27 +132,60 @@ int main() {
   for (float pressure : {1.0f, 0.0f, -1.0f, NAN, INFINITY}) {
     assert(isnan(grovaClimate::mixingRatioGKg(20, 50, pressure)));
   }
-  using founderVirtualClimate::MoistAirSamples;
   using founderVirtualClimate::dryingPotential;
-  MoistAirSamples local{t, h, t}, outside{t, h, h};
-  local.pressure.value = 900;
-  outside.temperature.value = 30;
-  outside.humidity.value = 75;
-  outside.pressure.value = 1013.25f;
-  near(dryingPotential(local, outside, true).value, -12.890855f);
-  near(dryingPotential(local, outside, false).value, -11.967196f);
-  outside.pressure.ageMs = 3000;
-  assert(dryingPotential(local, outside, false).quality == Quality::Valid);
-  outside.pressure.ageMs = 3001;
-  assert(dryingPotential(local, outside, false).quality == Quality::Invalid);
-  outside.pressure.quality = Quality::Stale;
-  assert(dryingPotential(local, outside, false).quality == Quality::Stale);
-  outside.pressure = {};
-  assert(dryingPotential(local, outside, false).quality == Quality::Missing);
-  assert(dryingPotential(local, outside, true).quality == Quality::Valid);
-  outside.temperature.value = 10;
-  outside.humidity.value = 80;
-  local.humidity.value = 55;
-  near(dryingPotential(local, outside, true).value, 1.8995355f);
+  using founderVirtualClimate::evaluate;
+  auto airAt = [&](float c, float rh) {
+    auto temperature = t, humidity = h;
+    temperature.value = c;
+    humidity.value = rh;
+    return evaluate(temperature, humidity);
+  };
+  auto local = airAt(18, 40);
+  auto outside = airAt(20, 35.3080177f);
+  // A second Magnus evaluation used to report a small negative difference.
+  // Use the same named pressure even if expf rounds differently on this host.
+  near(local.values.vaporKpa, outside.values.vaporKpa);
+  outside.values.vaporKpa = local.values.vaporKpa;
+  assert(dryingPotential(local, outside).value == 0);
+  local = airAt(20, 50);
+  outside = airAt(30, 75);
+  founderVirtualClimate::PressurePair pressures{t, h};
+  pressures.local.value = 900;
+  pressures.reference.value = 1013.25f;
+  near(dryingPotential(local, outside).value, -12.890855f);
+  near(dryingPotential(local, outside, &pressures).value, -11.967196f);
+  pressures.reference.ageMs = 3000;
+  assert(dryingPotential(local, outside, &pressures).quality == Quality::Valid);
+  pressures.reference.ageMs = 3001;
+  assert(dryingPotential(local, outside, &pressures).quality == Quality::Invalid);
+  pressures.reference.quality = Quality::Stale;
+  assert(dryingPotential(local, outside, &pressures).quality == Quality::Stale);
+  pressures.reference = {};
+  assert(dryingPotential(local, outside, &pressures).quality == Quality::Missing);
+  assert(dryingPotential(local, outside).quality == Quality::Valid);
+  near(dryingPotential(airAt(20, 55), airAt(10, 80)).value, 1.8995355f);
+  // Two individually valid air windows must fit the same complete interval.
+  outside.ageMs = 3000;
+  outside.newestAgeMs = 1500;
+  outside.sampledAtMs = 1000;
+  const auto alignedAir = dryingPotential(local, outside);
+  assert(alignedAir.quality == Quality::Valid && alignedAir.ageMs == 3000 && alignedAir.sampledAtMs == 1000);
+  ++outside.ageMs;
+  --outside.sampledAtMs;
+  for (auto sample : {dryingPotential(local, outside), dryingPotential(outside, local)}) {
+    assert(sample.quality == Quality::Invalid && isnan(sample.value));
+  }
+  outside.quality = Quality::Stale;
+  assert(dryingPotential(local, outside).quality == Quality::Stale);
+  assert(dryingPotential({}, outside).quality == Quality::Missing);
+  // An undefined dew point at zero humidity must not suppress usable vapor pressure.
+  const auto dry = airAt(20, 0);
+  assert(founderVirtualClimate::dewPointMargin(t, dry).quality == Quality::Invalid);
+  assert(dryingPotential(dry, local).quality == Quality::Valid);
+  assert(founderVirtualClimate::leafVpd(dry, t).quality == Quality::Valid);
+  outside = airAt(25, 55);
+  outside.values.vaporKpa = NAN;
+  assert(dryingPotential(local, outside).quality == Quality::Invalid);
+  assert(founderVirtualClimate::leafVpd(outside, t).quality == Quality::Invalid);
   std::cout << "Virtual climate reference values, dry/saturated air, bounds and input timing passed\n";
 }

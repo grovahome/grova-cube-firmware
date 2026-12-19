@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder .548 vapor pressure inputs
+
+VS-003 and VS-008. On the native host, 18 °C at 40% RH and 20 °C at
+35.3080177% RH produced the same named vapor pressure of 0.823891759 kPa.
+Recomputing the pressures with different floating point operations gave
+a drying potential of −0.000000477 g/kg at equal standard pressure.
+The equality assertion failed before the change. Both sides now use
+their named vapor pressure and return exactly zero for equal inputs.
+
+All air readings refresh before consumers run. The native
+`--vapor-inputs` case checks a later reference slot and reciprocal
+comparisons, zero humidity, missing and expired readings, time skew
+and recovery. The unit test covers both air intervals, both pressure
+modes, a missing pressure and the 2,000/2,001 ms boundary. The margin
+and leaf tests passed along with profile, history and discovery checks.
+The physical timing check remains open.
+
+The local Founder-S3 build produced `founder-dev.20261219.548` with
+2,281,168 application bytes and SHA-256
+`a25e48d8a8812047888edd2568898be6537fd09c893d50b8a1ca4802776a4f96`.
+
 ## Founder .547 named climate roles
 
 PROF-002 and VS-008. The schema validator and binding preview rejected

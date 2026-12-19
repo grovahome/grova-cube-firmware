@@ -12,6 +12,18 @@ struct Reading {
   uint32_t ageMs = UINT32_MAX;
   // ageMs is the oldest input. Keep the other end for dependent readings.
   uint32_t newestAgeMs = UINT32_MAX;
+
+  founderDevices::SignalSample signal(float grovaClimate::AirValues::*field) const {
+    founderDevices::SignalSample result;
+    result.value = values.*field;
+    result.sampledAtMs = sampledAtMs;
+    result.ageMs = ageMs;
+    result.quality = quality;
+    if (quality == grovaSignal::Quality::Valid && !isfinite(result.value)) {
+      result.quality = grovaSignal::Quality::Invalid;
+    }
+    return result;
+  }
 };
 
 inline founderDevices::SignalSample pairTiming(const founderDevices::SignalSample& a,
@@ -49,41 +61,23 @@ inline founderDevices::SignalSample difference(const founderDevices::SignalSampl
   return result;
 }
 
-inline founderDevices::SignalSample dewPointMargin(const founderDevices::SignalSample& surface,
-                                                  const Reading& air) {
-  using grovaSignal::Quality;
-  founderDevices::SignalSample dewPoint;
-  dewPoint.value = air.values.dewPointC;
-  dewPoint.quality = air.quality;
-  dewPoint.ageMs = air.ageMs;
-  dewPoint.sampledAtMs = air.sampledAtMs;
-  auto result = difference(surface, dewPoint);
-  // difference checks the surface against the older air input. An earlier
-  // surface must also be close enough to the more recent air input.
-  if (result.quality == Quality::Valid && result.ageMs - air.newestAgeMs > MaxInputSkewMs) {
-    result.quality = Quality::Invalid;
-    result.value = NAN;
-  }
-  return result;
-}
-
-struct MoistAirSamples {
-  founderDevices::SignalSample temperature;
-  founderDevices::SignalSample humidity;
-  founderDevices::SignalSample pressure;
+struct PressurePair {
+  founderDevices::SignalSample local;
+  founderDevices::SignalSample reference;
 };
 
-inline founderDevices::SignalSample dryingPotential(const MoistAirSamples& local,
-                                                    const MoistAirSamples& reference,
-                                                    bool estimated) {
+// Each named air signal represents a time interval. Include both endpoints
+// when combining it with another air signal or a physical measurement.
+inline founderDevices::SignalSample inputTiming(const founderDevices::SignalSample& first,
+                                                const founderDevices::SignalSample& second,
+                                                uint32_t newestAge,
+                                                const PressurePair* pressures = nullptr) {
   using grovaSignal::Quality;
   const founderDevices::SignalSample* inputs[] = {
-      &local.temperature, &local.humidity, &reference.temperature, &reference.humidity,
-      &local.pressure, &reference.pressure,
+      &first, &second, pressures ? &pressures->local : nullptr, pressures ? &pressures->reference : nullptr,
   };
-  const unsigned inputCount = estimated ? 4 : 6;
+  const unsigned inputCount = pressures ? 4 : 2;
   const auto* oldest = inputs[0];
-  uint32_t newestAge = oldest->ageMs;
   bool stale = false, invalid = false;
   for (unsigned i = 0; i < inputCount; ++i) {
     const auto& input = *inputs[i];
@@ -106,11 +100,33 @@ inline founderDevices::SignalSample dryingPotential(const MoistAirSamples& local
     result.quality = stale ? Quality::Stale : Quality::Invalid;
     return result;
   }
-  const auto ratio = [estimated](const MoistAirSamples& air) {
-    return grovaClimate::mixingRatioGKg(air.temperature.value, air.humidity.value,
-        estimated ? grovaClimate::StandardPressureHpa : air.pressure.value);
-  };
-  result.value = ratio(local) - ratio(reference);
+  result.quality = Quality::Valid;
+  return result;
+}
+
+inline founderDevices::SignalSample dewPointMargin(const founderDevices::SignalSample& surface,
+                                                  const Reading& air) {
+  const auto dewPoint = air.signal(&grovaClimate::AirValues::dewPointC);
+  auto result = inputTiming(surface, dewPoint, air.newestAgeMs);
+  if (result.quality == grovaSignal::Quality::Valid) {
+    result.value = surface.value - dewPoint.value;
+    if (!isfinite(result.value)) result.quality = grovaSignal::Quality::Invalid;
+  }
+  return result;
+}
+
+inline founderDevices::SignalSample dryingPotential(const Reading& local, const Reading& reference,
+                                                    const PressurePair* pressures = nullptr) {
+  using grovaSignal::Quality;
+  const auto a = local.signal(&grovaClimate::AirValues::vaporKpa);
+  const auto b = reference.signal(&grovaClimate::AirValues::vaporKpa);
+  auto result = inputTiming(a, b, local.newestAgeMs < reference.newestAgeMs
+                                     ? local.newestAgeMs : reference.newestAgeMs, pressures);
+  if (result.quality != Quality::Valid) return result;
+  result.value = grovaClimate::mixingRatioFromVaporGKg(
+      a.value, pressures ? pressures->local.value : grovaClimate::StandardPressureHpa) -
+      grovaClimate::mixingRatioFromVaporGKg(
+      b.value, pressures ? pressures->reference.value : grovaClimate::StandardPressureHpa);
   result.quality = isfinite(result.value) ? Quality::Valid : Quality::Invalid;
   return result;
 }
@@ -133,22 +149,11 @@ inline Reading evaluate(const founderDevices::SignalSample& temperature,
   reading.quality = isfinite(reading.values.vpdKpa) ? Quality::Valid : Quality::Invalid;
   return reading;
 }
-inline founderDevices::SignalSample leafVpd(const Reading& air,
-    const founderDevices::SignalSample& temperature, const founderDevices::SignalSample& humidity,
-    const founderDevices::SignalSample& leaf) {
+inline founderDevices::SignalSample leafVpd(const Reading& air, const founderDevices::SignalSample& leaf) {
   using grovaSignal::Quality;
-  founderDevices::SignalSample vapor;
-  vapor.value = air.values.vaporKpa;
-  vapor.quality = air.quality;
-  vapor.sampledAtMs = air.sampledAtMs;
-  vapor.ageMs = air.ageMs;
-  auto result = pairTiming(vapor, leaf);
+  const auto vapor = air.signal(&grovaClimate::AirValues::vaporKpa);
+  auto result = inputTiming(vapor, leaf, air.newestAgeMs);
   if (result.quality != Quality::Valid) {
-    return result;
-  }
-  if (pairTiming(temperature, leaf).quality != Quality::Valid ||
-      pairTiming(humidity, leaf).quality != Quality::Valid) {
-    result.quality = Quality::Invalid;
     return result;
   }
   result.value = grovaClimate::leafVpd(leaf.value, vapor.value);

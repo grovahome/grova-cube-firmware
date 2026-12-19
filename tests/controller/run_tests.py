@@ -267,6 +267,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--status-signal-age'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--virtual-signal-capture-time'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--profile-climate'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--vapor-inputs'], cwd=root, check=True)
     for example in sorted((root / 'profiles' / 'examples').glob('*.json')):
         subprocess.run([str(api_binary), '--portable-profile-example', str(example)], cwd=root, check=True)
     for layout in ('a', 'b'):

@@ -54,14 +54,11 @@ inline float wetBulbEstimatedC(float temperatureC, float humidityPct) {
 
 constexpr float StandardPressureHpa = 1013.25f;
 
-inline float mixingRatioGKg(float temperatureC, float humidityPct, float pressureHpa) {
-  if (!temperatureSupported(temperatureC) ||
-      !isfinite(humidityPct) || humidityPct < 0 || humidityPct > 100 ||
-      !isfinite(pressureHpa) || pressureHpa <= 0) {
+inline float mixingRatioFromVaporGKg(float vaporKpa, float pressureHpa) {
+  if (!isfinite(vaporKpa) || vaporKpa < 0 || !isfinite(pressureHpa) || pressureHpa <= 0) {
     return NAN;
   }
-  const float vaporHpa = (humidityPct / 100.0f) * (10.0f * MagnusP0Kpa) *
-                         expf(magnusExponent(temperatureC));
+  const float vaporHpa = 10.0f * vaporKpa;
   // NWS mixing ratio, grams of water vapor per kilogram of dry air.
   return pressureHpa > vaporHpa ? 621.97f * vaporHpa / (pressureHpa - vaporHpa) : NAN;
 }
@@ -92,5 +89,9 @@ inline AirValues airValues(float temperatureC, float relativeHumidityPct) {
     }
   }
   return values;
+}
+
+inline float mixingRatioGKg(float temperatureC, float humidityPct, float pressureHpa) {
+  return mixingRatioFromVaporGKg(airValues(temperatureC, humidityPct).vaporKpa, pressureHpa);
 }
 }  // namespace grovaClimate

@@ -1382,6 +1382,10 @@ bindings, which may refer to the same local station-pressure source. Status
 publishes the pressure configuration, `drying_potential_g_kg` and
 `drying_potential_quality`. The signed result is null when any required
 input is unreliable or the total sample spread exceeds two seconds.
+From Founder .548 both sides use the named `climate.vapor_pressure_kpa`
+value from the current refresh. Equal vapor pressures at equal station
+pressure give zero. Temperature and humidity differences still use
+their own independent input pairs.
 History separates `climate.drying_potential_g_kg` (measured pressure) and
 `climate.drying_potential_estimated_g_kg` (standard pressure), both in g/kg.
 Backups with drying potential use version 6. The current firmware restores

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .548 · VS-003, VS-008. Reuse both named vapor pressures for
+  drying potential. Leaf VPD, dew point margin and drying potential
+  preserve the full sampling interval of their inputs.
+
 - Founder .547 · PROF-002, VS-008. Portable profiles can select all
   14 named climate quantities. The change preview shows the target unit
   from the selected source and signal.

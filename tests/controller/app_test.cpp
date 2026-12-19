@@ -8703,6 +8703,55 @@ int main(int argc, char** argv) {
     std::cout << "CO2 comparison: exact sources, storage, backup, availability and history passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--vapor-inputs")) {
+    constexpr auto local = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, local);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, local);
+    founderDevices::secondClimateSample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"One",
+      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Two",
+      "temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44",
+      "comparison_reference_id":1,"drying_potential":{"pressure_mode":"standard"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":1,"name":"One",
+      "temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44",
+      "comparison_reference_id":2,"drying_potential":{"pressure_mode":"standard"}})"));
+    const auto check = [](const char* quality) {
+      const auto state = statusJson();
+      const auto items = state["virtual_sensors"]["items"].as<JsonArrayConst>();
+      assert(items.size() == 2);
+      for (const auto item : items) {
+        assert(item["drying_potential_quality"] == quality);
+        assert(item["drying_potential_g_kg"].isNull() == (strcmp(quality, "OK") != 0));
+      }
+      if (strcmp(quality, "OK")) return 0.f;
+      const auto value = items[0]["drying_potential_g_kg"].as<float>();
+      assert(value == -items[1]["drying_potential_g_kg"].as<float>());
+      return value;
+    };
+    const auto first = check("OK");
+    assert(fabsf(first + 12.890855f) < 0.001f);
+    nowMs += 250;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 0, local);
+    assert(check("OK") < first);
+    nowMs += 250;
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    check("MISSING");
+    nowMs += 250;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, local);
+    assert(check("OK") == first);
+    nowMs += 1251;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, local);
+    founderDevices::secondClimateSample = nowMs;
+    check("INVALID");
+    nowMs += 250;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, local);
+    assert(check("OK") == first);
+    nowMs += founderAutomation::InputMaxAgeMs;
+    check("STALE");
+    std::cout << "Named vapor inputs: later slot, reciprocal comparisons, dry air, loss, skew and recovery passed\n";
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--drying-potential")) {
     constexpr auto climate = "SHT4x@ch0/0x44";
     constexpr auto pressure = "BME280@ch2/0x76";
