@@ -79,7 +79,9 @@ async function run(browser, width, lang, before) {
   const buttons = list.getByRole('button',{name:de?'Zur Regeldiagnose':'Open rule diagnostics'});
   assert.equal(await summary.innerText(),caption(2));
   assert(await list.isHidden());
-  assert((await summary.boundingBox()).height<=48);
+  const bar = await summary.boundingBox();
+  assert(bar.height>=44 && bar.height<=48,
+    `Warning summary at ${width}px (${lang}) measured ${bar.height}px, expected 44–48px`);
   await fits();
   if (width<600) await summary.tap();
   else await summary.click();

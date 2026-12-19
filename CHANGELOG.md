@@ -6,7 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
-- Founder .557 · The local dashboard groups warnings by device in a
+- Founder .558 · The local dashboard groups warnings by device in a
   collapsible bar. Protection messages remain visible. After a connection
   loss the dashboard waits for a fresh status before displaying a count.
 

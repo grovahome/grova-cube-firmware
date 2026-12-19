@@ -24,6 +24,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-vi
 #warningDetails,#warningUnknown,#warningProtection{margin:0;border:1px solid #89632c;border-radius:10px;background:var(--panel)}
 #warningDetails>summary,#warningUnknown{display:flex;align-items:center;gap:9px;min-height:44px;padding:8px 12px;border-radius:9px;font-size:15px;font-weight:650;color:#ffdb93;background:#392b15}
 #warningDetails>summary::-webkit-details-marker{display:none}
+@media(max-width:359px){
+ #warningDetails>summary{font-size:14px;letter-spacing:-.02em;gap:5px;padding-inline:7px}
+ #warningDetails>summary:after{margin-right:2px}
+}
 #warningDetails svg{flex:none}
 #warningDetails>summary:after{content:'';width:8px;height:8px;margin:0 4px 4px auto;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
 #warningDetails[open]>summary:after{transform:rotate(225deg);margin-bottom:-4px}

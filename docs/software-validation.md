@@ -1,11 +1,14 @@
 # Software validation
 
-## Founder .557 dashboard warnings
+## Founder .558 dashboard warnings
 
 Chromium used simulated status responses in German and English at 320, 390
 and 1440 CSS pixels. With two rule warnings on one paused fan at 390 × 844,
-the warning area measured 326.5 px on .556 (8a8a5ef) and 46 px on .557
+the warning area measured 326.5 px on .556 (8a8a5ef) and 46 px on .558
 when closed. The device section moved up by 280.5 px in both languages.
+On .557, the German summary wrapped at 320 px with DejaVu Sans. Version
+.558 adjusts the spacing and type below 360 px to keep the summary on
+one line with that font while retaining the 44 px touch target.
 
 The warning panel test covers zero, one and two warnings, multiple fans,
 simultaneous faults, keyboard and touch input, focus during refresh, offline
