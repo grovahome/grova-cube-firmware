@@ -50,9 +50,17 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-vi
 .map-ports button,.device-links button,.wizard-ports button{margin:0;text-align:left;padding:7px 11px;overflow-wrap:anywhere}
 .map-ports small,.device-links small,.wizard-ports small{display:block}
 #wizardPorts [data-answer]{min-height:48px;padding:10px 14px;font-weight:600}
-#wizardPorts p{margin:6px 0}
+#wizardPorts p{margin:4px 0;overflow-wrap:anywhere}
 #wizardPorts [data-answer="unknown"]{font-weight:400;background:transparent}
 #wizardTitle{line-height:1.25}
+#receiptTitle{font-size:1.1rem;line-height:1.4;overflow-wrap:anywhere}
+#receiptTitle>span{display:block;font-size:.95rem;font-weight:500;color:var(--pause-text)}
+#wizardReceipt .actions{margin-top:12px}
+#resumeDevices li,.rule-summary{white-space:pre-line;margin:8px 0;overflow-wrap:anywhere}
+.rule-summary{line-height:1.5}
+#wizardReview dd{white-space:pre-line}
+#receiptTitle strong{font-weight:inherit}
+.device-row .sub,.device-row summary{overflow-wrap:anywhere}
 #wizardCaption{margin:5px 0}
 #wizardPorts button:focus-visible{outline-offset:0}
 .map-ports button[data-occupied="true"]{background:var(--selected)}
@@ -140,7 +148,9 @@ header .monogram{grid-row:auto}header .pill{color:var(--accent)}
 #virtualClimateValues .row{display:grid;gap:2px;align-content:start;border:0;padding:0;font-size:13px;color:var(--muted)}
 #virtualClimateValues .row span+span{color:var(--text);font-size:20px;font-weight:650}
 #virtualClimateValues .row:first-child span+span{color:var(--accent)}
-#climateQuality:not(:empty){display:block;color:var(--pause-text)}#climateInputSettings{margin:0;padding-top:6px}
+#climateQuality:not(:empty){display:block;color:var(--pause-text);line-height:1.45;margin:6px 0;overflow-wrap:anywhere}
+#sensorList article:focus{outline:2px solid var(--accent);outline-offset:3px}
+#climateInputSettings{margin:0;padding-top:6px}
 #climateInputSettings summary{font-size:14px;color:var(--muted);padding:4px 0}
 .device-rows{background:var(--panel);border-radius:12px;padding:0 12px}
 .device-rows article.card{padding:0;border:0;border-radius:0;background:transparent}
@@ -154,6 +164,12 @@ header .monogram{grid-row:auto}header .pill{color:var(--accent)}
 #equipment .device-row h3,.device-row h3{grid-row:span 2;padding:0;font-size:16px}
 #equipment .device-row .device-status,.device-row .device-status{position:static;background:none;padding:0;margin:0;text-align:right;font-size:15px}
 .device-row>summary .sub{grid-column:2;margin:0;text-align:right;font-size:12px}.device-row .inline-controls>summary{display:none}
+.device-row.automatic>summary{grid-template-columns:minmax(0,1fr) auto}
+.device-row.automatic>summary:after{grid-area:1/2/4/3}
+#equipment .device-row.automatic h3,.device-row.automatic h3{grid-row:1}
+.device-row.automatic>summary .sub,#equipment .device-row.automatic .device-status,.device-row.automatic .device-status{grid-column:1;text-align:left}
+.device-row.automatic>summary .sub{grid-row:2;font-size:14px}
+.device-row.automatic .device-status{grid-row:3;font-weight:600}
 .next-action{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}.next-action p{margin:0;text-align:right}
 #dashboardSettings{width:min(680px,94vw);max-height:85dvh;padding:18px;overflow:auto}#dashboardSettings::backdrop{background:#080d0be8}
 #dashboardSettings .heading{margin:0}
@@ -216,7 +232,12 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <summary><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3 1.5 21h21Z M12 9v5 M12 17v.2"/></svg><span id="warningCount" aria-live="polite"></span></summary>
 <p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div>
 </details></section>
-<p id="wizardReceipt" class="notice" role="status" data-ui="wConfirmed" hidden></p>
+<section id="wizardReceipt" class="card" hidden aria-labelledby="receiptTitle">
+<h2 id="receiptTitle" role="status"></h2>
+<div class="actions">
+<button class="primary" id="receiptOverview" type="button" onclick="closeOnboarding()" data-ui="onboardingOverview"></button>
+<button type="button" data-add-device onclick="startWizard()" data-ui="wAnother"></button>
+</div></section>
 <section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
 <h2 id="onboardingTitle" tabindex="-1">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
 <div class="actions">
@@ -243,7 +264,8 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </section>
 <section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
 <h3 id="virtualClimateHeading" data-ui="virtualClimateHeading"></h3>
-<small data-ui="climateNote"></small><small id="climateQuality"></small><div id="virtualClimateValues"></div>
+<small id="climateNote" data-ui="climateNote"></small><span id="climateQuality"></span>
+<button type="button" id="climateHelp" hidden></button><div id="virtualClimateValues"></div>
 <details id="climateInputSettings">
 <summary data-ui="climateInputs"></summary><p class="sub" id="virtualClimateSource"></p><p class="sub" data-ui="climateExplanation"></p><div id="climateSourceControls">
 <label><span data-ui="climateTemp"></span><select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
@@ -784,6 +806,12 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');invalidateWarnings();el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 // A revision alone could be another browser's save. Match the submitted configuration
 // against status fields, ignoring runtime-only fields and firmware defaults.
+function confirmedWizardPause(d){
+ return confirmedPause(d)&&d.pause_save_failed===false&&d.schedule_resume_pending===false&&d.schedule_run_enabled===false&&
+  d.settings_ok===true&&d.equipment_settings_ok===true&&
+  !d.equipment.some(e=>e.applied_percent>0)&&!d.outputs.some(o=>o.percent>0)&&
+  !d.fan_ports.some((_,i)=>d['fan'+(i+1)]?.current_pct>0);
+}
 function wizardReadback(d,pending){
  const {equipment,fan_ports}=pending.payload;
  const matches=(expected,actual)=>{
@@ -799,8 +827,7 @@ function wizardReadback(d,pending){
   return row.mode!=='automatic'||matches(row.automation,current.automation);
  };
  return d.equipment_revision===pending.expected+1&&d.boot_session_id===pending.boot&&
-  d.equipment_settings_ok===true&&d.settings_ok===true&&d.rest_mode?.enabled===true&&
-  d.pause_save_failed===false&&d.schedule_resume_pending===false&&d.schedule_run_enabled===false&&
+  confirmedWizardPause(d)&&
   equipment.length===d.equipment.length&&equipment.every(row=>deviceMatches(row,d.equipment.find(e=>e.id===row.id)))&&
   fan_ports.every((row,i)=>row.enabled===d.fan_ports?.[i]?.enabled&&(!row.enabled||deviceMatches(row,d.fan_ports[i])));
 }
@@ -819,15 +846,28 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
    return;
   }
   pendingEquipment=null;
+  const completed=wizard;
   if(wasWizard)closeWizard();
   buildEquipmentEditor(d);
-  if(wasWizard)el('view-manage').querySelector('.device-links button, [data-add-device]:enabled')?.focus();
   if(wasWizard){
    el('message').replaceChildren();
    const receipt=el('wizardReceipt');
+   const device=portDevice(completed.id);
+   const profile=completed.id.startsWith('FAN')?'fan_pwm':device?.profile;
+   const task=Object.values(setupTasks).find(item=>item.profiles.includes(profile));
+   const title=el('receiptTitle'),pause=document.createElement('span');
+   title.replaceChildren();
+   const label=document.createElement('strong');
+   translatedNote(label,()=>completed.editing||!task?uiText('wConfirmed'):
+    uiFormat('wComplete',{device:uiText(task.title)}));
+   title.append(label,editorCaption(pause,'wStillPaused'));
    receipt.dataset.revision=String(d.equipment_revision);
+   receipt.dataset.boot=d.boot_session_id;
+   if(location.hash==='#onboarding')history.replaceState(null,'',location.pathname+location.search);
    receipt.hidden=false;
-   receipt.scrollIntoView({block:'nearest'});
+   updateOnboarding();
+   el('receiptOverview').focus({preventScroll:true});
+   window.scrollTo(0,0);
   }else uiNote('message','edConfirmed');
  }
  else if(pendingEquipment.uncertain){pendingEquipment=null;uiNote('message','edUnconfirmed');}
@@ -992,8 +1032,12 @@ function useAsMonitor(){
  try{localStorage.setItem('grova.monitor.'+monitorCore,'1');}catch{}
  closeOnboarding();
 }
+// A Core identity change locks setup until reload, even with fresh readings.
+function freshReadingStatus(){
+ return connected&&state&&performance.now()-setupReceivedAt<setupFreshMs;
+}
 function freshSetupStatus(){
- return connected&&!coreChanged&&state&&performance.now()-setupReceivedAt<setupFreshMs;
+ return !coreChanged&&freshReadingStatus();
 }
 function unusedCore(d){
  return d.healthy===true&&d.settings_ok===true&&d.equipment_settings_ok===true&&d.outputs_ready===true&&
@@ -1030,9 +1074,16 @@ function openOnboardingSetting(field){
  if(currentView==='settings')el(field).focus();
 }
 function updateOnboarding(){
+ updateClimateHelp();
  const panel=el('onboarding'),fresh=freshSetupStatus();
+ if(state&&!freshReadingStatus()){
+  disconnectedDevices();
+  el('signalConnectionNotice').hidden=el('signals').childElementCount===0;
+  el('sensorConnectionNotice').textContent=sensorOfflineText();
+  el('sensorConnectionNotice').hidden=false;
+ }
  const receipt=el('wizardReceipt');
- if(!fresh||!confirmedPause(state)||wizard||bulkOpen||currentView!=='manage'||
+ if(!fresh||!confirmedWizardPause(state)||receipt.dataset.boot!==state.boot_session_id||wizard||bulkOpen||currentView!=='manage'||
     receipt.dataset.revision!==String(state.equipment_revision))receipt.hidden=true;
  const unused=fresh&&unusedCore(state),monitor=unused&&isMonitor();
  if(location.hash==='#onboarding'&&connected&&state?.rest_mode?.enabled===false){
@@ -1041,8 +1092,8 @@ function updateOnboarding(){
  panel.hidden=location.hash!=='#onboarding'||!fresh||!confirmedPause(state)||!!wizard;
  const intro=el('setupIntro');
  intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
- el('rest').hidden=!!(!panel.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
- el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden;
+ el('rest').hidden=!!(!panel.hidden||!receipt.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
+ el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden||!receipt.hidden;
  el('systemSetup').hidden=!panel.hidden;
  el('emptyEquipment').hidden=!fresh||!state.equipment_settings_ok||!state.equipment_revision||!!state.equipment.length||
   !!state.fan_ports?.some(f=>f.enabled);
@@ -1094,11 +1145,17 @@ async function useBrowserTime(){
  }
 }
 function updateResumeDialog(){
- const devices=[...(state?.equipment||[]),...(state?.fan_ports||[]).filter(f=>f.enabled)].filter(e=>e.plan?.enabled||e.mode==='automatic');
- const list=el('resumeDevices'),signature=JSON.stringify(devices.map(e=>e.name));
+ const devices=[...state.equipment,...(state.fan_ports||[]).filter(f=>f.enabled)]
+  .filter(e=>e.enabled!==false&&(e.plan?.enabled||e.mode==='automatic')).map(e=>{
+   const profile=e.profile?setupProfile(e.profile):{connection:'pwm'};
+   const info=e.mode==='automatic'?uiText('edAutomatic')+' · '+automationInfo(e):
+    uiText('wSchedule')+(profile&&(e.plan.interval||e.plan.slots?.length)?' · '+planText(e,profile):'');
+   return e.name+' · '+info;
+  });
+ const list=el('resumeDevices'),signature=JSON.stringify(devices);
  if(list.dataset.signature!==signature){
   list.dataset.signature=signature;list.replaceChildren();
-  for(const e of devices){const item=document.createElement('li');item.textContent=e.name;list.append(item);}
+  for(const text of devices){const item=document.createElement('li');item.textContent=text;list.append(item);}
  }
  setResumeNote(devices.length?'autoInfo':'manualInfo');
 }
@@ -2361,6 +2418,12 @@ function renderReadingCards(d){
    box.append(note);
   }
   if(signal.source){
+   const bound=signal.id==='climate.humidity_pct'?d.virtual_climate?.humidity_source:
+    signal.id==='climate.temperature_c'?d.virtual_climate?.temperature_source:null;
+   if(bound&&bound!==signal.source){
+    const origin=document.createElement('small');
+    origin.className='metric-age';origin.textContent=sensorName(signal.source);box.append(origin);
+   }
    const key=seriesKey({source:signal.source,signal:signal.quantity||signal.id});
    const link=document.createElement('a');
    link.href='#trendSeries';link.textContent=uiText('history');
@@ -2500,6 +2563,7 @@ function sensorUses(d){
 function renderSensorList(d){
  const usesByType=sensorUses(d);
  const list=el('sensorList');
+ const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
  const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
  let sensorFocusTarget;
@@ -2536,6 +2600,8 @@ function renderSensorList(d){
   const absent=!!sensor.source&&!presentSources.has(sensor.source);
   const box=document.createElement('article');
   box.dataset.sensorSource=sensor.source||'';
+  box.tabIndex=-1;
+  if(sensor.source&&sensor.source===focusedSource)sensorFocusTarget=box;
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):
    sensor.binding_required?'sensorBindingHeld':sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
   const quantities=[...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];
@@ -2629,11 +2695,70 @@ async function saveClimateInputs(mode){
   gateClimateInputs();
  }
 }
+function sensorName(source){
+ const sensor=state?.devices.find(s=>s.source===source);
+ if(sensor?.name)return sensor.name;
+ if(sensor?.channel>=0&&!state.devices.some(s=>s!==sensor&&s.channel===sensor.channel))
+  return uiText('channel')+sensor.channel;
+ return displaySignalSource(source);
+}
+function sensorCard(source){
+ return source&&[...el('sensorList').children].find(card=>card.dataset.sensorSource===source);
+}
+function openSensor(source){
+ const card=sensorCard(source);
+ if(!card)return;
+ showView('sensors');
+ if(currentView!=='sensors')return;
+ card.focus({preventScroll:true});
+ card.scrollIntoView({block:'center'});
+}
+// Only the exact climate inputs can explain a missing result. Dashboard aliases
+// can come from another sensor, even when the displayed quantity is identical.
+function climateIssue(climate){
+ // A local Core may reply on Wi-Fi without internet access.
+ if(!freshReadingStatus())return {text:uiText(operationPhase==='offline'||!navigator.onLine?'dewOffline':'dewWaiting')};
+ if(climate.quality==='OK'&&Number.isFinite(climate.dew_point_c))return null;
+ for(const [field,quantity,missing,stale] of [
+  ['humidity_source','climate.humidity_pct','dewHumidity','dewOldHumidity'],
+  ['temperature_source','climate.temperature_c','dewTemperature','dewOldTemperature']]){
+  const source=climate[field]||climate.source;
+  if(!source)continue;
+  const sensor=state.devices.find(s=>s.source===source);
+  const input=sensor?.signals?.find(r=>r.id===quantity);
+  const old=input?.quality==='STALE';
+  if(old||input?.valid===false||['MISSING','INVALID'].includes(input?.quality)||
+     (!sensor&&climate.input_mode==='fixed'&&sensorCard(source))){
+   return {text:uiFormat(old?stale:missing,{name:sensorName(source)}),source};
+  }
+ }
+ if(climate.input_mode==='auto'&&!climate.source&&!climate.temperature_source&&!climate.humidity_source&&
+    climate.quality==='MISSING')return {text:uiText('dewUnbound')};
+ const status=climate.quality==='STALE'?uiText('stale'):uiText('noValue');
+ return {text:status+'. '+uiText('dewUnknown')};
+}
+function updateClimateHelp(){
+ if(!state)return;
+ const climate=state.virtual_climate||{},issue=climateIssue(climate);
+ const label=el('climateQuality'),help=el('climateHelp');
+ if(label.textContent!==(issue?.text||''))label.textContent=issue?.text||'';
+ el('climateNote').hidden=!!issue;
+ el('virtualClimateValues').hidden=!freshReadingStatus()||climate.quality!=='OK';
+ help.hidden=!issue||!freshReadingStatus()||(!sensorCard(issue.source)&&!climate.input_mode);
+ if(help.hidden)return;
+ const target=sensorCard(issue.source);
+ help.textContent=uiText(target?'seeSensor':'checkClimate');
+ help.onclick=target?()=>openSensor(issue.source):()=>{
+  const settings=el('climateInputSettings');
+  settings.open=true;
+  settings.querySelector('summary').focus({preventScroll:true});
+  settings.scrollIntoView({block:'center'});
+ };
+}
 function renderVirtualClimate(climate){
  const source=el('virtualClimateSource'),values=el('virtualClimateValues');
  const settings=el('climateSourceControls');
  climate=climate||{};
- el('climateQuality').textContent=climate.quality==='STALE'?uiText('stale'):climate.quality==='MISSING'?uiText('noValue'):'';
  settings.hidden=!climate.input_mode;
  source.textContent=climate.source||(climate.temperature_source&&climate.humidity_source
   ? uiText('temperature')+climate.temperature_source+uiText('humidity')+climate.humidity_source
@@ -3196,7 +3321,7 @@ function gateControls(){
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
  if(wizard?.step==='port'&&connected){
   const choices=el('wizardPorts');
-  if(choices.dataset.available!==matchingPorts().join(',')){
+  if(choices.dataset.available!==portChoiceSignature(matchingPorts())){
    choices.replaceChildren();renderWizardChoices(choices);
   }
  }
@@ -3276,7 +3401,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   state?.equipment_settings_ok!==d.equipment_settings_ok;
  if(restarted||state?.cube_id!==d.cube_id||(d.ota_hostname_settings_ok!==false&&state?.ota_hostname_prefix!==d.ota_hostname_prefix))
   el('otaPrefix').value=d.ota_hostname_prefix||'';
- state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ state=d;connected=true;setupStatus(requestWarningEpoch===warningEpoch);
+ refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  if(el('mqttInputs').open)renderMqttInputs();
  if(restarted||!wasConnected)checkSavedSerials();
  syncClimateScore();
@@ -3292,7 +3418,6 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderOutputReadings(d);
  renderFans(d);updateDeviceSummaries(d);
  if(requestWarningEpoch===warningEpoch)renderWarnings(d,true);
- setupStatus(requestWarningEpoch===warningEpoch);
  renderEvents(d);
  renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
@@ -3742,7 +3867,7 @@ function deviceReason(key,labels=reasons){
  const entries=uiLanguage==='en'?deviceReasonsEn:labels;
  return Object.hasOwn(entries,key)?entries[key]:key||'';
 }
-function equipmentReason(d,device){
+function equipmentReason(d,device,note){
  const block=device.automation_status?.execution_block;
  if(device.reason==='OTA')return deviceReason('OTA');
  if(d.rest_mode.enabled)return deviceText('paused');
@@ -3753,7 +3878,8 @@ function equipmentReason(d,device){
   return deviceReason(device.reason);
  if(device.startup_remaining_ms>0)return deviceText('startup',Math.ceil(device.startup_remaining_ms/1000));
  if(device.remaining_ms>0)return deviceText('remaining',device.remaining_ms/1000);
- if(device.mode==='automatic'&&device.automation_status?.reason)return automationText(device);
+ if(device.override_remaining_s)return overrideText(device.override_remaining_s);
+ if(device.mode==='automatic')return controllerReason(device,setupProfile(device.profile),note);
  return device.reason==='OFF'?'':deviceReason(device.reason);
 }
 function deviceLevel(percent,variable){
@@ -3765,7 +3891,7 @@ function updateDeviceSummaries(d){
   const port=card.dataset.connector,device=portDevice(port),fan=/^FAN[12]$/.test(port);
   const percent=fan?d['fan'+port.slice(-1)]?.current_pct:device.applied_percent;
   const live=deviceLevel(percent,fan||['0_10v','led_pwm_12v'].includes(d.device_catalog.find(p=>p.id===device.profile)?.connection));
-  const reason=fan?el('fanReason'+port.slice(-1))?.textContent:equipmentReason(d,device);
+  const reason=el(fan?'fanReason'+port.slice(-1):device.id+'_reason')?.textContent;
   let badge=card.querySelector('b'),note=card.querySelector('.device-note');
   if(!badge){badge=document.createElement('b');note=document.createElement('span');note.className='device-note';card.append(badge,note);}
   badge.textContent=live;note.textContent=reason||'';
@@ -4338,14 +4464,24 @@ function supportedTasks(task){
  return setupTasks[task].profiles.filter(id=>id==='fan_pwm'?state.fan_ports?.length===2:
   setupProfile(id)&&orderedPorts(state).some(port=>supportsProfile(setupProfile(id),port)));
 }
-function matchingPorts(){
+function compatiblePorts(){
  const {profile,voltage}=wizard;
- const free=new Set(availablePorts());
- if(profile==='fan_pwm')return ['FAN1','FAN2'].filter(id=>free.has(id)&&state.fan_ports[Number(id.at(-1))-1]?.enabled===false);
+ if(profile==='fan_pwm')return ['FAN1','FAN2'];
  const p=setupProfile(profile);
- return orderedPorts(state).filter(c=>free.has(c.id)&&p&&supportsProfile(p,c)&&
-  state.outputs.some(o=>o.id===c.id&&o.ready===true&&o.assigned===false)&&
+ return orderedPorts(state).filter(c=>p&&supportsProfile(p,c)&&
   (p.connection!=='dc_switch'||c.supply_voltage===voltage)).map(c=>c.id);
+}
+function matchingPorts(){
+ const free=new Set(availablePorts());
+ return compatiblePorts().filter(id=>free.has(id)&&(wizard.profile==='fan_pwm'
+  ?state.fan_ports[Number(id.at(-1))-1]?.enabled===false
+  :state.outputs.some(o=>o.id===id&&o.ready===true&&o.assigned===false)));
+}
+function portChoiceSignature(ports){
+ return JSON.stringify(ports.length?ports:compatiblePorts().map(id=>{
+  const owner=portDevice(id);
+  return [id,owner?.name,owner?.power_output];
+ }));
 }
 function wizardQuestions(){
  const {task,profile}=wizard;
@@ -4390,7 +4526,7 @@ function renderWizardChoices(choices){
   option('5','w5V');option('12','w12V');option('unknown','wUnknown');
  }else{
   const ports=matchingPorts();
-  choices.dataset.available=ports.join(',');
+  choices.dataset.available=portChoiceSignature(ports);
   for(const port of ports){
    const c=state.output_capabilities.find(c=>c.id===port);
    addPortLink(choices,port,'','',false,()=>chooseWizardPort(port));
@@ -4398,7 +4534,17 @@ function renderWizardChoices(choices){
    translatedNote(link.querySelector('strong'),()=>mapPortName(port));
    uiNote(link.querySelector('small'),!c?'wFanPort':c.kind==='dc_switch'?'wSupply':'wSignal',{v:c?.supply_voltage});
   }
-  if(!ports.length)uiNote(choices,'wNoMatch');
+  editorCaption(el('wizardBack'),ports.length?'editBack':'wChange');
+  if(!ports.length){
+   uiNote(choices,'wNoMatch');
+   for(const id of compatiblePorts()){
+    const owner=portDevice(id),reason=document.createElement('p');
+    translatedNote(reason,()=>uiFormat(!owner?.name?'wUnavailable':owner.power_output===id?'wPowerUsed':'wUsed',
+     {port:mapPortName(id),name:owner?.name}));
+    choices.append(reason);
+   }
+   return;
+  }
   const note=document.createElement('p');note.className='sub';
   choices.append(editorCaption(note,'wElectrical'));
  }
@@ -4492,6 +4638,7 @@ function renderWizard(){
  const progress=el('wizardProgress');progress.hidden=choosing;progress.replaceChildren();
  for(let i=0;i<steps.length;i++){const bar=document.createElement('span');if(i<position)bar.className='done';progress.append(bar);}
  const choices=el('wizardPorts');choices.hidden=!choosing;choices.replaceChildren();
+ editorCaption(el('wizardBack'),'editBack');
  if(choosing)renderWizardChoices(choices);
  const existing=id?portDevice(id):null;
  translatedNote('wizardIdentityHint',()=>existing?.power_output?
@@ -4541,13 +4688,9 @@ function describeWizard(payload){
   });
  }else if(device.mode==='automatic'){
   for(const [index,rule] of device.automation.rules.entries()){
-   const sensor=rule.source_policy?rule.source_policy.sources.join(' → ')+' · Quorum '+rule.source_policy.quorum:rule.source;
-   field('wRule',()=>uiSignal(rule.signal)+' · '+sensor+(rule.curve?
-    ' · '+rule.curve.length+' '+uiText('wPoints'):' · '+uiText('wTarget')+' '+deviceNumber(rule.target)+' · '+
-    uiText(rule.direction==='raise'?'wBelow':'wAbove')),index);
+   field('wRule',()=>describeRule(rule,device,profile,index),index);
   }
-  const policies={highest:'wHigh',lowest:'wLow',priority:'wPriority',exclusive:'wExclusive'};
-  field('wDemand',()=>uiText(policies[device.automation.demand_policy||'highest']));
+  field('wDemand',()=>policySummary(device.automation));
   field('wMissing',()=>profile.timed?uiText('wNoPulse'):deviceNumber(device.automation.fallback_percent)+' %');
   if(!profile.timed)field('wClock',()=>uiText(device.continue_on_clock_loss?'wContinue':'wStop'));
  }
@@ -4641,6 +4784,51 @@ function demandText(value,e,p){
 function conditionLabels(){
  return {TRUE:uiText('condTrue').toLowerCase(),FALSE:uiText('condFalse').toLowerCase(),UNKNOWN:uiText('condUnknown').toLowerCase()};
 }
+const conditionOptions=(()=>{
+ const daysOfWeek=['condMon','condTue','condWed','condThu','condFri','condSat','condSun'];
+ const maxNodes=15;
+ const groups=[['and','condAnd'],['or','condOr'],['not','condNot']];
+ const comparisons=[['gt','condGt'],['ge','condGe'],['lt','condLt'],
+  ['le','condLe'],['eq','condEq'],['ne','condNe']];
+ const leaves=[['above_target','condAbove'],['below_target','condBelow'],['time_window','condTime'],['date_range','condDate'],
+  ['is_valid','condValid'],['is_invalid','condInvalid'],['trend_above','condTrendGt'],['trend_below','condTrendLt'],
+  ['mean_above','condMeanGt'],['mean_below','condMeanLt'],...comparisons,
+  ['within','condWithin'],['outside','condOutside']];
+ return {daysOfWeek,maxNodes,groups,leaves,comparisons};
+})();
+function conditionSummary(condition,rules){
+ const {daysOfWeek,groups,leaves}=conditionOptions;
+ const operatorLabels=new Map([...leaves,...groups]);
+ function ruleLabel(index){
+  const rule=rules[index];
+  return uiText('wRule')+' '+(index+1)+' ('+uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+')';
+ }
+ function describe(node){
+  if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+uiText(operatorLabels.get(node.op))+' ')+')';
+  if(node.op==='not')return uiText('condNot')+' ('+describe(node.args[0])+')';
+  if(node.op==='time_window'){
+   const days=daysOfWeek.filter((day,index)=>(node.weekdays??127)&(1<<index));
+   return (days.length===7?uiText('condDaily'):days.map(uiText).join(', '))+' '+timeText(node.start_minute)+'–'+timeText(node.end_minute)+
+    (node.end_minute<node.start_minute?' '+uiText('condNext'):'');
+  }
+  if(node.op==='date_range'){
+   const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,uiLanguage==='de'?'$3.$2.$1':'$1-$2-$3');
+   return uiFormat('condDates',{from:dateText(node.start_date),to:dateText(node.end_date)});
+  }
+  const subject=node.median_samples?uiFormat('condMedian',{n:node.median_samples,rule:ruleLabel(node.rule)}):ruleLabel(node.rule);
+  const label=subject+' '+uiText(operatorLabels.get(node.op)).toLocaleLowerCase(eventLanguages[uiLanguage].locale);
+  const number=value=>value.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:15});
+  if(node.op==='mean_above'||node.op==='mean_below')return label+' '+uiFormat('condMean',{value:number(node.value),n:node.minutes});
+  if(node.op==='trend_above'||node.op==='trend_below')return label+' '+uiFormat('condTrend',{value:number(node.per_minute),n:node.minutes});
+  if(node.op==='within'||node.op==='outside')return label+' '+uiFormat('condBounds',{lo:number(node.lower),hi:number(node.upper)});
+  if(node.right_rule!==undefined||node.right_target_rule!==undefined)return label+' '+
+   (node.right_target_rule===undefined?ruleLabel(node.right_rule):uiFormat('condRuleTarget',{rule:ruleLabel(node.right_target_rule)}))+
+   (node.lookback_minutes?' '+uiFormat('condAgo',{n:node.lookback_minutes}):'')+
+   (node.offset?' '+(node.offset>0?'+':'−')+' '+number(Math.abs(node.offset)):'');
+  return node.value===undefined?label:label+' '+number(node.value);
+ }
+ return describe(condition);
+}
 function simulationConditionEditor(parent,rules,clear,initial){
  const panel=document.createElement('details'),title=document.createElement('summary');
  panel.id='draftConditions';
@@ -4675,15 +4863,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
   select.translateNote();
   return select;
  }
- const daysOfWeek=['condMon','condTue','condWed','condThu','condFri','condSat','condSun'];
- const maxNodes=15;
- const groups=[['and','condAnd'],['or','condOr'],['not','condNot']];
- const comparisons=[['gt','condGt'],['ge','condGe'],['lt','condLt'],
-  ['le','condLe'],['eq','condEq'],['ne','condNe']];
- const leaves=[['above_target','condAbove'],['below_target','condBelow'],['time_window','condTime'],['date_range','condDate'],
-  ['is_valid','condValid'],['is_invalid','condInvalid'],['trend_above','condTrendGt'],['trend_below','condTrendLt'],
-  ['mean_above','condMeanGt'],['mean_below','condMeanLt'],...comparisons,
-  ['within','condWithin'],['outside','condOutside']];
+ const {daysOfWeek,maxNodes,groups,leaves,comparisons}=conditionOptions;
  function buildNode(parent,depth,saved={}){
   const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
   if(depth===1)editorCaption(legend,'condOne');
@@ -4850,35 +5030,6 @@ function simulationConditionEditor(parent,rules,clear,initial){
  }
  const root=buildNode(tree,1,initial);
  const read=root.read;
- const operatorLabels=new Map([...leaves,...groups]);
- function ruleLabel(index){
-  const rule=rules[index];
-  return uiText('wRule')+' '+(index+1)+' ('+uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+')';
- }
- function describe(node){
-  if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+uiText(operatorLabels.get(node.op))+' ')+')';
-  if(node.op==='not')return uiText('condNot')+' ('+describe(node.args[0])+')';
-  if(node.op==='time_window'){
-   const days=daysOfWeek.filter((day,index)=>(node.weekdays??127)&(1<<index));
-   return (days.length===7?uiText('condDaily'):days.map(uiText).join(', '))+' '+timeText(node.start_minute)+'–'+timeText(node.end_minute)+
-    (node.end_minute<node.start_minute?' '+uiText('condNext'):'');
-  }
-  if(node.op==='date_range'){
-   const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,uiLanguage==='de'?'$3.$2.$1':'$1-$2-$3');
-   return uiFormat('condDates',{from:dateText(node.start_date),to:dateText(node.end_date)});
-  }
-  const subject=node.median_samples?uiFormat('condMedian',{n:node.median_samples,rule:ruleLabel(node.rule)}):ruleLabel(node.rule);
-  const label=subject+' '+uiText(operatorLabels.get(node.op)).toLocaleLowerCase(eventLanguages[uiLanguage].locale);
-  const number=value=>value.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:15});
-  if(node.op==='mean_above'||node.op==='mean_below')return label+' '+uiFormat('condMean',{value:number(node.value),n:node.minutes});
-  if(node.op==='trend_above'||node.op==='trend_below')return label+' '+uiFormat('condTrend',{value:number(node.per_minute),n:node.minutes});
-  if(node.op==='within'||node.op==='outside')return label+' '+uiFormat('condBounds',{lo:number(node.lower),hi:number(node.upper)});
-  if(node.right_rule!==undefined||node.right_target_rule!==undefined)return label+' '+
-   (node.right_target_rule===undefined?ruleLabel(node.right_rule):uiFormat('condRuleTarget',{rule:ruleLabel(node.right_target_rule)}))+
-   (node.lookback_minutes?' '+uiFormat('condAgo',{n:node.lookback_minutes}):'')+
-   (node.offset?' '+(node.offset>0?'+':'−')+' '+number(Math.abs(node.offset)):'');
-  return node.value===undefined?label:label+' '+number(node.value);
- }
  function showVerdicts(values=[]){
   const labels={TRUE:'condTrue',FALSE:'condFalse',UNKNOWN:'condUnknown'};
   tree.querySelectorAll('.condition-verdict').forEach((node,index)=>{
@@ -4893,7 +5044,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
   for(const add of tree.querySelectorAll('.condition-add'))add.disabled=full;
   tree.hidden=description.hidden=enabled.value==='off';
   if(!description.hidden){
-   try{const value=read();translatedNote(description,()=>uiText('condOne')+': '+describe(value));}
+   try{const value=read();translatedNote(description,()=>uiText('condOne')+': '+conditionSummary(value,rules));}
    catch(e){showEditorError('draftConditionText',e);}
   }
   clear();
@@ -4905,7 +5056,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
 }
 function automationPreviewPanel(parent,slot,device,profile,configuration){
  const result=document.createElement('p');
- result.className='sub';
+ result.className='sub rule-preview';
  result.setAttribute('role','status');
  const inputs=new Map();
  const replay=document.createElement('div');
@@ -4980,7 +5131,8 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   else delete target.automation.condition;
  }
  const run=editorButton(parent,configuration?'simRun':'simSaved',async()=>{
-  const before=state;
+  if(!freshSetupStatus()){uiNote(result,'simOffline');return;}
+  const before=state,epoch=warningEpoch;
   const minutes=Number(mode?.value)||0,draft={slot,configuration};
   if(minutes){
    draft.replay_minutes=minutes;
@@ -5023,7 +5175,8 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(!response.ok||data.simulation!==true||data.slot!==slot){
     throw Error('Preview unavailable');
    }
-   if(!connected||state?.cube_id!==before?.cube_id||state?.boot_session_id!==before?.boot_session_id||state?.uptime_s<before?.uptime_s||
+   if(!freshSetupStatus()||epoch!==warningEpoch){uiNote(result,'simOffline');return;}
+   if(state?.cube_id!==before?.cube_id||state?.boot_session_id!==before?.boot_session_id||state?.uptime_s<before?.uptime_s||
       data.equipment_revision!==before?.equipment_revision||data.equipment_revision!==state?.equipment_revision){
     uiNote(result,'simStale');
     return;
@@ -5036,8 +5189,8 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    }
    const status=data.automation_status;
    if(!isUint32(status?.demand_percent)||status.demand_percent>100)throw Error('Preview unavailable');
-   const zone=state?.schedule_timezone||'UTC';
-   translatedNote(result,()=>previewDescription(data,status,zone));
+   const zone=state?.schedule_timezone||'UTC',at=new Date();
+   translatedNote(result,()=>previewDescription(data,status,zone,at));
    const nodes=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
    if(Array.isArray(nodes))condition?.showVerdicts(nodes);
   }catch{
@@ -5051,7 +5204,14 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(forecast)forecast.disabled=false;
    if(condition)condition.panel.inert=false;
   }
-  function previewDescription(data,status,zone){
+  function previewDescription(data,status,zone,at){
+   if(status.reason==='SENSOR_MISSING'||status.rules?.some(r=>r.input_state&&r.input_state!=='OK'))
+    return uiText('simMissing');
+   if(status.execution_block&&status.execution_block!=='NONE')
+    return uiText('simUnavailable')+' '+deviceReason(status.execution_block,diagnosticLabels);
+   // The preview endpoint omits execution_block. It only simulates demand.
+   const selected=selectedContribution(device,status,true);
+   if(status.winning_rule>=0&&!selected&&Array.isArray(status.rules))return uiText('simNoRule');
    const winner=Number.isInteger(status.winning_rule)&&status.winning_rule>=0?' · '+uiFormat('rPriority',{n:status.winning_rule+1}):'';
    const pending=(status.rules||[]).flatMap((rule,index)=>Number.isFinite(rule.pending_ms)&&rule.pending_ms>0
     ?[uiFormat('simPending',{n:index+1,time:uiMeasure(rule.pending_ms/1000,'s')})]
@@ -5059,8 +5219,12 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    const reason=pending.length&&status.reason==='TARGET_REACHED'
     ?pending.join(' · ')
     :[automationText({...device,automation_status:status}),...pending].join(' · ');
-   let text=uiText('simDemand')+': '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
-    '. '+uiText(data.has_test_readings?'simTest':'simLive')+' '+uiText('simNoChange');
+   let text=selected?uiFormat('ruleSimulation',{n:status.winning_rule+1,signal:uiSignal(selected.signal),
+    value:uiMeasure(selected.value,selected.unit),level:demandText(selected.requested_percent,device,profile)}):
+    uiText('simDemand')+': '+demandText(status.demand_percent,device,profile)+winner+' · '+reason;
+   if(!selected&&Number.isInteger(status.winning_rule)&&status.winning_rule>=0)text+='. '+uiText('simNoRule');
+   text+=' · '+at.toLocaleTimeString(eventLanguages[uiLanguage].locale)+'. '+
+    uiText(data.has_test_readings?'simTest':'simLive')+' '+uiText('simNoChange');
    const labels=conditionLabels();
    const timing=draft.condition?data.condition?.calendar_preview:data.calendar_preview;
    if(timing?.inputs==='fixed'&&isUint32(timing.until_epoch_s)){
@@ -5262,7 +5426,9 @@ function renderDiagnostics(e,id,p,applied){
 }
 function drawDiagnostics(content,e,p,applied){
  content.replaceChildren();
- const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');
+ const status=e.automation_status||{},headline=document.createElement('p');
+ const block=state.rest_mode.enabled?'REST':e.override_remaining_s?'MANUAL_OVERRIDE':status.execution_block||'NONE';
+ const selected=block==='NONE'&&isUint32(status.evaluated_age_ms)&&selectedContribution(e,status);
  const reason=key=>deviceReason(key,diagnosticLabels)||uiText('condUnknown');
  const reading=(value,unit)=>Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');
  headline.className='notice';
@@ -5284,14 +5450,16 @@ function drawDiagnostics(content,e,p,applied){
   const hint=document.createElement('p');hint.className='sub';
   hint.textContent=uiText(e.automation?.rules?.length?'dxLoading':'dxEmpty');content.append(hint);return;
  }
- for(const [n,d] of status.rules.entries()){
+ const contributions=[...status.rules.entries()];
+ if(selected)contributions.unshift(...contributions.splice(status.winning_rule,1));
+ for(const [n,d] of contributions){
   const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');
   title.textContent=uiFormat('rPriority',{n:n+1})+' · '+uiSignal(d.signal)+
-   (evaluated&&block==='NONE'&&d.selected?' · '+uiText('dxWinner'):'');
+   (d===selected?' · '+uiText('dxWinner'):'');
   box.append(title);
   row(box,'Sensor',d.selection_reason&&!d.selected_source?uiText('simNoSource'):displaySignalSource(d.selected_source||d.source));
   if(d.selection_reason)row(box,uiText('dxSource'),sourceSelectionText(d,eventLanguages[uiLanguage]));
-  row(box,uiText('rReading'),reading(d.value,d.unit));
+  row(box,uiText('rReading'),reading(d.input_state==='OK'?d.value:null,d.unit));
   row(box,uiText('dxAge'),isUint32(d.age_ms)?uiMeasure(d.age_ms/1000,'s'):uiText('condUnknown'));
   row(box,uiText('dxState'),reason(d.input_state));
   row(box,uiText('rTarget'),reading(r.target,d.unit)+' · '+uiText(r.direction==='raise'?'pfRaise':'pfLower'));
@@ -5396,7 +5564,7 @@ function warningEntries(d){
    const label=signal+' · '+(r.selected_source||r.source);
    if(r.input_state!=='OK'){
     const reason=Object.hasOwn(language.quality,r.input_state)?language.quality[r.input_state]:t('missing');
-    entries.push({id,name:e.name,text:label+': '+reason+'. '+t('fallback')+': '+demand(e.automation?.fallback_percent??0)+
+    entries.push({id,name:e.name,source:r.selected_source||(!r.selection_reason&&r.source),text:label+': '+reason+'. '+t('fallback')+': '+demand(e.automation?.fallback_percent??0)+
      (blocked?' · '+blocked:'')+'.'});
     continue;
    }
@@ -5487,13 +5655,14 @@ function warningParagraphs(parent,lines){
 }
 function renderWarningGroups(entries){
  const list=el('warningList'),groups=new Map();
- for(const {id,name,text} of entries){
-  if(!groups.has(id))groups.set(id,{name,lines:[]});
+ for(const {id,name,text,source} of entries){
+  if(!groups.has(id))groups.set(id,{name,lines:[],sources:new Set()});
+  if(sensorCard(source))groups.get(id).sources.add(source);
   groups.get(id).lines.push(text);
  }
  // Update the readings separately so a focused diagnosis button stays in place.
  const boxes=new Map([...list.children].map(box=>[box.dataset.device,box]));
- for(const [id,{name,lines}] of groups){
+ for(const [id,{name,lines,sources}] of groups){
   let box=boxes.get(id);
   if(!box){
    box=document.createElement('div');
@@ -5505,6 +5674,17 @@ function renderWarningGroups(entries){
   if(id)box.querySelector('h3').textContent=name;
   warningParagraphs(box.querySelector('div'),lines);
   box.querySelector('button').textContent=warningText(id?'rule':'system');
+  const links=new Map([...box.querySelectorAll('button[data-source]')].map(link=>[link.dataset.source,link]));
+  for(const source of sources){
+   const link=links.get(source)||button(box,'',()=>openSensor(source));
+   link.dataset.source=source;
+   link.textContent=uiText('seeSensor')+' · '+sensorName(source);
+   links.delete(source);
+  }
+  for(const link of links.values()){
+   if(link===document.activeElement)box.querySelector('button').focus({preventScroll:true});
+   link.remove();
+  }
   boxes.delete(id);
  }
  for(const box of boxes.values()){
@@ -9052,6 +9232,12 @@ function deviceInput(parent,id,key,...args){
  return input;
 }
 function disconnectedDevices(){
+ for(const content of document.querySelectorAll('[id^="diagnosisContent_"]')){
+  content.latestReading=null;
+  content.textContent=deviceText('disconnected');
+ }
+ for(const note of document.querySelectorAll('.device-status + .sub'))note.decision=null;
+ for(const result of document.querySelectorAll('.rule-preview:not(:empty)'))uiNote(result,'simOffline');
  for(const badge of document.querySelectorAll('#deviceLinks b,.device-status'))badge.textContent=deviceText('unknown');
  for(const note of document.querySelectorAll('#deviceLinks .device-note,.device-status + .sub'))note.textContent=deviceText('disconnected');
  for(const info of document.querySelectorAll('#deviceState [id$="_budget"],#deviceState [id$="_next"],#deviceState [id$="_override"]'))
@@ -9080,7 +9266,7 @@ function renderDeviceLanguage(){
  for(const node of document.querySelectorAll('.device-info'))node.textContent=node.renderCaption();
  if(!state)return;
  updateControllerMap();
- if(!connected){disconnectedDevices();return;}
+ if(!freshReadingStatus()){disconnectedDevices();return;}
  renderFanStates(state);
  renderEquipmentStates(state);
  updateDeviceSummaries(state);
@@ -9089,6 +9275,8 @@ function renderFanStates(d){
  for(let n=1;n<=2;n++){
   const config=d.fan_ports?.[n-1],f=d['fan'+n];
   if(!config?.enabled)continue;
+  const role=el('fanCard'+n).querySelector('[data-device-caption="'+fanRoleKey(config)+'"]');
+  if(role)role.hidden=role.textContent===config.name;
   const usage=f.commanded_usage_since_boot,usageText=el('fanUsage'+n);
   usageText.hidden=!Number.isSafeInteger(usage?.on_ms)||usage.on_ms<0||!Number.isSafeInteger(usage.starts)||usage.starts<0;
   if(!usageText.hidden){
@@ -9098,9 +9286,10 @@ function renderFanStates(d){
   }
   el('fan'+n).textContent=(Number.isFinite(f.current_pct)?deviceLevel(f.current_pct,true):deviceText('pwmUnknown'))+
    (Number.isFinite(f.rpm)?' · '+deviceNumber(f.rpm)+' '+deviceText('rpm'):'');
-  el('fanReason'+n).textContent=config.override_remaining_s&&!f.tacho_fault?overrideText(config.override_remaining_s):
-   f.tacho_fault?deviceText('tach'):d.rest_mode.enabled?deviceReason('REST',diagnosticLabels):
-   config.mode==='automatic'?automationText(config):config.plan?.enabled?
+  const note=el('fanReason'+n);
+  note.textContent=f.tacho_fault?deviceText('tach'):d.rest_mode.enabled?deviceReason('REST',diagnosticLabels):
+   config.override_remaining_s?overrideText(config.override_remaining_s):
+   config.mode==='automatic'?controllerReason(config,{connection:'pwm'},note):config.plan?.enabled?
    deviceText(d.time_synced?'scheduledOn':'scheduledWait'):deviceReason('MANUAL');
   if(config.mode!=='automatic'&&config.plan?.enabled)el('fan'+n+'_next').textContent=nextPlanAction(d,config,{connection:'0_10v',timed:false});
  }
@@ -9137,8 +9326,43 @@ function renderEquipmentStates(d){
    }
   }
   el(e.id+'_live').textContent=deviceLevel(e.applied_percent,['0_10v','led_pwm_12v'].includes(p.connection));
-  el(e.id+'_reason').textContent=equipmentReason(d,e);
+  const note=el(e.id+'_reason');
+  note.textContent=equipmentReason(d,e,note);
  }
+}
+// A missing input can have a winning_rule index too. Only report a rule
+// contribution explicitly selected by the controller for this configuration.
+function selectedContribution(e,status,preview=false){
+ const i=status?.winning_rule,rule=e.automation?.rules?.[i],reading=status?.rules?.[i];
+ if(!Number.isInteger(i)||!rule||reading?.selected!==true||(!preview&&status.execution_block!=='NONE')||
+    status.reason==='SENSOR_MISSING'||reading.input_state!=='OK'||reading.valid===false||
+    reading.signal!==rule.signal||reading.source!==rule.source||!reading.unit||
+    !Number.isFinite(reading.value)||!isUint32(reading.requested_percent)||reading.requested_percent>100||
+    status.demand_percent!==reading.requested_percent)return null;
+ return reading;
+}
+function contributionText(e,status,p,reading){
+ return uiFormat('ruleContribution',{n:status.winning_rule+1,signal:uiSignal(reading.signal),
+  value:uiMeasure(reading.value,reading.unit),level:demandText(reading.requested_percent,e,p)});
+}
+function controllerReason(e,p,note){
+ const a=e.automation_status;
+ if(a?.execution_block&&a.execution_block!=='NONE')return deviceReason(a.execution_block,diagnosticLabels);
+ if(!isUint32(a?.evaluated_age_ms))return uiText('dxWait');
+ const selected=selectedContribution(e,a);
+ if(!selected){
+  note.decision=null;
+  return Object.hasOwn(deviceCaptions,a.reason)&&a.reason!=='TARGET_CONTROL'?deviceText(a.reason):uiText('ruleUnknown');
+ }
+ const previous=note.decision;
+ if(!previous||previous.core!==state.cube_id||previous.boot!==state.boot_session_id||previous.revision!==state.equipment_revision)
+  note.decision={core:state.cube_id,boot:state.boot_session_id,revision:state.equipment_revision,index:a.winning_rule};
+ else if(previous.index!==a.winning_rule){
+  previous.from=previous.index;
+  previous.index=a.winning_rule;
+ }
+ const from=note.decision.from;
+ return contributionText(e,a,p,selected)+(from===undefined?'':' · '+uiFormat('rulePrevious',{n:from+1}));
 }
 function automationText(e){
  const a=e.automation_status||{},rule=e.automation?.rules?.[a.winning_rule],selected=a.rules?.[a.winning_rule];
@@ -9148,11 +9372,63 @@ function automationText(e){
  return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?deviceText('cooldown',a.cooldown_remaining_s)+' · ':'')+
   label+(name?' · '+name:'')+(a.warning_mask&&!['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · '+deviceText('warning'):'');
 }
+function policySummary(automation){
+ const policies={highest:'wHigh',lowest:'wLow',priority:'wPriority',exclusive:'wExclusive'};
+ const policy=automation.demand_policy||'highest';
+ return Object.hasOwn(policies,policy)?uiText(policies[policy]):uiText('condUnknown');
+}
+function ruleUnit(rule,reading){
+ return (reading?.signal===rule.signal&&reading.source===rule.source&&reading.unit)||
+  (rule.source&&profileRuleUnit(rule))||referenceUnit(rule.signal)||'';
+}
+// Describe stored parameters only. In particular, the target is not the
+// switching threshold and a limit action does not represent applied power.
+function describeRule(rule,device,profile,index){
+ const unit=ruleUnit(rule,device.automation_status?.rules?.[index]);
+ const value=n=>n.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:15})+
+  (unit?' '+uiUnit(unit):'');
+ const policy=rule.source_policy;
+ const source=policy?policy.sources.map(sensorName).join(' → ')+' · Quorum '+policy.quorum+
+  (Number.isFinite(policy.max_spread)?' · '+uiText('ruleSpread')+' '+value(policy.max_spread):''):sensorName(rule.source);
+ const lines=[uiSignal(rule.signal)+' · '+source],parts=[];
+ if(Number.isFinite(rule.target))parts.push(deviceText('target')+value(rule.target));
+ for(const [bound,action,word] of [['minimum','below_percent','ruleBelow'],['maximum','above_percent','ruleAbove']]){
+  if(!Number.isFinite(rule[bound]))continue;
+  const outcome=Number.isFinite(rule[action])?uiFormat('ruleRequest',{level:demandText(rule[action],device,profile)}):uiText('ruleWarning');
+  lines.push(uiFormat(word,{value:value(rule[bound]),outcome}));
+ }
+ if(rule.curve?.length){
+  parts.push(uiText('rCurve')+' · '+rule.curve.map(p=>value(p.input)+' → '+uiMeasure(p.percent,'%')).join(', '));
+  if(rule.curve_hysteresis)parts.push(uiText('rHys')+' · '+value(rule.curve_hysteresis));
+  if(rule.curve_slew_pct_s)parts.push(uiMeasure(rule.curve_slew_pct_s,'%/s'));
+ }else if(Number.isFinite(rule.target)){
+  if(['raise','lower'].includes(rule.direction))
+   parts.push(uiText(rule.direction==='raise'?'ruleLowerTarget':'ruleHigherTarget'));
+  if(Number.isFinite(rule.band)&&['pwm','0_10v'].includes(profile?.connection))
+   parts.push(uiText('rBand')+' '+value(rule.band));
+ }
+ if(rule.hysteresis)parts.push(uiText('rHys')+' '+value(rule.hysteresis));
+ if(rule.delay_s)parts.push(uiFormat('ruleDelay',{time:uiMeasure(rule.delay_s,'s')}));
+ if(parts.length)lines.push(parts.join(' · '));
+ return lines.join('\n');
+}
 function automationInfo(e){
- if(!e.automation?.rules?.length)return deviceText('noRules');
- return e.automation.rules.map((r,i)=>(i+1)+'. '+uiSignal(r.signal)+' → '+deviceText('target')+deviceNumber(r.target)+
-  (r.minimum!==undefined?' · Min '+deviceNumber(r.minimum):'')+
-  (r.maximum!==undefined?' · Max '+deviceNumber(r.maximum):'')).join(' / ');
+ const config=e.automation;
+ if(!config?.rules?.length)return deviceText('noRules');
+ const profile=e.profile?setupProfile(e.profile):{connection:'pwm'};
+ const rows=config.rules.map((rule,i)=>uiText('wRule')+' '+(i+1)+' · '+describeRule(rule,e,profile,i));
+ if(config.rules.length>1)rows.push(uiText('wDemand')+' · '+policySummary(config));
+ if(config.condition)rows.push(uiText('condOne')+' · '+conditionSummary(config.condition,config.rules),uiText('condHint'));
+ if(Number.isFinite(config.fallback_percent))rows.push(uiText('wMissing')+' · '+demandText(config.fallback_percent,e,profile));
+ return rows.join('\n\n');
+}
+function savedRuleDetails(parent,device){
+ const details=document.createElement('details'),label=document.createElement('summary'),text=document.createElement('p');
+ details.className='saved-rules';
+ editorCaption(label,'savedRules');
+ text.className='rule-summary';
+ deviceInfo(text,()=>automationInfo(device));
+ details.append(label,text);parent.append(details);
 }
 function planText(e,p){
  const level=s=>['0_10v','pwm'].includes(p.connection)||p.id==='light_switch'?' · '+deviceNumber(s.percent)+' %':'';
@@ -9166,6 +9442,7 @@ function percentSlider(parent,id,initial=0,key='power'){const input=deviceInput(
 function appendDeviceRow(parent,box,output){
  const details=document.createElement('details'),summary=document.createElement('summary');
  details.className='device-row';
+ details.classList.toggle('automatic',!!box.querySelector('.rule-summary'));
  const title=box.querySelector('h3'),status=box.querySelector('.device-status');
  const note=status.nextElementSibling;
  summary.append(title,status,note);
@@ -9184,7 +9461,7 @@ function appendDeviceRow(parent,box,output){
  box.append(details);
  parent.append(box);
 }
-function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(f));box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';deviceInfo(hint,()=>automationInfo(f));box.append(hint);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');deviceInfo(summary,()=>planText(f,{connection:'pwm',timed:false}));const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=deviceButton(panel,'apply',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;deviceButton(panel,'stop',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}deviceButton(box,'editFan',()=>{startWizard('FAN'+n);});appendDeviceRow(el('fans'),box,'FAN'+n);}}
+function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(f));box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){savedRuleDetails(box,f);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');deviceInfo(summary,()=>planText(f,{connection:'pwm',timed:false}));const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=deviceButton(panel,'apply',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;deviceButton(panel,'stop',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}deviceButton(box,'editFan',()=>{startWizard('FAN'+n);});appendDeviceRow(el('fans'),box,'FAN'+n);}}
  renderFanStates(d);
  for(const [i,f] of (d.fan_ports||[]).entries()){
   if(f.enabled&&f.mode==='automatic')renderDiagnostics(f,'FAN'+(i+1),{connection:'pwm'},d['fan'+(i+1)].current_pct);
@@ -9202,7 +9479,7 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentC
  };
  const signature=JSON.stringify([context,d.equipment.map(e=>[e.id,e.name,e.profile,e.output,e.max_runtime_ms,e.max_daily_runtime_ms,e.plan,e.mode,e.automation,e.fan_role])]);if(el('equipment').dataset.signature!==signature){el('equipment').replaceChildren();el('equipment').dataset.signature=signature;
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile),box=document.createElement('article'),label=document.createElement('h3'),live=document.createElement('p'),reason=document.createElement('p');box.className='card';label.textContent=e.name;live.id=e.id+'_live';live.className='device-status';reason.id=e.id+'_reason';reason.className='sub';const commandLabel=document.createElement('span');commandLabel.className='sub';deviceLabel(commandLabel,'outputCommand');box.append(label,commandLabel,live,reason);if(e.max_daily_runtime_ms){const budget=document.createElement('p');budget.className='sub';budget.id=e.id+'_budget';box.append(budget);}const override=document.createElement('p');override.id=e.id+'_override';override.className='sub';override.hidden=true;box.append(override);if(e.fan_role){const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(e));box.append(role);}if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const history=document.createElement('p');history.id=e.id+'_history';history.className='notice';box.append(history);}const panel=operatingPanel(box),actions=document.createElement('div');if(p.id.startsWith('fan_'))panel.open=true;actions.className='actions';let start;
- if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';deviceInfo(note,()=>automationInfo(e));box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);deviceButton(actions,'editMode',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box,e.output);continue;}
+ if(e.mode==='automatic'){panel.remove();savedRuleDetails(box,e);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);deviceButton(actions,'editMode',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box,e.output);continue;}
  if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';deviceInfo(summary,()=>planText(e,p));box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);deviceButton(actions,'editPlan',()=>{startWizard(e.output);});panel.remove();box.append(actions);appendDeviceRow(el('equipment'),box,e.output);continue;}
  if(p.timed){const input=deviceInput(panel,e.id+'_duration','duration',Math.min(1000,e.max_runtime_ms)/1000,.001,e.max_runtime_ms/1000,.001);start=deviceButton(actions,'run',()=>setAssigned({cmd:'run_device',id:e.id,runtime_ms:Math.round(Number(input.value)*1000),event_id:eventId()}),true);}
  else if(p.connection==='led_pwm_12v'){
@@ -9310,7 +9587,11 @@ const uiCaptions={
  simBusy:["Vorschau wird berechnet …","Calculating preview …"],
  simBad:["Entwurf konnte nicht simuliert werden. Prüfe die Eingaben.","Cannot simulate draft. Check the inputs."],
  simStale:["Gerätestand hat sich geändert. Starte die Vorschau erneut.","Device state changed. Run the preview again."],
- simError:["Vorschau momentan nicht verfügbar.","Preview temporarily unavailable."],
+ simError:['Keine Vorschau verfügbar. Keine bestätigte Antwort vom Core.','No preview available. No confirmed response from Core.'],
+ simMissing:['Keine Vorschau verfügbar. Ein aktueller Messwert fehlt.','No preview available. A current reading is missing.'],
+ simUnavailable:['Keine Vorschau verfügbar.','No preview available.'],
+ simNoRule:['Keine Vorschau verfügbar. Einzelbeitrag nicht bestätigt.','No preview available. Individual contribution unconfirmed.'],
+ simOffline:['Keine Vorschau verfügbar. Kein aktueller Core-Status.','No preview available. No current Core status.'],
  simEmpty:["Im gewählten Zeitraum sind keine Messpunkte gespeichert.","No readings saved in this period."],
  simResults:["Ergebnisse pro Messpunkt","Results by sample"],
  simSince:["seit Start","since boot"],
@@ -9330,7 +9611,7 @@ const uiCaptions={
  simDemand:["Berechnete Anforderung","Calculated demand"],
  simPending:["Regel {n} wartet noch {time}","Rule {n} waits another {time}"],
  simTest:["Vorschau mit Testmesswerten.","Preview with test readings."],
- simLive:["Vorschau anhand aktueller Messwerte.","Preview with live readings."],
+ simLive:['Simulation mit Messwerten zum Anfragezeitpunkt.','Simulation using readings at request time.'],
  simNoChange:["Ausgänge bleiben unverändert.","Outputs remain unchanged."],
  simSame:["Bei unveränderten Eingangswerten bleibt die Bedingung in den nächsten 24 Stunden gleich.","With unchanged inputs the condition stays the same for 24 hours."],
  simNext:["Bei unveränderten Eingangswerten wechselt die Bedingung am {date} ({zone}) auf {result}.","With unchanged inputs the condition changes to {result} at {date} ({zone})."],
@@ -9512,7 +9793,10 @@ const uiCaptions={
  rInvalidOrder:["Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Entferne zuerst die Bedingung im letzten Schritt und speichere.","The saved condition depends on reading order. Remove the condition in the last step and save first."],
  wPickMode:['Betriebsart wählen','Choose operating mode'],
  wModePrompt:['Wähle Manuell, Zeitplan oder Sensorregelung.','Choose manual, schedule or sensor control.'],
- wConfirmed:['Gespeichert · Ausgänge bleiben pausiert','Saved · Outputs remain paused'],
+ wConfirmed:['Änderungen gespeichert','Changes saved'],
+ wComplete:['{device} eingerichtet','{device} set up'],
+ wStillPaused:['Ausgänge bleiben pausiert','Outputs remain paused'],
+ wAnother:['Weiteres Gerät hinzufügen','Add another device'],
  wTask:['Was möchtest du anschliessen?','What would you like to connect?'],
  wVoltage:['Welche Spannung steht auf dem Gerät?','What voltage is marked on the device?'],
  wPumpVoltage:['Welche Spannung steht auf deiner Pumpe?','What voltage is marked on your pump?'],
@@ -9523,7 +9807,11 @@ const uiCaptions={
  wPwmControl:['PWM-Lüfteranschluss','PWM fan port'],
  wCheckVoltage:['Prüfe die Gleichspannung auf dem Typenschild oder im Datenblatt. Ohne eindeutige Angabe bitte nicht anschliessen.','Check the DC voltage on the label or data sheet. Leave the device disconnected until you know the voltage.'],
  wCheckControl:['Prüfe den Steuereingang und die Versorgung im Datenblatt. Bei unklarer Steuerart bitte nicht anschliessen.','Check the control input and power supply in the data sheet. Leave the device disconnected until the control type is clear.'],
- wNoMatch:['Kein passender Anschluss frei. Prüfe die Belegung im Anschlussplan. Auch mitbenutzte Ausgänge sind belegt.','No matching port is free. Check the port map. Ports used for a second device connection are also occupied.'],
+ wChange:['Auswahl ändern','Change selection'],
+ wPowerUsed:['{port} versorgt bereits „{name}“.','{port} already powers “{name}”.'],
+ wUsed:['{port} ist durch „{name}“ belegt.','{port} is in use by “{name}”.'],
+ wUnavailable:['{port} ist nicht verfügbar. Prüfe den Anschlussplan.','{port} is unavailable. Check the port map.'],
+ wNoMatch:['Kein passender Anschluss frei.','No matching port is free.'],
  wElectrical:['Die Auswahl prüft nur den Anschlusstyp. Prüfe Strombedarf, Spannung und Verdrahtung vor dem Anschluss.','Only the port type is matched. Verify current draw, voltage and wiring before connecting.'],
  wPort:["Anschluss wählen","Choose port"],
  wIdentity:["Gerät benennen","Name device"],
@@ -9552,6 +9840,19 @@ const uiCaptions={
  wTarget:["Ziel","Target"],
  wPoints:["Kennlinienpunkte","curve points"],
  wRule:["Regel","Rule"],
+ ruleSimulation:['Simulation · Regel {n} würde bei {value} ({signal}) {level} anfordern','Simulation · Rule {n} would request {level} at {value} ({signal})'],
+ ruleLowerTarget:['Anforderung unterhalb des Ziels','Demand below target'],
+ ruleHigherTarget:['Anforderung oberhalb des Ziels','Demand above target'],
+ ruleContribution:['Regel {n} · {signal} {value} → fordert {level} an','Rule {n} · {signal} {value} → requests {level}'],
+ rulePrevious:['zuvor Regel {n}','previously rule {n}'],
+ ruleUnknown:['Entscheidende Regel unbekannt','Deciding rule unknown'],
+ savedRules:['Gespeicherte Regeln','Saved rules'],
+ ruleSpread:['Maximale Abweichung','Maximum spread'],
+ ruleBelow:['Unter {value} {outcome}','Below {value} {outcome}'],
+ ruleAbove:['Über {value} {outcome}','Above {value} {outcome}'],
+ ruleRequest:['fordert die Regel {level} an.','the rule requests {level}.'],
+ ruleWarning:['warnt die Regel ohne eigene Grenzwertaktion.','the rule warns without a separate limit action.'],
+ ruleDelay:['Verzögerung {time}','Delay {time}'],
  wDemand:["Normale Anforderungen","Normal demands"],
  wHigh:["Höchste Anforderung","Highest demand"],
  wLow:["Niedrigste Anforderung","Lowest demand"],
@@ -10066,6 +10367,16 @@ const uiCaptions={
  metricsHeading:['Live-Messwerte','Live readings'],
  trendPeriod:['Verlauf · 5 Min.','History · 5 min'],
  virtualClimateHeading:['Berechnetes Raumklima','Calculated room climate'],
+ seeSensor:['Sensor ansehen','View sensor'],
+ checkClimate:['Quellen prüfen','Check sources'],
+ dewOffline:['Core offline. Kein aktueller Taupunkt.','Core offline. No current dew point.'],
+ dewWaiting:['Kein aktueller Status. Warte auf neue Daten für den Taupunkt.','Status out of date. Waiting for fresh dew point data.'],
+ dewHumidity:['Keine aktuelle Luftfeuchtigkeit von {name}. Deshalb kein Taupunkt.','No current humidity from {name}. Dew point unavailable.'],
+ dewOldHumidity:['Luftfeuchtigkeit von {name} veraltet. Deshalb kein Taupunkt.','Humidity from {name} is stale. Dew point unavailable.'],
+ dewTemperature:['Keine aktuelle Temperatur von {name}. Deshalb kein Taupunkt.','No current temperature from {name}. Dew point unavailable.'],
+ dewOldTemperature:['Temperatur von {name} veraltet. Deshalb kein Taupunkt.','Temperature from {name} is stale. Dew point unavailable.'],
+ dewUnbound:['Kein gültiger Messwert für den Taupunkt. Keine Quelle ausgewählt. Wähle Temperatur und Luftfeuchtigkeit.','No valid reading for dew point. No source selected. Choose temperature and humidity sources.'],
+ dewUnknown:['Taupunkt nicht verfügbar. Grund unbekannt.','Dew point unavailable. Cause unknown.'],
  climateNote:['Aus Temperatur und Feuchte','From temperature and humidity'],
  climateInputs:['Messquellen und Berechnung','Sources and calculation'],
  climateExplanation:['Der Core aktualisiert diese vier Werte alle acht Sekunden. Die Feuchtkugeltemperatur ist eine Schätzung.','The Core updates these four values every eight seconds. Wet-bulb temperature is estimated.'],

@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .561 · Overview explains missing dew point inputs and links
+  to the affected sensor. Setup identifies occupied supplies and offers
+  a return to Overview after a confirmed paused save. Devices distinguish
+  the deciding rule, requested output, applied command and fan speed.
+  The resume dialog lists saved rules and schedules.
+
 - Founder .560 · A fresh, unconfigured Core offers setup or a readings-only
   view on Overview. The device wizard starts with the device and filters
   free ports by the selected supply and control type. New lights require

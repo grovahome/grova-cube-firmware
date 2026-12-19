@@ -536,11 +536,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.devices=[];await refreshFixture();assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'25');assert((await rules.nth(0).locator('.rule-source option:checked').innerText()).includes('Nicht verbunden'));await save();assert.equal(d.fan_ports[0].automation.rules.length,2);
   d.devices=[{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]}];await refreshFixture();assert(!(await rules.nth(0).locator('.rule-source option:checked').innerText()).includes('Nicht verbunden'));assert.equal(await rules.nth(0).locator('.rule-target').inputValue(),'65');
   await manage('FAN2');await page.locator('#port_FAN2_active').check();await page.locator('#port_FAN2_role').selectOption('circulation');await page.locator('#port_FAN2_mode').selectOption('scheduled');await page.locator('#port_FAN2_pattern').selectOption('interval');await page.locator('#port_FAN2_every').fill('180');await page.locator('#port_FAN2_interval_duration').fill('10');await page.locator('#port_FAN2_interval_percent').fill('40');await save();assert.deepEqual(d.fan_ports[1].plan.interval,{every_minutes:180,anchor_minute:0,duration_minutes:10,percent:40});
-  await page.locator('#nav-overview').click();await page.click('#fanCard1 .device-row>summary');await page.click('#fanCard2 .device-row>summary');assert((await page.locator('#fanCard2').innerText()).includes('Alle 180 min'));assert((await page.locator('#fanCard1').innerText()).includes('Ziel 65'));
+  await page.locator('#nav-overview').click();await page.click('#fanCard1 .device-row>summary');await page.click('#fanCard2 .device-row>summary');assert((await page.locator('#fanCard2').innerText()).includes('Alle 180 min'));
+  await page.click('#fanCard1 .saved-rules summary');
+  assert((await page.locator('#fanCard1').innerText()).includes('Ziel 65'));
+  // Clock-loss continuation can only be active outside Pause.
+  const wasPaused=d.rest_mode.enabled;
+  d.rest_mode.enabled=false;
   d.fan_ports[0].automation_status={execution_block:'NONE',continuing_without_clock:true};
   await refreshFixture();
   await page.locator('#diagnosis_FAN1 summary').click();
   await page.locator('#diagnosis_FAN1').getByText('Sensorregelung bei Uhrausfall aktiv',{exact:false}).waitFor();
+  d.rest_mode.enabled=wasPaused;
   delete d.fan_ports[0].automation_status;
   await page.reload();await idle();await manage('FAN2');assert.equal(await page.locator('#port_FAN2_pattern').inputValue(),'interval');assert.equal(await page.locator('#port_FAN2_interval_percent').inputValue(),'40');
   // Sensor-driven bounded pump and relay validation.

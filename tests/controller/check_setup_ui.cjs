@@ -28,7 +28,7 @@ async function exercise(browser,width,lang,before=false){
  const history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples,
   series:[{kind:'sensor',source:sensor,signal:'climate.temperature_c',unit:'C',values:[22,22.5,23]},
           {kind:'output',source:'OUT5_1',signal:'actuation.percent',unit:'%',values:[0,0,0]}]};
- let offline=false;
+ let offline=false,previewCalls=0;
  let holdReadback=false,mismatch=false,releaseReadback;
  const waitReadback=new Promise(resolve=>{releaseReadback=resolve;});
 
@@ -53,6 +53,12 @@ async function exercise(browser,width,lang,before=false){
   if(offline)return route.abort('connectionfailed');
   if(url.pathname==='/api/v1/status'&&holdReadback&&writes.length)await waitReadback;
   if(url.pathname==='/api/v1/status')return route.fulfill({json:d});
+  if(url.pathname==='/api/v1/automation/preview'&&url.search==='?slot=5'){
+   previewCalls++;
+   // The firmware simulates demand without evaluating interlocks.
+   const {execution_block,...automation_status}=d.fan_ports[0].automation_status;
+   return route.fulfill({json:{simulation:true,slot:5,equipment_revision:d.equipment_revision,automation_status}});
+  }
   if(url.pathname==='/api/v1/history')return route.fulfill({json:history});
   return route.fulfill({status:404,json:{}});
  });
@@ -69,9 +75,138 @@ async function exercise(browser,width,lang,before=false){
  d.signals=signals;
  d.devices=[{source:sensor,type:'SHT4x',channel:2,address:68,ready:true,valid:true,signals}];
  await refresh(page);await idle();await snap('overview');
- if(before){
+ if(before&&!html.includes('id="setupStart"')){
   await click('#nav-manage');await click('#manageActions [data-add-device]');await snap('add');
   await page.close();return;
+ }
+ // A different sensor can still supply the dashboard alias.
+ const initialClimate=d.virtual_climate;
+ const bound={...d.devices[0],signals:structuredClone(signals)};
+ const other={...bound,channel:1,source:'SHT4x@ch1/0x44',signals};
+ d.devices=[other,bound];d.signals=signals.map(r=>({...r,source:other.source}));
+ d.virtual_climate={input_mode:'fixed',temperature_source:other.source,humidity_source:sensor,quality:'MISSING',dew_point_c:null};
+ Object.assign(bound.signals[1],{value:null,quality:'MISSING',valid:false});
+ await refresh(page);
+ const climate=loc('#climateQuality'),help=loc('#climateHelp');
+ const center=selector=>loc(selector).evaluate(n=>n.scrollIntoView({block:'center'}));
+ await center('#virtualClimate');await snap('dew');
+ if(!before){
+  assert.match(await climate.innerText(),de?/Keine aktuelle Luftfeuchtigkeit.*Port 2.*kein Taupunkt/:/No current humidity.*port 2.*Dew point/);
+  await fits();
+  await help.focus();await page.keyboard.press('Enter');
+  const focused=()=>page.evaluate(()=>document.activeElement.dataset.sensorSource);
+  assert.equal(await focused(),sensor);await refresh(page);assert.equal(await focused(),sensor);
+  await click('#nav-overview');
+  Object.assign(bound.signals[1],{quality:'STALE',value:33});
+  d.virtual_climate.quality='STALE';await refresh(page);
+  assert.match(await climate.innerText(),de?/Luftfeuchtigkeit.*veraltet/:/Humidity.*stale/);
+  assert.doesNotMatch(await loc('#sensorList').textContent(),/33 %/);
+  d.devices=[other];d.virtual_climate.quality='MISSING';await refresh(page);
+  await help.click();assert.equal(await focused(),sensor);await click('#nav-overview');
+  d.devices.push(bound);bound.signals[1]={...signals[1]};await refresh(page);
+  assert.match(await climate.innerText(),de?/Grund unbekannt/:/Cause unknown/);
+  assert.doesNotMatch(await climate.innerText(),/Port 2/i);
+  d.virtual_climate={input_mode:'auto',quality:'MISSING'};await refresh(page);
+  assert.match(await climate.innerText(),de?/Keine Quelle/:/No source/);
+  d.virtual_climate={quality:'OK',source:sensor,dew_point_c:12.5};await refresh(page);
+  assert.match(await loc('#virtualClimateValues').innerText(),/12[.,]5/);
+  offline=true;await refresh(page);
+  assert.match(await climate.innerText(),/Core offline/);
+  assert(await help.isHidden());assert(await loc('#virtualClimateValues').isHidden());
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  assert(await loc('#virtualClimateValues').isHidden());
+  // A fresh reply from a local access point is stronger evidence than
+  // the browser's network hint.
+  await page.evaluate(()=>Object.defineProperty(navigator,'onLine',{value:false,configurable:true}));
+  offline=false;await refresh(page);assert(await loc('#virtualClimateValues').isVisible());
+  assert.equal(await climate.textContent(),'');
+  await page.evaluate(()=>delete navigator.onLine);
+  await page.evaluate(()=>{setupReceivedAt=performance.now()-10000;updateOnboarding();});
+  assert(await loc('#virtualClimateValues').isHidden());
+ }
+ d.devices=[bound];d.signals=signals;bound.signals=signals;d.virtual_climate=initialClimate;await refresh(page);
+ await click('#nav-overview');
+ async function exerciseFan(){
+  const original=structuredClone(d);
+  d.rest_mode.enabled=false;d.schedule_run_enabled=true;d.equipment_revision++;d.output_roles_assigned=true;
+  d.virtual_climate={input_mode:'auto',source:sensor,quality:'OK',dew_point_c:19,air_vpd_kpa:.65,
+   absolute_humidity_g_m3:16,wet_bulb_estimated_c:20};
+  d.signals[1].value=78;
+  const rules=[{source:sensor,signal:'climate.humidity_pct',direction:'lower',target:65,band:20,
+    hysteresis:1,maximum:75,above_percent:60},{source:sensor,signal:'climate.temperature_c',direction:'lower',
+    target:22,band:5,hysteresis:.5}];
+  const readings=rules.map(({source,signal},i)=>({source,signal,input_state:'OK',unit:i?'C':'%',valid:true,
+   value:i?23:78,age_ms:800,normal_demand_percent:i?20:65,requested_percent:i?20:60,
+   observed_limit:i?'NONE':'ABOVE_MAXIMUM',active_limit:i?'NONE':'ABOVE_MAXIMUM',
+   decision:i?'LOWER_PRIORITY':'SELECTED',selected:!i}));
+  const status={reason:'ABOVE_MAXIMUM',winning_rule:0,demand_percent:60,execution_block:'NONE',
+   evaluated_age_ms:100,warning_mask:2,rules:readings};
+  const fan=d.fan_ports[0];
+  Object.assign(fan,{enabled:true,mode:'automatic',name:de?'Abluft':'Extractor',fan_role:'exhaust',
+    automation_ready:true,automation:{rules,demand_policy:'highest',fallback_percent:30},automation_status:status});
+  Object.assign(d.fan1,{enabled:true,current_pct:45,target_pct:60,rpm:980,mode:'AUTO',
+    commanded_usage_since_boot:{on_ms:302000,starts:1}});
+  await page.reload();await idle();
+  const reason=loc('#fanReason1'),card=loc('#fanCard1'),row='#fanCard1 .device-row > summary';
+  const level=loc('#fan1'),diagnosis=loc('#diagnosis_FAN1'),preview=loc('#fanCard1 .rule-preview');
+  await center(row);await snap('fan');await fits();
+  if(before){
+   await click(row);await center('#fanCard1 .notice');await snap('rules');
+  }else{
+   assert.match(await reason.innerText(),de?/Regel 1.*Luftfeuchtigkeit 78 %.*fordert 60 % an/:/Rule 1.*humidity 78 %.*requests 60 %/i);
+   assert.match(await level.innerText(),de?/45 % Ansteuerung.*980 U\/min/:/45% command.*980 rpm/);
+   await click(row);
+   await click('#fanCard1 .saved-rules summary');
+   const summary=loc('#fanCard1 .rule-summary');
+   assert.match(await summary.innerText(),de?/Über 75 % fordert die Regel 60 % an/:/Above 75 % the rule requests 60 %/);
+   assert.match(await summary.innerText(),/22 °C/);
+   await fits();await center('#fanCard1 .saved-rules');await snap('rules');
+   await click('#fanCard1 .saved-rules summary');
+   const simulate=card.getByRole('button',{name:de?'Gespeicherte Regeln simulieren':'Simulate saved rules'});
+   await simulate.click();
+   await page.waitForFunction(()=>document.querySelector('.rule-preview').textContent.includes('78 %'));
+   assert.match(await preview.innerText(),de?/Simulation.*78 %.*60 % anfordern/:/Simulation.*request 60 %.*78 %/);
+   assert.equal(previewCalls,1);
+   await click('#diagnosis_FAN1 summary');
+   assert.match(await diagnosis.locator('h4').first().innerText(),de?/Priorität 1.*maßgeblich/:/Priority 1.*deciding rule/);
+   // A different rule wins at the same requested AND applied percentages.
+   Object.assign(status,{winning_rule:1,reason:'TARGET_CONTROL',warning_mask:0});
+   Object.assign(readings[0],{selected:false,observed_limit:'NONE',active_limit:'NONE',value:65,
+    normal_demand_percent:0,requested_percent:0,decision:'INACTIVE'});
+   Object.assign(readings[1],{selected:true,value:25,normal_demand_percent:60,requested_percent:60,decision:'SELECTED'});
+   d.signals[1].value=65;d.signals[0].value=25;
+   await refresh(page);
+   assert.match(await reason.innerText(),de?/Regel 2.*25 °C.*60 %.*zuvor Regel 1/:/Rule 2.*25 °C.*60 %.*previously rule 1/);
+   assert.match(await level.innerText(),/45 ?%.*980/);
+   assert.match(await diagnosis.locator('h4').first().innerText(),de?/Priorität 2.*maßgeblich/:/Priority 2.*deciding rule/);
+   await fits();
+   fan.override_remaining_s=60;status.execution_block='MANUAL_OVERRIDE';await refresh(page);
+   assert.match(await reason.innerText(),de?/Manuell übersteuert/:/Manual override/);
+   assert.doesNotMatch(await diagnosis.innerText(),/maßgeblich|deciding rule/);
+   d.rest_mode.enabled=true;d.schedule_run_enabled=false;d.fan1.current_pct=0;
+   status.execution_block='REST';await refresh(page);
+   assert.match(await reason.innerText(),de?/pausiert/:/paused/);
+   await click('#rest');assert.match(await loc('#resumeDevices').innerText(),/75 %.*60 %/);
+   await fits();await click('#resumeDialog [value="cancel"]');
+   fan.override_remaining_s=0;d.rest_mode.enabled=false;d.schedule_run_enabled=true;
+   Object.assign(status,{reason:'SENSOR_MISSING',execution_block:'NONE',winning_rule:1,demand_percent:30});
+   Object.assign(readings[1],{valid:false,input_state:'MISSING',value:null,requested_percent:null,selected:false});
+   await refresh(page);
+   assert.match(await reason.innerText(),de?/Messwert fehlt/:/Reading missing/);
+   assert.doesNotMatch(await reason.innerText(),/60|Regel 2|Rule 2/);
+   await simulate.click();
+   await page.waitForFunction(()=>/Keine Vorschau|No preview/.test(document.querySelector('.rule-preview').textContent));
+   assert.equal(previewCalls,2);
+   await click('#warningDetails > summary');await click('#warningList [data-source]');
+   assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),sensor);
+   await click('#nav-overview');
+   offline=true;await refresh(page);
+   assert.match(await reason.innerText(),de?/Verbindung unterbrochen/:/Connection lost/);
+   assert.doesNotMatch(await diagnosis.innerText(),/60 %|25 °C/);
+   offline=false;await refresh(page);
+   assert.deepEqual(writes,[]);await fits();
+  }
+  Object.assign(d,original);
  }
  const intro=loc('#setupIntro');
  assert.match(await intro.innerText(),de?/1 Sensor erkannt/:/1 sensor detected/);
@@ -113,6 +248,7 @@ async function exercise(browser,width,lang,before=false){
  assert(await loc('#onboardingDevice').isVisible());
  await click('#onboardingOverview');
  assert(await intro.isHidden());
+ await exerciseFan();
  d.cube_id='grova-core-000000000001';
  await page.reload();await idle();assert(await intro.isVisible());
  assert.deepEqual(writes,[]);
@@ -123,14 +259,15 @@ async function exercise(browser,width,lang,before=false){
  const next=()=>click('#wizardNext');
  const add=async()=>{
   await click('#nav-manage');
-  await click('#manageActions [data-add-device]');
+  await click(await loc('#wizardReceipt [data-add-device]').isVisible()?'#wizardReceipt [data-add-device]':'#manageActions [data-add-device]');
  };
  const save=async()=>{
   const count=writes.length;
   await next();await idle();
   assert.equal(writes.length,count+1);
   assert(await loc('#wizardReceipt').isVisible());
-  assert.equal(await loc('#wizardReceipt').innerText(),de?'Gespeichert · Ausgänge bleiben pausiert':'Saved · Outputs remain paused');
+  if(before)assert.equal(await loc('#wizardReceipt').innerText(),de?'Gespeichert · Ausgänge bleiben pausiert':'Saved · Outputs remain paused');
+  else assert.match(await loc('#receiptTitle').innerText(),de?/Licht eingerichtet.*Ausgänge bleiben pausiert/s:/Light set up.*Outputs remain paused/s);
   assert.equal(d.rest_mode.enabled,true);
   assert.equal(writes.at(-1).start_plans,false);
   await fits();
@@ -167,7 +304,27 @@ async function exercise(browser,width,lang,before=false){
  assert.equal(writes.length,1);
  assert(await loc('#wizardReceipt').isVisible());
  assert(await loc('#rest').isHidden());
- assert(await loc('#onboardingReview').isVisible());
+ if(before)assert(await loc('#onboardingReview').isVisible());
+ else{
+  assert(await loc('#onboarding').isHidden());
+  assert.match(await loc('#receiptTitle').innerText(),de?/Pumpe eingerichtet.*Ausgänge bleiben pausiert/s:/Pump set up.*Outputs remain paused/s);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'receiptOverview');
+  assert.equal(await loc('#wizardReceipt .primary').count(),1);
+  assert(await loc('#receiptOverview').evaluate(n=>{
+   const rect=n.getBoundingClientRect();
+   return document.elementFromPoint(rect.x+10,rect.y+10)===n;
+  }));
+  await refresh(page);assert(await loc('#wizardReceipt').isVisible());
+  // A matching configuration must still be rejected if pause evidence conflicts.
+  assert(await page.evaluate(payload=>{
+   const pending={payload,expected:payload.expected_revision,boot:state.boot_session_id};
+   const active=structuredClone(state);active.outputs.find(o=>o.id==='OUT5_1').percent=100;
+   return wizardReadback(state,pending)&&!wizardReadback(active,pending)&&
+    !wizardReadback({...state,schedule_resume_pending:true},pending)&&
+    !wizardReadback({...state,pause_save_failed:true},pending)&&
+    !wizardReadback({...state,rest_mode:{enabled:false}},pending);
+  },writes[0]));
+ }
  assert.equal(await loc('button[data-add-device]:visible').count(),1);
  await snap('saved');
  assert.equal(d.equipment[0].profile,'pump');
@@ -175,7 +332,9 @@ async function exercise(browser,width,lang,before=false){
  assert.equal(d.equipment[0].output,'OUT5_1');
  assert.equal(d.equipment[0].plan.enabled,false);
  assert.match(await loc('#deviceLinks').innerText(),/Basilikum/);
- await click('#onboardingOverview');
+ await click(before?'#onboardingOverview':'#receiptOverview');
+ assert.equal(page.url(),root);
+ assert(await loc('#wizardReceipt').isHidden());
  assert.match(await loc('#equipment').innerText(),/Basilikum/);
  assert.match(await loc('#equipment').innerText(),de?/pausiert/i:/paused/i);
  await click('#equipment .device-row > summary');
@@ -215,15 +374,26 @@ async function exercise(browser,width,lang,before=false){
  const plan=structuredClone(d.equipment.find(e=>e.output==='OUT12_1').plan);
  await light('OUT12_2','manual');
  assert.deepEqual(d.equipment.find(e=>e.output==='OUT12_1').plan,plan);
+ if(!before){
+  await click('#receiptOverview');await click('#rest');
+  assert.match(await loc('#resumeDevices').innerText(),/08:00–20:00 · 100 %/);
+  assert.equal(await loc('#resumeDevices li').count(),1);
+  await click('#resumeDialog [value="cancel"]');
+  assert.equal(writes.length,3);
+ }
  // One occupied 12 V socket plus one claimed as the supply of an analog light.
  const secondary=d.equipment.find(e=>e.output==='OUT12_2');
- Object.assign(secondary,{output:'0_10V_OUT_1',profile:'light_0_10v',power_output:'OUT12_2',power_voltage:12});
+ Object.assign(secondary,{name:de?'Pflanzenlicht':'Grow light',output:'0_10V_OUT_1',profile:'light_0_10v',power_output:'OUT12_2',power_voltage:12});
  d.outputs.find(o=>o.id==='OUT12_2').assigned=false;
  d.equipment_revision++;await refresh(page);
  await add();await answer('pump');await answer('12');
  assert.equal(await loc('#wizardPorts [data-connector]').count(),0);
  assert.match(await loc('#wizardPorts').innerText(),de?/Kein passender Anschluss/:/No matching port/);
- assert(await loc('#wizardNext').isHidden());await fits();
+ assert(await loc('#wizardNext').isHidden());await fits();await snap('ports');
+ if(before){await page.close();return;}
+ assert.match(await loc('#wizardPorts').innerText(),de?/12 V.*1 ist durch.*12 V.*2 versorgt bereits „Pflanzenlicht“/s:/12 V.*1 is in use.*12 V.*2 already powers “Grow light”/s);
+ assert.equal(await loc('#wizardBack').innerText(),de?'Auswahl ändern':'Change selection');
+ await click('#wizardBack');assert(await loc('#wizardPorts [data-answer="unknown"]').isVisible());
  await click('#wizardCancel');await add();await answer('fan');await answer('unknown');
  assert.match(await loc('#wizardError').innerText(),de?/Steuereingang/:/control input/);
  await answer('fan_0_10v');

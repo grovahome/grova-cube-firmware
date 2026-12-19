@@ -29,7 +29,11 @@ The existing 12 KiB configuration limit still applies.
   the control input. Unknown values do not select a port. A matching
   port type alone cannot establish electrical compatibility. Check current
   draw, supply voltage and wiring separately.
-- The wizard excludes occupied ports including companion supplies.
+- When a calculated dew point is missing, use **View sensor** to inspect
+  the affected input or **Check sources** to review the bindings. A card
+  can show a reading from another port.
+- The wizard excludes occupied ports including companion supplies. If
+  no matching port is free, it identifies known owners and power feeds.
   Alternatively open the DC022B port map and select a free connector or
   edit an existing assignment. Choose the operating mode, check limits
   and review the device and output before saving.
@@ -39,8 +43,14 @@ The existing 12 KiB configuration limit still applies.
 - A new device gets one controller port. A 0–10 V output supplies the control
   signal and the connected device is powered separately. Existing paired
   assignments remain recognized and retain their original power port.
-- Saving pauses the outputs if needed and leaves them paused. Resume operation
-  separately after reviewing the devices that may start.
+- **Saved rules** shows targets, limit actions and configured conditions.
+  **Rule diagnostics** lists the individual contributions. A fan can have
+  different values for requested output, applied command and measured rpm.
+  **Simulate saved rules** requests a demand preview from the Core. It
+  neither tests operating interlocks nor changes the outputs.
+- The completion message requires matching device settings and confirmed
+  Pause. **Go to overview** keeps the outputs paused. Review schedules
+  and automatic rules in the separate resume dialog before releasing them.
 
 The following dated engineering notes also describe earlier UI workflows.
 

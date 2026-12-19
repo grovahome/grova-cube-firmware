@@ -1,5 +1,40 @@
 # Software validation
 
+## Founder .561 contextual help and rule decisions
+
+Chromium opened the embedded dashboard at `/` with local fixtures at 320,
+390 and 1440 CSS pixels in German and English. The setup suite followed
+three paths from Overview.
+
+- A valid humidity card came from another port. The missing dew point
+  linked to the exact bound sensor and kept keyboard focus after refresh.
+  The suite also checked a stale reading, an absent sensor, an unselected
+  source, an unknown cause, lost connectivity and fresh status on return.
+- The wizard identified a direct 12 V assignment and a companion supply.
+  It withheld completion while the pump save was pending and on mismatched
+  readback. A confirmed paused save led back to Overview. The separate
+  release dialog listed the scheduled light and omitted the manual light.
+- The deciding fan rule changed while demand
+  stayed at 60 %, applied command at 45 % and speed at 980 rpm. The suite
+  checked manual override, Pause, missing input, a warning link to the
+  sensor, disconnection, and a read-only saved-rule simulation.
+
+The fixture recorded no writes from navigation or simulation. Only the
+explicit save steps posted equipment configurations with `start_plans`
+set to false. The existing draft simulator continues to use the preview
+endpoint. No device control or firmware API changes were required.
+
+To reproduce the 390 × 844 comparisons from a host-generated blank fixture,
+use a UTF-8 shell from the repository root.
+
+```sh
+git show 783fa3b:src/controller/page.h > .cache/before-561.h
+node tests/controller/check_setup_ui.cjs --blank .cache/browser/blank.json --before .cache/before-561.h --screenshots .cache/help561
+```
+
+These are software results with simulated readings. Physical phone and
+board acceptance remain open. No board was flashed or updated over the air.
+
 ## Founder .560 setup and device assignment
 
 The Chromium setup suite used the embedded dashboard and local test
