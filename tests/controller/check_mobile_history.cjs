@@ -56,7 +56,8 @@ function ring(start) {
     await page.goto('http://grova.test/');
     await page.waitForFunction(() => connected && historyData?.series.length === 64 && !historyBusy);
     await page.tap('#nav-history');
-    await page.selectOption('#trendRange', '60');
+    await page.tap('#trendPeriods [data-range="60"]');
+    await page.tap('#trendDetails > summary');
     await page.selectOption('#trendSeries', 'SHT4x@ch0/0x44|climate.temperature_c');
     await page.tap('#trendPointDetails > summary');
     const point = page.locator('#trendPoint');

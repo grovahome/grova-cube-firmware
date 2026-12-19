@@ -43,7 +43,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-vi
 .heading{margin:20px 0 12px}h2{font-size:clamp(23px,4vw,31px);letter-spacing:-.04em}
 .heading .sub{margin:3px 0 0}.card{padding:16px}.controller-card{margin:0}
 .overview-stack{display:grid;gap:13px}#trendHistory{margin:0}
-#trendCanvas{display:block;width:100%;height:170px}
+
 .controller-layout{grid-template-columns:minmax(0,1fr) minmax(175px,.7fr);gap:12px;align-items:start}
 #controllerMap{max-width:470px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .map-ports,.device-links,.wizard-ports{display:grid;gap:6px}
@@ -150,6 +150,37 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #operationState[data-paused=true] #lockState{background:var(--pause)}
 .live-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 @media(max-width:740px){header{grid-template-columns:1fr auto;padding-bottom:9px}header #operationState{grid-column:1/-1;justify-content:space-between}header .pill{justify-self:end}#signals .metric{line-height:1.1}}
+#view-history,#trendHistory,#historyPlot,#trendHistory>*{min-width:0}
+#view-history>.heading{margin:12px 0}
+#trendPeriods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-bottom:10px;background:var(--panel);border-radius:12px;padding:4px}
+#trendPeriods button{padding:5px 1px;font-size:14px;font-weight:600;border:0;background:transparent}
+#trendPeriods [aria-pressed=true]{color:var(--accent-text);background:var(--accent)}
+#historyPlot{padding:14px 16px 10px}
+#historyPlot>label{margin:0}
+#historyPlot select{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
+#historyPlot p{margin:7px 0;overflow-wrap:anywhere;font-size:13px}
+#trendStatus{color:var(--pause-text)}
+#trendResolution{white-space:pre-line}
+#trendPeriods button:focus-visible{outline-offset:0}
+#trendHistory .history-scroll,#trendHistory .history-scroll table{max-width:100%}
+#trendHistory .history-scroll td{white-space:normal}
+#trendEvents h3{font-size:15px}
+#trendStats{display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:6px;align-items:end;margin:12px 0 0}
+#trendStats small,#trendStats strong{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#trendStats small{font-size:12px;line-height:1.3}
+#trendStats strong{font-size:clamp(15px,4.4vw,20px);font-weight:600}
+#trendLatest{color:var(--accent)}
+#historyPlot canvas{display:block;width:100%;height:118px}
+#historyPlot #trendCanvas{height:clamp(208px,30vh,340px)}
+#trendTools{display:flex;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--line);margin-top:6px}
+#trendTools button{font-size:14px;color:var(--accent);background:none;padding:4px 0;border:0}
+#trendTools button[aria-expanded=true]{font-weight:600;text-decoration:underline;text-underline-offset:4px}
+#trendHistory>details,#view-history>#usageMeters{margin:10px 0 0;overflow-wrap:anywhere}
+#trendHistory>details>summary{font-weight:600}
+.history-scroll{max-height:24rem;overflow:auto}
+#trendDetails table{font-size:14px;width:100%;font-variant-numeric:tabular-nums}
+#trendDetails td,#trendDetails th{padding:6px;text-align:left}
+@media(max-width:480px){#historyPlot{padding:10px 11px 6px}#trendTools button{font-size:13px}#trendStats small{font-size:11px}}
 </style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
 <header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span><section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section></header>
 <section class="card" role="alert" id="coreChange" hidden>
@@ -225,14 +256,62 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
-<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card" ontoggle="if(state)renderEvents(state)"><summary data-event-en="Events">Ereignisse</summary><p class="sub" data-event-en="The last 64 events since this restart. The log is held in RAM and starts again after every restart.">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button data-event-en="Download log" id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
-<label><span data-event-en="Language for events, warnings and output safety">Sprache für Ereignisse, Warnungen und Ausgangssicherheit</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2 id="historyHeading">Verlauf</h2></div><section id="trendHistory">
+<div id="trendPeriods" role="group" aria-labelledby="historyHeading">
+<button type="button" data-range="60" aria-pressed="true">1 h</button>
+<button type="button" data-range="daily" aria-pressed="false">24 h</button>
+<button type="button" data-range="weekly" aria-pressed="false" data-chart-en="7 days">7 Tage</button>
+<button type="button" data-range="monthly" aria-pressed="false" data-chart-en="30 days">30 Tage</button>
+</div>
+<div class="card" id="historyPlot">
+<label><span data-chart-en="Series">Messreihe</span><select id="trendSeries" onchange="changeTrendSeries()"></select></label>
+<p id="trendSource" class="sub" hidden></p>
+<p id="trendStatus" class="sub" role="status"></p>
+<div id="trendStats" hidden>
+<div><small id="latestCaption"></small><strong id="trendLatest"></strong></div>
+<div><small>Min</small><strong id="trendMin"></strong></div>
+<div><small>Max</small><strong id="trendMax"></strong></div>
+</div>
+<p id="trendResolution" class="sub"></p>
+<canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas>
+<p id="trendBand" class="sub" hidden></p>
+<div id="compareTrack" hidden><p class="sub"></p><canvas role="img"></canvas></div>
+<div id="outputTrack" hidden><p class="sub"></p><canvas role="img"></canvas></div>
+<div id="trendTools">
+<button type="button" id="compareButton" aria-controls="comparePicker" aria-expanded="false" data-chart-en="+ Compare">+ Vergleich</button>
+<button type="button" id="outputButton" aria-controls="outputPicker" aria-expanded="false" data-chart-en="+ Show output">+ Ausgang einblenden</button>
+</div>
+<div id="comparePicker" hidden><label><span data-chart-en="Comparison series">Vergleichsreihe</span><select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label></div>
+<div id="outputPicker" hidden><label><span data-chart-en="Commanded output">Ausgangsansteuerung</span>
+<select id="trendOutput" onchange="changeTrendSeries(true)"></select></label>
+<small data-chart-en="Recorded commands only. Short pulses may be missed.">Nur erfasste Stellwerte. Kurze Impulse können fehlen.</small></div>
+</div>
+<details id="eventHistory" class="card" ontoggle="if(state)renderEvents(state);drawHistory()"><summary data-event-en="Events">Ereignisse</summary><p class="sub" data-event-en="The last 64 events since this restart. The log is held in RAM and starts again after every restart.">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><div id="trendEvents"><h3>Ereignisse im Diagramm</h3><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></div>
+<p id="eventMeta" class="sub" role="status"></p><button data-event-en="Download log" id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
+
 <label><span data-event-en="Category">Bereich</span><select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option data-event-en="All categories" value="all">Alle Bereiche</option><option data-event-en="System" value="system">System</option><option data-event-en="Configuration" value="configuration">Konfiguration</option><option data-event-en="Operation" value="operation">Betrieb</option><option data-event-en="Automation" value="automation">Automatik</option></select></label>
 <label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> <span data-event-en="Warnings only">Nur Warnungen</span></label><div id="eventList"></div></details>
-<details id="trendHistory" class="card" open><summary data-chart-en="Reading history">Messwertverlauf</summary><label><span data-chart-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span><select id="trendLanguage" onchange="setPeriodLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label><span data-chart-en="Series">Messreihe</span><select id="trendSeries" onchange="changeTrendSeries()"></select></label><label><span data-chart-en="Comparison series">Vergleichsreihe</span><select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label><span data-chart-en="Chart range">Diagrammzeitraum</span><select id="trendRange" onchange="changeTrendRange()"><option value="60" data-chart-en="Last hour">Letzte Stunde</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="15" data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="daily" data-chart-en="Up to 24 hours">Bis zu 24 Stunden</option><option value="weekly" data-chart-en="Up to 7 days">Bis zu 7 Tage</option><option value="monthly" data-chart-en="Up to 30 days">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel"><span data-chart-en="Smooth readings">Messreihe glätten</span><select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0" data-chart-en="Off">Aus</option><option value="3" data-chart-en="Median of 3 readings">Median aus 3 Messpunkten</option><option value="5" data-chart-en="Median of 5 readings">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary data-chart-en="Readings before and after an output change">Messwerte vor und nach einer Ausgangsänderung</summary>
+
+<details id="trendDetails" class="card" ontoggle="drawHistory()"><summary data-chart-en="Details &amp; CSV">Details &amp; CSV</summary>
+<p id="trendInfo" class="sub"></p><p id="trendSummary" class="sub"></p>
+<label id="trendZoom"><span data-chart-en="Shorter range">Kürzerer Zeitraum</span><select id="trendRange" onchange="changeTrendRange()"><option value="60" data-chart-en="Last hour">Letzte Stunde</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="15" data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="1" data-chart-en="Last minute">Letzte Minute</option><option hidden value="daily" data-chart-en="Up to 24 hours">Bis zu 24 Stunden</option><option hidden value="weekly" data-chart-en="Up to 7 days">Bis zu 7 Tage</option><option hidden value="monthly" data-chart-en="Up to 30 days">Bis zu 30 Tage</option></select></label><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label><span data-chart-en="Reading">Messpunkt</span><input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity"><span data-chart-en="Include controller and boot IDs in JSON">Controller- und Neustartkennung ins JSON aufnehmen</span></label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled data-chart-en="Live history JSON">Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled data-chart-en="Sensor series with reading ages as JSON">Sensorreihe mit Messalter als JSON</button></div>
+<div id="liveTableWrap" class="history-scroll"><table id="liveTable"><caption></caption><thead></thead><tbody></tbody></table></div>
+<div id="dailyHistory" hidden><p class="sub" id="dailyHistoryStatus" role="status"></p>
+<p class="sub" id="bucketSummary" role="status"></p>
+<p class="sub" id="calendarYesterday" role="status"></p>
+<p class="sub" id="calendarComparison" role="status"></p>
+<p class="sub" id="calendarWeek" role="status"></p>
+<p class="sub" id="calendarMonth" role="status"></p>
+<button type="button" id="historyCsv" data-period-en="Download series as CSV" hidden>Messreihe als CSV herunterladen</button>
+<div class="history-scroll"><table id="dailyHistoryTable" hidden>
+<caption id="dailyHistoryCaption"></caption><thead><tr><th data-period-en="Time">Zeit</th><th data-period-en="Mean">Mittel</th><th>Min</th><th>Max</th><th data-period-en="Valid">Gültig</th></tr></thead>
+<tbody id="dailyBuckets"></tbody></table></div></div>
+</details>
+<details class="card" id="historyTools"><summary data-chart-en="Analysis">Analyse</summary>
+<label id="trendFilterLabel"><span data-chart-en="Smooth readings">Messreihe glätten</span><select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0" data-chart-en="Off">Aus</option><option value="3" data-chart-en="Median of 3 readings">Median aus 3 Messpunkten</option><option value="5" data-chart-en="Median of 5 readings">Median aus 5 Messpunkten</option></select></label><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary data-chart-en="Readings before and after an output change">Messwerte vor und nach einer Ausgangsänderung</summary>
 <label><span data-chart-en="Output">Ausgang</span><select id="actuationComparisonPort" onchange="renderActuationComparison()"></select></label>
 <p class="sub" data-chart-en="The two minutes before and after the latest change of at least ten percentage points in the selected chart range.">Je zwei Minuten vor und nach der letzten Änderung um mindestens zehn Prozentpunkte im gewählten Diagrammzeitraum.</p>
-<p id="actuationComparisonResult" role="status"></p></details><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label><span data-chart-en="Reading">Messpunkt</span><input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity"><span data-chart-en="Include controller and boot IDs in JSON">Controller- und Neustartkennung ins JSON aufnehmen</span></label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled data-chart-en="Live history JSON">Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled data-chart-en="Sensor series with reading ages as JSON">Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary data-chart-en="Analysis and target range">Auswertung und Zielbereich</summary><label><span data-chart-en="Analysis period">Auswertungszeitraum</span><select id="trendWindow" onchange="refreshHistorySummary()">
+<p id="actuationComparisonResult" role="status"></p></details><details id="trendAnalysis"><summary data-chart-en="Analysis and target range">Auswertung und Zielbereich</summary><label><span data-chart-en="Analysis period">Auswertungszeitraum</span><select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="15" data-chart-en="Last 15 minutes" selected>Letzte 15 Minuten</option>
 <option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="60" data-chart-en="Last hour">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -295,18 +374,9 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="button" id="climateScoreAdd" onclick="addClimateScoreComponent(true)" disabled data-chart-en="Add measurement">Messgröße hinzufügen</button>
 <button type="submit" id="climateScoreSubmit" disabled data-chart-en="Calculate climate score">Klimabewertung berechnen</button>
 <p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
-</form></details></details>
-<details class="card" id="historyRetention" hidden><summary data-period-en="History retention on the Core">Speicherdauer auf dem Core</summary>
-<p class="sub" data-period-en="Only the limit is saved. Readings stay in memory until restart. Rules retain access to the last hour.">Messwerte bleiben nur bis zum Neustart im Arbeitsspeicher. Gespeichert wird die Obergrenze. Die letzte Stunde bleibt für Regeln verfügbar.</p>
-<label><span data-period-en="Keep history">Verläufe aufbewahren</span><select id="retentionLimit" onchange="gateHistoryRetention()">
-<option value="live" data-period-en="Last hour only">Nur die letzte Stunde</option>
-<option value="daily" data-period-en="Up to 24 hours">Bis zu 24 Stunden</option>
-<option value="weekly" data-period-en="Up to 7 days">Bis zu 7 Tage</option>
-<option value="monthly" data-period-en="Up to 30 days">Bis zu 30 Tage</option>
-</select></label>
-<p class="sub" id="retentionStatus" role="status"></p>
-<button type="button" id="saveRetention" onclick="saveHistoryRetention()" disabled data-period-en="Save limit in Pause">Obergrenze in Pause speichern</button>
+</form></details>
 </details>
+</section>
 <details class="card" id="usageMeters" hidden><summary data-period-en="Estimate consumption">Verbrauch schätzen</summary>
 <p class="sub" data-period-en="For loads with a fixed rate while on. Estimates use switching commands. The alert does not switch off the load. Save in Pause and resume counting after a restart. Unsaved time is lost on restart.">Für Lasten mit festem Verbrauch je Einschaltzeit. Die Schätzung beruht auf Schaltbefehlen.
 Der Hinweis schaltet nichts ab. In Pause speichern und nach einem Neustart die Zählung erneut starten.
@@ -324,27 +394,6 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button type="button" id="meterSave" onclick="meterCommand('save')" disabled data-period-en="Save meter reading">Zählerstand speichern</button>
 <button type="button" id="meterClear" onclick="meterCommand('clear')" disabled data-period-en="Remove meter">Zähler entfernen</button>
 </details>
-<details class="card" id="dailyHistory"><summary data-period-en="History by period">Verlauf nach Zeitraum</summary>
-<label><span data-period-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span>
-<select id="periodLanguage" onchange="setPeriodLanguage(this.value,true)">
-<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option>
-</select></label>
-<label><span data-period-en="Period">Zeitraum</span><select id="historyTier" onchange="refreshDailyHistory()">
-<option value="daily" data-period-en="Up to 24 hours · 5 minutes">Bis zu 24 Stunden · 5 Minuten</option>
-<option value="weekly" data-period-en="Up to 7 days · 30 minutes">Bis zu 7 Tage · 30 Minuten</option>
-<option value="monthly" data-period-en="Up to 30 days · 1 hour">Bis zu 30 Tage · 1 Stunde</option>
-</select></label><p class="sub" data-period-en="Readings since the last restart">Messhistorie seit dem letzten Neustart</p>
-<label><span data-period-en="Series">Messreihe</span><select id="dailySeries" onchange="loadDailySeries()"></select></label>
-<p class="sub" id="dailyHistoryStatus" role="status"></p>
-<p class="sub" id="bucketSummary" role="status"></p>
-<p class="sub" id="calendarYesterday" role="status"></p>
-<p class="sub" id="calendarComparison" role="status"></p>
-<p class="sub" id="calendarWeek" role="status"></p>
-<p class="sub" id="calendarMonth" role="status"></p>
-<button type="button" id="historyCsv" data-period-en="Download series as CSV" hidden>Messreihe als CSV herunterladen</button>
-<div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
-<caption id="dailyHistoryCaption"></caption><thead><tr><th data-period-en="Time">Zeit</th><th data-period-en="Mean">Mittel</th><th>Min</th><th>Max</th><th data-period-en="Valid">Gültig</th></tr></thead>
-<tbody id="dailyBuckets"></tbody></table></div></details>
 </section>
 <section id="view-manage" aria-label="Geräte" hidden>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
@@ -494,6 +543,24 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p id="uiLanguageScope" class="sub"></p><div class="settings stack">
 <section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
 <section class="card"><h3 data-ui="timeLabel">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
+<details class="card" id="historyRetention" hidden><summary data-period-en="History retention on the Core">Speicherdauer auf dem Core</summary>
+<p class="sub" data-period-en="Only the limit is saved. Readings stay in memory until restart. Rules retain access to the last hour.">Messwerte bleiben nur bis zum Neustart im Arbeitsspeicher. Gespeichert wird die Obergrenze. Die letzte Stunde bleibt für Regeln verfügbar.</p>
+<label><span data-period-en="Keep history">Verläufe aufbewahren</span><select id="retentionLimit" onchange="gateHistoryRetention()">
+<option value="live" data-period-en="Last hour only">Nur die letzte Stunde</option>
+<option value="daily" data-period-en="Up to 24 hours">Bis zu 24 Stunden</option>
+<option value="weekly" data-period-en="Up to 7 days">Bis zu 7 Tage</option>
+<option value="monthly" data-period-en="Up to 30 days">Bis zu 30 Tage</option>
+</select></label>
+<p class="sub" id="retentionStatus" role="status"></p>
+<button type="button" id="saveRetention" onclick="saveHistoryRetention()" disabled data-period-en="Save limit in Pause">Obergrenze in Pause speichern</button>
+</details>
+<details class="card" id="historyLanguages"><summary data-ui="historyLanguages">Sprache für Verlauf und Ereignisse</summary>
+<label><span data-period-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span>
+<select id="periodLanguage" onchange="setPeriodLanguage(this.value,true)">
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option>
+</select></label>
+<label><span data-event-en="Language for events, warnings and output safety">Sprache für Ereignisse, Warnungen und Ausgangssicherheit</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+</details>
 <details class="card" id="settingReview"><summary data-ui="oneSetting">Einzelne Systemeinstellung wiederherstellen</summary>
 <p class="sub" data-ui="stepHelp">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
 <label><span data-ui="stepFile">Einstellungsdatei aus dem Plan</span><input type="file" accept=".json,application/json" id="settingFile" onchange="previewSetting(this.files[0])"></label>
@@ -658,7 +725,7 @@ function showView(view){
  if(['overview','history'].includes(view)&&connected)refreshHistory();
  if(state)renderEvents(state);
  if(view==='settings')renderSystemDiagnostics();
- if(view==='history'){drawHistory();refreshDailyHistory();}
+ if(view==='history')drawHistory();
 }
 const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
 function button(parent,text,handler,energize=false){const b=document.createElement('button');b.textContent=text;b.onclick=handler;if(energize)b.dataset.energize='1';parent.append(b);return b;}
@@ -676,11 +743,15 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  el('overviewAlert').replaceChildren();
  updateWidgetVisibility();
  if(wasConnected)interruptRedundancy();
- if(periodStatus!=='offline')clearPeriodHistory('offline',true);
+ if(wasConnected){
+  ++historySession;++trendAggregateRequest;
+  trendAggregateBusy=false;
+ }
+ clearPeriodHistory('offline');
  trendAggregateAt=-Infinity;
  if(wasConnected&&el('climateScore').open){clearClimateScore('toolOffline');syncClimateScore();}
  if(wasConnected&&el('historyRecipe').open)clearHistoryRecipe('toolOffline');
- if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
+ if(wasConnected&&['overview','history'].includes(currentView)){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=sensorOfflineText();
  sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');invalidateWarnings();el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
@@ -3046,7 +3117,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
   ++historySession;
-  clearPeriodHistory('',true);
+  clearPeriodHistory('');
   openDiagnoses.clear();
   clearHistoryRecipe();
   historyData=null;historyFetchedAt=null;historyPointUptime=null;
@@ -3054,7 +3125,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   clearClimateScore();syncClimateScore();
   trendAggregate=null;trendAggregateCatalog=null;++trendAggregateRequest;
   trendAggregateBusy=false;trendAggregateAt=-Infinity;
-  el('trendSeries').replaceChildren();
+  if(state.cube_id!==d.cube_id){el('trendSeries').replaceChildren();el('trendCompare').value='';el('trendOutput').value='';}
   refreshHistoryComparison();
   historyReceivedAt=null;chartStatusText('restarted');
   drawHistory();refreshHistorySummary();
@@ -3064,7 +3135,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
- const historyEventsChanged=el('trendEvents').open&&['overview','history'].includes(currentView)&&
+ const historyEventsChanged=el('eventHistory').open&&['overview','history'].includes(currentView)&&
   (state?.schedule_timezone!==d.schedule_timezone||JSON.stringify(state?.event_log)!==JSON.stringify(d.event_log));
  const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
   state?.equipment_settings_ok!==d.equipment_settings_ok;
@@ -3090,9 +3161,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
  if(['overview','history'].includes(currentView)){
-  if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
-  else if(el('trendHistory').open){
-   if(historyConfigChanged||(historyEventsChanged&&el('trendEvents').open))drawHistory();
+  if(!wasConnected||restarted)refreshHistory();
+  else{
+   if(historyConfigChanged||historyEventsChanged)drawHistory();
    if(historyConfigChanged)refreshHistorySummary();
   }
  }
@@ -3433,6 +3504,7 @@ document.addEventListener('visibilitychange',()=>{
  interruptRedundancy();connected=false;invalidateWarnings();
  clearBootEvidence();
  clearPeriodHistory('loading');
+ trendAggregateAt=-Infinity;
  renderOperationStatus('checking');
  gateControls();
  pollStatus();
@@ -6625,7 +6697,6 @@ function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.si
 function seriesKey(s){return s.source+'|'+s.signal;}
 function openHistorySeries(key){
  if(trendHistoryTier()&&trendAggregateCatalog?.some(series=>seriesKey(series)===key)){
-  el('trendHistory').open=true;
   el('trendSeries').value=key;
   if(currentView!=='history')showView('history');
   changeTrendSeries();
@@ -6636,7 +6707,6 @@ function openHistorySeries(key){
  const select=el('trendSeries');
  select.value=key;
  refreshHistoryComparison();
- el('trendHistory').open=true;
  if(currentView!=='history')showView('history');
  drawHistory();
  refreshHistorySummary();
@@ -6687,19 +6757,33 @@ function updateCardTrends(){
  }
  el('trendPeriod').hidden=!el('signals').querySelector('[data-trend]:not([hidden]) canvas:not([hidden])');
 }
-function renderTrendSeries(catalog){
- const select=el('trendSeries'),selected=select.value;
- select.replaceChildren();
- for(const series of [...catalog].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){
-  select.add(new Option(periodLabel(series),seriesKey(series)));
+function trendCatalog(){
+ return (trendHistoryTier()?trendAggregateCatalog:historyData?.series)||[];
+}
+function fillTrendPicker(select,choices,emptyLabel){
+ const previous=select.value,caption=select.selectedOptions[0]?.textContent;
+ const options=choices.map(series=>new Option(periodLabel(series),seriesKey(series)));
+ if(emptyLabel)options.unshift(new Option(emptyLabel,''));
+ if(previous&&!choices.some(s=>seriesKey(s)===previous)){
+  // Keep the source visible and selectable again if the next catalog contains it.
+  const unavailable=new Option(caption,previous);
+  unavailable.disabled=true;
+  options.push(unavailable);
  }
- if(catalog.some(s=>seriesKey(s)===selected))select.value=selected;
+ select.replaceChildren(...options);
+ if(previous)select.value=previous;
+}
+function renderTrendSeries(catalog){
+ const sorted=[...catalog].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1));
+ fillTrendPicker(el('trendSeries'),sorted);
  refreshHistoryComparison();
 }
 function showLiveHistory(){
  if(historyData){
   renderTrendSeries(historyData.series);
-  chartStatusText(connected?(historyFetchedAt===null?'stale':'live'):'offline');
+  const missing=el('trendSeries').selectedOptions[0]?.disabled;
+  chartStatusText(!connected?'offline':historyFetchedAt===null?'stale':
+   !historyData.samples.length?'emptyTier':missing?'missingSeries':'live');
  }else chartStatusText(connected?'loading':'offline');
  syncPidPreview();
  drawHistory();
@@ -6736,15 +6820,15 @@ function validLiveHistory(h,identified=false,single=false){
  return true;
 }
 async function refreshHistory(){
- if(document.hidden||!['overview','history'].includes(currentView)||!el('trendHistory').open)return;
+ if(document.hidden||!['overview','history'].includes(currentView))return;
  if(!connected){chartStatusText('offline');return;}
  if(trendHistoryTier()&&!trendAggregateBusy&&performance.now()-trendAggregateAt>=60000)loadTrendAggregate();
  if(historyBusy)return;
  historyBusy=true;
- const session=historySession;
+ const session=historySession,visibility=statusVisibilityEpoch;
  try{
   const {response,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});
-  if(session!==historySession)return;
+  if(session!==historySession||visibility!==statusVisibilityEpoch||!connected)return;
   if(!response.ok||!validLiveHistory(h))throw Error('Verlauf momentan nicht verfügbar.');
   historyData=h;historyReceivedAt=new Date();historyFetchedAt=performance.now();
   el('trendLiveJson').disabled=!h.samples.length||!h.series.length;
@@ -6758,10 +6842,10 @@ async function refreshHistory(){
  }catch(e){
   if(session!==historySession)return;
   historyFetchedAt=null;updateCardTrends();
-  if(!trendHistoryTier())chartStatusText(historyData?'stale':'unavailable');
+  if(!trendHistoryTier())chartStatusText(connected?(historyData?'stale':'unavailable'):'offline');
  }finally{
   historyBusy=false;
-  if(session!==historySession)refreshHistory();
+  if(session!==historySession||visibility!==statusVisibilityEpoch)refreshHistory();
  }
 }
 let recipeReport=null,pidReport=null,scoreReport=null;
@@ -6910,7 +6994,7 @@ function clearHistoryRecipe(message=''){
  analysisNote(el('historyRecipeResult'),message);
 }
 function openHistoryRecipe(){
- const input=el('historyRecipeInput'),series=selectedHistorySeries()[0]||historyData?.series?.find(s=>s.kind==='sensor');
+ const input=el('historyRecipeInput'),series=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value)||historyData?.series?.find(s=>s.kind==='sensor');
  if(!input.value&&series){
   const {source,signal}=series;
   const result=periodLanguage==='en'?'reading':'messwert';
@@ -7146,7 +7230,7 @@ function savePhotonCalibration(clear){
  if(clear){el('photonLux').value='';el('photonPpfd').value='';}
  el('removePhotonCalibration').disabled=clear;
  refreshHistorySummary();
- if(dailyCatalog.find(s=>seriesKey(s)===el('dailySeries').value)?.source===source)loadDailySeries();
+ if(periodResult?.series.source===source)loadTrendAggregate(false);
 }
 function calibratedPpfd(source,lux){
  const pair=photonReference(source);
@@ -7386,7 +7470,7 @@ async function refreshHistorySummary(){
  const {range,conflict}=configuredHistoryRange(series);
  const target=historyTarget||range;
  const view=historyAnalysis={series,target,range,conflict,custom:!!historyTarget};
- if(!series||!connected||!['overview','history'].includes(currentView)||!el('trendHistory').open){
+ if(!series||!connected||!['overview','history'].includes(currentView)){
   el('trendWindowSummary').textContent=el('trendTargetSummary').textContent='';
   renderHistoryAnalysis();
   return;
@@ -7445,6 +7529,17 @@ function trendHistoryTier(){
  const range=el('trendRange').value;
  return Object.hasOwn(trendTiers,range)?range:null;
 }
+el('trendPeriods').addEventListener('click',event=>{
+ const range=event.target.dataset.range;
+ if(!range)return;
+ if(el('trendRange').value===range){
+  if(trendHistoryTier())loadTrendAggregate();
+  else refreshHistory();
+  return;
+ }
+ el('trendRange').value=range;
+ changeTrendRange();
+});
 function changeTrendRange(){
  clearPidPreview();syncPidPreview();
  clearSpikeReview();
@@ -7452,6 +7547,7 @@ function changeTrendRange(){
  ++trendAggregateRequest;++historySummaryRequest;
  trendAggregate=null;trendAggregateCatalog=null;trendAggregateBusy=false;
  trendAggregateAt=-Infinity;historyPointUptime=null;
+ clearPeriodHistory('');
  chartRangeText();
  el('trendAnalysis').hidden=!!tier;
  if(tier){
@@ -7466,13 +7562,15 @@ function changeTrendRange(){
  }
 }
 function changeTrendSeries(comparisonOnly=false){
+ historyPointUptime=null;
  if(!comparisonOnly){clearPidPreview();syncPidPreview();}
  if(!comparisonOnly)refreshHistoryComparison();
  if(trendHistoryTier()){
-  trendAggregate=null;historyPointUptime=null;
+  trendAggregate=null;clearPeriodHistory(connected?'loading':'offline');
   drawHistory();
   loadTrendAggregate(false);
  }else{
+  if(connected&&historyFetchedAt!==null)chartStatusText(el('trendSeries').selectedOptions[0]?.disabled?'missingSeries':'live');
   drawHistory();
   if(!comparisonOnly)refreshHistorySummary();
  }
@@ -7482,7 +7580,9 @@ async function loadTrendAggregate(reloadCatalog=true){
  const tier=trendHistoryTier();
  if(!tier||!connected){chartStatusText('offline');return;}
  const serial=++trendAggregateRequest,path=bucketHistoryPath(tier);
- const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected&&!document.hidden;
+ clearPeriodHistory('loading');
+ const visibility=statusVisibilityEpoch;
+ const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected&&!document.hidden&&visibility===statusVisibilityEpoch;
  let failure='missingTier';
  trendAggregateBusy=true;trendAggregateAt=performance.now();
  chartStatusText('loadingTier');
@@ -7494,35 +7594,46 @@ async function loadTrendAggregate(reloadCatalog=true){
    trendAggregateCatalog=data.series;
    renderTrendSeries(trendAggregateCatalog);
   }
-  const choices=['trendSeries','trendCompare'].map(id=>trendAggregateCatalog.find(s=>seriesKey(s)===el(id).value))
-   .filter(Boolean);
-  if(trendAggregate&&trendAggregate.series.map(seriesKey).join('\n')!==choices.map(seriesKey).join('\n')){
+  const choices=chosenTrendSeries();
+  if(!choices.length){
    trendAggregate=null;
+   chartStatusText(trendAggregateCatalog.length?'missingSeries':'emptyTier');
+   setPeriodStatus(trendAggregateCatalog.length?'failed':'empty');
    drawHistory();
+   return;
   }
   const reports=[];
   for(const series of choices){
    const query=new URLSearchParams({source:series.source,signal:series.signal});
-   const {response,data}=await apiRequest(path+'?'+query,{cache:'no-store'});
-   if(!current())return;
-   if(!response.ok||!validBucketReport(data,series,tier)){
-    failure='missingSeries';throw Error();
+   try{
+    const {response,data}=await apiRequest(path+'?'+query,{cache:'no-store'});
+    if(!current())return;
+    if(!response.ok||!validBucketReport(data,series,tier))throw Error();
+    reports.push({series,data});
+   }catch(error){
+    if(!current())return;
+    if(series===choices[0]){failure='missingSeries';throw error;}
+    // A missing optional track must not replace or discard the primary series.
    }
-   reports.push(data);
   }
-  const samples=(reports[0]?.buckets||[]).map(bucket=>bucket.time_consistent===true?bucket:{...bucket,epoch_s:null});
-  trendAggregate={samples,series:choices.map((series,index)=>{
-   const byUptime=new Map(reports[index].buckets.map(bucket=>[bucket.uptime_ms,bucket]));
+  periodResult=reports[0];
+  const samples=periodResult.data.buckets.map(bucket=>bucket.time_consistent===true?bucket:{...bucket,epoch_s:null});
+  trendAggregate={samples,series:reports.map(({series,data})=>{
+   const byUptime=new Map(data.buckets.map(bucket=>[bucket.uptime_ms,bucket]));
    return {...series,values:samples.map(({uptime_ms})=>{
     const bucket=byUptime.get(uptime_ms);
-    return bucket?.valid>0&&Number.isFinite(bucket.mean)?bucket.mean:null;
+    return bucket?.valid>0?bucket.mean:null;
    })};
   })};
-  chartStatusText('aggregate');
+  chartStatusText(samples.length?'aggregate':'emptyTier');
+  if(el('trendDetails').open)renderPeriodHistory(periodResult.series,periodResult.data);
   drawHistory();
  }catch(error){
   if(!current())return;
+  if(failure==='missingSeries')trendAggregate=null;
   chartStatusText(trendAggregate?'stale':failure);
+  clearPeriodHistory(failure==='missingSeries'?'failed':'unavailable');
+  drawHistory();
  }finally{
   if(serial===trendAggregateRequest){
    trendAggregateBusy=false;
@@ -7531,18 +7642,31 @@ async function loadTrendAggregate(reloadCatalog=true){
  }
 }
 function refreshHistoryComparison(){
- const select=el('trendCompare'),previous=select.value,key=el('trendSeries').value;
- const series=trendHistoryTier()?(trendAggregateCatalog||[]):(historyData?.series||[]);
- const primary=series.find(s=>seriesKey(s)===key);
- const matches=primary?.kind==='sensor'?series.filter(s=>s.kind==='sensor'&&s.signal===primary.signal&&s.unit===primary.unit&&seriesKey(s)!==key):[];
- select.replaceChildren(new Option(chartText('noCompare'),''));
- for(const match of matches)select.add(new Option(periodLabel(match),seriesKey(match)));
- if(matches.some(s=>seriesKey(s)===previous))select.value=previous;
- select.disabled=!matches.length;
+ const catalog=trendCatalog(),key=el('trendSeries').value;
+ for(const [picker,kind] of [['trendCompare','sensor'],['trendOutput','output']]){
+  const select=el(picker),matches=catalog.filter(s=>s.kind===kind&&seriesKey(s)!==key);
+  if(select.value===key)select.value='';
+  fillTrendPicker(select,matches,chartText(picker==='trendCompare'?'noCompare':'noOutput'));
+  select.disabled=!matches.length&&!select.value;
+ }
+}
+function chosenTrendSeries(){
+ const catalog=trendCatalog();
+ const [main,compare,output]=['trendSeries','trendCompare','trendOutput'].map(id=>
+  catalog.find(s=>seriesKey(s)===el(id).value));
+ return main?[main,compare,output].filter(Boolean):[];
+}
+for(const name of ['compare','output']){
+ const trigger=el(name+'Button'),picker=el(name+'Picker');
+ trigger.onclick=()=>{
+  picker.hidden=!picker.hidden;
+  trigger.setAttribute('aria-expanded',String(!picker.hidden));
+  if(!picker.hidden)picker.querySelector('select').focus();
+ };
 }
 function drawHistoryEvents(ctx,origin,duration,left,top,w,h){
  const details=el('trendEvents'),list=el('trendEventList'),note=el('trendEventNote');
- if(!details.open)return;
+ if(!el('eventHistory').open)return;
  const language=eventLanguages[eventLanguage],t=eventChartText;
  list.replaceChildren();
  const log=state?.event_log,events=(log?.events||[]).filter(e=>Number.isInteger(e.uptime_ms)&&
@@ -7558,20 +7682,16 @@ function drawHistoryEvents(ctx,origin,duration,left,top,w,h){
   const x=left+(duration?(((e.uptime_ms-origin)>>>0)/duration)*w:w/2);
   ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+h);ctx.stroke();
   const item=document.createElement('li');
-  const time=e.epoch_s?new Date(e.epoch_s*1000).toLocaleTimeString(language.locale,{
-   hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:state.schedule_timezone||'Europe/Berlin'
+  const time=e.epoch_s?new Date(e.epoch_s*1000).toLocaleString(language.locale,{
+   ...(trendHistoryTier()?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:state.schedule_timezone||'Europe/Berlin'
   }):'+'+eventMeasure(((e.uptime_ms-origin)>>>0)/1000,'s',language)+' '+t('elapsed');
   item.textContent=(Number.isInteger(e.sequence)?'#'+e.sequence+' · ':'')+time+' · '+eventText(e,language);
   list.append(item);
  }
  ctx.restore();
 }
-function selectedHistorySeries(){
- const series=historyData?.series||[];
- return ['trendSeries','trendCompare'].map(id=>series.find(s=>seriesKey(s)===el(id).value)).filter(Boolean);
-}
 function liveHistoryWindow(filter=0){
- const samples=historyData?.samples||[],series=selectedHistorySeries();
+ const samples=historyData?.samples||[],series=chosenTrendSeries();
  const end=samples[samples.length-1]?.uptime_ms;
  const limit=Number(el('trendRange').value)*60000;
  const first=samples.findIndex(sample=>((end-sample.uptime_ms)>>>0)<=limit);
@@ -7745,16 +7865,148 @@ function renderActuationComparison(){
  if(!select.options.length)for(const id of comparisonPorts)select.add(new Option(id,id));
  el('actuationComparisonResult').textContent=actuationComparisonText(historyData,sensor,select.value,liveHistoryWindow().samples);
 }
+function sampleTime(sample,compact=false){
+ if(!sample)return '';
+ if(!sample.epoch_s||sample.time_consistent===false){
+  return '+'+periodMeasure(sample.uptime_ms/1000,'s');
+ }
+ const tier=trendHistoryTier();
+ const date=tier||!compact?{day:'2-digit',month:'2-digit'}:{};
+ return new Date(sample.epoch_s*1000).toLocaleString(eventLanguages[periodLanguage].locale,{
+  ...date,hour:'2-digit',minute:'2-digit',...(!tier&&!compact?{second:'2-digit'}:{}),
+  timeZone:state?.schedule_timezone||'Europe/Berlin'});
+}
+function trendInterval(){
+ return trendTiers[trendHistoryTier()]?.seconds||30;
+}
+function chartGap(samples,index){
+ if(!index)return false;
+ const elapsed=(samples[index].uptime_ms-samples[index-1].uptime_ms)>>>0;
+ return elapsed>trendInterval()*(trendHistoryTier()?1000:1500);
+}
+function renderTrendStats(samples,s){
+ const t=chartText,tier=trendHistoryTier(),values=s?.values||[];
+ const index=values.findLastIndex(Number.isFinite);
+ el('trendStats').hidden=index<0;
+ const source=el('trendSource'),select=el('trendSeries');
+ const caption=select.selectedOptions[0]?.textContent||'';
+ const context=el('trendCanvas').getContext('2d');
+ context.font=getComputedStyle(select).font;
+ source.hidden=!caption||context.measureText(caption).width<select.clientWidth-48;
+ source.textContent=caption;
+ const resolution=t(({daily:'resolutionDay',weekly:'resolutionWeek',monthly:'resolutionMonth'})[tier]||'resolutionLive');
+ const range=el('trendRange').value;
+ const parts=[];
+ let gapNote='';
+ if(!tier&&range!=='60')parts.push(t('shortWindow')+' '+range+' min');
+ if(s&&samples.length){
+  const elapsed=((samples.at(-1).uptime_ms-samples[0].uptime_ms)>>>0)/1000;
+  const valid=tier?samples.reduce((n,b)=>n+b.valid,0):values.filter(Number.isFinite).length;
+  const total=tier?samples.reduce((n,b)=>n+b.captures,0):samples.length;
+  // Live points have exact uptimes. Buckets report the number of 30 s captures.
+  const span=tier?total*30:elapsed;
+  const hours=Math.floor(span/3600),minutes=Math.floor(span%3600/60),seconds=Math.floor(span%60);
+  if(span)parts.push([hours&&hours+' h',minutes&&minutes+' min',seconds&&seconds+' s'].filter(Boolean).join(' '));
+  const gaps=valid<total||samples.some((_,i)=>chartGap(samples,i));
+  if(gaps)gapNote='\n'+t('gapNotice')+' · '+valid+' / '+total+t('validCount');
+ }
+ parts.push(resolution,t('fromBoot'));
+ el('trendResolution').textContent=parts.join(' · ')+gapNote;
+ if(index<0)return;
+ const valid=samples.filter((sample,n)=>Number.isFinite(values[n]));
+ const low=tier?valid.map(sample=>sample.minimum):values.filter(Number.isFinite);
+ const high=tier?valid.map(sample=>sample.maximum):low;
+ el('latestCaption').textContent=t(tier?'avg':'recorded')+' · '+sampleTime(samples[index]);
+ el('trendLatest').textContent=periodMeasure(values[index],s.unit);
+ el('trendMin').textContent=periodMeasure(Math.min(...low),s.unit);
+ el('trendMax').textContent=periodMeasure(Math.max(...high),s.unit);
+}
+function renderLiveTable(samples,s){
+ const table=el('liveTable');
+ el('liveTableWrap').hidden=!!trendHistoryTier()||!s||!samples.length;
+ if(el('liveTableWrap').hidden||!el('trendDetails').open)return;
+ table.caption.textContent=periodLabel(s);
+ const head=table.tHead;
+ head.replaceChildren();
+ const header=head.insertRow();
+ for(const label of [chartText('time'),chartText('reading')]){
+  const cell=document.createElement('th');cell.textContent=label;header.append(cell);
+ }
+ const body=table.tBodies[0];
+ body.replaceChildren();
+ for(let i=samples.length-1;i>=0;i--){
+  const row=body.insertRow();
+  row.insertCell().textContent=sampleTime(samples[i]);
+  row.insertCell().textContent=periodMeasure(s.values[i],s.unit);
+ }
+}
+el('trendDetails').addEventListener('toggle',()=>{
+ if(el('trendDetails').open&&periodResult)renderPeriodHistory(periodResult.series,periodResult.data);
+});
+function renderTrendTrack(name,select,samples,item,overlay){
+ const track=el(name+'Track'),canvas=track.querySelector('canvas'),output=name==='output';
+ track.hidden=!select.value;
+ canvas.hidden=true;
+ if(track.hidden)return;
+ const label=track.querySelector('p');
+ const values=item?.values.filter(Number.isFinite)||[];
+ const title=select.selectedOptions[0].textContent;
+ label.textContent=title+' · '+(values.length?unitLabel(item.unit):chartText('noMatch'));
+ if(!values.length)return;
+ if(trendHistoryTier())label.textContent+=' · '+chartText('averages')+chartText(trendHistoryTier());
+ if(overlay){
+  label.textContent+=chartText('dashed');
+  return;
+ }
+ canvas.hidden=false;
+ canvas.setAttribute('aria-label',label.textContent);
+ const width=canvas.clientWidth,height=canvas.clientHeight;
+ if(!width||!height)return;
+ const scale=Math.min(devicePixelRatio||1,2),left=60,right=width-12;
+ canvas.width=width*scale;canvas.height=height*scale;
+ const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+ const low=output?0:Math.min(...values),high=output?100:Math.max(...values);
+ ctx.font='11px system-ui';ctx.fillStyle=getComputedStyle(track).color;
+ for(const [value,y] of [[high,14],[low,height-12]]){
+  ctx.fillText(periodMeasure(value),2,y+3);
+  ctx.strokeStyle=getComputedStyle(el('trendHistory')).getPropertyValue('--line');
+  ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+ }
+ const origin=samples[0].uptime_ms,span=(samples.at(-1).uptime_ms-origin)>>>0;
+ ctx.fillStyle=ctx.strokeStyle=output?'#f2c780':'#62baff';ctx.lineWidth=2;
+ let previous;
+ for(const [i,value] of item.values.entries()){
+  if(!Number.isFinite(value)){previous=null;continue;}
+  const x=left+(span?((samples[i].uptime_ms-origin)>>>0)/span:.5)*(right-left);
+  const y=low===high?height/2:14+(high-value)/(high-low)*(height-26);
+  // Output setpoints are samples. A connecting line would imply activity between them.
+  if(!output&&previous&&!chartGap(samples,i)){
+   ctx.beginPath();ctx.moveTo(...previous);ctx.lineTo(x,y);ctx.stroke();
+  }
+  ctx.fillRect(x-1.5,y-1.5,3,3);previous=[x,y];
+ }
+}
 function drawHistory(){
  renderActuationComparison();
  el('trendSensorJson').disabled=!!trendHistoryTier()||!historyData?.series.some(s=>s.kind==='sensor'&&seriesKey(s)===el('trendSeries').value);
- const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const aggregate=!!trendHistoryTier();el('trendFilterLabel').hidden=aggregate;const filter=Number(el('trendFilter').value);
- const {series,samples,filtered}=trendWindowData(filter),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const point=updateHistoryPoint(samples,series,filtered,filter);const finite=series.flatMap(item=>item.values.filter(Number.isFinite));
+ const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=canvas.clientHeight||220,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const aggregate=!!trendHistoryTier();el('trendFilterLabel').hidden=aggregate;const filter=Number(el('trendFilter').value);
+ const {series:all,samples,filtered}=trendWindowData(filter),s=all[0];
+ const comparison=all.find(item=>seriesKey(item)===el('trendCompare').value);
+ const output=all.find(item=>seriesKey(item)===el('trendOutput').value);
+ const overlay=s&&comparison&&s.unit===comparison.unit&&s.signal===comparison.signal;
+ const series=overlay?[s,comparison]:s?[s]:[];
+ el('trendCsv').disabled=!s||!samples.length;
+ const point=updateHistoryPoint(samples,all,filtered,filter);
+ renderTrendStats(samples,s);
+ renderLiveTable(samples,s);
+ renderTrendTrack('compare',el('trendCompare'),samples,comparison,overlay);
+ renderTrendTrack('output',el('trendOutput'),samples,output,false);
+ const finite=series.flatMap(item=>item.values.filter(Number.isFinite));
  if(filtered)finite.push(...filtered.filter(Number.isFinite));
- if(!s||!finite.length){drawHistoryTarget(ctx,null);el('trendEventList').replaceChildren();el('trendEventNote').textContent=eventChartText('invalid');el('trendSummary').textContent=chartText(aggregate?'emptyMeans':'empty');canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText(chartText('canvas'),12,40);return;}
- const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;drawHistoryTarget(ctx,s,min,max,left,top,w,h);ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(periodMeasure(max-(max-min)*n/4),2,y+4);}
+ if(!s||!finite.length){drawHistoryTarget(ctx,null);el('trendEventList').replaceChildren();el('trendEventNote').textContent=eventChartText('invalid');el('trendSummary').textContent=chartText(aggregate?'emptyMeans':'empty');canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText(chartText('canvas'),12,40,width-24);return;}
+ const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;drawHistoryTarget(ctx,s,min,max,left,top,w,h);ctx.font='11px system-ui';ctx.strokeStyle=palette.getPropertyValue('--line');ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(periodMeasure(max-(max-min)*n/4),2,y+4,left-8);}
  const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0; drawHistoryEvents(ctx,origin,duration,left,top,w,h);
- if(point&&el('trendPointDetails').open){
+ if(point&&el('trendDetails').open&&el('trendPointDetails').open){
   const x=left+(duration?(((point.uptime_ms-origin)>>>0)/duration)*w:w/2);
   ctx.strokeStyle=palette.color;ctx.lineWidth=1;
   ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+h);ctx.stroke();
@@ -7768,9 +8020,9 @@ function drawHistory(){
   });
   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.setLineDash(index?[5,4]:[]);ctx.beginPath();
   let down=false;
-  for(const point of points){
+  for(const [i,point] of points.entries()){
    if(!point){down=false;continue;}
-   if(down)ctx.lineTo(...point);else ctx.moveTo(...point);
+   if(down&&!chartGap(samples,i)&&item.kind!=='output')ctx.lineTo(...point);else ctx.moveTo(...point);
    down=true;
   }
   ctx.stroke();ctx.setLineDash([]);
@@ -7784,20 +8036,23 @@ function drawHistory(){
    if(!Number.isFinite(value)){continuous=false;continue;}
    const x=left+(duration?(((samples[index].uptime_ms-origin)>>>0)/duration)*w:w/2);
    const y=top+(max-value)/(max-min)*h;
-   if(continuous)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+   if(continuous&&!chartGap(samples,index))ctx.lineTo(x,y);else ctx.moveTo(x,y);
    continuous=true;
   }
   ctx.stroke();ctx.setLineDash([]);
   const recent=filtered.at(-1);
   filterSummary=' · '+chartText('median')+filter+chartText('readings')+chartText('dotted')+': '+periodMeasure(recent,s.unit);
  }
- const time=t=>t?.epoch_s&&t.time_consistent!==false?new Date(t.epoch_s*1000).toLocaleString(eventLanguages[periodLanguage].locale,{...(aggregate?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'}):t?'+'+periodMeasure(t.uptime_ms/(aggregate?3600000:60000),aggregate?'h':'min'):'';ctx.fillStyle=palette.color;ctx.fillText(time(samples[0]),left,height-8);ctx.textAlign='right';ctx.fillText(time(last),width-right,height-8);ctx.textAlign='left';const summaries=series.map((item,index)=>{
- const valid=item.values.filter(Number.isFinite),label=periodLabel(item)+(comparison?chartText(index?'dashed':'solid'):'');
+ ctx.fillStyle=palette.color;
+ ctx.fillText(sampleTime(samples[0],true),left,height-8,w/2-4);
+ if(duration){ctx.textAlign='right';ctx.fillText(sampleTime(last,true),width-right,height-8,w/2-4);}
+ ctx.textAlign='left';
+ const summaries=all.map((item,index)=>{
+ const valid=item.values.filter(Number.isFinite),label=periodLabel(item)+(overlay&&index<2?chartText(index?'dashed':'solid'):'');
  if(!valid.length)return label+' · '+chartText('none');
- return label+' · '+chartText(aggregate?'lastMean':'last')+': '+periodMeasure(item.values.at(-1),item.unit)+' · Min '+periodMeasure(Math.min(...valid),item.unit)+' / Max '+periodMeasure(Math.max(...valid),item.unit)+(aggregate?chartText('means'):'');
+ return label+' · '+chartText(aggregate?'lastMean':'last')+': '+periodMeasure(valid.at(-1),item.unit)+' ('+sampleTime(samples[item.values.findLastIndex(Number.isFinite)])+') · Min '+periodMeasure(Math.min(...valid),item.unit)+' / Max '+periodMeasure(Math.max(...valid),item.unit)+(aggregate?chartText('means'):'');
  });el('trendSummary').textContent=summaries.join(' | ')+filterSummary+'. '+chartText('gaps');canvas.setAttribute('aria-label',el('trendSummary').textContent);}
-el('trendHistory').addEventListener('toggle',()=>{if(el('trendHistory').open)refreshHistory();});
-let dailyCatalog=[], dailyRequest=0;
+
 let retentionScope='';
 let meterContext='',meterSelection='';
 function meterMilli(id){
@@ -7903,24 +8158,19 @@ function gateHistoryRetention(){
  if(scope!==retentionScope){
   retentionScope=scope;
   picker.value=policy.limit;
-  for(const select of [el('trendRange'),el('historyTier')]){
-   for(const option of select.options){
-    if(Object.hasOwn(trendTiers,option.value))option.disabled=policy[option.value]!==true;
-   }
+  for(const option of el('trendRange').options){
+   if(Object.hasOwn(trendTiers,option.value))option.disabled=policy[option.value]!==true;
+  }
+  for(const button of el('trendPeriods').children){
+   button.disabled=button.dataset.range!=='60'&&policy[button.dataset.range]!==true;
   }
   if(trendHistoryTier()&&policy[trendHistoryTier()]!==true){
    el('trendRange').value='60';
    changeTrendRange();
   }
-  const tiers=el('historyTier');
-  clearPeriodHistory('',true);
-  const first=[...tiers.options].find(opt=>!opt.disabled);
-  el('dailyHistory').hidden=!first;
-  if(first&&policy[tiers.value]!==true)tiers.value=first.value;
-  if(first&&el('dailyHistory').open)refreshDailyHistory();
  }
  const saved=[...picker.options].find(option=>option.value===policy.limit);
- const available=[...el('historyTier').options].filter(option=>!option.disabled).map(option=>option.textContent.split(' · ')[0]);
+ const available=[...picker.options].filter(option=>policy[option.value]===true&&option.value!=='live').map(option=>option.textContent.split(' · ')[0]);
  status.textContent=!connected?periodText('offline'):!saved||!policy.settings_ok?
   periodText('retentionUnknown'):periodText('retentionStored')+saved.textContent+
   periodText('retentionAvailable')+(available.join(', ')||periodText('retentionNone'))+'.';
@@ -7934,7 +8184,7 @@ async function saveHistoryRetention(){
  if(!confirm(periodText('retentionConfirm')))return;
  await send({cmd:'set_history_retention',expected_limit,limit,boot_session_id,confirm:true});
 }
-function bucketHistoryPath(tier=el('historyTier').value){
+function bucketHistoryPath(tier=trendHistoryTier()){
  return '/api/v1/history/'+(['weekly','monthly'].includes(tier)?tier:'daily');
 }
 function downloadHistoryCsv(buckets){
@@ -7942,7 +8192,7 @@ function downloadHistoryCsv(buckets){
  for(const bucket of buckets){
   rows.push(rows[0].map(key=>key==='epoch_s'&&bucket.time_consistent!==true?'':Number.isFinite(bucket[key])?bucket[key]:''));
  }
- downloadCsv(rows,'grova-verlauf-'+el('historyTier').value+'.csv');
+ downloadCsv(rows,'grova-verlauf-'+trendHistoryTier()+'.csv');
 }
 function downloadCsv(rows,filename){
  const field=value=>typeof value==='string'&&/[,"\r\n]/.test(value)?'"'+value.replaceAll('"','""')+'"':value;
@@ -7957,6 +8207,14 @@ function downloadCsv(rows,filename){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 const chartCaptions={
+ noOutput:['Kein Ausgang','No output'],
+ noMatch:['Keine zeitlich passenden Werte','No time-aligned readings'],
+ recorded:['Zuletzt','Last'],avg:['Letztes Mittel','Last mean'],time:['Zeit','Time'],reading:['Messwert','Reading'],
+ fromBoot:['seit Neustart','since restart'],validCount:[' gültig',' valid'],
+ resolutionLive:['30-s-Werte','30-sec readings'],resolutionDay:['5-Min.-Werte','5-min averages'],
+ resolutionWeek:['30-Min.-Werte','30-min averages'],resolutionMonth:['Stundenwerte','Hourly averages'],
+ shortWindow:['Ausschnitt','Zoom'],gapNotice:['Lücken','Gaps'],
+
  toolOffline:['Board nicht erreichbar.','Controller unavailable.'],
  recipeLength:['Die Rechenvorschrift darf höchstens 8192 Byte belegen.','The expression may use up to 8192 bytes.'],
  recipeLoading:['Verlauf wird ausgewertet …','Evaluating history …'],
@@ -8091,11 +8349,20 @@ function chartStatusText(key=chartStatus){
  }else if(key==='aggregate'&&tier&&trendAggregate){
   const count=trendAggregate.samples.length;
   target.textContent=count?count+t('intervals')+t('averages')+t(tier):t('emptyTier');
- }else target.textContent=t(key);
+ }else target.textContent=t(key==='offline'&&!(tier?trendAggregate:historyData)?.samples.length?'toolOffline':key);
+ target.hidden=['live','aggregate'].includes(key);
+ el('trendInfo').textContent=target.hidden?target.textContent:'';
 }
 function chartRangeText(){
  const tier=trendHistoryTier(),t=chartText;
- el('trendResolution').textContent=(tier?t('averages')+t(tier):t('resolution'))+' · '+t('since');
+ for(const button of el('trendPeriods').children){
+  button.setAttribute('aria-pressed',String(button.dataset.range===(tier||'60')));
+ }
+ el('dailyHistory').hidden=!tier;
+ el('trendZoom').hidden=!!tier;
+ for(const id of ['trendLiveJson','trendSensorJson'])el(id).hidden=!!tier;
+ el('trendIncludeIdentity').closest('label').hidden=!!tier;
+ el('trendResolution').textContent=t('since');
  el('trendCsv').textContent=t(tier?'meansCsv':'csv');
  el('trendPointDetails').querySelector('summary').textContent=t(tier?'buckets':'points');
 }
@@ -8110,16 +8377,16 @@ function translateChart(){
   label.textContent=periodLanguage==='en'?label.dataset.chartEn:label.dataset.chartDe;
  }
  for(const element of panel.querySelectorAll('[data-chart-en],#trendSeries,#trendCompare,#trendResolution,#trendCanvas,#trendSummary,#trendStatus,#trendBand,#trendPointDetails,#trendCsv'))element.lang=periodLanguage;
- el('trendLanguage').value=periodLanguage;
+ panel.lang=periodLanguage;
  el('actuationComparison').lang=periodLanguage;
  chartRangeText();
  chartStatusText();
  const catalog=trendHistoryTier()?trendAggregateCatalog:historyData?.series;
- for(const id of ['trendSeries','trendCompare']){
+ for(const id of ['trendSeries','trendCompare','trendOutput']){
   for(const option of el(id).options){
    const series=catalog?.find(s=>seriesKey(s)===option.value);
    if(series)option.textContent=periodLabel(series);
-   else if(!option.value)option.textContent=chartText('noCompare');
+   else if(!option.value)option.textContent=chartText(id==='trendOutput'?'noOutput':'noCompare');
   }
  }
  for(const id of ['historyRecipe','pidPreview','climateScore'])el(id).lang=periodLanguage;
@@ -8206,7 +8473,7 @@ function setPeriodLanguage(value,save=false){
  periodLanguage=value==='en'?'en':'de';
  if(save)syncUiLanguage();
  el('periodLanguage').value=periodLanguage;
- for(const id of ['dailyHistory','historyRetention','usageMeters']){
+ for(const id of ['dailyHistory','historyRetention','usageMeters','historyLanguages']){
   const panel=el(id);
   panel.lang=periodLanguage;
   for(const label of panel.querySelectorAll('[data-period-en]')){
@@ -8217,21 +8484,15 @@ function setPeriodLanguage(value,save=false){
  if(state){gateHistoryRetention();gateUsageMeters();}
  if(save){try{localStorage.setItem('grova.periodLanguage',periodLanguage);}catch{}}
  translateChart();
- for(const [i,series] of dailyCatalog.entries())el('dailySeries').options[i].textContent=periodLabel(series);
- if(periodResult)renderPeriodHistory(periodResult.series,periodResult.data);
+ if(periodResult&&el('trendDetails').open)renderPeriodHistory(periodResult.series,periodResult.data);
  else setPeriodStatus(periodStatus);
 }
 function setPeriodStatus(key){
  periodStatus=key;
  el('dailyHistoryStatus').textContent=key?periodText(key):'';
 }
-function clearPeriodHistory(message,resetCatalog=false){
- ++dailyRequest;
+function clearPeriodHistory(message){
  periodResult=null;
- if(resetCatalog){
-  dailyCatalog=[];
-  el('dailySeries').replaceChildren();
- }
  el('dailyHistoryTable').hidden=true;
  el('dailyBuckets').replaceChildren();
  el('historyCsv').hidden=true;
@@ -8258,25 +8519,6 @@ function bucketSummaryText(summary,unit){
  }
  return period+' · '+periodStats(summary,unit)+' · '+coverage;
 }
-async function refreshDailyHistory(){
- if(document.hidden||!['overview','history'].includes(currentView)||el('dailyHistory').hidden||!el('dailyHistory').open)return;
- const picker=el('dailySeries'),previous=picker.value;
- clearPeriodHistory(connected?'loading':'offline',true);
- if(!connected)return;
- const serial=dailyRequest;
- try{
-  const {response,data}=await apiRequest(bucketHistoryPath(),{cache:'no-store'});
-  if(serial!==dailyRequest||document.hidden)return;
-  if(!response.ok||!Array.isArray(data.series))throw Error();
-  if(!data.available||!data.series.length)return setPeriodStatus(data.available?'empty':'unavailable');
-  dailyCatalog=data.series.sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1));
-  picker.replaceChildren(...dailyCatalog.map(series=>new Option(periodLabel(series),seriesKey(series))));
-  if(dailyCatalog.some(series=>seriesKey(series)===previous))picker.value=previous;
-  await loadDailySeries();
- }catch(error){
-  if(serial===dailyRequest)clearPeriodHistory('unavailable',true);
- }
-}
 function calendarPeriodText(label,period,unit,rangeValues='',lightSource=''){
  const t=periodText,language=eventLanguages[periodLanguage];
  const date=epoch=>new Date(epoch*1000).toLocaleDateString(language.locale,{timeZone:state?.schedule_timezone||'Europe/Berlin'});
@@ -8293,22 +8535,6 @@ function calendarPeriodText(label,period,unit,rangeValues='',lightSource=''){
   }
  }
  return text;
-}
-async function loadDailySeries(){
- if(document.hidden)return;
- const series=dailyCatalog.find(item=>seriesKey(item)===el('dailySeries').value);
- clearPeriodHistory(connected?'loadingSeries':'offline');
- if(!connected)return;
- if(!series)return setPeriodStatus('failed');
- const serial=dailyRequest;
- try{
-  const query=new URLSearchParams({source:series.source,signal:series.signal});
-  const {response,data}=await apiRequest(bucketHistoryPath()+'?'+query,{cache:'no-store'});
-  if(serial!==dailyRequest)return;
-  if(!response.ok||!validBucketReport(data,series,el('historyTier').value))throw Error();
-  renderPeriodHistory(series,data);
-  periodResult={series,data};
- }catch(error){if(serial===dailyRequest)clearPeriodHistory('failed');}
 }
 function renderPeriodHistory(series,data){
   const t=periodText,language=eventLanguages[periodLanguage];
@@ -8330,13 +8556,13 @@ function renderPeriodHistory(series,data){
   body.replaceChildren(rows);
   let summaryText=bucketSummaryText(data.summary,series.unit);
   const reference=data.temperature_reference;
-  if(reference&&el('historyTier').value==='weekly'){
+  if(reference&&trendHistoryTier()==='weekly'){
    const value=Number.isFinite(reference.reference_c)?periodMeasure(reference.reference_c,'C'):
     t(reference.reason==='clock_unavailable'?'clock':'days');
    summaryText+=' · '+t('reference')+': '+value+' ('+reference.qualified_days+language.of+reference.days_expected+' '+t('prior')+')';
   }
   el('bucketSummary').textContent=summaryText;
-  if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
+  if(trendHistoryTier()==='weekly'&&data.calendar_yesterday!==undefined){
    const day=data.calendar_yesterday;
    el('calendarYesterday').textContent=day?calendarPeriodText(t('yesterday'),day,series.unit,'',series.source)
     :t('yesterday')+' · '+t('noClock');
@@ -8347,12 +8573,12 @@ function renderPeriodHistory(series,data){
       :t('comparison'));
    }
   }
-  if(el('historyTier').value==='monthly'&&data.calendar_last_week!==undefined){
+  if(trendHistoryTier()==='monthly'&&data.calendar_last_week!==undefined){
    const week=data.calendar_last_week;
    el('calendarWeek').textContent=week?calendarPeriodText(t('lastWeek'),week,series.unit,t('weekStats'))
     :t('lastWeek')+' · '+t('noClock');
   }
-  if(el('historyTier').value==='monthly'&&data.calendar_last_month!==undefined){
+  if(trendHistoryTier()==='monthly'&&data.calendar_last_month!==undefined){
    const month=data.calendar_last_month;
    el('calendarMonth').textContent=month
     ?calendarPeriodText(t('lastMonth'),month,series.unit,t('monthStats'))
@@ -8367,9 +8593,7 @@ function renderPeriodHistory(series,data){
   csv.onclick=csv.hidden?null:()=>downloadHistoryCsv(data.buckets);
   status.textContent=data.buckets.length+' '+t('total')+(data.omitted_samples?' · '+t('limit'):'');
 }
-el('dailyHistory').addEventListener('toggle',()=>{if(el('dailyHistory').open)refreshDailyHistory();});
-setInterval(()=>{if(!document.hidden)refreshDailyHistory();},300000);
-window.addEventListener('resize',()=>{if(el('trendHistory').open)drawHistory();});
+window.addEventListener('resize',()=>{if(currentView==='history')drawHistory();});
 setInterval(()=>{if(!document.hidden)refreshHistory();},30000);
 const settingsCheckLabels={application:'Anwendung',equipment:'Geräte',pause:'Pausenmodus',
  clock:'Uhrzeit',fan:'Lüfter',wifi:'WLAN'};
@@ -8427,15 +8651,15 @@ function setEventLanguage(language,save=false){
  const panel=el('eventHistory');
  panel.lang=eventLanguage;
  el('eventLanguage').value=eventLanguage;
- for(const label of panel.querySelectorAll('[data-event-en]')){
+ for(const label of document.querySelectorAll('#eventHistory [data-event-en],#historyLanguages [data-event-en]')){
   if(label.dataset.eventDe===undefined)label.dataset.eventDe=label.textContent;
   label.textContent=eventLanguage==='en'?label.dataset.eventEn:label.dataset.eventDe;
  }
  if(save){try{localStorage.setItem('grova.eventLanguage',eventLanguage);}catch{}}
  const overlay=el('trendEvents');
  overlay.lang=eventLanguage;
- overlay.querySelector('summary').textContent=eventChartText('title');
- if(state&&overlay.open)drawHistory();
+ overlay.querySelector('h3').textContent=eventChartText('title');
+ if(state&&el('eventHistory').open)drawHistory();
  if(state){renderEvents(state);renderWarnings(state);}
  else if(!el('warningPanel').hidden)renderWarnings();
 }
@@ -8765,6 +8989,7 @@ function renderSettingsLanguage(){
  }
 }
 const uiCaptions={
+ historyLanguages:['Sprache für Verlauf und Ereignisse','History and event languages'],
  cmdNoCore:["Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.","Board unavailable. Actual device state unknown."],
  cmdBusy:["Ein Befehl wird noch verarbeitet.","A command is still in progress."],
  cmdWait:["Gespeichert. Warte auf bestätigten Boardstand.","Saved. Waiting for confirmation of the controller state."],

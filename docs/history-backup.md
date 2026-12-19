@@ -41,7 +41,16 @@ one-minute view can therefore display a five-point median. Point inspection
 shows the original reading and the selected median. The setting affects
 history presentation only.
 
-The overview offers a lazy-loaded canvas chart via GET /api/v1/history. The chart
+Open **Verlauf** and choose **1 h**, **24 h**, **7 Tage** or **30 Tage**.
+The first uses GET /api/v1/history. Longer ranges use the existing
+five-minute, half-hour and hourly summaries. The selection keeps both
+source and signal when switching ranges. Unavailable series are labelled.
+The header shows the timestamp of the last valid value or bucket mean
+and the extremes of the underlying readings. Live duration spans the
+first and last captures. Aggregate coverage counts captured 30-second
+samples. Gaps and valid counts identify incomplete data.
+
+The chart
 selects a concrete sensor source/measurement or one of the seven physical output
 actuation series. It never silently merges same-address sensors on different mux
 channels. Invalid/missing measurements are null gaps, not zero values or lines
@@ -58,11 +67,15 @@ identity. A separately requested identified download checks its response
 fields, controller and boot before writing the file. A selected sensor
 also needs the requested unit and aligned measurement ages.
 
-To compare two sensors, select the first under **Messreihe** and the second
-under **Vergleichsreihe**. The menu lists other sources with the same measurement
-and unit. The first line is solid and the comparison is dashed. Both use the
-same axes and have separate latest, minimum and maximum values below the chart.
-The time-window and target-range controls apply to **Messreihe**.
+Use **+ Vergleich** to choose a second sensor. The same signal and unit
+share the axes, with a dashed line for the comparison. Other measurements
+use a separate labelled scale on the same time axis. **+ Ausgang einblenden**
+plots only recorded output commands or their bucket means at matching
+uptimes. A command does not verify physical activity. Short pulses between
+captures can be missed. The existing output change analysis is available
+under **Analyse** for the live hour.
+
+Open **Details & CSV** for the table, point inspection and downloads.
 **Live-Verlauf als CSV** downloads the displayed raw samples for the selected
 series. Column headers identify the source, signal and unit. Missing values
 and unknown UTC timestamps stay empty. Uptime is relative to controller boot.
@@ -71,7 +84,7 @@ downloads the plotted bucket means for the selected series. Comparison
 values align by bucket uptime, and missing values or inconsistent bucket
 timestamps produce empty cells.
 
-Open **Ereignisse im Diagramm** to show dotted markers for retained controller
+Open **Ereignisse** to show dotted markers for up to 64 retained controller
 events inside the plotted window. Events align by monotonic uptime, even if
 the clock was unset or adjusted. The list gives the recorded local time where
 available and otherwise shows the offset from the left edge of the chart.
@@ -92,7 +105,7 @@ written and overwritten. The omitted series count is visible. Output values are 
 actuation setpoints, not measured voltage/light/flow. Short pump impulses can fall
 between captures; the durable watering journal remains the evidence for those runs.
 
-Only the open chart in the overview refreshes every 30 s. History is not added to
+The live history refreshes every 30 s while in use. History is not added to
 the frequent status response. Serialization is bounded and writes directly into
 a reserved response String, avoiding a full 64x120 ArduinoJson DOM. Automatic
 capture makes no flash writes. The ring resets on reboot or OTA. A manual
@@ -111,8 +124,8 @@ The status API reports the JSON generation duration, HTTP send call duration
 and body size by history route. Each has a latest value and a peak since boot.
 See [diagnostic fields](api.md#reset-and-memory-diagnostics).
 
-In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
-summary of the selected series. **Diagrammzeitraum** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
+Under **Analyse**, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
+summary of the selected series. **Kürzerer Zeitraum** under **Details & CSV** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
 GROVA displays the mean, minimum, maximum, median, standard deviation,
 signed change, change per minute and the number of valid samples. **Linearer
 Trend** shows the fitted rate across all valid points in the selected window.
@@ -121,7 +134,7 @@ the endpoint change. Incomplete or stale windows show an unavailable trend
 with the valid point count. See the
 [history summary API](api.md#history-window-summary) for the validity rules.
 
-For the five-minute air temperature window, the overview can show a
+For the five-minute air temperature window, the analysis can show a
 **Schätzung** for five minutes after the last measurement. It requires
 consistent recent measurements. Stale data, gaps, abrupt changes and fast
 trends can make the estimate unavailable. The estimate is for display only.
@@ -138,7 +151,7 @@ Only adjacent valid captures at most 45 seconds apart contribute to the
 inside and outside times. Those durations and the unknown time add up to
 the selected window. See the [acceptance checks](software-validation.md#history-aggregate-and-target-range-acceptance).
 
-With no saved browser range, the overview uses **Warngrenzen aus der Automatik**
+With no saved browser range, the analysis uses **Warngrenzen aus der Automatik**
 when saved rules in sensor-controlled devices provide a matching pair of
 minimum and maximum warning limits. Source and measurement must both match
 the selected series. Each rule must supply both bounds. Identical pairs may
@@ -269,7 +282,7 @@ or assigns the rollback to a different frame.
 
 ## PID preview
 
-Select a sensor and a live interval, then open **PID-Vorschau** to replay
+Select a sensor and a live interval, then open **Analyse** → **PID-Vorschau** to replay
 the last 1–60 minutes ending at the newest retained point. The preview
 uses the actual sensor trace as a fixed input. It cannot predict the
 response of a plant, tune an actuator or enable a controller.
@@ -286,7 +299,7 @@ The next valid segment starts from the chosen initial output.
 
 ## Climate score
 
-Open **Klimabewertung** under **Messwertverlauf**. Choose a recent window
+Open **Klimabewertung** under **Analyse**. Choose a recent window
 and add up to three distinct climate series. Enter an inclusive target
 range in each series' unit and an integer weight from 1 to 100.
 **Klimabewertung berechnen** shows the score from 0 to 100 and each
@@ -303,27 +316,20 @@ change equipment configuration or control outputs.
 
 ## Daily and weekly history
 
-Open **Verlauf nach Zeitraum**, choose **Bis zu 24 Stunden** or **Bis zu 7 Tage**
-and select a series. The daily view uses 288 five-minute intervals and the
-weekly view uses 336 thirty-minute intervals. Both show mean, minimum, maximum
-and valid values per capture. The current interval is labelled **Läuft**.
+In **Verlauf**, choose **24 h** for up to 288 five-minute intervals,
+**7 Tage** for 336 thirty-minute intervals or **30 Tage** for 720 hourly
+intervals. Expand **Details & CSV** for the selected series' mean, minimum,
+maximum and valid captures per interval. The current interval is labelled
+**Läuft**. The interval table and its full CSV become available after a
+successful load and clear when changing the selection or losing connection.
 
-Choose **Bis zu 30 Tage** for 720 hourly intervals.
-
-From .489 the **History by period** panel has its own German or English
-language setting in this browser. Switching languages reuses the current
-series. Dates follow the controller's configured time zone. CSV headers,
-numeric values and timestamps keep their original format. During a new
-selection or connection loss, the table and its download are unavailable
-until a series loads successfully.
-
-From .496 **Reading history** and **History by period** share that
-preference. Change it in either panel. The chart keeps the selected
-series, active point, load time and any offline notice. Axis numbers,
-range labels and the point slider use the selected locale. The comparison
-around an output change expresses the difference between two percentages
-in percentage points. The chart's event overlay uses the event log
-language independently.
+Use the dashboard language selector. Individual chart and event log
+language preferences are available under **Einstellungen**. Switching
+languages preserves the selection, active point, load time and any offline
+notice. Dates use the controller's configured time zone. Axis labels and
+point inspection use the selected locale. CSV headers, numeric values and
+timestamps keep their original format. Output changes are expressed in
+percentage points.
 
 From .502 the same preference covers the live statistical summary,
 temperature estimate, target range, outlier review, light threshold
@@ -389,8 +395,7 @@ fetches one series at a time and only while the section is open. All tiers
 reset at reboot and require no flash writes. See the
 [history API](api.md#daily-and-weekly-history).
 
-From Founder .457, open **Speicherdauer auf dem Core** in the history
-view to limit aggregate storage in saved Pause. The original maximum
+Open **Speicherdauer auf dem Core** under **Einstellungen** to limit aggregate storage in saved Pause. The original maximum
 is 30 days. A shorter limit drops the longer tiers immediately, including
 their CSV selection. Export any needed series first. Increasing the limit
 starts empty tiers where memory permits. The dashboard lists available

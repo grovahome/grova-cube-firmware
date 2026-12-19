@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .559 · History now opens with the chart. Switching between an
+  hour, a day, a week and 30 days keeps the selected source. The chart
+  shows coverage, gaps and timestamped values. Comparisons with different
+  units and recorded output samples use separate tracks. Events, tables,
+  CSV and analysis open on demand. Retention moved to Settings.
+
 - Founder .558 · The local dashboard groups warnings by device in a
   collapsible bar. Protection messages remain visible. After a connection
   loss the dashboard waits for a fresh status before displaying a count.

@@ -741,33 +741,22 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(packets.length,beforeVisibility);
   // The hidden timer stays idle even without a request in progress.
   await page.evaluate(()=>showView('overview'));
-  const openHistoryPanels=async ids=>{
-   await page.evaluate(async ids=>{
-    await Promise.all(ids.map(id=>{
-     const panel=el(id);
-     if(panel.open)return;
-     const toggled=new Promise(resolve=>panel.addEventListener('toggle',resolve,{once:true}));
-     panel.open=true;
-     return toggled;
-    }));
-   },ids);
-   await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
-  };
-  await openHistoryPanels(['dailyHistory']);
+  await page.evaluate(()=>{el('trendRange').value='daily';changeTrendRange();});
+  await page.waitForFunction(()=>!historyBusy&&!trendAggregateBusy&&chartStatus==='missingTier');
   const requestsBeforeHiddenTick=[statusRequests,historyRequests];
   await page.evaluate(async()=>{
    Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
    try {
-    for(const delay of [3000,30000,300000])window.testTimers[delay]();
+    for(const delay of [3000,30000])window.testTimers[delay]();
     await new Promise(resolve=>setTimeout(resolve,100));
    } finally {
     delete document.hidden;
    }
-   el('dailyHistory').open=false;
+
   });
   assert.deepEqual([statusRequests,historyRequests],requestsBeforeHiddenTick);
   // A status reply started in the foreground must not start history reads after hiding.
-  await openHistoryPanels(['trendHistory','dailyHistory']);
+  assert.equal(await page.locator('#trendRange').inputValue(),'daily');
   d.boot_session_id='0000000000000003';
   mode='hold-status';
   const statusBeforeHiding=new Promise(resolve=>{notifyHeldStatus=resolve;});
@@ -789,8 +778,8 @@ const {chromium}=require(args['--playwright']||'playwright');
    document.dispatchEvent(new Event('visibilitychange'));
   });
   await Promise.all([visibleHistory,visibleDailyHistory]);
-  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
-  await page.evaluate(()=>{el('dailyHistory').open=false;});
+  await page.waitForFunction(()=>!historyBusy&&!trendAggregateBusy&&chartStatus==='missingTier');
+  await page.evaluate(()=>{el('trendRange').value='60';changeTrendRange();});
   await page.evaluate(delay=>setInterval(pollStatus,delay),pollDelay);
   // Map navigation is read-only; unsupported interfaces remain placeholders.
   before=packets.length;await page.click('#nav-manage');await page.click('#portMap > summary');await page.locator('#controllerMap [data-connector="adc1"]').click();assert.match(await page.locator('#mapInfo').innerText(),/noch nicht in der Firmware verfügbar/);await page.locator('#controllerMap [data-connector="sensors"]').click();assert.equal(await page.locator('#sensorCard').isVisible(),true);assert.equal(packets.length,before);
@@ -890,6 +879,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.click('#nav-overview');
   await temperatureLink.click();
   const commandsBeforeAnalysis=packets.length;
+  await page.locator('#historyTools > summary').click();
+  await page.locator('#trendAnalysis > summary').click();
   await page.locator('#trendTargetLower').fill('20');
   await page.locator('#trendTargetUpper').fill('24');
   await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
@@ -920,6 +911,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith('Oberhalb ·'));
   await page.click('#nav-overview');
   await temperatureLink.click();
+  await page.locator('#historyTools > summary').click();
+  await page.locator('#trendAnalysis > summary').click();
   const clearTarget=page.getByRole('button',{name:'Analysebereich entfernen'});
   await clearTarget.click();
   assert(!(await metrics.nth(0).locator('[data-target]').isVisible()));

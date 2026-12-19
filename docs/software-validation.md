@@ -1,5 +1,27 @@
 # Software validation
 
+## Founder .559 history view
+
+At 390 × 844 CSS pixels in Chromium the German chart started at 783.5 px
+on .558 (96f8b2b) and 420.5 px on .559. The English chart moved from
+741.5 px to 420.5 px. Its height increased from 170 to 253 px. The same
+fixture supplied 120 samples with a gap of five readings in both versions.
+
+The history view suite runs in German and English at 320, 390 and 1440 px.
+It checks all four ranges, source retention, a missing series, partial
+coverage, live and aggregate gaps, offline recovery, an empty history
+after reboot, comparison tracks, mismatched output timestamps and CSV
+contents. It checks page width and rejects control requests and writes.
+These results use simulated data. Hardware and OTA were outside this test.
+
+To reproduce the screenshots with a blank status fixture from the host tests,
+run these commands in a UTF-8 shell from the repository root.
+
+```sh
+git show 96f8b2b:src/controller/page.h > .cache/before.h
+node tests/controller/check_history_view.cjs --blank .cache/browser/blank.json --before .cache/before.h --screenshots .cache/history
+```
+
 ## Founder .558 dashboard warnings
 
 Chromium used simulated status responses in German and English at 320, 390
