@@ -360,6 +360,63 @@ class RestorePlanTest(unittest.TestCase):
                   self.assertRaisesRegex(ValueError, "MQTT bindings changed")):
                 preview.preview_configuration(self.archive, origin, restore_plan=True)
 
+    def test_registry_restore_must_preserve_the_archived_rule_quantity(self):
+        self.status["mqtt"]["inputs"] = [self.live_binding]
+        self.registry["version"] = 7
+        measured = {"mode": "measured", "temperature_source": "SHT4x@ch2/0x44",
+                    "temperature_signal": "climate.temperature_c"}
+        self.routes[api.VIRTUAL_SENSORS_PATH].update(version=7, items=[dict(self.item, leaf_vpd=measured)])
+        rule = self.config["fan_ports"][1]["automation"]["rules"][0]
+        rule["signal"] = "climate.leaf_vpd_kpa"
+        staged = self.archive.with_name("sensor-step.json")
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            # The source ID is identical but the archived rule requires measured leaf temperature.
+            self.item["leaf_vpd"] = {"mode": "estimated", "offset_k": -1}
+            self.save()
+            review = preview.preview_configuration(self.archive, origin)
+            self.assertFalse(review["compatible"])
+            self.assertIn("Obtain a same-Core sensor backup", review["next_step"])
+            report = preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=staged)
+            plan = report["restore_plan"]
+            self.assertEqual(plan["status"], "blocked")
+            self.assertEqual(plan["blockers"], [{"missing_virtual_signal": rule["source"],
+                                                 "required_signal": rule["signal"]}])
+            self.assertEqual(review["virtual_rule_blockers"], plan["blockers"])
+            self.assertIsNone(plan["review_next"])
+            self.assertIsNone(report["staged"])
+            self.assertFalse(staged.exists())
+            rule["signal"] = "climate.leaf_vpd_estimated_kpa"
+            self.save()
+            report = preview.preview_configuration(self.archive, origin, restore_plan=True, stage_path=staged)
+            self.assertEqual(report["restore_plan"]["review_next"]["scope"], "virtual_sensors")
+            self.assertEqual(json.loads(staged.read_text(encoding="utf-8")), self.registry)
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
+
+    def test_rule_quantities_follow_the_archived_sensor_options(self):
+        source = self.item["source"]
+        base = {"climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3",
+                "climate.wet_bulb_estimated_c", "climate.vapor_pressure_kpa", "climate.saturation_vapor_pressure_kpa"}
+        options = [
+            ({"margin": {}}, {"climate.dew_point_margin_k"}),
+            ({"comparison_reference_id": 2}, {"climate.temperature_difference_k", "climate.humidity_difference_pp"}),
+            ({"co2_comparison": {}}, {"climate.co2_difference_ppm"}),
+            ({"drying_potential": {"pressure_mode": "standard"}}, {"climate.drying_potential_estimated_g_kg"}),
+            ({"drying_potential": {"pressure_mode": "measured"}}, {"climate.drying_potential_g_kg"}),
+            ({"leaf_vpd": {"mode": "estimated"}}, {"climate.leaf_vpd_estimated_kpa"}),
+            ({"leaf_vpd": {"mode": "estimated_named_air"}}, {"climate.leaf_vpd_estimated_kpa"}),
+            ({"leaf_vpd": {"mode": "measured"}}, {"climate.leaf_vpd_kpa"}),
+            ({"leaf_vpd": {"mode": "measured_named_air"}}, {"climate.leaf_vpd_kpa"}),
+        ]
+        signals = base.union(*(extra for _, extra in options))
+        self.assertEqual(len(signals), 14)
+        requirements = {(source, signal) for signal in signals}
+        for fields, extra in [({}, set()), *options]:
+            with self.subTest(fields=fields):
+                registry = {"items": [{**self.item, **fields}]}
+                blockers = planner.virtual_rule_blockers(requirements, registry)
+                self.assertEqual([row["required_signal"] for row in blockers], sorted(signals - base - extra))
+        self.assertEqual(planner.virtual_rule_blockers(requirements, {"items": []}), [{"missing_definition": source}])
+
     def test_registry_or_binding_restore_must_not_drop_the_only_rule_dependency(self):
         self.status["mqtt"]["inputs"] = [self.live_binding]
         self.routes[api.VIRTUAL_SENSORS_PATH]["items"] = [self.item]

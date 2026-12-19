@@ -763,8 +763,11 @@ preview interval and cannot verify electrical levels.
 
 Read `restore_plan.status` before making any change.
 
-- `blocked` lists a required virtual definition missing from the archive
-  or a missing or incompatible MQTT assignment. Resolve those dependencies
+- `blocked` lists a missing virtual definition, a required signal absent
+  from the archived definition or a missing or incompatible MQTT assignment.
+  For example, a measured leaf VPD rule requires the measured quantity,
+  even if the estimated quantity uses the same source ID. The report pairs
+  `missing_virtual_signal` with `required_signal`. Resolve those dependencies
   before restoring. The planner checks archived MQTT assignments when present
   and current assignments otherwise. This includes reserve inputs, fixed
   climate inputs and physical quantities used by named virtual sensors.

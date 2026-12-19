@@ -1,5 +1,16 @@
 # Software validation
 
+## Archived rule quantities
+
+CFG-002. The restore planner proposed a sensor replacement that retained
+the source ID but dropped the measured leaf VPD used by an archived rule.
+The loopback regression now blocks this combination before file creation.
+Changing the rule to estimated leaf VPD allows the matching sensor step.
+The planner checks all 14 named quantities, including both pressure modes
+and local or named air for both leaf quantities. The 16 plan tests and
+six related archive and preview tests passed. All controller requests in
+the new case were fixture reads or read-only previews.
+
 ## Founder .552 missing virtual inputs
 
 CFG-002, UI-011. An English equipment check showed a German message

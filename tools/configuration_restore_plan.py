@@ -87,10 +87,41 @@ def preview_space(space, scope):
     return space
 
 
-def plan_review(differences, missing_definitions, required_mqtt, bindings, previews=None):
-    # Check what would remain AFTER the proposed scopes. Restoring a whole registry
-    # can drop the only existing definition of a source used by an archived rule.
-    blockers = [{"missing_definition": source} for source in sorted(missing_definitions)]
+def virtual_signals(item):
+    """Match namedSample for a validated definition, independent of live reading quality."""
+    signals = {"climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3",
+               "climate.wet_bulb_estimated_c", "climate.saturation_vapor_pressure_kpa",
+               "climate.vapor_pressure_kpa"}
+    if "margin" in item:
+        signals.add("climate.dew_point_margin_k")
+    if "comparison_reference_id" in item:
+        signals.update(("climate.temperature_difference_k", "climate.humidity_difference_pp"))
+    if "co2_comparison" in item:
+        signals.add("climate.co2_difference_ppm")
+    if "leaf_vpd" in item:
+        measured = item["leaf_vpd"]["mode"] in ("measured", "measured_named_air")
+        signals.add("climate.leaf_vpd_kpa" if measured else "climate.leaf_vpd_estimated_kpa")
+    if "drying_potential" in item:
+        measured = item["drying_potential"]["pressure_mode"] == "measured"
+        signals.add("climate.drying_potential_g_kg" if measured else "climate.drying_potential_estimated_g_kg")
+    return signals
+
+
+def virtual_rule_blockers(requirements, sensors):
+    # The installed registry may provide a signal that the proposed replacement loses.
+    if not requirements:
+        return []
+    available = {item["source"]: virtual_signals(item) for item in sensors["items"]}
+    missing = {source for source, _ in requirements} - available.keys()
+    blockers = [{"missing_definition": source} for source in sorted(missing)]
+    for source, signal in sorted(requirements):
+        if source in available and signal not in available[source]:
+            blockers.append({"missing_virtual_signal": source, "required_signal": signal})
+    return blockers
+
+
+def plan_review(differences, virtual_blockers, required_mqtt, bindings, previews=None):
+    blockers = list(virtual_blockers)
     available = {row["id"]: row["signal"] for row in bindings or []}
     for key, signal in sorted(required_mqtt):
         if available.get(key) != signal:

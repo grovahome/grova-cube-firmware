@@ -16,7 +16,7 @@ from configuration_backup import (
     validate_equipment_export, virtual_sensor_digest,
 )
 from configuration_restore_plan import (mqtt_sensor_requirements, plan_review, preview_space, require_paused_target,
-                                        scope_differences, stage_next)
+                                        scope_differences, stage_next, virtual_rule_blockers)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX, equipment_digest
 
 
@@ -236,6 +236,7 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
     report = {"archive_valid": True, "compatible": not (missing or changed),
               "cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
               "archive_dashboard": "previewed" if layout is not None else "unset"}
+    virtual_blockers = virtual_rule_blockers(virtual_requirements, sensors)
     if (missing or changed) and not restore_plan:
         external = [item["source"] for item in missing if item["name"] is None]
         instruction = "Restore the virtual sensors first, then rerun the equipment and rules preview."
@@ -244,6 +245,9 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
         if external:
             instruction = ("Obtain a same-Core sensor backup covering all required sources. "
                            f"This ZIP lacks definitions for {', '.join(external)}. " + instruction)
+        if any("missing_virtual_signal" in issue for issue in virtual_blockers):
+            report["virtual_rule_blockers"] = virtual_blockers
+            instruction = "Obtain a same-Core sensor backup providing all listed rule inputs before restoring."
         report["next_step"] = instruction
     if "display_geometry" in manifest:
         archived = manifest["display_geometry"]
@@ -272,9 +276,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
     if restore_plan:
         differences = scope_differences(report, config, current_equipment["configuration"], sensors, installed,
                                         layout, current["layout"] if layout is not None else None)
-        missing_definitions = {source for source, _ in virtual_requirements} - {row["source"] for row in sensors["items"]}
         bindings = archived_mqtt if archived_mqtt is not None else current_mqtt
-        plan = plan_review(differences, missing_definitions, required_mqtt, bindings, result)
+        plan = plan_review(differences, virtual_blockers, required_mqtt, bindings, result)
         plan.update({key + "_unchanged": True for key in paused_evidence})
         report["restore_plan"] = plan
         if plan["status"] == "blocked":

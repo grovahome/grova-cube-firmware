@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002. The offline restore planner blocks a replacement that keeps a
+  virtual sensor ID but drops a quantity required by a saved rule.
+
 - Founder .552 · CFG-002, UI-011. Equipment backup checks identify a
   missing virtual sensor or an unavailable quantity in German and English.
   The browser also recognizes both source ID formats from older Cores.
