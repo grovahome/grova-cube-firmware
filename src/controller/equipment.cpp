@@ -1277,7 +1277,13 @@ bool backup(String& output) {
   if (!buildBackupConfiguration(root["configuration"].to<JsonObject>())) return false;
   return founderJson::writeBoundedObject(output, root, BackupMaxBytes);
 }
-bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, founderStorage::RestoreSize* estimate) {
+struct DraftPreview;
+static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
+                                 bool restoringBackup, DraftPreview* preview,
+                                 founderStorage::RestoreSize* estimate = nullptr, JsonObject previewReply = {});
+
+bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, founderStorage::RestoreSize* estimate,
+                   JsonObject previewReply) {
   const auto b = request["backup"];
   const auto c = b["configuration"];
   if (!request["expected_revision"].is<uint32_t>() || !b.is<JsonObjectConst>() ||
@@ -1305,16 +1311,22 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly, 
     message = "Not enough memory for backup";
     return false;
   }
-  return configure(next.as<JsonObjectConst>(), message, validateOnly, true, estimate);
+  return processConfiguration(next.as<JsonObjectConst>(), message, validateOnly, true, nullptr, estimate, previewReply);
 }
-static unsigned countMissingNamedSignals(const founderAutomation::Config& config, const char** absentSource = nullptr) {
+struct MissingReference {
+  const founderAutomation::Rule* rule = nullptr;
+  bool sensorMissing = false;
+};
+static unsigned countMissingNamedSignals(const founderAutomation::Config& config, MissingReference* issue = nullptr) {
   unsigned missing = 0;
   for (unsigned n = 0; n < config.count; ++n) {
     const auto& rule = config.rules[n];
     if (founderVirtualSensors::isNamedSource(rule.source) &&
         !founderAutomation::knowsNamedSignal(rule.signal, rule.source)) {
-      if (absentSource && !*absentSource && founderVirtualSensors::sourceMissingFromRegistry(rule.source)) {
-        *absentSource = rule.source;
+      if (issue && !issue->sensorMissing) {
+        // Restore absent sensors first, even if an earlier rule lacks only a quantity.
+        issue->sensorMissing = founderVirtualSensors::sourceMissingFromRegistry(rule.source);
+        if (issue->sensorMissing || !issue->rule) issue->rule = &rule;
       }
       ++missing;
     }
@@ -1414,8 +1426,8 @@ struct DraftPreview {
 };
 
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
-                                 bool restoringBackup, DraftPreview* preview = nullptr,
-                                 founderStorage::RestoreSize* estimate = nullptr) {
+                                 bool restoringBackup, DraftPreview* preview,
+                                 founderStorage::RestoreSize* estimate, JsonObject previewReply) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -1442,10 +1454,10 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   if (!parseFans(request, nextFans, message) || !parse(request, next, message)) {
     return false;
   }
-  const char* absentSource = nullptr;
+  MissingReference issue;
   const char* referenceError = nullptr;
   const auto checkReferences = [&](const founderAutomation::Config& config) {
-    const auto missing = countMissingNamedSignals(config, restoringBackup && validateOnly ? &absentSource : nullptr);
+    const auto missing = countMissingNamedSignals(config, restoringBackup && validateOnly ? &issue : nullptr);
     if (referenceError) return;
     if (missing) referenceError = "The selected virtual signal is not configured on this controller";
     else if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
@@ -1456,9 +1468,18 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   for (const auto& device : next) {
     if (device.profile) checkReferences(device.automation);
   }
-  if (absentSource) {
+  if (issue.rule && !previewReply.isNull()) {
+    uint32_t fingerprint;
+    if (founderVirtualSensors::releaseFingerprint(fingerprint)) {
+      auto detail = previewReply["missing_virtual_reference"].to<JsonObject>();
+      detail["kind"] = issue.sensorMissing ? "sensor" : "signal";
+      detail["source"] = String(issue.rule->source);
+      detail["signal"] = founderAutomation::quantityName(issue.rule->signal);
+    }
+  }
+  if (issue.sensorMissing) {
     message = "Virtueller Sensor fehlt: ";
-    message += absentSource;
+    message += issue.rule->source;
     message += ". Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.";
     return false;
   }

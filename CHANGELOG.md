@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .552 · CFG-002, UI-011. Equipment backup checks identify a
+  missing virtual sensor or an unavailable quantity in German and English.
+  The browser also recognizes both source ID formats from older Cores.
+
 - Founder .551 · UI-004. Physical readings now list the automatic outputs
   and rule numbers that depend on them through named sensors. The list
   also includes directly assigned equipment and disconnected probes.

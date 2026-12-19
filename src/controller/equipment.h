@@ -46,7 +46,7 @@ bool backup(String& output);
 int previewAutomation(unsigned slot, String& output);
 int previewAutomationDraft(const String& body, String& output);
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly = false,
-                   founderStorage::RestoreSize* estimate = nullptr);
+                   founderStorage::RestoreSize* estimate = nullptr, JsonObject previewReply = {});
 bool configure(JsonObjectConst request, String& message, bool validateOnly = false, bool restoringBackup = false,
                founderStorage::RestoreSize* estimate = nullptr);
 bool resetAssignments(uint32_t expectedRevision, String& message);

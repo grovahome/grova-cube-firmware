@@ -5266,8 +5266,15 @@ async function checkRestoreBackup(virtual){
   if(restoreChecks[key]!==check)return;
   if(!response.ok||data?.valid!==true||data.scope!==scope||data.expected_revision!==expected||data.boot_session_id!==boot){
    const reason=typeof data?.message==='string'?data.message:'';
-   const missing=/^Virtueller Sensor fehlt: (virtual\/[0-9a-fA-F]{12}\/\d+)\./.exec(reason);
-   if(missing)uiNote(label,'restoreMissing',{source:missing[1]});
+   const issue=data?.missing_virtual_reference;
+   const namedSource=/^virtual\/(?:[0-9a-f]{12}|[0-9a-f]{16})\/[1-9]\d{0,9}$/i;
+   const known=!virtual&&data?.scope===scope&&typeof issue?.source==='string'&&namedSource.test(issue.source);
+   // Older Cores report a missing source only in the German message.
+   const legacy=/^Virtueller Sensor fehlt: ([^.\s]+)\./.exec(reason)?.[1];
+   if(known&&issue.kind==='signal'&&namedRuleQuantities.includes(issue.signal)){
+    translatedNote(label,()=>uiFormat('restoreSignal',{source:issue.source,signal:uiSignal(issue.signal)}));
+   }else if(known&&issue.kind==='sensor')uiNote(label,'restoreMissing',{source:issue.source});
+   else if(!virtual&&legacy&&namedSource.test(legacy))uiNote(label,'restoreMissing',{source:legacy});
    else uiNote(label,reason?'restoreReason':'restoreFailed',{reason});
    return;
   }
@@ -9291,6 +9298,7 @@ const uiCaptions={
  restoreFailed:["Prüfung fehlgeschlagen. Keine gültige Prüfantwort erhalten.","Check failed. No valid response received."],
  restoreReason:["Prüfung fehlgeschlagen. {reason}","Check failed. Core response · {reason}"],
  restoreMissing:["Prüfung fehlgeschlagen. Virtueller Sensor fehlt: {source}. Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.","Check failed. Missing virtual sensor {source}. Restore virtual sensors first, then check devices and rules again."],
+ restoreSignal:["Prüfung fehlgeschlagen. Bei {source} fehlt die Messgrösse {signal}. Sensoreinstellungen und Regel prüfen.","Check failed. {source} does not provide {signal}. Check the sensor settings and rule."],
  restoreSpaceUnknown:["Prüfung fehlgeschlagen. Speicherplatz auf dem Core nicht prüfbar. Erneut prüfen.","Check failed. Could not verify free space on the Core. Check again."],
  restoreSpaceLow:["Prüfung fehlgeschlagen. Zu wenig Speicherplatz auf dem Core. Mindestens {required} Einträge nötig, {free} frei.","Check failed. Insufficient space on the Core. At least {required} entries needed, {free} free."],
  restoreRead:["Sicherung wird geprüft …","Checking the backup …"],

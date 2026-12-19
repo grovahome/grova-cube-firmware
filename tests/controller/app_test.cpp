@@ -9797,32 +9797,43 @@ int main(int argc, char** argv) {
       const auto nvsWrites = testNvs::writeAttempts;
       const auto writes = outputDriverWrites;
       const bool paused = restMode_isEnabled();
-      const auto check = [&](int code, const char* message) {
+      const auto check = [&](int code, const char* message, const char* missing = nullptr,
+                             const char* signal = "climate.air_vpd_kpa", const char* kind = "sensor") {
         String body, response;
         serializeJson(envelope, body);
         assert(founderApp::previewRestore(body, response) == code);
         JsonDocument reply;
         assert(!deserializeJson(reply, response) && reply["valid"] == (code == 200));
         if (message) assert(reply["message"].as<std::string>().find(message) != std::string::npos);
+        const auto issue = reply["missing_virtual_reference"];
+        if (!missing) assert(issue.isUnbound());
+        else {
+          assert(issue.size() == 3 && issue["source"] == missing);
+          assert(issue["signal"] == signal && issue["kind"] == kind);
+        }
         assert(testNvs::writeAttempts == nvsWrites);
         assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled() == paused);
       };
-      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      const char* legacy = "virtual/000000000000/777";
+      const char* modern = "virtual/1312111017161514/777";
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen", legacy);
+      rule["source"] = modern;
+      check(400, "virtual/1312111017161514/777. Zuerst die virtuellen Sensoren wiederherstellen", modern);
       envelope["expected_revision"] = founderEquipment::localRevision() + 1;
       check(400, "Configuration changed");
       envelope["expected_revision"] = founderEquipment::localRevision();
       rule["source"] = source.c_str();
       check(200, nullptr);
       rule["signal"] = "climate.dew_point_margin_k";
-      check(400, "The selected virtual signal is not configured");
+      check(400, "The selected virtual signal is not configured", source.c_str(), "climate.dew_point_margin_k", "signal");
       auto fans = envelope["backup"]["configuration"]["fan_ports"].as<JsonArray>();
       auto rules = fans[0]["automation"]["rules"].as<JsonArray>();
       rules.add(request["fan_ports"][0]["automation"]["rules"][0]);
-      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen", legacy);
       rules.remove(1);
       fans[1].set(request["fan_ports"][0]);
       fans[1]["name"] = "Second fan";
-      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen", legacy);
     }
     assert(!saveFan());  // A foreign or unknown named sensor cannot be assigned.
     request["fan_ports"][0]["automation"]["rules"][0]["source"] = source.c_str();

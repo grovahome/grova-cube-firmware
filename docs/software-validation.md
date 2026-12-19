@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder .552 missing virtual inputs
+
+CFG-002, UI-011. An English equipment check showed a German message
+when the missing source used a 16-digit token. Chromium now identifies
+the missing sensor in both languages for 12- and 16-digit tokens, with
+the older text response and with structured details. A separate case
+names a missing dew point margin on an existing sensor. Language changes
+kept the draft blocked and sent no commands.
+
+The native `--named-vpd-fan` test checked the exact source and signal,
+including a later absent sensor taking priority over a missing quantity
+in the same rule list or on a second fan. Successful previews and revision
+conflicts omitted these details. Storage, output write counts and Pause
+stayed unchanged. Restore preflight, scope and revision tests passed.
+The Founder-S3 build produced `founder-dev.20261219.552` with 2,290,192
+application bytes and SHA-256
+`ef92c7edeebeb6fa4508a3671d9bc4d8ada90db1c6db9b95ef76621b252795ca`.
+
 ## Founder .551 indirect sensor rules
 
 UI-004. A leaf VPD rule initially appeared on none of its three input

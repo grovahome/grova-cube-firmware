@@ -71,6 +71,14 @@ is handled separately by the server.
 
 ### Restore preview storage evidence
 
+From Founder .552 an equipment preview that cannot resolve a named rule
+input can include `missing_virtual_reference` in its HTTP 400 response.
+The object has the exact `source`, the rule's `signal` and a `kind` of
+`sensor` (source absent) or `signal` (source present without that quantity).
+An absent source takes priority across rules. The object is omitted for
+an unverified sensor registry, a revision conflict and successful previews.
+The existing error code and message remain available to older clients.
+
 From Founder .471, a valid restore preview includes `nvs.record_bytes`
 for the proposed record with its storage header, `minimum_entries` and
 the current `free_entries` (null on SDK error). The lower bound is two

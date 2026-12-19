@@ -380,21 +380,33 @@ const {chromium}=require(args['--playwright']||'playwright');
   }
   await choose({...policyBackup,configuration:{...policyBackup.configuration,schema:10}});
   assert.equal(await page.evaluate(()=>backupDraft),null);
-  const missing='virtual/000000000000/777';
-  const fanWithRule={...backup.configuration.fan_ports[0],enabled:true,mode:'automatic',
-   automation:{fallback_percent:25,rules:[{source:missing,signal:'climate.air_vpd_kpa',target:1.5,direction:'lower',band:1}]}};
-  await choose({...backup,configuration:{...backup.configuration,fan_ports:[fanWithRule,backup.configuration.fan_ports[1]]}});
-  await page.route('**/configuration/restore/preview',route=>route.fulfill({status:400,json:{
-   valid:false,scope:'equipment',error:'RESTORE_PREVIEW_INVALID',
-   message:'Virtueller Sensor fehlt: virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.'
-  }}),{times:1});
-  await page.locator('#checkEquipmentBackup').click();
-  await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('virtual/000000000000/777'));
-  assert.match(await page.locator('#equipmentBackupCheck').innerText(),/virtuellen Sensoren wiederherstellen.*erneut prüfen/);
-  assert(await page.locator('#restoreConfiguration').isDisabled());
-  await page.selectOption('#uiLanguage','en');
-  assert.match(await page.locator('#equipmentBackupCheck').innerText(),/Missing virtual sensor virtual\/000000000000\/777.*check devices/);
-  await page.selectOption('#uiLanguage','de');
+  const modern='virtual/1312111017161514/777';
+  const checkMissing=async(source,kind)=>{
+   const signal=kind==='signal'?'climate.dew_point_margin_k':'climate.air_vpd_kpa';
+   const fanWithRule={...backup.configuration.fan_ports[0],enabled:true,mode:'automatic',
+    automation:{fallback_percent:25,rules:[{source,signal,target:1.5,direction:'lower',band:1}]}};
+   await choose({...backup,configuration:{...backup.configuration,fan_ports:[fanWithRule,backup.configuration.fan_ports[1]]}});
+   await page.route('**/configuration/restore/preview',route=>route.fulfill({status:400,json:{
+    valid:false,scope:'equipment',error:'RESTORE_PREVIEW_INVALID',
+    ...(kind?{missing_virtual_reference:{source,signal,kind},message:'Controller detail'}:
+      {message:'Virtueller Sensor fehlt: '+source+'. Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.'})
+   }}),{times:1});
+   await page.locator('#checkEquipmentBackup').click();
+   await page.waitForFunction(()=>!restoreCheckPending.equipment);
+   const label=page.locator('#equipmentBackupCheck');
+   assert((await label.textContent()).includes(source));
+   assert.match(await label.innerText(),kind==='signal'?/Taupunktabstand/:/virtuellen Sensoren wiederherstellen.*erneut prüfen/);
+   assert(await page.locator('#restoreConfiguration').isDisabled());
+   await page.selectOption('#uiLanguage','en');
+   assert.match(await label.innerText(),kind==='signal'?/Dew-point margin/:/Missing virtual sensor virtual\/.*check devices/);
+   assert((await label.textContent()).includes(source));
+   assert(await page.locator('#restoreConfiguration').isDisabled());
+   await page.selectOption('#uiLanguage','de');
+  };
+  await checkMissing('virtual/000000000000/777');
+  await checkMissing(modern);
+  await checkMissing(modern,'sensor');
+  await checkMissing(modern,'signal');
   assert.equal(packets.length,0);
   await choose(backup);
   const reviewState=()=>page.evaluate(()=>[

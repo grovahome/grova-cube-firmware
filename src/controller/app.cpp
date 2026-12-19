@@ -1360,7 +1360,8 @@ int previewRestore(const String& body, String& output) {
     const auto format = request["backup"]["format"].as<JsonString>();
     if (format == "grova-core-equipment") {
       scope = "equipment";
-      valid = founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true, &estimate);
+      valid = founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true, &estimate,
+                                             reply.to<JsonObject>());
     } else if (format == "grova-virtual-climate") {
       scope = "virtual_sensors";
       valid = founderVirtualSensors::restoreBackup(request.as<JsonObjectConst>(), message, true, &estimate.recordBytes);
