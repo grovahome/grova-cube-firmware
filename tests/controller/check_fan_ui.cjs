@@ -84,7 +84,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.click('#fanCard1 .saved-rules summary');
   assert((await page.locator('#fanCard1').innerText()).includes('Ziel 24'));
   await language('en');
-  assert.match(await fanCard.locator('.rule-summary').innerText(),/Temperature.*Target 24 °C/s);
+  assert.match(await fanCard.locator('.rule-summary').innerText(),/temperature.*Target 24 °C/is);
   await language('de');
   // Either physical PWM connector can take either role.
   await manage('FAN2');await page.locator('#port_FAN2_active').check();await page.locator('#port_FAN2_mode').selectOption('scheduled');await page.locator('#port_FAN2_plan_slots .plan-percent').fill('55');await save();assert.equal(d.fan_ports[1].plan.slots[0].percent,55);assert.equal(d.fan_ports[0].mode,'automatic');

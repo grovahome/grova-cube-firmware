@@ -324,7 +324,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   catalogPreview=false;
   await page.locator('#applicationProfileValidate').click();
   await page.getByText('Geplante Änderungen',{exact:true}).waitFor();
-  assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Temperatur.*Sollwert 25 °C/s);
+  assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Oberhalb des Ziels für Temperatur.*Sollwert 25 °C/s);
   const profilePanel=page.locator('#applicationProfileBindings');
   await page.selectOption('#uiLanguage','en');
   assert.match(await profilePanel.innerText(),/Sensor roles.*Required.*Device roles.*Planned changes.*Abluft.*Temperature.*Target 25 °C.*lower.*missing.*0 %/is);

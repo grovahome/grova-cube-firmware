@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .562 · Overview puts the next action and device states just below
+  live readings. Details keeps memory and past log entries separate from
+  active warnings. Rule descriptions lead with what each rule requests
+  or warns about, followed by the source and control parameters.
+
 - Founder .561 · Overview explains missing dew point inputs and links
   to the affected sensor. Setup identifies occupied supplies and offers
   a return to Overview after a confirmed paused save. Devices distinguish

@@ -57,7 +57,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-vi
 #receiptTitle>span{display:block;font-size:.95rem;font-weight:500;color:var(--pause-text)}
 #wizardReceipt .actions{margin-top:12px}
 #resumeDevices li,.rule-summary{white-space:pre-line;margin:8px 0;overflow-wrap:anywhere}
-.rule-summary{line-height:1.5}
+.rule-summary{line-height:1.45}
+.rule-summary p{margin:10px 0}
+.rule-summary strong,.rule-summary small{display:block}
+.rule-summary strong{font-size:14px;color:var(--accent);margin-bottom:3px}
+.rule-summary small{color:var(--muted);font-size:14px;margin-top:4px}
+.rule-summary p+p{border-top:1px solid var(--line);padding-top:10px}
 #wizardReview dd{white-space:pre-line}
 #receiptTitle strong{font-weight:inherit}
 .device-row .sub,.device-row summary{overflow-wrap:anywhere}
@@ -170,7 +175,14 @@ header .monogram{grid-row:auto}header .pill{color:var(--accent)}
 .device-row.automatic>summary .sub,#equipment .device-row.automatic .device-status,.device-row.automatic .device-status{grid-column:1;text-align:left}
 .device-row.automatic>summary .sub{grid-row:2;font-size:14px}
 .device-row.automatic .device-status{grid-row:3;font-weight:600}
-.next-action{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}.next-action p{margin:0;text-align:right}
+.next-action{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 12px;padding:10px 12px;border-left:3px solid var(--accent)}
+.next-action h3{font-size:15px}.next-action p{margin:0;text-align:right;overflow-wrap:anywhere;color:var(--text)}
+#deviceState .heading{margin:0 0 6px}
+#overviewDetails{margin:0;padding:0 12px;color:var(--muted)}
+#overviewDetails summary{padding:12px 0}
+#overviewDetails section{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#overviewDetails h3{font-size:15px;margin-bottom:4px}
+@media(max-width:360px){.next-action{grid-template-columns:minmax(0,1fr)}.next-action p{text-align:left}}
 #dashboardSettings{width:min(680px,94vw);max-height:85dvh;padding:18px;overflow:auto}#dashboardSettings::backdrop{background:#080d0be8}
 #dashboardSettings .heading{margin:0}
 @media(max-width:990px){#virtualClimateValues{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -262,6 +274,9 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <div class="live-heading"><h3 id="metricsHeading" data-ui="metricsHeading"></h3><small id="trendPeriod" hidden data-ui="trendPeriod"></small></div><div class="grid" id="signals"></div>
 <button id="moreSignals" hidden aria-expanded="false" onclick="toggleMoreSignals()">Weitere Messwerte anzeigen</button>
 </section>
+<section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
+
+<section id="deviceState" aria-label="Gerätezustände"><div class="heading"><h3 data-ui="manage">Geräte</h3><button data-device-caption="viewAll" onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p data-device-caption="repairInfo">Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button data-device-caption="repair" id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p data-device-caption="empty" class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
 <section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
 <h3 id="virtualClimateHeading" data-ui="virtualClimateHeading"></h3>
 <small id="climateNote" data-ui="climateNote"></small><span id="climateQuality"></span>
@@ -274,13 +289,13 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled data-ui="resetClimateSources"></button></div>
 </div></details>
 </section>
-<section id="deviceState" aria-label="Gerätezustände"><div class="heading"><h3 data-ui="manage">Geräte</h3><button data-device-caption="viewAll" onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p data-device-caption="repairInfo">Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button data-device-caption="repair" id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p data-device-caption="empty" class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
-<section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-
-<section class="card" data-layout-widget="widget.resources" aria-labelledby="resourceHeading">
+<details id="overviewDetails" class="card" hidden>
+<summary data-ui="overviewDetails"></summary>
+<section data-layout-widget="widget.resources" aria-labelledby="resourceHeading">
 <h3 id="resourceHeading" data-ui="resourceHeading"></h3><div id="overviewResources"></div></section>
-<section class="card" data-layout-widget="widget.alerts" aria-labelledby="alertHeading" hidden>
-<h3 id="alertHeading" data-ui="alertHeading"></h3><p id="overviewAlert" class="sub" data-widget-content></p></section>
+<section data-layout-widget="widget.alerts" aria-labelledby="alertHeading" hidden>
+<h3 id="alertHeading" data-ui="alertHeading"></h3><small data-ui="pastEvent"></small><p id="overviewAlert" class="sub" data-widget-content></p></section>
+</details>
 <section class="card" data-layout-widget="widget.profiles" aria-labelledby="profileWidgetHeading" hidden>
 <h3 id="profileWidgetHeading" data-ui="profileWidgetHeading"></h3><p id="overviewProfile" class="sub" data-widget-content></p></section>
 <section class="card" data-layout-widget="widget.zones" aria-labelledby="zoneWidgetHeading" hidden>
@@ -1691,6 +1706,8 @@ function updateWidgetVisibility(){
  for(const {id,panel,content} of overviewWidgets){
   if(panel)panel.hidden=hiddenOverviewSignals.has(id)||!!(content&&!content.hasChildNodes());
  }
+ const details=el('overviewDetails');
+ details.hidden=!details.querySelector('[data-layout-widget]:not([hidden])');
 }
 function clearProfileWidgets(){
  el('overviewProfile').replaceChildren();
@@ -7003,7 +7020,8 @@ function renderProfileChanges(parent,profile,preview,approve){
   for(const rule of device?.automation?.rules||[]){
    const row=document.createElement('li');
    const unit=profileRuleUnit(rule);
-   translatedNote(row,()=>uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+
+   const profile=device.profile?setupProfile(device.profile):{connection:'pwm'};
+   translatedNote(row,()=>ruleDescription(rule,device,profile).statement+' '+displaySignalSource(rule.source)+
     ' · '+uiText('pfTarget')+' '+uiMeasure(rule.target,unit)+' · '+uiText(rule.direction==='raise'?'pfRaise':'pfLower'));
    details.append(row);
   }
@@ -9383,51 +9401,82 @@ function ruleUnit(rule,reading){
 }
 // Describe stored parameters only. In particular, the target is not the
 // switching threshold and a limit action does not represent applied power.
-function describeRule(rule,device,profile,index){
+function ruleDescription(rule,device,profile,index){
  const unit=ruleUnit(rule,device.automation_status?.rules?.[index]);
  const value=n=>n.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:15})+
   (unit?' '+uiUnit(unit):'');
  const policy=rule.source_policy;
  const source=policy?policy.sources.map(sensorName).join(' → ')+' · Quorum '+policy.quorum+
   (Number.isFinite(policy.max_spread)?' · '+uiText('ruleSpread')+' '+value(policy.max_spread):''):sensorName(rule.source);
- const lines=[uiSignal(rule.signal)+' · '+source],parts=[];
+ const label=uiSignal(rule.signal);
+ const signal=uiLanguage==='en'&&/^[A-Z][a-z]/.test(label)?label[0].toLowerCase()+label.slice(1):label;
+ const lines=[],parts=[source];
+ const request=percent=>{
+  const level=profile?.timed?uiText(percent?'rulePulse':'ruleNoPulse'):demandText(percent,device,profile);
+  return uiFormat('ruleRequest',{level});
+ };
  if(Number.isFinite(rule.target))parts.push(deviceText('target')+value(rule.target));
  for(const [bound,action,word] of [['minimum','below_percent','ruleBelow'],['maximum','above_percent','ruleAbove']]){
   if(!Number.isFinite(rule[bound]))continue;
-  const outcome=Number.isFinite(rule[action])?uiFormat('ruleRequest',{level:demandText(rule[action],device,profile)}):uiText('ruleWarning');
-  lines.push(uiFormat(word,{value:value(rule[bound]),outcome}));
+  const outcome=Number.isFinite(rule[action])?request(rule[action]):uiText('ruleWarning');
+  const key=rule.signal==='climate.humidity_pct'?word:word+'Value';
+  lines.push(uiFormat(key,{value:value(rule[bound]),signal,outcome}));
  }
  if(rule.curve?.length){
+  lines.push(uiFormat('ruleCurveDemand',{signal}));
   parts.push(uiText('rCurve')+' · '+rule.curve.map(p=>value(p.input)+' → '+uiMeasure(p.percent,'%')).join(', '));
   if(rule.curve_hysteresis)parts.push(uiText('rHys')+' · '+value(rule.curve_hysteresis));
   if(rule.curve_slew_pct_s)parts.push(uiMeasure(rule.curve_slew_pct_s,'%/s'));
  }else if(Number.isFinite(rule.target)){
-  if(['raise','lower'].includes(rule.direction))
-   parts.push(uiText(rule.direction==='raise'?'ruleLowerTarget':'ruleHigherTarget'));
-  if(Number.isFinite(rule.band)&&['pwm','0_10v'].includes(profile?.connection))
+  const variable=['pwm','0_10v'].includes(profile?.connection);
+  if(['raise','lower'].includes(rule.direction)){
+   const effect=variable?uiText('ruleVariable'):request(100);
+   lines.push(uiFormat(rule.direction==='raise'?'ruleLowerTarget':'ruleHigherTarget',{signal,effect}));
+  }
+  if(Number.isFinite(rule.band)&&variable)
    parts.push(uiText('rBand')+' '+value(rule.band));
  }
  if(rule.hysteresis)parts.push(uiText('rHys')+' '+value(rule.hysteresis));
  if(rule.delay_s)parts.push(uiFormat('ruleDelay',{time:uiMeasure(rule.delay_s,'s')}));
- if(parts.length)lines.push(parts.join(' · '));
- return lines.join('\n');
+ if(!lines.length)lines.push(signal);
+ return {statement:lines.join('\n'),parameters:parts.join(' · ')};
 }
-function automationInfo(e){
- const config=e.automation;
- if(!config?.rules?.length)return deviceText('noRules');
- const profile=e.profile?setupProfile(e.profile):{connection:'pwm'};
- const rows=config.rules.map((rule,i)=>uiText('wRule')+' '+(i+1)+' · '+describeRule(rule,e,profile,i));
+function describeRule(...args){
+ const {statement,parameters}=ruleDescription(...args);
+ return statement+'\n'+parameters;
+}
+function automationNotes(e,profile){
+ const config=e.automation,rows=[];
  if(config.rules.length>1)rows.push(uiText('wDemand')+' · '+policySummary(config));
  if(config.condition)rows.push(uiText('condOne')+' · '+conditionSummary(config.condition,config.rules),uiText('condHint'));
  if(Number.isFinite(config.fallback_percent))rows.push(uiText('wMissing')+' · '+demandText(config.fallback_percent,e,profile));
- return rows.join('\n\n');
+ return rows;
+}
+function automationInfo(e){
+ if(!e.automation?.rules?.length)return deviceText('noRules');
+ const profile=e.profile?setupProfile(e.profile):{connection:'pwm'};
+ const rows=e.automation.rules.map((rule,i)=>uiText('wRule')+' '+(i+1)+' · '+describeRule(rule,e,profile,i));
+ return rows.concat(automationNotes(e,profile)).join('\n\n');
 }
 function savedRuleDetails(parent,device){
- const details=document.createElement('details'),label=document.createElement('summary'),text=document.createElement('p');
+ const details=document.createElement('details'),label=document.createElement('summary'),text=document.createElement('div');
  details.className='saved-rules';
  editorCaption(label,'savedRules');
  text.className='rule-summary';
- deviceInfo(text,()=>automationInfo(device));
+ const profile=device.profile?setupProfile(device.profile):{connection:'pwm'};
+ const rules=device.automation?.rules||[];
+ for(const [i,rule] of rules.entries()){
+  const row=document.createElement('p'),number=document.createElement('strong'),statement=document.createElement('span'),parameters=document.createElement('small');
+  const describe=()=>ruleDescription(rule,device,profile,i);
+  deviceInfo(number,()=>uiText('wRule')+' '+(i+1));
+  deviceInfo(statement,()=>describe().statement);
+  deviceInfo(parameters,()=>describe().parameters);
+  row.append(number,statement,parameters);text.append(row);
+ }
+ const notes=document.createElement('p');
+ notes.className='sub';
+ deviceInfo(notes,()=>rules.length?automationNotes(device,profile).join('\n'):deviceText('noRules'));
+ text.append(notes);
  details.append(label,text);parent.append(details);
 }
 function planText(e,p){
@@ -9841,17 +9890,23 @@ const uiCaptions={
  wPoints:["Kennlinienpunkte","curve points"],
  wRule:["Regel","Rule"],
  ruleSimulation:['Simulation · Regel {n} würde bei {value} ({signal}) {level} anfordern','Simulation · Rule {n} would request {level} at {value} ({signal})'],
- ruleLowerTarget:['Anforderung unterhalb des Ziels','Demand below target'],
- ruleHigherTarget:['Anforderung oberhalb des Ziels','Demand above target'],
+ ruleLowerTarget:['Unterhalb des Ziels für {signal} {effect}','When {signal} is below target, {effect}'],
+ ruleHigherTarget:['Oberhalb des Ziels für {signal} {effect}','When {signal} is above target, {effect}'],
+ ruleVariable:['steigt die Anforderung mit der Abweichung.','demand increases with the deviation.'],
+ ruleCurveDemand:['Die Kennlinie für {signal} bestimmt die Anforderung.','The curve for {signal} determines demand.'],
  ruleContribution:['Regel {n} · {signal} {value} → fordert {level} an','Rule {n} · {signal} {value} → requests {level}'],
  rulePrevious:['zuvor Regel {n}','previously rule {n}'],
  ruleUnknown:['Entscheidende Regel unbekannt','Deciding rule unknown'],
  savedRules:['Gespeicherte Regeln','Saved rules'],
  ruleSpread:['Maximale Abweichung','Maximum spread'],
- ruleBelow:['Unter {value} {outcome}','Below {value} {outcome}'],
- ruleAbove:['Über {value} {outcome}','Above {value} {outcome}'],
- ruleRequest:['fordert die Regel {level} an.','the rule requests {level}.'],
- ruleWarning:['warnt die Regel ohne eigene Grenzwertaktion.','the rule warns without a separate limit action.'],
+ ruleBelowValue:['Bei {signal} unter {value} {outcome}','When {signal} is below {value}, {outcome}'],
+ ruleAboveValue:['Bei {signal} über {value} {outcome}','When {signal} is above {value}, {outcome}'],
+ rulePulse:['einen begrenzten Impuls','a limited pulse'],
+ ruleNoPulse:['keinen Impuls','no pulse'],
+ ruleBelow:['Unter {value} {signal} {outcome}','Below {value} {signal}, {outcome}'],
+ ruleAbove:['Über {value} {signal} {outcome}','Above {value} {signal}, {outcome}'],
+ ruleRequest:['fordert diese Regel {level} an.','this rule requests {level}.'],
+ ruleWarning:['warnt diese Regel ohne eigene Grenzwertaktion.','this rule issues a warning without a separate limit action.'],
  ruleDelay:['Verzögerung {time}','Delay {time}'],
  wDemand:["Normale Anforderungen","Normal demands"],
  wHigh:["Höchste Anforderung","Highest demand"],
@@ -10385,6 +10440,8 @@ const uiCaptions={
  saveClimateSources:['Messquellen übernehmen','Apply sources'],
  resetClimateSources:['Automatisch wählen','Select automatically'],
  resourceHeading:['Speicherreserven','Available memory'],
+ overviewDetails:['Details','Details'],
+ pastEvent:['Früherer Eintrag. Aktuelle Warnungen stehen oben.','Past event. Current warnings appear at the top.'],
  alertHeading:['Letzte Warnung im Protokoll','Latest logged warning'],
  profileWidgetHeading:['Profilvorschau','Profile preview'],
  zoneWidgetHeading:['Zonen','Zones'],

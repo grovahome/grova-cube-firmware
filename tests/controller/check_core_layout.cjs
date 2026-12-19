@@ -62,12 +62,6 @@ const engine = args['--engine'] || 'chromium';
         await page.screenshot({path:path.join(args['--screenshots'],name+'.png')});
       }
     };
-    if(args['--page']){
-      await capture('uebersicht');
-      await page.click('#nav-manage');
-      await capture('geraete');
-      return;
-    }
     const chooseLanguage=async lang=>{
       await page.click('#nav-settings');
       await page.selectOption('#uiLanguage',lang);
@@ -76,11 +70,103 @@ const engine = args['--engine'] || 'chromium';
     };
     const layout=()=>page.evaluate(()=>dashboardCardLayout());
     const originalLayout=await layout();
+    // Reuse the four-reading fixture so a comparison starts from identical data.
+    async function dailyOverview(lang,width){
+      const de=lang==='de';
+      await page.setViewportSize({width,height:width===1440?900:844});
+      await chooseLanguage(lang);
+      const top=()=>page.evaluate(()=>window.scrollTo(0,0));
+      const fits=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),
+        'Overview overflow '+lang+' '+width);
+      const shot=async name=>{
+        await top();
+        await capture((args['--page']?'before':'after')+'-'+name+'-'+lang+'-'+width);
+      };
+      await shot('daily');
+      if(args['--page'])return;
+      const details=page.locator('#overviewDetails'),alert=page.locator('#overviewAlert');
+      const panel=page.locator('#warningPanel');
+      assert(await panel.isHidden(),'A logged warning is not a live warning');
+      assert(await alert.isHidden()&&await page.isHidden('#overviewResources'));
+      const bottom=width===1440?900:(await page.locator('nav').boundingBox()).y;
+      for(const selector of ['#signals','#nextAction','#deviceState .device-row:first-child']){
+        const box=await page.locator(selector).first().boundingBox();
+        assert(box.y>=0&&box.y+box.height<=bottom,selector+' outside '+lang+' '+width);
+      }
+      await page.click('#overviewDetails > summary');
+      assert(await alert.isVisible()&&await page.isVisible('#overviewResources'));
+      assert.match(await details.innerText(),de?/Früherer Eintrag/:/Past event/);
+      await page.click('#overviewDetails > summary');
+      const backup={format:'grova-dashboard-layout',version:1,layout:{
+        hidden:['widget.resources','widget.alerts','widget.climate','widget.trends','widget.unknown'],
+        order:['light.lux','climate.temperature_c'],wide:['light.lux'],
+        sources:[['climate.temperature_c',status.signals[0].source]],
+        sourceCards:[status.signals[0].source+'|climate.temperature_c']
+      }};
+      await page.click('#nav-settings');
+      const section=page.locator('[data-ui="backupLayout"]');
+      if(!await section.evaluate(s=>s.parentElement.open))await section.click();
+      await page.setInputFiles('#dashboardLayoutFile',{name:'custom.json',mimeType:'application/json',
+        buffer:Buffer.from(JSON.stringify(backup))});
+      await page.click('#applyDashboardBackup');
+      const [download]=await Promise.all([page.waitForEvent('download'),page.click('[data-ui="layoutDownload"]')]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(await download.path())),backup);
+      await page.reload();
+      await page.waitForFunction(()=>connected&&!statusBusy&&!historyBusy&&historyData);
+      assert.deepEqual(await layout(),backup.layout);
+      assert(await details.isHidden()&&await page.isHidden('#virtualClimate'));
+      assert.match(await page.locator('#signals article').first().innerText(),/8[,.]540/);
+      assert.equal(await page.locator('#signals canvas').count(),0);
+      await fits();
+      const old=structuredClone(status);
+      status.rest_mode.enabled=false;status.schedule_run_enabled=true;status.time_synced=true;
+      const name='A'.repeat(39);
+      status.equipment[0].name=name;
+      status.equipment_revision++;
+      status.next_action={name,tomorrow:true,minute:485,variable:false,pulse:false,percent:100};
+      status.warning='SETTINGS';
+      await refreshFixture();
+      assert((await page.innerText('#nextAction')).includes(name));
+      assert(await panel.isVisible()&&await alert.isHidden());
+      await fits();await shot('custom');
+      status.warning='OK';
+      Object.assign(status.signals[0],{value:null,valid:false,quality:'MISSING'});
+      // A pinned physical source has its own readings in addition to the alias.
+      Object.assign(status.devices[0].signals[0],status.signals[0]);
+      await refreshFixture();
+      assert(await panel.isHidden());
+      assert.match(await page.innerText('#signals'),de?/Kein aktueller Messwert/:/No current reading/);
+      offline=true;await refreshFixture();
+      assert(await page.isVisible('#warningUnknown')&&await alert.isHidden());
+      assert(!((await page.innerText('#nextAction')).includes(name)));
+      assert(await page.isDisabled('#rest'));
+      await fits();await shot('offline');
+      offline=false;delete status.next_action;Object.assign(status,old);
+      await refreshFixture();await page.click('#editLayout');await page.click('#resetDashboardCards');
+      await page.locator('#dashboardSettings .heading button').click();
+      assert.deepEqual(await layout(),originalLayout);
+      for(const view of ['manage','sensors','history','settings','overview']){
+        await page.click('#nav-'+view);await fits();
+      }
+    }
+    for(const lang of ['de','en'])for(const width of [320,390,1440])await dailyOverview(lang,width);
+    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+    await page.setViewportSize({width:390,height:844});
+    await chooseLanguage('de');
+    if(args['--page']){
+      await capture('uebersicht');
+      await page.click('#nav-manage');
+      await capture('geraete');
+      return;
+    }
     await chooseLanguage('en');
     assert.equal(await page.locator('[data-ui] :is(input,select,button,textarea)').count(),0);
     assert.deepEqual(await layout(),originalLayout);
     assert.equal(await page.locator('#metricsHeading').innerText(),'Live readings');
+    assert(await page.locator('#overviewResources').isHidden());
+    await page.click('#overviewDetails > summary');
     assert.equal(await page.locator('#resourceHeading').innerText(),'Available memory');
+    await page.click('#overviewDetails > summary');
     const temp=page.locator('#signals article').first();
     assert.match(await temp.innerText(),/Temperature[\s\S]*23\.4/);
     assert.match(await temp.innerText(),/About 5 min/);
@@ -153,9 +239,9 @@ const engine = args['--engine'] || 'chromium';
     for(const device of status.equipment)device.reason='MANUAL';
     await refreshFixture();
     assert.equal(await page.locator('#rest').innerText(),'Alles pausieren');
-    const climateBox=await page.locator('#virtualClimate').boundingBox();
+    const devicesBox=await page.locator('#deviceState').boundingBox();
     const mobileNav=await page.locator('nav').boundingBox();
-    assert(climateBox.y+climateBox.height<=mobileNav.y);
+    assert(devicesBox.y+devicesBox.height<=mobileNav.y);
     await capture('uebersicht');
     status.rest_mode.enabled=true;status.schedule_run_enabled=false;
     for(const device of status.equipment)device.reason='REST';
@@ -167,7 +253,7 @@ const engine = args['--engine'] || 'chromium';
     await page.click('#nav-overview');
     const fits=()=>page.evaluate(()=>{
       const nav=document.querySelector('nav').getBoundingClientRect();
-      return [...document.querySelectorAll('#lockState,#signals article,#virtualClimate')].every(node=>{
+      return [...document.querySelectorAll('#lockState,#signals article,#nextAction,#deviceState')].every(node=>{
         const box=node.getBoundingClientRect();return box.top>=0&&box.bottom<=nav.top&&box.height>0;
       });
     });
@@ -224,6 +310,8 @@ const engine = args['--engine'] || 'chromium';
     await trends.check();
     await alert.check();
     assert.equal(await page.locator('#signals canvas').count(),4);
+    assert(await page.locator('#overviewAlert').isHidden());
+    await page.locator('#overviewDetails').evaluate(details=>details.open=true);
     assert(await page.locator('#overviewAlert').isVisible());
     status.warning='OK';status.event_log={count:0,events:[]};
     status.free_heap=2048;status.free_psram=0;

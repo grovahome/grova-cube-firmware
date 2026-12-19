@@ -24,6 +24,11 @@ The existing 12 KiB configuration limit still applies.
   **Show readings only** for a monitor. This last choice belongs to the
   Core ID in this browser at this address. If local storage is blocked,
   the choice lasts for the open page. Reopen setup under **System**.
+- Live readings, **Next action** and device status appear together on
+  **Overview**. Current warnings stay above the view. Open **Details**
+  below the calculated climate to inspect memory or the last warning
+  recorded in the log. The two widgets retain their own visibility
+  settings in saved and imported layouts.
 - In **Devices**, choose **Add device** and select a pump, light, fan
   or pulse valve. Check the label for DC voltage or the data sheet for
   the control input. Unknown values do not select a port. A matching
@@ -43,7 +48,10 @@ The existing 12 KiB configuration limit still applies.
 - A new device gets one controller port. A 0–10 V output supplies the control
   signal and the connected device is powered separately. Existing paired
   assignments remain recognized and retain their original power port.
-- **Saved rules** shows targets, limit actions and configured conditions.
+- **Saved rules** explains each request or warning before listing its
+  source, target, band and hysteresis. A strict limit only triggers above
+  or below its value. Hysteresis and delay can keep a previous state active.
+  Normal requests follow the configured policy and conditions.
   **Rule diagnostics** lists the individual contributions. A fan can have
   different values for requested output, applied command and measured rpm.
   **Simulate saved rules** requests a demand preview from the Core. It

@@ -151,15 +151,45 @@ async function exercise(browser,width,lang,before=false){
   const level=loc('#fan1'),diagnosis=loc('#diagnosis_FAN1'),preview=loc('#fanCard1 .rule-preview');
   await center(row);await snap('fan');await fits();
   if(before){
-   await click(row);await center('#fanCard1 .notice');await snap('rules');
+   await click(row);
+   if(await loc('#fanCard1 .saved-rules').count()){
+    await click('#fanCard1 .saved-rules summary');await center('#fanCard1 .saved-rules');
+   }else await center('#fanCard1 .notice');
+   await snap('rules');
   }else{
    assert.match(await reason.innerText(),de?/Regel 1.*Luftfeuchtigkeit 78 %.*fordert 60 % an/:/Rule 1.*humidity 78 %.*requests 60 %/i);
    assert.match(await level.innerText(),de?/45 % Ansteuerung.*980 U\/min/:/45% command.*980 rpm/);
    await click(row);
    await click('#fanCard1 .saved-rules summary');
    const summary=loc('#fanCard1 .rule-summary');
-   assert.match(await summary.innerText(),de?/Über 75 % fordert die Regel 60 % an/:/Above 75 % the rule requests 60 %/);
+   const first=summary.locator('p').first();
+   assert.match(await first.locator('span').innerText(),de?/^Über 75 % Luftfeuchtigkeit fordert diese Regel 60 % an\./:
+    /^Above 75 % relative humidity, this rule requests 60 %\./);
+   assert.match(await first.locator('small').innerText(),de?/Ziel 65 %.*Regelbereich.*20 %.*Hysterese 1 %/:
+    /Target 65 %.*Control band.*20 %.*Hysteresis 1 %/);
    assert.match(await summary.innerText(),/22 °C/);
+   const examples=await page.evaluate(()=>{
+    const base={source:state.signals[0].source,signal:'climate.temperature_c',
+     direction:'raise',target:21.5,band:3,hysteresis:.5,delay_s:30};
+    const describe=(extra,profile={connection:'pwm'})=>ruleDescription({...base,...extra},{},profile,0);
+    return [
+     describe({minimum:18,maximum:29,above_percent:0}),
+     describe({minimum:18,below_percent:100},{timed:true}),
+     describe({maximum:25,above_percent:0},{connection:'dc_switch'}),
+     describe({curve:[{input:12,percent:25},{input:30,percent:0}]},{connection:'0_10v'})
+    ];
+   });
+   const [limits,pulse,relay,curve]=examples;
+   assert.match(limits.statement,de?/^Bei Temperatur unter 18 °C warnt.*\nBei Temperatur über 29 °C fordert diese Regel 0 % an/:
+    /^When temperature is below 18 °C, this rule issues a warning.*\nWhen temperature is above 29 °C, this rule requests 0 %/);
+   assert.match(limits.statement,de?/Unterhalb des Ziels/:/below target/);
+   assert.match(limits.parameters,/21[,.]5 °C.*3 °C.*0[,.]5 °C.*30 s/);
+   assert.match(pulse.statement,de?/einen begrenzten Impuls/:/a limited pulse/);
+   assert.match(relay.statement,de?/Aus/:/Off/);
+   assert.doesNotMatch(relay.statement+pulse.statement,/100 %/);
+   assert.match(curve.statement,de?/Kennlinie/:/curve/);
+   assert.doesNotMatch(curve.statement,/Ziel|target/);
+   assert.match(curve.parameters,/12 °C → 25 %.*30 °C → 0 %/);
    await fits();await center('#fanCard1 .saved-rules');await snap('rules');
    await click('#fanCard1 .saved-rules summary');
    const simulate=card.getByRole('button',{name:de?'Gespeicherte Regeln simulieren':'Simulate saved rules'});
@@ -249,6 +279,7 @@ async function exercise(browser,width,lang,before=false){
  await click('#onboardingOverview');
  assert(await intro.isHidden());
  await exerciseFan();
+ if(before&&html.includes('id="receiptOverview"')){await page.close();return;}
  d.cube_id='grova-core-000000000001';
  await page.reload();await idle();assert(await intro.isVisible());
  assert.deepEqual(writes,[]);
