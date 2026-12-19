@@ -273,7 +273,7 @@ const engine = args['--engine'] || 'chromium';
     status.equipment[1].reason='MANUAL';status.equipment[1].automation_status={reason:'TARGET_CONTROL',execution_block:'NONE'};status.equipment[1].applied_percent=45;
     await refreshFixture();assert.match(await page.locator('#lockState').innerText(),/Automatik freigegeben/);
     assert.match(await page.locator('#nextAction').innerText(),/Keine geplante Aktion/);
-    await page.click('#nav-manage');assert.match(await page.locator('#deviceLinks').innerText(),/45 %[\s\S]*Zielregelung/);
+    await page.click('#nav-manage');assert.match(await page.locator('#deviceLinks').innerText(),/45 % Ansteuerung[\s\S]*Zielregelung/);
     offline=true;await refreshFixture();assert.match(await card.innerText(),/Unbekannt/);
     assert.equal(await page.locator('#rest').isDisabled(),true);
     offline=false;status.equipment=[];status.signals[0].quality='STALE';status.signals[0].valid=false;

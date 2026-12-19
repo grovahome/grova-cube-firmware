@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .560 · A fresh, unconfigured Core offers setup or a readings-only
+  view on Overview. The device wizard starts with the device and filters
+  free ports by the selected supply and control type. New lights require
+  an explicit mode. A successful wizard save requires matching paused
+  status from the Core. Device details link to recorded output history.
+
 - Founder .559 · History now opens with the chart. Switching between an
   hour, a day, a week and 30 days keeps the selected source. The chart
   shows coverage, gaps and timestamped values. Comparisons with different

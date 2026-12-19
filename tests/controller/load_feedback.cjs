@@ -105,7 +105,8 @@ module.exports = async (page, d, refresh, language) => {
           light:document.querySelector('[data-sensor-source="'+source+'"] .sensor-reading').textContent
         }),{fan,source});
         assert.deepEqual(shown.switches,[label(first),label(second)]);
-        assert.equal(shown.speed,'PWM '+pwm+' % · '+format(rpm)+(lang === 'de' ? ' U/min' : ' rpm'));
+        const command = pwm ? format(pwm)+(lang === 'de' ? ' % Ansteuerung' : '% command') : label(0);
+        assert.equal(shown.speed,command+' · '+format(rpm)+(lang === 'de' ? ' U/min' : ' rpm'));
         assert(shown.light.includes(format(lux)+' lx'), 'VEML7700 sample '+tick);
       }
     }

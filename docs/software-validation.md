@@ -1,5 +1,34 @@
 # Software validation
 
+## Founder .560 setup and device assignment
+
+The Chromium setup suite used the embedded dashboard and local test
+responses at 320, 390 and 1440 CSS pixels in German and English. It entered
+from `/`, followed a detected sensor, saved a 5 V pump in Pause, inspected its
+status and followed both port and sensor history links. It also checked
+monitor preference persistence and Core isolation, offline and expired
+status, missing readings and an incomplete configuration. Navigation issued
+no writes. The fixture accepted only configuration requests in Pause with
+`start_plans: false`.
+
+The matrix checked an unknown voltage, two compatible 12 V ports, and a
+blocked choice when a 12 V supply was claimed by an analog light. It
+checked manual light operation after deselecting a schedule, the visible
+08:00–20:00 window at 100 %, preservation of an existing schedule, and
+withholding confirmation during delayed or mismatched status readback.
+The port map remains covered separately by the device wizard suite.
+
+To reproduce the 390 × 844 comparisons with a host-generated blank fixture,
+run these commands in a UTF-8 shell from the repository root.
+
+```sh
+git show 76daa68:src/controller/page.h > .cache/before.h
+node tests/controller/check_setup_ui.cjs --blank .cache/browser/blank.json --before .cache/before.h --screenshots .cache/setup
+```
+
+These results cover software only. No physical phone, board, load or OTA
+acceptance was performed for .560.
+
 ## Founder .559 history view
 
 At 390 × 844 CSS pixels in Chromium the German chart started at 783.5 px

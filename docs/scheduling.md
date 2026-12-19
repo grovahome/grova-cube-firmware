@@ -69,11 +69,14 @@ soldered). Installed hardware observations remain in board-bringup.md.
 
 ## Simple local workflow
 
-Choose a fixed connector in the controller view, activate it, choose the device,
-set its daily times and press **Speichern**. Voltage follows the physical port.
-Names are prefilled and can be changed. Selecting a new light offers an explicit
-08:00–20:00 plan which can be edited or unchecked before saving. It is not
-energized by selecting a connector or changing a draft.
+Choose **Geräte → Gerät hinzufügen** or start from a free connector
+in the port map. A new switched or 0–10 V light requires an explicit
+operating mode. **Manuell** saves an inactive plan. **Zeitplan** offers
+an editable 08:00–20:00 window at 100 %. Check the times and level on the
+review screen. Previously stored schedules keep their configured windows.
+Choose **Pausiert speichern**. Setup leaves outputs paused and release
+requires a separate action. The qualified 12 V PWM LED profile supports
+manual control only where the Core explicitly advertises it.
 
 Each generic assigned device has up to eight daily entries:
 

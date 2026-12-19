@@ -141,7 +141,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});await idle();
-  assert.equal(await page.locator('#equipment article').count(),0);assert.equal(await page.locator('#fanCard1').isVisible(),false);assert.equal(await page.locator('#emptyEquipment').isVisible(),true);
+  assert.equal(await page.locator('#equipment article').count(),0);assert.equal(await page.locator('#fanCard1').isVisible(),false);assert(await page.locator('#emptyEquipment').isHidden());
+  assert(await page.locator('#setupStart').isVisible());assert(await page.locator('#rest').isHidden());
   assert.equal(await page.locator('#lockState').innerText(),'Ausgänge pausiert');assert.equal(packets.length,0);
   assert.equal(await page.locator('#nextAction').innerText(),'Zeitpläne pausiert.');
   // Shared safety summaries and keyboard navigation belong to every view.
@@ -1186,7 +1187,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.click('#editLayout');await resetCards.click();
   await page.evaluate(()=>showView('sensors'));
   assert(await addVirtual.isVisible());
-  if(args['--preview']){const preview=await browser.newPage();preview.on('pageerror',e=>errors.push(e.message));await preview.setContent(fs.readFileSync(args['--preview'],'utf8'));await preview.waitForSelector('#emptyEquipment');assert((await preview.locator('body').innerText()).includes('KEINE HARDWARE'));await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('example');await preview.waitForFunction(()=>state?.equipment.length===2);await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('blank');await preview.waitForFunction(()=>state?.equipment.length===0);await preview.close();}
+  if(args['--preview']){const preview=await browser.newPage();preview.on('pageerror',e=>errors.push(e.message));await preview.setContent(fs.readFileSync(args['--preview'],'utf8'));await preview.waitForSelector('#setupIntro:visible, #emptyEquipment:visible');assert((await preview.locator('body').innerText()).includes('KEINE HARDWARE'));await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('example');await preview.waitForFunction(()=>state?.equipment.length===2);await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('blank');await preview.waitForFunction(()=>state?.equipment.length===0);await preview.close();}
   assert.deepEqual(errors,[]);console.log('Browser acceptance passed: empty boot, fixed ports, profile limits, draft retention, version conflict, lost ACK, write failure, stale status, timeout, removal/reload, map and mobile layout');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -20,7 +20,7 @@ const suites = [
   'check_ui.cjs', 'check_accessibility_ui.cjs', 'check_automation_ui.cjs', 'check_backup_ui.cjs',
   'check_diagnostics_ui.cjs', 'check_warnings_ui.cjs', 'check_boot_evidence_ui.cjs', 'check_events_ui.cjs', 'check_fan_ui.cjs',
   'check_history_ui.cjs', 'check_history_view.cjs', 'check_mobile_history.cjs', 'check_schedule_ui.cjs',
-  'check_core_layout.cjs', 'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
+  'check_core_layout.cjs', 'check_setup_ui.cjs', 'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
 ];
 if (options['--dashboard-gzip']) suites.push('check_dashboard_transport.cjs');
 // A stuck mock response should identify its suite before the whole CI job expires.

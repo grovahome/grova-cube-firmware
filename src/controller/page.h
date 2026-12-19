@@ -49,6 +49,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-vi
 .map-ports,.device-links,.wizard-ports{display:grid;gap:6px}
 .map-ports button,.device-links button,.wizard-ports button{margin:0;text-align:left;padding:7px 11px;overflow-wrap:anywhere}
 .map-ports small,.device-links small,.wizard-ports small{display:block}
+#wizardPorts [data-answer]{min-height:48px;padding:10px 14px;font-weight:600}
+#wizardPorts p{margin:6px 0}
+#wizardPorts [data-answer="unknown"]{font-weight:400;background:transparent}
+#wizardTitle{line-height:1.25}
+#wizardCaption{margin:5px 0}
+#wizardPorts button:focus-visible{outline-offset:0}
 .map-ports button[data-occupied="true"]{background:var(--selected)}
 .map-ports button:hover,.map-ports button:focus-visible{border-color:var(--accent)}
 .map-note{margin:8px 0 0}.wizard-bar{display:flex;gap:5px;margin:12px 0}
@@ -58,7 +64,7 @@ body[data-wizard-step] #assignmentCard{margin-top:0}body[data-wizard-step] #assi
 body[data-wizard-step="identity"] .operation,body[data-wizard-step="identity"] .protection,
 body[data-wizard-step="mode"] .identity-field,body[data-wizard-step="mode"] .operation-details,body[data-wizard-step="mode"] .protection,
 body[data-wizard-step="details"] .identity-field,body[data-wizard-step="details"] .mode-field,body[data-wizard-step="details"] .mode-hint,
-body[data-wizard-step="review"] #equipmentEditor,body[data-wizard-step="port"] #equipmentEditor{display:none}
+body[data-wizard-step="review"] #equipmentEditor,body[data-choosing-device] #equipmentEditor{display:none}
 body[data-wizard-step="identity"] #wizardIdentityHint:not(:empty){display:block}
 body[data-wizard-quick="true"][data-wizard-step="mode"] .identity-field{display:block}#wizardIdentityHint{display:none}#wizardReview dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:9px}
 #draftConditions .simulation-condition{min-width:0;margin-inline:0;padding-inline:.5rem}#draftConditions select{max-width:100%}
@@ -76,7 +82,14 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 .dashboard-card-toggle{margin:4px 0 8px;font-size:14px}
 #sensorList .sensor-uses{margin:4px 0 10px}
 #signals .card-wide{grid-column:1/-1}
-body[data-show-onboarding] #view-overview .heading [data-add-device]{display:none}
+#setupIntro{margin:0 0 16px;border-color:var(--line)}
+#setupIntro .actions,#onboarding .actions{gap:8px}
+#setupIntro button,#onboarding button{white-space:normal}
+#setupIntro p,#onboarding p{margin:0 0 10px}
+#setupSensors{margin-bottom:12px;display:block;text-align:left;background:transparent;border:none;padding:0;color:var(--accent)}
+#setupSensors span{display:block;color:var(--muted);font-size:14px}
+#systemSetup{justify-self:start}
+@media(max-width:480px){#setupIntro .actions button,#onboarding .actions button{width:100%}}
 #signals .metric{line-height:1.2;overflow-wrap:anywhere}
 .metric-age{display:block;margin-top:5px}
 .metric-trend canvas{display:block;width:100%;max-width:144px;height:22px;margin-top:3px}
@@ -135,6 +148,8 @@ header .monogram{grid-row:auto}header .pill{color:var(--accent)}
 .device-rows .card details.device-row{margin:0;border:0;padding:0}
 .device-row>summary{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:2px 10px;padding:9px 0;min-height:46px}
 .device-row>summary:after{content:'›';grid-area:1/3/3/4;color:var(--muted)}
+.device-row>a[data-series]{display:inline-flex;align-items:center;min-height:44px;color:var(--accent)}
+.device-row>summary>*,.device-links button>*{min-width:0;overflow-wrap:anywhere}
 .device-row[open]>summary:after{transform:rotate(90deg)}
 #equipment .device-row h3,.device-row h3{grid-row:span 2;padding:0;font-size:16px}
 #equipment .device-row .device-status,.device-row .device-status{position:static;background:none;padding:0;margin:0;text-align:right;font-size:15px}
@@ -201,10 +216,12 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <summary><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3 1.5 21h21Z M12 9v5 M12 17v.2"/></svg><span id="warningCount" aria-live="polite"></span></summary>
 <p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div>
 </details></section>
+<p id="wizardReceipt" class="notice" role="status" data-ui="wConfirmed" hidden></p>
 <section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
-<h2 id="onboardingTitle">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
+<h2 id="onboardingTitle" tabindex="-1">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
 <div class="actions">
-<button type="button" id="onboardingDevice" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button>
+<button type="button" id="onboardingDevice" class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button>
+<button type="button" id="onboardingMonitor" data-ui="monitorOnly" onclick="useAsMonitor()" hidden></button>
 <button type="button" id="onboardingProfile" onclick="openOnboardingSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
 <button type="button" id="onboardingTime" onclick="openOnboardingSetting('manualClock')" hidden>Uhrzeit einstellen</button>
 <button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
@@ -212,6 +229,12 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()" data-ui="editLayout"></button></div>
+<section class="card" id="setupIntro" hidden aria-labelledby="setupStart">
+<p id="setupNoSensors" data-ui="setupNoSensors"></p>
+<button type="button" id="setupSensors" onclick="showView('sensors')"><strong></strong><span></span></button>
+<div class="actions"><button type="button" id="setupStart" class="primary" data-ui="onboardingTitle" onclick="openOnboarding()"></button>
+<button type="button" id="monitorOnly" data-ui="monitorOnly" onclick="useAsMonitor()"></button></div>
+</section>
 <div class="overview-stack">
 <p class="sub" id="signalConnectionNotice" role="status" hidden data-ui="signalConnectionNotice"></p>
 <section class="overview-stack" data-layout-widget="widget.metrics" aria-labelledby="metricsHeading">
@@ -541,6 +564,8 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <option value="" disabled>Je Bereich</option>
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
 <p id="uiLanguageScope" class="sub"></p><div class="settings stack">
+<div><button type="button" id="systemSetup" data-ui="onboardingTitle" onclick="openOnboarding()" disabled></button>
+<small id="setupNote" data-ui="setupPause" hidden></small></div>
 <section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
 <section class="card"><h3 data-ui="timeLabel">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
 <details class="card" id="historyRetention" hidden><summary data-period-en="History retention on the Core">Speicherdauer auf dem Core</summary>
@@ -561,6 +586,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </select></label>
 <label><span data-event-en="Language for events, warnings and output safety">Sprache für Ereignisse, Warnungen und Ausgangssicherheit</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 </details>
+<h3 data-ui="advancedSettings"></h3>
 <details class="card" id="settingReview"><summary data-ui="oneSetting">Einzelne Systemeinstellung wiederherstellen</summary>
 <p class="sub" data-ui="stepHelp">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
 <label><span data-ui="stepFile">Einstellungsdatei aus dem Plan</span><input type="file" accept=".json,application/json" id="settingFile" onchange="previewSetting(this.files[0])"></label>
@@ -722,6 +748,7 @@ function showView(view){
   el('view-'+name).hidden=name!==view;
   el('nav-'+name).setAttribute('aria-current',name===view?'page':'false');
  }
+ updateOnboarding();
  if(['overview','history'].includes(view)&&connected)refreshHistory();
  if(state)renderEvents(state);
  if(view==='settings')renderSystemDiagnostics();
@@ -755,6 +782,28 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=sensorOfflineText();
  sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');invalidateWarnings();el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
+// A revision alone could be another browser's save. Match the submitted configuration
+// against status fields, ignoring runtime-only fields and firmware defaults.
+function wizardReadback(d,pending){
+ const {equipment,fan_ports}=pending.payload;
+ const matches=(expected,actual)=>{
+  if(Array.isArray(expected))return Array.isArray(actual)&&expected.length===actual.length&&
+   expected.every((item,i)=>matches(item,actual[i]));
+  if(expected&&typeof expected==='object')return !!actual&&Object.keys(expected).every(k=>matches(expected[k],actual[k]));
+  return expected===actual;
+ };
+ const deviceMatches=(row,current)=>{
+  if(!current||current.name!==row.name||current.mode!==row.mode||!matches(row.plan,current.plan))return false;
+  for(const key of ['profile','output','power_output','max_runtime_ms','max_daily_runtime_ms','fan_role'])
+   if(row[key]!==undefined&&current[key]!==row[key])return false;
+  return row.mode!=='automatic'||matches(row.automation,current.automation);
+ };
+ return d.equipment_revision===pending.expected+1&&d.boot_session_id===pending.boot&&
+  d.equipment_settings_ok===true&&d.settings_ok===true&&d.rest_mode?.enabled===true&&
+  d.pause_save_failed===false&&d.schedule_resume_pending===false&&d.schedule_run_enabled===false&&
+  equipment.length===d.equipment.length&&equipment.every(row=>deviceMatches(row,d.equipment.find(e=>e.id===row.id)))&&
+  fan_ports.every((row,i)=>row.enabled===d.fan_ports?.[i]?.enabled&&(!row.enabled||deviceMatches(row,d.fan_ports[i])));
+}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(pendingEquipment.boot&&pendingEquipment.boot!==d.boot_session_id){
   pendingEquipment=null;
@@ -764,11 +813,22 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  }
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
+  if(wasWizard&&!wizardReadback(d,pendingEquipment)){
+   pendingEquipment=null;equipmentStale=true;
+   uiNote('wizardError','edUnconfirmed');uiNote('message','edUnconfirmed');
+   return;
+  }
   pendingEquipment=null;
   if(wasWizard)closeWizard();
   buildEquipmentEditor(d);
   if(wasWizard)el('view-manage').querySelector('.device-links button, [data-add-device]:enabled')?.focus();
-  uiNote('message','edConfirmed');
+  if(wasWizard){
+   el('message').replaceChildren();
+   const receipt=el('wizardReceipt');
+   receipt.dataset.revision=String(d.equipment_revision);
+   receipt.hidden=false;
+   receipt.scrollIntoView({block:'nearest'});
+  }else uiNote('message','edConfirmed');
  }
  else if(pendingEquipment.uncertain){pendingEquipment=null;uiNote('message','edUnconfirmed');}
 }
@@ -918,22 +978,89 @@ function toggleRest(){
  el('confirmResume').disabled=false;
  dialog.showModal();
 }
+// A sensor-only installation is a browser preference for one Core, never a controller command.
+const setupFreshMs=9000; // Three status polling intervals.
+let monitorCore='',setupReceivedAt=-Infinity,setupExpiry;
+function isMonitor(){
+ if(!state)return false;
+ if(monitorCore===state.cube_id)return true;
+ try{return localStorage.getItem('grova.monitor.'+state.cube_id)==='1';}catch{return false;}
+}
+function useAsMonitor(){
+ if(!freshSetupStatus()||!unusedCore(state))return;
+ monitorCore=state.cube_id;
+ try{localStorage.setItem('grova.monitor.'+monitorCore,'1');}catch{}
+ closeOnboarding();
+}
+function freshSetupStatus(){
+ return connected&&!coreChanged&&state&&performance.now()-setupReceivedAt<setupFreshMs;
+}
+function unusedCore(d){
+ return d.healthy===true&&d.settings_ok===true&&d.equipment_settings_ok===true&&d.outputs_ready===true&&
+  d.rest_mode?.enabled===true&&d.pause_save_failed===false&&d.schedule_resume_pending===false&&d.schedule_run_enabled===false&&
+  d.output_roles_assigned===false&&d.equipment_revision===0&&Array.isArray(d.equipment)&&!d.equipment.length&&
+  d.fan_ports?.length===2&&d.fan_ports.every(f=>f.enabled===false)&&
+  d.outputs?.length===5&&d.outputs.every(o=>o.assigned===false&&o.ready===true)&&
+  Array.isArray(d.devices)&&Array.isArray(d.signals)&&!!d.boot_session_id&&
+  !d.signals.some(r=>r.quality==='STALE')&&d.devices.every(s=>s.source&&s.signals?.some(r=>
+   r.valid===true&&r.quality!=='STALE'&&Number.isFinite(r.value)));
+}
+function setupStatus(received){
+ setupReceivedAt=received?performance.now():-Infinity;
+ clearTimeout(setupExpiry);
+ if(received)setupExpiry=setTimeout(updateOnboarding,setupFreshMs+50);
+ else updateOnboarding();
+}
+for(const type of ['online','offline'])window.addEventListener(type,()=>setupStatus(false));
+function openOnboarding(){
+ if(!freshSetupStatus()||!confirmedPause(state))return;
+ showView('overview');
+ if(currentView!=='overview')return;
+ history.replaceState(null,'',location.pathname+location.search+'#onboarding');
+ updateOnboarding();
+ el('onboardingTitle').focus();
+}
 function closeOnboarding(){
  if(location.hash==='#onboarding')history.replaceState(null,'',location.pathname+location.search);
- updateOnboarding();
  showView('overview');
+ el('appContent').focus({preventScroll:true});
 }
 function openOnboardingSetting(field){
  showView('settings');
  if(currentView==='settings')el(field).focus();
 }
 function updateOnboarding(){
- const panel=el('onboarding');
+ const panel=el('onboarding'),fresh=freshSetupStatus();
+ const receipt=el('wizardReceipt');
+ if(!fresh||!confirmedPause(state)||wizard||bulkOpen||currentView!=='manage'||
+    receipt.dataset.revision!==String(state.equipment_revision))receipt.hidden=true;
+ const unused=fresh&&unusedCore(state),monitor=unused&&isMonitor();
  if(location.hash==='#onboarding'&&connected&&state?.rest_mode?.enabled===false){
   history.replaceState(null,'',location.pathname+location.search);
  }
- panel.hidden=location.hash!=='#onboarding'||!connected||state?.rest_mode?.enabled!==true||!!wizard;
- document.body.toggleAttribute('data-show-onboarding',!panel.hidden);
+ panel.hidden=location.hash!=='#onboarding'||!fresh||!confirmedPause(state)||!!wizard;
+ const intro=el('setupIntro');
+ intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
+ el('rest').hidden=!!(!panel.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
+ el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden;
+ el('systemSetup').hidden=!panel.hidden;
+ el('emptyEquipment').hidden=!fresh||!state.equipment_settings_ok||!state.equipment_revision||!!state.equipment.length||
+  !!state.fan_ports?.some(f=>f.enabled);
+ el('deviceState').hidden=!!(unused&&el('pumpBudgetRepairPanel').hidden&&el('fanPolicyRepair').hidden);
+ el('systemSetup').disabled=!fresh||!confirmedPause(state)||busy||equipmentSaving||!!pendingEquipment;
+ el('setupNote').hidden=!fresh||confirmedPause(state);
+ el('onboardingMonitor').hidden=!unused;
+ if(!intro.hidden){
+  const sensors=state.devices;
+  const more=el('setupSensors');
+  more.hidden=!sensors.length;
+  el('setupNoSensors').hidden=!!sensors.length;
+  if(sensors.length){
+   more.querySelector('strong').textContent=sensors.length+' '+uiText(sensors.length===1?'sensorFound':'sensorsFound')+' ›';
+   const names=new Set(sensors.flatMap(s=>s.signals.map(r=>uiSignal(r.id))));
+   more.querySelector('span').textContent=[...names].join(' · ');
+  }
+ }
  if(panel.hidden)return;
  const hasEquipment=state.equipment.length>0||state.fan_ports?.some(f=>f.enabled);
  const chooseClock=state.time_synced===false&&!el('manualClock').disabled;
@@ -2411,7 +2538,8 @@ function renderSensorList(d){
   box.dataset.sensorSource=sensor.source||'';
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):
    sensor.binding_required?'sensorBindingHeld':sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
-  row(box,sensor.type,uiText(status));
+  const quantities=[...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];
+  row(box,quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
   if(!absent&&sensor.binding_required){
    const review=document.createElement('button');
    review.type='button';
@@ -2425,10 +2553,10 @@ function renderSensorList(d){
   }
   const location=document.createElement('p');
   location.className='sub';
-  location.textContent=(sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
+  location.textContent=(quantities.length?sensor.type+' · ':'')+(sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
   box.append(location);
   for(const reading of sensor.signals||[]){
-   const valid=!absent&&reading.valid&&Number.isFinite(reading.value);
+   const valid=!absent&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
    const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
    const value=absent?uiText('missing'):valid?uiMeasure(reading.value,reading.unit)+age
     :reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
@@ -3063,9 +3191,16 @@ function gateControls(){
  else if(resumeBootChanged)setResumeNote('reboot');
  else if(resumeChanged)setResumeNote('changed');
  else if(resumeDialog.open&&connected)updateResumeDialog();
- document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!availablePorts().length);
+ document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!state?.equipment_settings_ok||coreChanged);
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
+ if(wizard?.step==='port'&&connected){
+  const choices=el('wizardPorts');
+  if(choices.dataset.available!==matchingPorts().join(',')){
+   choices.replaceChildren();renderWizardChoices(choices);
+  }
+ }
+ for(const choice of el('wizardPorts').querySelectorAll('button'))choice.disabled=!connected||conflict||busy||coreChanged;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
  if(wizard&&conflict&&!pendingEquipment)uiNote('wizardError','edConflict');el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;
  const backupCurrent=currentRestoreContext(equipmentBackupContext);
@@ -3153,10 +3288,11 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderOperationStatus('online');
 
  renderOverviewMemory(d);
- renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
+ renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();
  renderOutputReadings(d);
  renderFans(d);updateDeviceSummaries(d);
  if(requestWarningEpoch===warningEpoch)renderWarnings(d,true);
+ setupStatus(requestWarningEpoch===warningEpoch);
  renderEvents(d);
  renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
@@ -3622,7 +3758,7 @@ function equipmentReason(d,device){
 }
 function deviceLevel(percent,variable){
  return !Number.isFinite(percent)?deviceText('unknown'):percent===0?deviceText('off'):
-  variable?deviceNumber(percent)+' %':deviceText('on');
+  variable?deviceText('drive',percent):deviceText('on');
 }
 function updateDeviceSummaries(d){
  for(const card of el('deviceLinks').querySelectorAll('button')){
@@ -3776,7 +3912,7 @@ function makePlanEditor(parent,id,profile,initial){
   editorCaption(add,p?.timed?'schedAddPulse':'schedAdd');
   add.disabled=rows.children.length>=8;patternView();
  }
- enabled.onchange=()=>{content.hidden=!enabled.checked;if(enabled.checked&&!rows.children.length)addSlot({});markEquipmentDirty();};
+ enabled.onchange=()=>{content.hidden=!enabled.checked;if(enabled.checked&&!rows.children.length)addSlot(activeProfile?.id.startsWith('light_')?{start_minute:480,end_minute:1200,percent:100}:{});markEquipmentDirty();};
  render(profile,initial);box.renderPlan=render;return box;
 }
 function readPlan(id,p){const enabled=el(id+'_plan_enabled').checked,slots=[];
@@ -4042,12 +4178,14 @@ function makeOperationEditor(parent,id,p,old={}){
  const initial=old.mode==='automatic'?'automatic':old.plan?.enabled?'scheduled':'manual';
  const role=editorSelect(parent,id+'_role','edFanRole',[['circulation','edCirculation'],['intake','edIntake'],['exhaust','edExhaust']],old.fan_role||'circulation');role.parentElement.hidden=!fan;role.onchange=markEquipmentDirty;
  const led=p?.connection==='led_pwm_12v';
+ const newLight=!old.profile&&p?.id?.startsWith('light_')&&!led;
  const modes=[['manual','edManual']];
- if(!led)modes.push(['scheduled','edScheduled'],['automatic','edAutomatic']);
- const mode=editorSelect(parent,id+'_mode','edMode',modes,initial);
+ if(!led)modes.push(['scheduled',newLight?'wSchedule':'edScheduled'],['automatic','edAutomatic']);
+ if(newLight)modes.unshift(['','wPickMode']);
+ const mode=editorSelect(parent,id+'_mode','edMode',modes,newLight?'':initial);
  mode.parentElement.classList.add('mode-field');role.parentElement.classList.add('operation-details');
  const modeHint=document.createElement('p');modeHint.className='sub mode-hint';mode.parentElement.after(modeHint);
- const modeHelp={manual:led?'edLedHelp':'edManualHelp',scheduled:'edScheduledHelp',automatic:'edAutomaticHelp'};
+ const modeHelp={'':'wModePrompt',manual:led?'edLedHelp':'edManualHelp',scheduled:'edScheduledHelp',automatic:'edAutomaticHelp'};
  const plan=makePlanEditor(parent,id,p,old.plan||{});plan.classList.add('operation-details');el(id+'_plan_enabled').parentElement.hidden=true;
  const sensors=makeSensorEditor(parent,id,p,old.automation||{});sensors.box.classList.add('operation-details');
  let clockLoss;
@@ -4065,6 +4203,7 @@ function makeOperationEditor(parent,id,p,old={}){
  mode.onchange=()=>{update();markEquipmentDirty();};update();
  return {read(){
   const selected=mode.value;
+  if(!selected)throw editorError('wPickMode');
   const row={mode:selected,...(fan?{fan_role:role.value}:{}),plan:selected==='scheduled'?readPlan(id,p):{...(old.plan||{slots:[]}),enabled:false},...(selected==='automatic'?{automation:sensors.read()}:old.automation?{automation:old.automation}:{})};
   if(selected==='automatic'&&clockLoss?.checked)row.continue_on_clock_loss=true;
   return row;
@@ -4078,8 +4217,7 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   group.append(fields.parentElement);
   const labels={light_switch:'edLight',light_pwm_12v:'edLedPwm',light_0_10v:'edDim',pump:'edPump',valve_pulse:'edValve',
    fan_switch:'edFan',fan_0_10v:'edAnalogFan',switch:'edSwitch'};
-  const compatible=d.device_catalog.filter(p=>p.connection==='led_pwm_12v'?
-   c.kind==='dc_switch'&&c.supply_voltage===12&&c.led_pwm_12v===true:p.connection===c.kind);
+  const compatible=d.device_catalog.filter(p=>supportsProfile(p,c));
   const profile=selectField(fields,id+'_profile','',[['',''],...compatible.map(p=>[p.id,p.label])],old.profile||'');
   profile.before(uiFragment('edType'));
   editorCaption(profile.options[0],'edChoose');
@@ -4095,7 +4233,7 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   controls(old);
   function update(){const p=selected();fields.hidden=!toggle.checked;daily.parentElement.hidden=runtime.parentElement.hidden=!p?.timed;runtime.max=(p?.max_runtime_ms||10000)/1000;translatedNote(protection,()=>protectionSummary(p));refreshPortUse();}
   toggle.onchange=()=>{if(toggle.checked&&!name.value)name.value=selected()?.label||'';update();markEquipmentDirty();};
-  profile.onchange=()=>{const p=selected();if(!name.value)name.value=profile.selectedOptions[0]?.textContent||'';const light=p?.id.startsWith('light_')&&p.connection!=='led_pwm_12v';controls({plan:{enabled:!!light,slots:light?[{start_minute:480,end_minute:1200,percent:100}]:[]}});update();markEquipmentDirty();};
+  profile.onchange=()=>{if(!name.value)name.value=profile.selectedOptions[0]?.textContent||'';controls({});update();markEquipmentDirty();};
   name.oninput=runtime.oninput=daily.oninput=markEquipmentDirty;update();
  }
  for(let n=1;n<=2;n++){const old=d.fan_ports?.[n-1]||{enabled:false,name:'Lüfter '+n},id='port_FAN'+n,{toggle,fields}=portShell('FAN'+n,()=>uiFormat('edPwm',{n}),()=>uiText('edTacho'),old.enabled);group.append(fields.parentElement);const name=inputField(fields,id+'_name','Name',old.name);name.maxLength=39;name.parentElement.classList.add('identity-field');name.oninput=markEquipmentDirty;const operation=document.createElement('div');operation.className='operation';fields.append(operation);operationEditors[id]=makeOperationEditor(operation,id,{id:'fan_pwm',connection:'pwm',timed:false},old);toggle.onchange=()=>{fields.hidden=!toggle.checked;markEquipmentDirty();};}
@@ -4158,14 +4296,20 @@ function equipmentPayload(){
 }
 async function saveEquipment(){
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving||equipmentConflict(state))return;
+ if(wizard?.entry==='choose'&&!matchingPorts().includes(wizard.id)){
+  uiNote('wizardError','wNoMatch');return;
+ }
  let payload;
  try{payload=equipmentPayload();}catch(e){showEditorError(wizard?'wizardError':'message',e);return;}
  equipmentSaving=true;gateControls();
  try{
   if(!confirmedPause(state)&&!await send({cmd:'set_rest_mode',enabled:true}))return;
   if(!connected||equipmentConflict(state)||state.equipment_revision!==payload.expected_revision)return;
+  if(wizard?.entry==='choose'&&!matchingPorts().includes(wizard.id)){
+   uiNote('wizardError','wNoMatch');return;
+  }
   if(!confirmedPause(state))return uiNote('message','edPauseFailed');
-  pendingEquipment={expected:payload.expected_revision,boot:equipmentBoot,uncertain:false,wizard:!!wizard};
+  pendingEquipment={expected:payload.expected_revision,boot:equipmentBoot,uncertain:false,wizard:!!wizard,payload};
   const saved=await send(payload);
   if(saved){if(connected)settleEquipment(state);}
   else if(lastCommandUncertain)pendingEquipment.uncertain=true;
@@ -4173,15 +4317,102 @@ async function saveEquipment(){
  }finally{equipmentSaving=false;gateControls();}
 }
 
-const wizardLabels={port:'wPort',identity:'wIdentity',mode:'wMode',details:'wDetails',review:'wReview'};
+const setupTasks={
+ pump:{title:'edPump',profiles:['pump']},
+ light:{title:'edLight',profiles:['light_switch','light_0_10v','light_pwm_12v']},
+ fan:{title:'edFan',profiles:['fan_switch','fan_0_10v','fan_pwm']},
+ valve:{title:'edValve',profiles:['valve_pulse']}
+};
+const setupControls={
+ light_switch:'wSwitched',fan_switch:'wSwitched',light_0_10v:'wAnalog',fan_0_10v:'wAnalog',
+ fan_pwm:'wPwmControl',light_pwm_12v:'edLedPwm'
+};
+function supportsProfile(profile,port){
+ return profile.connection==='led_pwm_12v'?
+  port.kind==='dc_switch'&&port.supply_voltage===12&&port.led_pwm_12v===true:profile.connection===port.kind;
+}
+function setupProfile(id){
+ return state.device_catalog.find(p=>p.id===id);
+}
+function supportedTasks(task){
+ return setupTasks[task].profiles.filter(id=>id==='fan_pwm'?state.fan_ports?.length===2:
+  setupProfile(id)&&orderedPorts(state).some(port=>supportsProfile(setupProfile(id),port)));
+}
+function matchingPorts(){
+ const {profile,voltage}=wizard;
+ const free=new Set(availablePorts());
+ if(profile==='fan_pwm')return ['FAN1','FAN2'].filter(id=>free.has(id)&&state.fan_ports[Number(id.at(-1))-1]?.enabled===false);
+ const p=setupProfile(profile);
+ return orderedPorts(state).filter(c=>free.has(c.id)&&p&&supportsProfile(p,c)&&
+  state.outputs.some(o=>o.id===c.id&&o.ready===true&&o.assigned===false)&&
+  (p.connection!=='dc_switch'||c.supply_voltage===voltage)).map(c=>c.id);
+}
+function wizardQuestions(){
+ const {task,profile}=wizard;
+ const steps=['task'];
+ if(!task)return steps;
+ if(task==='light'||task==='fan')steps.push('control');
+ if(setupProfile(profile)?.connection==='dc_switch')steps.push('voltage');
+ return [...steps,'port'];
+}
+function answerWizard(answer){
+ if(!wizard||!connected||equipmentConflict(state))return;
+ const {step}=wizard;
+ if(answer==='unknown'){
+  uiNote('wizardError',step==='voltage'?'wCheckVoltage':'wCheckControl');
+  return;
+ }
+ if(step==='task'){
+  wizard.task=answer;
+  wizard.profile=['pump','valve'].includes(answer)?setupTasks[answer].profiles[0]:null;
+  wizard.voltage=null;
+ }else if(step==='control'){
+  wizard.profile=answer;
+  wizard.voltage=null;
+ }else if(step==='voltage')wizard.voltage=Number(answer);
+ const steps=wizardQuestions();
+ wizard.step=steps[steps.indexOf(step)+1];
+ renderWizard();
+}
+function renderWizardChoices(choices){
+ const {step,task}=wizard;
+ const option=(value,key)=>{
+  const b=button(choices,'',()=>answerWizard(value));
+  b.type='button';b.dataset.answer=value;
+  editorCaption(b,key);
+ };
+ if(step==='task'){
+  for(const [id,item] of Object.entries(setupTasks))if(supportedTasks(id).length)option(id,item.title);
+ }else if(step==='control'){
+  for(const profile of supportedTasks(task))option(profile,setupControls[profile]);
+  option('unknown','wUnknown');
+ }else if(step==='voltage'){
+  option('5','w5V');option('12','w12V');option('unknown','wUnknown');
+ }else{
+  const ports=matchingPorts();
+  choices.dataset.available=ports.join(',');
+  for(const port of ports){
+   const c=state.output_capabilities.find(c=>c.id===port);
+   addPortLink(choices,port,'','',false,()=>chooseWizardPort(port));
+   const link=choices.lastElementChild;
+   translatedNote(link.querySelector('strong'),()=>mapPortName(port));
+   uiNote(link.querySelector('small'),!c?'wFanPort':c.kind==='dc_switch'?'wSupply':'wSignal',{v:c?.supply_voltage});
+  }
+  if(!ports.length)uiNote(choices,'wNoMatch');
+  const note=document.createElement('p');note.className='sub';
+  choices.append(editorCaption(note,'wElectrical'));
+ }
+}
+const wizardLabels={task:'wTask',control:'wControlType',voltage:'wVoltage',port:'wPort',identity:'wIdentity',mode:'wMode',details:'wDetails',review:'wReview'};
 function wizardNotice(){
  const node=el('wizardPauseNotice');
  if(node&&wizard?.step==='review')editorCaption(node,confirmedPause(state)?'wPause':'wWillPause');
 }
 function wizardSteps(){
  const id=wizard.id;
- if(!id)return ['port'];
- const start=wizard.entry==='choose'?['port','identity']:wizard.entry==='quick'?[]:['identity'];
+ const questions=wizard.entry==='choose'?wizardQuestions():[];
+ if(!id)return questions;
+ const start=wizard.entry==='quick'?[]:[...questions,'identity'];
  const mode=el('port_'+id+'_mode')?.value;
  const needsDetails=mode!=='manual'||!el('port_'+id+'_role').parentElement.hidden;
  return [...start,'mode',...(needsDetails?['details']:[]),'review'];
@@ -4197,23 +4428,30 @@ function openBulk(){
 function startWizard(id){
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving)return;
  const existing=id&&portDevice(id);
- if((id&&!existing&&!availablePorts().includes(id))||(!id&&!availablePorts().length))return;
+ if(coreChanged||!state.equipment_settings_ok||id&&!existing&&!availablePorts().includes(id))return;
  if(wizard||equipmentDirty){if(!confirm(uiText('discard')))return;}
  if(wizard)closeWizard();
  if(bulkOpen)openBulk();
  buildEquipmentEditor(state);
  showView('manage');
- wizard={id:null,step:'port',entry:id?'direct':'choose',editing:!!existing,removing:false};
+ wizard={id:null,step:id?'port':'task',entry:id?'direct':'choose',editing:!!existing,removing:false};
  if(id)chooseWizardPort(id);
  else {equipmentDirty=true;renderWizard();}
 }
 function chooseWizardPort(id){
- if(!wizard||(!wizard.editing&&!availablePorts().includes(id)))return;
+ if(!wizard||!connected||equipmentConflict(state)||(!wizard.editing&&!availablePorts().includes(id)))return;
+ if(wizard.entry==='choose'&&!matchingPorts().includes(id))return;
  if(wizard.id!==id){
   if(wizard.id)el('port_'+wizard.id+'_active').checked=false;
   wizard.id=id;
   const toggle=el('port_'+id+'_active');
   if(!toggle.checked){toggle.checked=true;toggle.onchange();}
+  if(wizard.entry==='choose'&&wizard.profile!=='fan_pwm'){
+   const profile=el('port_'+id+'_profile');
+   profile.value=wizard.profile;
+   profile.onchange();
+   profile.disabled=true;
+  }
  }
  if(wizard.entry==='direct'&&!wizard.editing&&/^FAN[12]$/.test(id))wizard.entry='quick';
  wizard.step=wizard.entry==='quick'?'mode':'identity';
@@ -4221,7 +4459,7 @@ function chooseWizardPort(id){
  renderWizard();
 }
 function closeWizard(){
- wizard=null;delete document.body.dataset.wizardStep;delete document.body.dataset.wizardQuick;
+ wizard=null;delete document.body.dataset.choosingDevice;delete document.body.dataset.wizardStep;delete document.body.dataset.wizardQuick;
  for(const id of ['wizardHeader','wizardProgress','wizardPorts','wizardReview','wizardActions','assignmentCard'])el(id).hidden=true;
  el('wizardError').textContent='';el('wizardIdentityHint').textContent='';
  el('wizardReview').replaceChildren();el('wizardPorts').replaceChildren();
@@ -4243,27 +4481,23 @@ function renderWizard(){
  selectConnector(id||'all');
  for(const key of ['assignmentCard','wizardHeader','wizardProgress','wizardActions'])el(key).hidden=false;
  el('assignment').open=true;
- editorCaption(el('wizardTitle'),removing?'editRemove':editing?'wEdit':'wAdd');
- translatedNote('wizardCaption',()=>(id?mapPortName(id)+' · ':'')+uiText(wizardLabels[step])+
-  (position>0?' · '+uiFormat(steps.length>1?'wSteps':'wStep',{n:position,total:steps.length}):''));
- const progress=el('wizardProgress');progress.replaceChildren();
+ const choosing=!id;
+ document.body.toggleAttribute('data-choosing-device',choosing);
+ const question=step==='voltage'&&wizard.task==='pump'?'wPumpVoltage':wizardLabels[step];
+ editorCaption(el('wizardTitle'),choosing?question:removing?'editRemove':editing?'wEdit':'wAdd');
+ const task=wizard.task,voltage=wizard.voltage;
+ translatedNote('wizardCaption',()=> (choosing?(task?uiText(setupTasks[task].title):uiText('wAdd'))+
+  (step==='port'&&voltage?' · '+voltage+' V':''):(step==='review'?'':mapPortName(id)+' · ')+uiText(wizardLabels[step]))+
+  (position>0?' · '+uiFormat(choosing||steps.length===1?'wStep':'wSteps',{n:position,total:steps.length}):''));
+ const progress=el('wizardProgress');progress.hidden=choosing;progress.replaceChildren();
  for(let i=0;i<steps.length;i++){const bar=document.createElement('span');if(i<position)bar.className='done';progress.append(bar);}
- const choices=el('wizardPorts');choices.hidden=step!=='port';choices.replaceChildren();
- if(!choices.hidden){
-  for(const port of availablePorts()){
-   const c=state.output_capabilities.find(c=>c.id===port);
-   addPortLink(choices,port,'','',false,()=>chooseWizardPort(port));
-   const link=choices.lastElementChild;
-   translatedNote(link.querySelector('strong'),()=>mapPortName(port));
-   uiNote(link.querySelector('small'),!c?'wFanPort':c.kind==='dc_switch'?'wSupply':'wSignal',{v:c?.supply_voltage});
-  }
-  if(!choices.childElementCount)uiNote(choices,'wNone');
- }
+ const choices=el('wizardPorts');choices.hidden=!choosing;choices.replaceChildren();
+ if(choosing)renderWizardChoices(choices);
  const existing=id?portDevice(id):null;
  translatedNote('wizardIdentityHint',()=>existing?.power_output?
   uiFormat('wExisting',{port:mapPortName(existing.power_output)}):id?.startsWith('0_10V')?uiText('editAnalog'):'');
  el('wizardBack').hidden=position<=1||removing;
- el('wizardNext').hidden=step==='port';
+ el('wizardNext').hidden=choosing;
  editorCaption(el('wizardNext'),step==='review'?'editSave':'wNext');
  el('wizardRemove').hidden=!editing||step!=='identity';
  el('wizardReview').hidden=step!=='review';
@@ -4271,7 +4505,7 @@ function renderWizard(){
  gateControls();
  const card=el('assignmentCard');
  card.scrollIntoView({block:'nearest'});
- const focus=step==='port'?choices.querySelector('button'):step==='review'?el('wizardNext'):
+ const focus=choosing?choices.querySelector('button')||el('wizardBack'):step==='review'?el('wizardNext'):
   [...card.querySelectorAll('input,select,button')].find(node=>node!==el('wizardNext')&&!node.disabled&&node.getClientRects().length&&node.closest('.port'));
  focus?.focus({preventScroll:true});
 }
@@ -4298,6 +4532,7 @@ function describeWizard(payload){
  field('vName',()=>device.name);
  field('wPortName',()=>mapPortName(id));
  field('wType',()=>isFan?uiText('wFan'):deviceProfileLabel(device.profile));
+ field('edMode',()=>uiText(device.mode==='automatic'?'edAutomatic':device.plan.enabled?'wSchedule':'edManual'));
  if(device.plan.enabled){
   field('wSchedule',()=>planText(device,profile));
   if(profile.timed)field('schedCatch',()=>{
@@ -4315,12 +4550,16 @@ function describeWizard(payload){
   field('wDemand',()=>uiText(policies[device.automation.demand_policy||'highest']));
   field('wMissing',()=>profile.timed?uiText('wNoPulse'):deviceNumber(device.automation.fallback_percent)+' %');
   if(!profile.timed)field('wClock',()=>uiText(device.continue_on_clock_loss?'wContinue':'wStop'));
- }else field('wControl',()=>uiText('edManual'));
+ }
  if(profile.timed){
   field('wMax',()=>deviceNumber(device.max_runtime_ms/1000)+' s');
   if(device.max_daily_runtime_ms)field('wDaily',()=>deviceNumber(device.max_daily_runtime_ms/1000)+' s');
  }
  review.prepend(list);
+ if(!wizard.editing){
+  const note=document.createElement('p');note.className='sub';
+  review.append(editorCaption(note,'wElectrical'));
+ }
  if(device.mode==='automatic'){
   const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
   wizard.applyCondition=automationPreviewPanel(review,slot,device,profile,payload);
@@ -4329,7 +4568,15 @@ function describeWizard(payload){
 function advanceWizard(delta){
  if(!wizard||busy||pendingEquipment||equipmentSaving||(delta>0&&el('wizardNext').disabled))return;
  const steps=wizardSteps(),index=steps.indexOf(wizard.step);
- if(delta<0){wizard.step=steps[index-1];renderWizard();return;}
+ if(delta<0){
+  wizard.step=steps[index-1];
+  if(wizard.step==='port'&&wizard.id){
+   wizard.id=null;
+   buildEquipmentEditor(state);
+   markEquipmentDirty();
+  }
+  renderWizard();return;
+ }
  if(wizard.step==='review'){saveEquipment();return;}
  const id='port_'+wizard.id;
  if(wizard.step==='identity'||(wizard.step==='mode'&&wizard.entry==='quick')){
@@ -4338,6 +4585,7 @@ function advanceWizard(delta){
    uiNote('wizardError','wInvalid');return;
   }
  }
+ if(wizard.step==='mode'&&!el(id+'_mode').value){uiNote('wizardError','wPickMode');return;}
  const next=steps[index+1];
  let payload;
  if(next==='review'){
@@ -6835,7 +7083,7 @@ async function refreshHistory(){
   syncClimateScore();
   updateCardTrends();
   const keys=new Set(h.series.map(seriesKey));
-  for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series]')){
+  for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series],#deviceState [data-series]')){
    link.hidden=!keys.has(link.dataset.series);
   }
   if(!trendHistoryTier())showLiveHistory();
@@ -8748,6 +8996,7 @@ const deviceCaptions={
  duration:['Laufzeit / Sekunden','Runtime / seconds'],run:['Für diese Zeit starten','Run for this duration'],
  max:['maximal ','maximum '],apply:['Übernehmen','Apply'],stop:['Stopp','Stop'],start:['Einschalten','Switch on'],
  fan:['Lüfter','Fan'],circulation:['Umluft','Circulation'],intake:['Zuluft','Intake'],exhaust:['Abluft','Exhaust'],
+ drive:['{n} % Ansteuerung','{n}% command'],
  paused:['Controller pausiert','Controller paused'],off:['Aus','Off'],on:['Ein','On'],unknown:['Unbekannt','Unknown'],
  disconnected:['Verbindung unterbrochen','Connection lost'],
  changed:['Gerätezuordnung nicht bestätigt. Status aktualisieren und Zuordnung prüfen.','Device assignment unconfirmed. Refresh the status and check the assignment.'],
@@ -8847,7 +9096,7 @@ function renderFanStates(d){
    usageText.textContent=deviceText('fanUsage')+' · '+(seconds>=60?deviceNumber(Math.floor(seconds/60))+' min ':'')+
     seconds%60+' s '+deviceText('active')+' · '+deviceNumber(usage.starts)+' '+deviceText(usage.starts===1?'oneStart':'starts');
   }
-  el('fan'+n).textContent=(Number.isFinite(f.current_pct)?'PWM '+deviceNumber(f.current_pct)+' %':deviceText('pwmUnknown'))+
+  el('fan'+n).textContent=(Number.isFinite(f.current_pct)?deviceLevel(f.current_pct,true):deviceText('pwmUnknown'))+
    (Number.isFinite(f.rpm)?' · '+deviceNumber(f.rpm)+' '+deviceText('rpm'):'');
   el('fanReason'+n).textContent=config.override_remaining_s&&!f.tacho_fault?overrideText(config.override_remaining_s):
    f.tacho_fault?deviceText('tach'):d.rest_mode.enabled?deviceReason('REST',diagnosticLabels):
@@ -8906,7 +9155,7 @@ function automationInfo(e){
   (r.maximum!==undefined?' · Max '+deviceNumber(r.maximum):'')).join(' / ');
 }
 function planText(e,p){
- const level=s=>['0_10v','pwm'].includes(p.connection)?' · '+deviceNumber(s.percent)+' %':'';
+ const level=s=>['0_10v','pwm'].includes(p.connection)||p.id==='light_switch'?' · '+deviceNumber(s.percent)+' %':'';
  const i=e.plan?.interval;
  if(i)return deviceText('every')+i.every_minutes+' min'+deviceText('from')+timeText(i.anchor_minute)+' · '+
   (p.timed?deviceNumber(i.runtime_ms/1000)+' s':i.duration_minutes+' min'+level(i));
@@ -8914,13 +9163,19 @@ function planText(e,p){
   (p.timed?deviceText('durationFor')+deviceNumber(s.runtime_ms/1000)+' s':'–'+timeText(s.end_minute)+level(s))).join(' / ');
 }
 function percentSlider(parent,id,initial=0,key='power'){const input=deviceInput(parent,id,key,initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
-function appendDeviceRow(parent,box){
+function appendDeviceRow(parent,box,output){
  const details=document.createElement('details'),summary=document.createElement('summary');
  details.className='device-row';
  const title=box.querySelector('h3'),status=box.querySelector('.device-status');
  const note=status.nextElementSibling;
  summary.append(title,status,note);
- details.append(summary,...box.childNodes);
+ const link=document.createElement('a');
+ link.href='#trendSeries';
+ link.dataset.series=output+'|actuation.percent';
+ link.hidden=!historyData?.series.some(s=>seriesKey(s)===link.dataset.series);
+ link.onclick=event=>{event.preventDefault();openHistorySeries(link.dataset.series);};
+ deviceInfo(link,()=>uiText('history')+' · '+mapPortName(output));
+ details.append(summary,link,...box.childNodes);
  const controls=details.querySelector('details');
  if(controls?.firstElementChild?.dataset.deviceCaption==='operate'){
   controls.open=true;
@@ -8929,7 +9184,7 @@ function appendDeviceRow(parent,box){
  box.append(details);
  parent.append(box);
 }
-function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(f));box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';deviceInfo(hint,()=>automationInfo(f));box.append(hint);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');deviceInfo(summary,()=>planText(f,{connection:'pwm',timed:false}));const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=deviceButton(panel,'apply',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;deviceButton(panel,'stop',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}deviceButton(box,'editFan',()=>{startWizard('FAN'+n);});appendDeviceRow(el('fans'),box);}}
+function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(f));box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';deviceInfo(hint,()=>automationInfo(f));box.append(hint);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');deviceInfo(summary,()=>planText(f,{connection:'pwm',timed:false}));const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=deviceButton(panel,'apply',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;deviceButton(panel,'stop',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}deviceButton(box,'editFan',()=>{startWizard('FAN'+n);});appendDeviceRow(el('fans'),box,'FAN'+n);}}
  renderFanStates(d);
  for(const [i,f] of (d.fan_ports||[]).entries()){
   if(f.enabled&&f.mode==='automatic')renderDiagnostics(f,'FAN'+(i+1),{connection:'pwm'},d['fan'+(i+1)].current_pct);
@@ -8947,8 +9202,8 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentC
  };
  const signature=JSON.stringify([context,d.equipment.map(e=>[e.id,e.name,e.profile,e.output,e.max_runtime_ms,e.max_daily_runtime_ms,e.plan,e.mode,e.automation,e.fan_role])]);if(el('equipment').dataset.signature!==signature){el('equipment').replaceChildren();el('equipment').dataset.signature=signature;
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile),box=document.createElement('article'),label=document.createElement('h3'),live=document.createElement('p'),reason=document.createElement('p');box.className='card';label.textContent=e.name;live.id=e.id+'_live';live.className='device-status';reason.id=e.id+'_reason';reason.className='sub';const commandLabel=document.createElement('span');commandLabel.className='sub';deviceLabel(commandLabel,'outputCommand');box.append(label,commandLabel,live,reason);if(e.max_daily_runtime_ms){const budget=document.createElement('p');budget.className='sub';budget.id=e.id+'_budget';box.append(budget);}const override=document.createElement('p');override.id=e.id+'_override';override.className='sub';override.hidden=true;box.append(override);if(e.fan_role){const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(e));box.append(role);}if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const history=document.createElement('p');history.id=e.id+'_history';history.className='notice';box.append(history);}const panel=operatingPanel(box),actions=document.createElement('div');if(p.id.startsWith('fan_'))panel.open=true;actions.className='actions';let start;
- if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';deviceInfo(note,()=>automationInfo(e));box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);deviceButton(actions,'editMode',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box);continue;}
- if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';deviceInfo(summary,()=>planText(e,p));box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);deviceButton(actions,'editPlan',()=>{startWizard(e.output);});panel.remove();box.append(actions);appendDeviceRow(el('equipment'),box);continue;}
+ if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';deviceInfo(note,()=>automationInfo(e));box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);deviceButton(actions,'editMode',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box,e.output);continue;}
+ if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';deviceInfo(summary,()=>planText(e,p));box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);deviceButton(actions,'editPlan',()=>{startWizard(e.output);});panel.remove();box.append(actions);appendDeviceRow(el('equipment'),box,e.output);continue;}
  if(p.timed){const input=deviceInput(panel,e.id+'_duration','duration',Math.min(1000,e.max_runtime_ms)/1000,.001,e.max_runtime_ms/1000,.001);start=deviceButton(actions,'run',()=>setAssigned({cmd:'run_device',id:e.id,runtime_ms:Math.round(Number(input.value)*1000),event_id:eventId()}),true);}
  else if(p.connection==='led_pwm_12v'){
   panel.open=true;
@@ -8957,7 +9212,7 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentC
  }
  else if(p.connection==='0_10v'){const input=p.id==='fan_0_10v'?percentSlider(panel,e.id+'_percent',e.requested_percent||0):deviceInput(panel,e.id+'_percent',p.id==='light_0_10v'?'brightness':'power',0,0,100);start=deviceButton(actions,'apply',()=>setAssigned({cmd:'set_device',id:e.id,percent:Number(input.value)}),true);}
  else start=deviceButton(actions,'start',()=>setAssigned({cmd:'set_device',id:e.id,state:true}),true);
- start.dataset.device=e.id;deviceButton(actions,'stop',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';deviceInfo(info,()=>e.output+(p.timed?' · '+deviceText('max')+deviceNumber(e.max_runtime_ms/1000)+' s':''));panel.append(info);appendDeviceRow(el('equipment'),box);}}
+ start.dataset.device=e.id;deviceButton(actions,'stop',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';deviceInfo(info,()=>e.output+(p.timed?' · '+deviceText('max')+deviceNumber(e.max_runtime_ms/1000)+' s':''));panel.append(info);appendDeviceRow(el('equipment'),box,e.output);}}
  renderEquipmentStates(d);
  for(const e of d.equipment)if(e.mode==='automatic')renderDiagnostics(e,e.id,d.device_catalog.find(p=>p.id===e.profile),e.applied_percent);
 }
@@ -9255,6 +9510,21 @@ const uiCaptions={
  rInvalidPolicy:["Bitte zuerst die zugewiesene Quellenrichtlinie entfernen.","Remove the assigned source policy first."],
  rInvalidEmpty:["Bitte mindestens einen Messwert für die Sensorregelung hinzufügen.","Add at least one reading for sensor control."],
  rInvalidOrder:["Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Entferne zuerst die Bedingung im letzten Schritt und speichere.","The saved condition depends on reading order. Remove the condition in the last step and save first."],
+ wPickMode:['Betriebsart wählen','Choose operating mode'],
+ wModePrompt:['Wähle Manuell, Zeitplan oder Sensorregelung.','Choose manual, schedule or sensor control.'],
+ wConfirmed:['Gespeichert · Ausgänge bleiben pausiert','Saved · Outputs remain paused'],
+ wTask:['Was möchtest du anschliessen?','What would you like to connect?'],
+ wVoltage:['Welche Spannung steht auf dem Gerät?','What voltage is marked on the device?'],
+ wPumpVoltage:['Welche Spannung steht auf deiner Pumpe?','What voltage is marked on your pump?'],
+ wControlType:['Wie wird das Gerät gesteuert?','How is the device controlled?'],
+ w5V:['5 V','5 V'],w12V:['12 V','12 V'],wUnknown:['Weiss ich nicht','I’m not sure'],
+ wSwitched:['Ein/Aus über 5 V oder 12 V','On/off via 5 V or 12 V'],
+ wAnalog:['0–10 V · separate Stromversorgung','0–10 V · separate power supply'],
+ wPwmControl:['PWM-Lüfteranschluss','PWM fan port'],
+ wCheckVoltage:['Prüfe die Gleichspannung auf dem Typenschild oder im Datenblatt. Ohne eindeutige Angabe bitte nicht anschliessen.','Check the DC voltage on the label or data sheet. Leave the device disconnected until you know the voltage.'],
+ wCheckControl:['Prüfe den Steuereingang und die Versorgung im Datenblatt. Bei unklarer Steuerart bitte nicht anschliessen.','Check the control input and power supply in the data sheet. Leave the device disconnected until the control type is clear.'],
+ wNoMatch:['Kein passender Anschluss frei. Prüfe die Belegung im Anschlussplan. Auch mitbenutzte Ausgänge sind belegt.','No matching port is free. Check the port map. Ports used for a second device connection are also occupied.'],
+ wElectrical:['Die Auswahl prüft nur den Anschlusstyp. Prüfe Strombedarf, Spannung und Verdrahtung vor dem Anschluss.','Only the port type is matched. Verify current draw, voltage and wiring before connecting.'],
  wPort:["Anschluss wählen","Choose port"],
  wIdentity:["Gerät benennen","Name device"],
  wMode:["Steuerung wählen","Choose control mode"],
@@ -9871,17 +10141,22 @@ const uiCaptions={
  navigation:['Hauptnavigation','Main navigation'],skip:['Zum Inhalt springen','Skip to content'],
  content:['Inhalt','Content'],overview:['Übersicht','Overview'],manage:['Geräte','Devices'],
  sensors:['Sensoren','Sensors'],history:['Verlauf','History'],settings:['System','System'],
+ advancedSettings:['Weitere Einstellungen und Wiederherstellung','More settings and recovery'],
  settingsRegion:['Einstellungen','Settings'],mixed:['Je Bereich','Mixed'],
  scope:['Gilt in diesem Browser für Navigation, Einrichtung, Sicherheit, Verlauf, Diagnose und Display-Anleitung. Die Bereiche lassen sich auch einzeln umstellen.',
   'Sets navigation, setup, safety, history, diagnostics and the display guide in this browser. Individual sections can also use their own language.'],
+ monitorOnly:['Nur Messwerte anzeigen','Show readings only'],
+ sensorFound:['Sensor erkannt','sensor detected'],sensorsFound:['Sensoren erkannt','sensors detected'],
+ setupNoSensors:['Schliesse einen Sensor an oder richte ein Gerät ein.','Connect a sensor or set up a device.'],
+ setupPause:['Zum Einrichten den Betrieb zuerst pausieren.','Pause operation before setup.'],
  onboardingTitle:['Core einrichten','Set up Core'],onboardingDevice:['Gerät hinzufügen','Add device'],
  onboardingProfile:['Optionales Profil prüfen','Review optional profile'],
  onboardingTime:['Uhrzeit einstellen','Set time'],onboardingReview:['Freigabe prüfen','Review release'],
  onboardingOverview:['Zur Übersicht','Go to overview'],
- assigned:['Die Geräte sind zugeordnet. Prüfe bei Bedarf ein Profil und bestätige anschließend die Freigabe.',
-  'Devices are assigned. Review a profile if needed, then confirm release.'],
- begin:['Ordne angeschlossene Geräte zu. Wenn du nur Messwerte ansehen willst, kannst du direkt zur Übersicht.',
-  'Assign the connected devices. To view readings only, go directly to the overview.'],
+ assigned:['Die Geräte sind zugeordnet. Du kannst zur Übersicht zurückkehren oder weitere Geräte hinzufügen.',
+  'Devices are assigned. Return to the overview or add more devices.'],
+ begin:['Die Ausgänge bleiben pausiert. Du findest die Einrichtung später unter „System“.',
+   'Outputs stay paused. You can return to setup under System.'],
  discard:['Ungespeicherten Entwurf verwerfen?','Discard unsaved draft?'],
  automaticSensors:['Unterstützte I²C-Sensoren erkennt der Core automatisch.','The Core automatically detects supported I²C sensors.']
 };

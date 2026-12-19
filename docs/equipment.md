@@ -19,12 +19,23 @@ The existing 12 KiB configuration limit still applies.
 
 ## Current web interface
 
-- The overview includes the measurement history and the DC022B enclosure drawing.
-  Select a free output to start setup with that port, or an occupied output to
-  edit its assigned device. The Devices view lists all configured devices.
-- The setup assistant shows only free ports for new devices and leads through
-  device identity, controls and a review of the settings. Daily schedules support
-  up to eight entries and show overlaps before saving.
+- On a new, paused Core, open **Overview** at `/`. Select the detected
+  sensors to inspect readings, **Set up Core** to assign devices, or
+  **Show readings only** for a monitor. This last choice belongs to the
+  Core ID in this browser at this address. If local storage is blocked,
+  the choice lasts for the open page. Reopen setup under **System**.
+- In **Devices**, choose **Add device** and select a pump, light, fan
+  or pulse valve. Check the label for DC voltage or the data sheet for
+  the control input. Unknown values do not select a port. A matching
+  port type alone cannot establish electrical compatibility. Check current
+  draw, supply voltage and wiring separately.
+- The wizard excludes occupied ports including companion supplies.
+  Alternatively open the DC022B port map and select a free connector or
+  edit an existing assignment. Choose the operating mode, check limits
+  and review the device and output before saving.
+- Expand a device on **Overview** to see the history link when its port
+  has recorded data. Earlier samples belong to the port and may predate
+  the current assignment. Use **Sensors** for individual sensor histories.
 - A new device gets one controller port. A 0–10 V output supplies the control
   signal and the connected device is powered separately. Existing paired
   assignments remain recognized and retain their original power port.
