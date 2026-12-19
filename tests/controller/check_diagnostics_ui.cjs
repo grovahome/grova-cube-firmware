@@ -118,6 +118,74 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await sensors.nth(1).innerText(),/Backup source for automation rules · Klima/);
   assert.match(await measurements.filter({hasText:'Temperature'}).innerText(),/Input to virtual sensors · VPD Regal/);
   assert.equal(await page.getByRole('button',{name:'Edit VPD Regal'}).count(),1);
+  // A measured leaf uses the leaf probe and the named reference air pair.
+  // The leaf sensor's own humidity is unrelated to this rule.
+  const originalFan=d.fan_ports[1],namedLeaf='virtual/000000000000/2';
+  const leafSource='SHT4x@ch2/0x44';
+  d.virtual_sensors.items.push({id:2,name:'Canopy',source:namedLeaf,
+   temperature_source:reserve,humidity_source:primary,
+   leaf_vpd:{mode:'measured_named_air',temperature_source:leafSource,temperature_signal:'climate.temperature_c',
+    vapor_pressure_source_id:1,vapor_pressure_signal:'climate.vapor_pressure_kpa'}});
+  d.fan_ports[1]={...originalFan,enabled:true,mode:'automatic',name:'Leaf fan',
+   automation:{fallback_percent:20,rules:[{signal:'climate.leaf_vpd_kpa',source:namedLeaf,target:1,band:1,direction:'lower'}]}};
+  const beforeIndirect=packets.length;
+  await refreshFixture();
+  const indirectUses=async()=>page.locator('#sensorList .sensor-measurement').evaluateAll(groups=>
+   groups.filter(g=>g.querySelector('.sensor-uses')&&g.textContent.includes('Leaf fan')).map(g=>g.querySelector('a').dataset.series).sort());
+  assert.deepEqual(await indirectUses(),[primary+'|climate.temperature_c',reserve+'|climate.humidity_pct',
+   leafSource+'|climate.temperature_c'].sort());
+  assert.match(await sensors.nth(0).textContent(),/Rules via virtual sensors · Leaf fan · Rule 1 .*Canopy/);
+  assert.match(await sensors.nth(2).textContent(),/Leaf fan/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await changeUi('de');
+  assert.match(await sensors.nth(0).textContent(),/Regeln über virtuelle Sensoren · Leaf fan · Regel 1 .*Canopy/);
+  const derived=d.virtual_sensors.items[1],fanInput=d.fan_ports[1].automation.rules[0];
+  derived.leaf_vpd={mode:'estimated_named_air',offset_k:-2,vapor_pressure_source_id:1,
+   vapor_pressure_signal:'climate.vapor_pressure_kpa'};
+  fanInput.signal='climate.leaf_vpd_estimated_kpa';
+  await refreshFixture();
+  assert.deepEqual(await indirectUses(),[primary+'|climate.temperature_c',reserve+'|climate.humidity_pct',
+   reserve+'|climate.temperature_c'].sort());
+  derived.margin={surface_temperature_source:primary,dew_point_source_id:1};
+  fanInput.signal='climate.dew_point_margin_k';
+  await refreshFixture();
+  assert.deepEqual(await indirectUses(),[primary+'|climate.temperature_c',reserve+'|climate.humidity_pct'].sort());
+  derived.comparison_reference_id=1;
+  for(const [quantity,key] of [['temperature_difference_k','temperature_c'],['humidity_difference_pp','humidity_pct']]){
+   fanInput.signal='climate.'+quantity;
+   await refreshFixture();
+   assert.deepEqual(await indirectUses(),[primary+'|climate.'+key,reserve+'|climate.'+key].sort());
+  }
+  d.fan_ports[1].mode='manual';
+  await refreshFixture();
+  assert.deepEqual(await indirectUses(),[]);
+  // Regular outputs have no enabled field in controller status.
+  const checkOutput=async(signal,expected,source=namedLeaf)=>{
+   await page.evaluate(({snapshot,signal,source})=>{
+    snapshot.equipment=[{name:'Leaf fan',mode:'automatic',automation:{rules:[{source,signal}]}}];
+    renderSensorList(snapshot);
+   },{snapshot:d,signal,source});
+   assert.deepEqual(await indirectUses(),expected.slice().sort(),signal);
+  };
+  const localPair=[reserve+'|climate.temperature_c',primary+'|climate.humidity_pct'];
+  await checkOutput('climate.air_vpd_kpa',localPair);
+  await checkOutput('climate.leaf_vpd_kpa',[]);
+  const co2=['SCD4x@ch3/0x62','SCD4x@ch4/0x62'];
+  derived.co2_comparison={source:co2[0],reference_source:co2[1]};
+  await checkOutput('climate.co2_difference_ppm',co2.map(s=>s+'|climate.co2_ppm'));
+  const bothPairs=[...localPair,primary+'|climate.temperature_c',reserve+'|climate.humidity_pct'];
+  const pressures=['BME280@ch5/0x76','BME280@ch6/0x76'];
+  derived.drying_potential={pressure_mode:'measured',pressure_source:pressures[0],reference_pressure_source:pressures[1]};
+  await checkOutput('climate.drying_potential_g_kg',[...bothPairs,...pressures.map(s=>s+'|climate.pressure_hpa')]);
+  derived.drying_potential={pressure_mode:'standard'};
+  await checkOutput('climate.drying_potential_estimated_g_kg',bothPairs);
+  await checkOutput('climate.drying_potential_g_kg',[]);
+  await checkOutput('climate.temperature_c',[primary+'|climate.temperature_c'],primary);
+  assert.match(await sensors.nth(0).textContent(),/Verwendet in Automatikregeln · Leaf fan/);
+  d.fan_ports[1]=originalFan;
+  d.virtual_sensors.items.pop();
+  await refreshFixture();
+  assert.equal(packets.length,beforeIndirect);
   await changeUi('de');
   assert.match(await measurements.filter({hasText:'Temperatur'}).innerText(),/VPD Regal/);
   assert(!(await measurements.filter({hasText:'Luftfeuchtigkeit'}).innerText()).includes('VPD Regal'));

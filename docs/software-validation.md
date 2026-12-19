@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .551 indirect sensor rules
+
+UI-004. A leaf VPD rule initially appeared on none of its three input
+readings. At 390 px Chromium now shows the fan name and rule number on
+the reference temperature, reference humidity and disconnected leaf
+temperature. The unrelated humidity stays clear. Switching to manual
+removes all three references. The test checked both languages and sent
+no control commands.
+
+The same fixture checked estimated leaf temperature, dew point margin,
+temperature and humidity differences, CO₂, both pressure modes of drying
+potential and directly bound equipment. Regular equipment carries its
+mode without the fan-specific enable flag. All 15 browser suites passed,
+including the compiled dashboard transfer. The Founder-S3 build produced
+`founder-dev.20261219.551` with 2,288,480 application bytes and SHA-256
+`075d5f20ec68b6d526c7f5cb5fa3e65bedff5a5b98d73e321c24a797903abfa0`.
+
 ## Founder .550 compact backup downloads
 
 CFG-002. An eight-sensor browser fixture with leaf air, margin, CO₂

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .551 · UI-004. Physical readings now list the automatic outputs
+  and rule numbers that depend on them through named sensors. The list
+  also includes directly assigned equipment and disconnected probes.
+
 - Founder .550 · CFG-002. The browser downloads compact equipment and
   sensor backups and can reopen larger, indented files. It checks the full
   restore request against the controller's 16 KiB limit.

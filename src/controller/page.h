@@ -2171,17 +2171,56 @@ function renderSensors(d){
  renderReadingCards(d);
  renderSensorList(d);
 }
+// Trace the inputs of the selected result only. Other signals on the same
+// named sensor can use entirely different physical probes.
+function namedRuleInputs(item,signal,byId){
+ const temperature=air=>[air?.temperature_source,'climate.temperature_c'];
+ const humidity=air=>[air?.humidity_source,'climate.humidity_pct'];
+ const pair=air=>[temperature(air),humidity(air)];
+ const reference=byId.get(item.comparison_reference_id);
+ const leaf=item.leaf_vpd,margin=item.margin,co2=item.co2_comparison,drying=item.drying_potential;
+ switch(signal){
+  case 'climate.dew_point_margin_k':
+   return margin?[[margin.surface_temperature_source,'climate.temperature_c'],...pair(byId.get(margin.dew_point_source_id))]:[];
+  case 'climate.leaf_vpd_kpa':case 'climate.leaf_vpd_estimated_kpa':{
+   if(!leaf||leafSignal(leaf)!==signal)return [];
+   const air=leaf.vapor_pressure_source_id?byId.get(leaf.vapor_pressure_source_id):item;
+   return [temperature(leafModeOf(leaf)==='measured'?leaf:item),...pair(air)];
+  }
+  case 'climate.temperature_difference_k':return reference?[temperature(item),temperature(reference)]:[];
+  case 'climate.humidity_difference_pp':return reference?[humidity(item),humidity(reference)]:[];
+  case 'climate.co2_difference_ppm':
+   return co2?[[co2.source,'climate.co2_ppm'],[co2.reference_source,'climate.co2_ppm']]:[];
+  case 'climate.drying_potential_g_kg':case 'climate.drying_potential_estimated_g_kg':{
+   if(!drying||!reference)return [];
+   const inputs=[...pair(item),...pair(reference)];
+   if(signal==='climate.drying_potential_estimated_g_kg')return drying.pressure_mode==='standard'?inputs:[];
+   return drying.pressure_mode==='measured'?[...inputs,[drying.pressure_source,'climate.pressure_hpa'],
+    [drying.reference_pressure_source,'climate.pressure_hpa']]:[];
+  }
+  default:return namedRuleQuantities.includes(signal)?pair(item):[];
+ }
+}
 function renderSensorList(d){
- const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map();
+ const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map(),indirectRules=new Map();
+ const named=d.virtual_sensors?.items||[];
+ const byId=new Map(named.map(item=>[item.id,item]));
+ const bySource=new Map(named.filter(item=>item.source).map(item=>[item.source,item]));
  const addUse=(map,source,signal,name)=>{
   if(!source)return;
   const key=seriesKey({source,signal});
   if(!map.has(key))map.set(key,new Set());
   map.get(key).add(name);
  };
- for(const device of [...d.equipment,...(d.fan_ports||[])]){
-  if(!device.enabled||device.mode!=='automatic')continue;
-  for(const rule of device.automation?.rules||[]){
+ for(const device of [...d.equipment,...(d.fan_ports||[]).filter(fan=>fan.enabled)]){
+  if(device.mode!=='automatic')continue;
+  for(const [index,rule] of (device.automation?.rules||[]).entries()){
+   const item=bySource.get(rule.source);
+   if(item){
+    const label=device.name+' · '+uiText('vRule')+' '+(index+1)+' ('+item.name+' · '+uiSignal(rule.signal)+')';
+    for(const [source,id] of namedRuleInputs(item,rule.signal,byId))addUse(indirectRules,source,id,label);
+    continue;
+   }
    const quantities=rule.signal===airVpdQuantity?
     ['climate.temperature_c','climate.humidity_pct']:[rule.signal];
    for(const quantity of quantities){
@@ -2190,7 +2229,7 @@ function renderSensorList(d){
    }
   }
  }
- for(const item of d.virtual_sensors?.items||[]){
+ for(const item of named){
   const inputs=[
    [item.temperature_source,'climate.temperature_c'],
    [item.humidity_source,'climate.humidity_pct'],
@@ -2221,7 +2260,7 @@ function renderSensorList(d){
   rememberedPhysicalSensors.delete(rememberedPhysicalSensors.keys().next().value);
  }
  const missing=new Map([...rememberedPhysicalSensors].filter(([source])=>!presentSources.has(source)));
- for(const key of new Set([...directRules.keys(),...reserveRules.keys(),...virtualInputs.keys()])){
+ for(const key of new Set([...directRules.keys(),...reserveRules.keys(),...virtualInputs.keys(),...indirectRules.keys()])){
   const [source,id]=key.split('|');
   if(presentSources.has(source))continue;
   let sensor=missing.get(source);
@@ -2271,7 +2310,7 @@ function renderSensorList(d){
    box.append(group);
    if(sensor.source){
     const key=seriesKey({source:sensor.source,signal:reading.id});
-    for(const [label,uses] of [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs]]){
+    for(const [label,uses] of [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]]){
      const names=uses.get(key);
      if(!names)continue;
      const note=document.createElement('p');
@@ -9322,6 +9361,7 @@ const uiCaptions={
  sensorReady:['Messbereit','Ready'],waitReading:['Warte auf Messwert','Waiting for a reading'],sensorUnavailable:['Nicht bereit','Not ready'],
  address:['Adresse','Address'],sensorAge:['Vor {age}','{age} ago'],invalidValue:['Kein gültiger Messwert','No valid reading'],
  usedBy:['Verwendet in Automatikregeln','Used by automation rules'],backupFor:['Ersatzquelle für Automatikregeln','Backup source for automation rules'],
+ indirectRules:['Regeln über virtuelle Sensoren','Rules via virtual sensors'],
  virtualInput:['Eingang für virtuelle Sensoren','Input to virtual sensors'],namedUnconfirmed:['Speicherung unbestätigt. Die Liste zeigt den letzten geprüften Stand. Bitte prüfen und erneut speichern.',
   'Save unconfirmed. The list shows the last verified state. Check it and save again.'],
  namedCount:['{count} von {capacity} gespeichert','{count} of {capacity} saved'],
