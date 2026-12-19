@@ -2406,6 +2406,13 @@ fields are null. The sensor descriptors endpoint lists each external
 binding, unit, inclusive limits and timestamp resolution under
 `mqtt_inputs`. Its physical serial inventory remains in `items`.
 
+Founder .553 shows the users of an external input in the local MQTT
+settings. Before restoring assignments, check the list of affected inputs.
+Changing a quantity under the same ID removes the old binding. A direct
+rule can use a fresh MQTT value. Climate calculations that combine samples
+require precise timestamps, so a calculation using an MQTT v1 input remains
+unavailable. Select local sensors for those calculations.
+
 The local control command accepts the full replacement list:
 
 ```json

@@ -444,6 +444,29 @@ class RestorePlanTest(unittest.TestCase):
             self.assertIsNone(report["restore_plan"]["review_next"])
             self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
 
+    def test_climate_timing_warnings_do_not_change_direct_mqtt_rule_compatibility(self):
+        self.status["mqtt"]["inputs"] = [self.live_binding]
+        self.routes[api.VIRTUAL_SENSORS_PATH]["items"] = [self.item]
+        self.save()
+        with endpoint(self.routes, self.boot) as (origin, requests):
+            report = preview.preview_configuration(self.archive, origin, restore_plan=True)
+            plan = report["restore_plan"]
+            self.assertTrue(report["compatible"])
+            self.assertEqual(plan["status"], "review")
+            self.assertEqual(plan["blockers"], [])
+            self.assertEqual(plan["mqtt_climate_timing"]["inputs"], [
+                {"source": "mqtt/room", "signal": "climate.temperature_c", "used_by": [self.item["source"]]}])
+            self.assertEqual(plan["mqtt_climate_timing"]["timestamp_resolution_ms"], 1000)
+            self.assertIn("exact sample times", plan["mqtt_climate_timing"]["warning"])
+            self.item["temperature_source"] = VIRTUAL_ITEM["temperature_source"]
+            rule = self.config["fan_ports"][1]["automation"]["rules"][0]
+            rule.update(source="mqtt/room", signal="climate.temperature_c")
+            self.save()
+            direct = preview.preview_configuration(self.archive, origin, restore_plan=True)
+            self.assertTrue(direct["compatible"])
+            self.assertNotIn("mqtt_climate_timing", direct["restore_plan"])
+            self.assertTrue(all(r[0] == "GET" or r[1] == api.RESTORE_PREVIEW_PATH for r in requests))
+
     def test_mqtt_replacement_must_preserve_climate_sources_omitted_from_the_zip(self):
         self.status["mqtt"]["inputs"] = [self.live_binding, {
             "id": "rh", "source": "mqtt/rh", "signal": "climate.humidity_pct"}]
@@ -456,6 +479,10 @@ class RestorePlanTest(unittest.TestCase):
             self.assertEqual(plan["status"], "blocked")
             self.assertIsNone(plan["review_next"])
             self.assertEqual(plan["blockers"], [{"missing_binding": "mqtt/rh", "required_signal": "climate.humidity_pct"}])
+            self.assertEqual(plan["mqtt_climate_timing"]["inputs"], [
+                {"source": "mqtt/rh", "signal": "climate.humidity_pct", "used_by": ["climate_inputs"]},
+                {"source": "mqtt/room", "signal": "climate.temperature_c",
+                 "used_by": ["climate_inputs", self.item["source"]]}])
             self.assertNotIn("climate_inputs", report)
             last = {**self.status, "virtual_climate": {"input_mode": "auto"}}
             with (patch.object(preview, "get_status", side_effect=[self.status, last]),

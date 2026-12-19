@@ -933,6 +933,19 @@ function downloadMqttInputs(){
  downloadJson({format:'grova-mqtt-inputs',version:1,cube_id:state.cube_id,inputs:canonicalMqttBindings(live)},
   'grova-mqtt-inputs.json',2048);
 }
+function mqttInputNotes(inputs){
+ if(!inputs.length)return [];
+ const uses=sensorUses(state);
+ return inputs.map(input=>{
+  const key=seriesKey({source:'mqtt/'+input.id,signal:input.signal}),parts=[];
+  for(const [label,map] of uses){
+   const names=map.get(key);
+   if(names)parts.push(uiText(label)+' · '+[...names].join(', '));
+  }
+  if(uses.some(([label,map])=>label==='virtualInput'&&map.has(key)))parts.push(uiText('bindingTiming'));
+  return parts.join(' · ');
+ });
+}
 async function previewMqttInputs(file){
  const generation=++mqttBackupRead,review=el('mqttInputRestoreReview');
  mqttRestoreDraft=null;review.textContent='';gateMqttRestore();
@@ -952,7 +965,12 @@ async function previewMqttInputs(file){
   if(JSON.stringify(backup.inputs)===JSON.stringify(expected))uiNote(review,'bindingSame');
   else{
    mqttRestoreDraft={backup,expected,boot};
-   translatedNote(review,()=>uiFormat('bindingReview',{current:describe(expected),next:describe(backup.inputs)}));
+   const removed=expected.filter(old=>!backup.inputs.some(next=>old.id===next.id&&old.signal===next.signal));
+   translatedNote(review,()=>{
+    const changes=uiFormat('bindingReview',{current:describe(expected),next:describe(backup.inputs)});
+    const notes=mqttInputNotes(removed).map((note,i)=>note?removed[i].id+' · '+note:'').filter(Boolean);
+    return notes.length?changes+' '+uiText('bindingAffected')+' · '+notes.join(' / '):changes;
+   });
   }
  }catch{if(generation===mqttBackupRead)uiNote(review,'bindingInvalid');}
  gateMqttRestore();
@@ -967,19 +985,27 @@ async function restoreMqttInputs(){
 }
 function renderMqttInputs(){
  const list=el('mqttInputList'),inputs=liveMqttBindings(false)?(state.mqtt.inputs||[]):null;
- const signature=JSON.stringify([uiLanguage,inputs?.map(({id,signal,unit,value})=>[id,signal,unit,value])]);
+ const notes=inputs?mqttInputNotes(inputs):[];
+ const signature=JSON.stringify([uiLanguage,inputs?.map(({id,signal,unit,value})=>[id,signal,unit,value]),notes]);
  if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
+ if(mqttRestoreDraft)el('mqttInputRestoreReview').querySelector('[data-ui-note]')?.translateNote();
  list.replaceChildren();
  if(!inputs){
   const item=document.createElement('li');
   item.textContent=uiText('bindingMissing');list.append(item);return;
  }
- for(const input of inputs){
+ for(const [index,input] of inputs.entries()){
   const item=document.createElement('li'),name=document.createElement('span');
   name.textContent=input.id+' · '+uiSignal(input.signal)+' · '+
    (Number.isFinite(input.value)?uiMeasure(input.value,input.unit):uiText('bindingUnavailable'));
   item.append(name);
+  if(notes[index]){
+   const hint=document.createElement('p');
+   hint.className='sub';
+   hint.textContent=notes[index];
+   item.append(hint);
+  }
   button(item,uiText('vRemove'),()=>{
    const expected=liveMqttBindings(false);
    if(!expected)return uiNote('message','bindingMissing');
@@ -2201,7 +2227,7 @@ function namedRuleInputs(item,signal,byId){
   default:return namedRuleQuantities.includes(signal)?pair(item):[];
  }
 }
-function renderSensorList(d){
+function sensorUses(d){
  const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map(),indirectRules=new Map();
  const named=d.virtual_sensors?.items||[];
  const byId=new Map(named.map(item=>[item.id,item]));
@@ -2242,6 +2268,14 @@ function renderSensorList(d){
   ];
   for(const [source,quantity] of inputs)addUse(virtualInputs,source,quantity,item.name);
  }
+ if(d.virtual_climate?.input_mode==='fixed'){
+  addUse(virtualInputs,d.virtual_climate.temperature_source,'climate.temperature_c',uiText('bindingFixed'));
+  addUse(virtualInputs,d.virtual_climate.humidity_source,'climate.humidity_pct',uiText('bindingFixed'));
+ }
+ return [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]];
+}
+function renderSensorList(d){
+ const usesByType=sensorUses(d);
  const list=el('sensorList');
  const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
@@ -2260,7 +2294,7 @@ function renderSensorList(d){
   rememberedPhysicalSensors.delete(rememberedPhysicalSensors.keys().next().value);
  }
  const missing=new Map([...rememberedPhysicalSensors].filter(([source])=>!presentSources.has(source)));
- for(const key of new Set([...directRules.keys(),...reserveRules.keys(),...virtualInputs.keys(),...indirectRules.keys()])){
+ for(const key of new Set(usesByType.flatMap(([,map])=>[...map.keys()]))){
   const [source,id]=key.split('|');
   if(presentSources.has(source))continue;
   let sensor=missing.get(source);
@@ -2310,7 +2344,7 @@ function renderSensorList(d){
    box.append(group);
    if(sensor.source){
     const key=seriesKey({source:sensor.source,signal:reading.id});
-    for(const [label,uses] of [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]]){
+    for(const [label,uses] of usesByType){
      const names=uses.get(key);
      if(!names)continue;
      const note=document.createElement('p');
@@ -9106,6 +9140,9 @@ const uiCaptions={
  bindingSame:["Die Zuweisungen stimmen bereits überein.","The assignments already match."],
  bindingNone:["keine","none"],
  bindingReview:["Aktuell: {current}. Nach Übernahme: {next}.","Current: {current}. After restore: {next}."],
+ bindingAffected:["Betroffene Zuweisungen","Affected assignments"],
+ bindingFixed:["Feste Klimaquellen","Fixed climate sources"],
+ bindingTiming:["Die MQTT-Messzeit ist nur sekundengenau. Klimaberechnungen mit diesem Eingang benötigen einen genauen Messzeitpunkt und bleiben ohne Wert.","MQTT readings have one-second resolution. Climate calculations using this input need an exact sample time and remain unavailable."],
  bindingLimit:["Bis zu vier Eingänge mit verschiedenen Kennungen sind möglich.","Use up to four inputs with unique IDs."],
  bindingUnavailable:["kein gültiger Messwert","no valid reading"],
  stepTargets:["Klimaziele","Climate targets"],

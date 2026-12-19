@@ -763,6 +763,13 @@ preview interval and cannot verify electrical levels.
 
 Read `restore_plan.status` before making any change.
 
+When the proposed settings use MQTT v1 for climate calculations, check
+`restore_plan.mqtt_climate_timing`. Each entry in `inputs` identifies
+the source, signal and affected named sensors or fixed `climate_inputs`.
+MQTT v1 provides whole seconds. Paired calculations require precise sample
+times. Select local sources for these calculations. This advisory leaves
+the compatibility check and the scope order unchanged.
+
 - `blocked` lists a missing virtual definition, a required signal absent
   from the archived definition or a missing or incompatible MQTT assignment.
   For example, a measured leaf VPD rule requires the measured quantity,

@@ -15,7 +15,7 @@ from configuration_backup import (
     read_history_limit, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone, read_verified_backup,
     validate_equipment_export, virtual_sensor_digest,
 )
-from configuration_restore_plan import (mqtt_sensor_requirements, plan_review, preview_space, require_paused_target,
+from configuration_restore_plan import (mqtt_climate_uses, plan_review, preview_space, require_paused_target,
                                         scope_differences, stage_next, virtual_rule_blockers)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX, equipment_digest
 
@@ -158,7 +158,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
     if archived_inputs is not None or (restore_plan and archived_mqtt is not None):
         current_inputs = read_climate_inputs(first_status)
     if restore_plan:
-        required_mqtt.update(mqtt_sensor_requirements(sensors, archived_inputs or current_inputs))
+        climate_uses = mqtt_climate_uses(sensors, archived_inputs or current_inputs)
+        required_mqtt.update(climate_uses)
     current_mqtt = None
 
     def observed_bindings(status):
@@ -278,6 +279,15 @@ def preview_configuration(archive, origin, *, capture_receipt=None, restore_plan
                                         layout, current["layout"] if layout is not None else None)
         bindings = archived_mqtt if archived_mqtt is not None else current_mqtt
         plan = plan_review(differences, virtual_blockers, required_mqtt, bindings, result)
+        if climate_uses:
+            # Structural compatibility does not establish that a climate pair can be evaluated.
+            plan["mqtt_climate_timing"] = {
+                "timestamp_resolution_ms": 1000,
+                "warning": "Founder climate calculations require exact sample times. "
+                           "MQTT v1 supplies whole seconds. Use local inputs for these calculations.",
+                "inputs": [{"source": "mqtt/" + key, "signal": signal, "used_by": sorted(owners)}
+                           for (key, signal), owners in sorted(climate_uses.items())],
+            }
         plan.update({key + "_unchanged": True for key in paused_evidence})
         report["restore_plan"] = plan
         if plan["status"] == "blocked":

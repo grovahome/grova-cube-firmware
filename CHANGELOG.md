@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .553 · MQTT-005, UI-004, CFG-002. MQTT assignments show the
+  rules and climate inputs affected by removal or replacement. The browser
+  and offline plan flag the one-second time resolution for climate calculations.
+
 - CFG-002. The offline restore planner blocks a replacement that keeps a
   virtual sensor ID but drops a quantity required by a saved rule.
 

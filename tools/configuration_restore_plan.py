@@ -32,16 +32,17 @@ def require_paused_target(status):
     return evidence
 
 
-def mqtt_sensor_requirements(sensors, climate_inputs):
-    """Include indirect MQTT inputs even if a rule refers only to a virtual ID."""
-    required = set()
+def mqtt_climate_uses(sensors, climate_inputs):
+    """Index fixed and named climate inputs by the exact MQTT binding."""
+    required = {}
 
     def add(row, field, signal):
         source = row.get(field, "")
         if source.startswith("mqtt/"):
-            required.add((source[5:], "climate." + signal))
+            required.setdefault((source[5:], "climate." + signal), set()).add(owner)
 
     for row in [*sensors["items"], climate_inputs or {}]:
+        owner = row.get("source", "climate_inputs")
         add(row, "temperature_source", "temperature_c")
         add(row, "humidity_source", "humidity_pct")
         add(row.get("margin", {}), "surface_temperature_source", "temperature_c")
@@ -51,6 +52,10 @@ def mqtt_sensor_requirements(sensors, climate_inputs):
         for field in ("pressure_source", "reference_pressure_source"):
             add(row.get("drying_potential", {}), field, "pressure_hpa")
     return required
+
+
+def mqtt_sensor_requirements(sensors, climate_inputs):
+    return set(mqtt_climate_uses(sensors, climate_inputs))
 
 
 def scope_differences(report, saved, current, sensors, installed, layout, current_layout):

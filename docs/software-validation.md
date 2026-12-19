@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder .553 MQTT input dependencies
+
+MQTT-005, UI-004, CFG-002. The browser initially showed only the humidity
+value and a remove button for `mqtt/room`. The German and English settings
+now identify the direct fan, fixed climate inputs, named sensor and fan
+using its air VPD. Changing the quantity under the same ID shows these
+dependencies in the restore preview. Keeping the binding and adding a
+second input leaves them off the affected list. Switching to manual
+cleared the indirect fan reference while the measured value stayed
+constant. A reserve-only binding showed its rule without a timing warning.
+Review sent no control commands. All 15 browser suites passed, including
+the compiled dashboard transfer and 1,579 bilingual entries in 11 catalogs.
+
+The native device test accepted an external humidity of 50 percent for
+a direct rule. The same input paired with 21 °C yielded `MISSING`.
+The control case with a precise timestamp yielded a valid reading.
+MQTT v1 reports whole seconds. The offline plan identifies affected
+climate sources without changing the restore order. All 17 plan tests
+and six archive and preview tests passed.
+
+The local Founder-S3 build produced `founder-dev.20261219.553` with
+2,292,608 application bytes and SHA-256
+`11d4c5fedc763e8c5bac514964861a7e2e0e95455c8348622213159bae686f14`.
+
 ## Archived rule quantities
 
 CFG-002. The restore planner proposed a sensor replacement that retained
