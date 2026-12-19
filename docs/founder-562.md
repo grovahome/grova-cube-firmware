@@ -72,14 +72,26 @@ Für den Oberflächenvergleich wurde danach in Pause die obere Grenze 75 % mit 6
 
 Endzustand auf Board 2 bei 93 s Laufzeit im selben .562-Boot erneut im Browser geprüft. Keine Zuordnung, beide Sensoren frisch, Pause, alle sieben Ausgänge gemeldet aus. Die Wiederherstellung betrifft nur den Gerätebereich auf diesem Core. Board 1 blieb unangetastet. [Auszug der Prüfbelege](assets/daily562/boards.json)
 
+### Nachtrag zum OTA auf Board 1
+
+**OTA-001, CFG-002** · 19. Dezember 2026. Kai bestätigte die Lasttrennung und gab Board 1 für den Neustart frei. Nach lokaler Sicherung von Konfiguration, Verlauf und Ereignissen erhielt das Board in Pause das geprüfte Update von .561 auf `founder-dev.20261219.562` (`cf64cee`). `verify_soak_update.py` bestätigte den Wechsel auf `ota_1` (Boot `f6309b73d19498fb`, `accepted`) und alle elf Sicherungsbereiche. Geräterevision 31 blieb erhalten. Board 2 lief bereits mit demselben Image und blieb im bisherigen Boot. Beide meldeten Pause und alle sieben Ausgänge aus. Lokale Belege unter `.cache/kai-manual/`.
+
+## Manuelle Abnahme durch Kai
+
+Kai bestätigte beide Bedienchecks mit „Habe ich geprüft, das passt alles.“ Board, exakter Firmware-Build und Prüfdatum sind für beide Checks nicht separat dokumentiert.
+
+- **Echtes iPhone · manuell von Kai bestätigt** (UI-001, UI-005, UI-007, UI-012, TEST-003) · Auf der Übersicht einen Messwert gefunden, den Gerätezustand verstanden und den zugehörigen Verlauf geöffnet. iPhone-Modell und Browser sind nicht separat dokumentiert.
+- **OLED und Drehknopf · manuell von Kai bestätigt** (OLED-001, OLED-003) · Menübedienung und Lesbarkeit bei normaler Navigation geprüft. Paneltyp und Ausrichtung sind nicht separat dokumentiert. Gerätesteuerung, Servicefunktionen und Schutzmechanismen am Display waren nicht Gegenstand der Abnahme.
+
 ## Offen und blockiert
 
 | ID | Vorhandener Beleg und konkrete Grenze |
 | --- | --- |
 | CORE-003, TEST-004 | [Alle sieben Ausgangs-Grundfunktionen](board-bringup.md#founder-funktionstest-je-ausgang) bleiben anerkannt. Keine Schalt-, Last- oder Pumpenprüfung in diesem Lauf. Für Versorgung und Reset fehlen die korrigierte H2/U10-Versorgung mit Messwerten, der manuelle GPIO46-Rückweg und unabhängige Pegel beim Reset. Zum RV-3032 fehlt ein Versuch mit vereinbarter Dauer und Referenzuhr. Die separate Blockade- und Schutzprüfung bleibt offen. |
 | SENS-001, SENS-002, SENS-003, SENS-006, UI-004, UI-008 | Keine qualifizierte Trennung unter Spannung. Kein betreuter, sicherer Aufbau für den Ausfall einer einzelnen Leitung oder eines Sensors mit Zeitgrenze und Wiederkehr im selben Boot. Spannungsfreies Umstecken würde die Boot-Sitzung wechseln. Kein Eingriff in EEPROM oder Sensoranschlüsse. |
-| OTA-001 | Der [dokumentierte Abbruchversuch](board-bringup.md#interrupted-ota-bench-check) nennt Board 1 und den USB-Weg. Der Rechner meldete nur COM1, kein zugeordnetes USB-Recovery-Gerät. Lasttrennung ist nur auf Board 2 bestätigt. Ein lokales Vorgängerimage ist vorhanden. Es fehlen der tatsächlich verfügbare Rückweg und für Rollback ein kontrolliert abgelehnter Boot mit Rückkehr, lesbarer Konfiguration und gesonderter Freigabe. Kein Abbruchversuch. |
+| OTA-001 | Der [dokumentierte Abbruchversuch](board-bringup.md#interrupted-ota-bench-check) nennt Board 1 und den USB-Weg. Der Rechner meldete nur COM1, kein zugeordnetes USB-Recovery-Gerät. Beim ursprünglichen Lauf war die Lasttrennung nur für Board 2 bestätigt. Ein lokales Vorgängerimage ist vorhanden. Es fehlen der tatsächlich verfügbare Rückweg und für Rollback ein kontrolliert abgelehnter Boot mit Rückkehr, lesbarer Konfiguration und gesonderter Freigabe. Kein Abbruchversuch. |
 | SEC-001 | [Founder-LAN bleibt bestehen](founder-decisions.md#1-sec-001). Individuelle Kopplung, Rollen und lokale Offline-Wiederherstellung sind späteren Geräten vorbehalten. |
 | SEC-004 | [Produktionsfreigabe](founder-decisions.md#2-sec-004), dedizierte Qualifikationsgeräte, nachgewiesene Schlüsselverwahrung und Produktionssignierung sowie erprobter Wechsel, Widerruf und Wiederherstellung fehlen. Keine Änderungen an Schlüsseln, Trust-Einstellungen oder irreversiblen Optionen. |
-| UI-007, UI-010, UI-011, UI-012, TEST-003 | Keine aktuelle Abnahme auf einem physischen Handy oder am OLED. Die frühere iPhone-Abnahme von .310 bleibt separat erhalten. |
+| UI-007, UI-010, UI-012, TEST-003 | Offen bleiben die Diagrammleistung auf einem leistungsschwachen Handy, die komplette Einrichtung am Handy mit Direktzugang, Neustart und WLAN-Wechsel sowie die weitere Navigation und Barrierefreiheit einschliesslich Screenreader. Die frühere [iPhone-Abnahme von .310](core-ui-abnahme.md#nachtrag-zur-mobilen-übersicht) bleibt separat erhalten. |
+| OLED-001, OLED-003, UI-011 | Offen bleiben Lesbarkeit auf 128 × 64 im Hoch- und Querformat sowie Zeichen und Abstände in DE/EN. Für kritische Aktionen fehlen die Bestätigung per Drehknopf mit Modus- und Revisionsprüfung und die Gerätesteuerung an sicheren Testlasten. |
 | PERF-003, TEST-004 | [Action](MASTER_ROADMAP.md#action-after-development) bleibt bei 0/3. 72 Stunden, 7 Tage und 30 Tage erst nach 117/117. Der akzeptierte 24-Stunden-Lauf mit zwei Lücken und sein Audit-Ergebnis bleiben unverändert. |
