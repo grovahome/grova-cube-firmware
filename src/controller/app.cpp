@@ -704,12 +704,15 @@ bool prepareOtaTransfer() {
   return !bootAcceptanceBlocksOperation() && setRest(true) && founderEquipment::settingsReady();
 }
 
+bool canResume() {
+  return !founderOutputTest::running() && !bootAcceptanceBlocksOperation() && !wifiOTA_requiresSetup() &&
+         !wifiOTA_isTesting() && !founderOutputs::inhibited() && allSettingsReady() && founderOutputs::ready();
+}
+
 bool setRest(bool enabled) {
   if (enabled) founderPhases::operating(false);
   resumePlans = false;
-  if (!enabled && (founderOutputTest::running() || bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||
-                   wifiOTA_isTesting() || founderOutputs::inhibited() ||
-                   !allSettingsReady() || !founderOutputs::ready())) {
+  if (!enabled && !canResume()) {
     return false;
   }
   // Even a repeated Pause or an unconfirmed write fences older HTTP input.
@@ -812,8 +815,12 @@ static uint8_t activeHealthFaults(bool settingsOk, bool outputsReady) {
   return faults;
 }
 
+uint8_t activeFaultMask() {
+  return activeHealthFaults(allSettingsReady(), founderOutputs::ready());
+}
+
 bool hasFault() {
-  return activeHealthFaults(allSettingsReady(), founderOutputs::ready()) != 0;
+  return activeFaultMask() != 0;
 }
 struct ClimatePreview {
   const char* temperatureSource = nullptr;

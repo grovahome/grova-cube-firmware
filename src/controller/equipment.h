@@ -24,6 +24,7 @@ bool pumpBudgetRepairNeeded();
 bool repairPumpBudget(JsonVariantConst expectedRevision, uint32_t epoch, String& message);
 bool localDevice(unsigned index, LocalDevice& device);
 bool fixedRateLoad(unsigned channel, bool flow);
+bool canSetLocalLevel(unsigned index, const LocalDevice& device);
 bool setLocalLevel(unsigned index, unsigned percent);
 bool cancelLocalOverride(unsigned index);
 bool stopLocalTimed(unsigned index);

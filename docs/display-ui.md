@@ -13,6 +13,12 @@ The frozen [GROVA V1 branch](v1-freeze.md) has its own display guide.
 - If the screen is off or showing the saver, the first turn or press wakes it.
   Use a second input to select an item or change a value.
 
+Wait for the selected action to appear before pressing. A pending operation,
+device change or test start expires after one minute, including in **Always On**.
+Hold the knob to abandon it. If operation changes or someone edits the
+assignments, review the current settings again. Expiry of the prompt leaves
+an existing override on its original timer.
+
 The home screen shows the clock, **ACTIVE** or **PAUSED**, and the current
 temperature and humidity. When a timer action is scheduled, the bottom row
 shows its time, action and device. While paused, it shows **Schedule paused**.
@@ -89,6 +95,13 @@ input.
 Press to save the selected option. An asterisk marks the saved choice.
 The first turn or press exits the carousel and restores the prior screen.
 
+In **Screen Off** and **GROVA Saver**, a new active controller fault shows
+**Warning** for up to one minute. The selected idle mode returns when the
+fault clears or the minute ends. The same continuing fault stays quiet.
+A different fault or a recurrence after recovery can wake the panel again.
+The first turn or press dismisses the warning without operating a device.
+Old log entries do not wake the display.
+
 ## Test a physical output
 
 1. Confirm the controller shows **PAUSED**, then open **Service → Output Test**.
@@ -96,6 +109,7 @@ The first turn or press exits the carousel and restores the prior screen.
    switch and 0–10 V outputs remain under their configured device controls.
 3. Turn to select **ON**, a fan percentage or a voltage setpoint. Press when
    the footer shows **Press Run**. During the test, turn to adjust the level or
-   press to stop. The test ends after ten seconds.
+   press to stop. The test ends after ten seconds. To run another test,
+   select the level again and press **Run**.
 
 Only one port is tested at a time. The voltage shown is the commanded setpoint.

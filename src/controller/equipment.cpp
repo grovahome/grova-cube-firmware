@@ -1996,18 +1996,20 @@ int previewAutomation(unsigned slot, String& output) {
   return code;
 }
 
+bool canSetLocalLevel(unsigned index, const LocalDevice& device) {
+  return index < LocalDeviceCount && manualAllowed() && !device.timed &&
+         (index < Count || !fan_getTachoFault(index - Count + 1)) &&
+         (device.mode == LocalMode::Manual || isTimeSynced());
+}
+
 bool setLocalLevel(unsigned index, unsigned percent) {
   LocalDevice device{};
-  if (!manualAllowed() || !localDevice(index, device) || device.timed ||
-      percent > 100 || (!device.variable && percent != 0 && percent != 100) ||
-      (index >= Count && fan_getTachoFault(index - Count + 1))) {
+  if (!localDevice(index, device) || !canSetLocalLevel(index, device) ||
+      percent > 100 || (!device.variable && percent != 0 && percent != 100)) {
     return false;
   }
   if (device.mode == LocalMode::Manual) {
     return index < Count ? setAssignedLevel(index, percent) : setFanManual(index - Count + 1, percent);
-  }
-  if (!isTimeSynced()) {
-    return false;
   }
   auto& entry = overrides[index];
   if (!overrideRemaining(index)) entry.startedAt = millis();

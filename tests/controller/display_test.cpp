@@ -1,10 +1,13 @@
 #include "drivers/ssd1317.h"
+#include "controller/app.h"
 #include "controller/display.h"
 
 #include <Adafruit_GFX.h>
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_timer.h>
+#include <algorithm>
+#include <array>
 
 #include <cassert>
 #include <Preferences.h>
@@ -26,6 +29,7 @@ void delay(unsigned long ms) {
   now += ms;
 }
 static bool paused = true;
+static unsigned commands = 0;
 static founderClock::CalendarTime shownCalendar, actionCalendar;
 static unsigned clockReads = 0;
 founderClock::CalendarTime founderClock::calendar() {
@@ -36,6 +40,8 @@ static grovaClimate::AirValues preview;
 static unsigned savedClimatePages = 0;
 static bool namedDetailsAvailable = true;
 namespace founderVirtualSensors {
+static uint32_t revision = 0;
+uint32_t localRevision() { return revision; }
 unsigned namedCount() { return savedClimatePages; }
 const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
                             LeafAndCondensation* detail) {
@@ -54,8 +60,11 @@ namespace founderApp {
 static unsigned measuredFrames = 0;
 static uint32_t measuredRenderUs = 0, measuredFlushUs = 0;
 static bool measuredFlushOk = false;
-static bool fault = false;
-bool hasFault() { return fault; }
+static uint8_t faults = 0;
+static uint32_t generation = 0;
+uint32_t operationGeneration() { return generation; }
+uint8_t activeFaultMask() { return faults; }
+bool hasFault() { return activeFaultMask() != 0; }
 void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk) {
   ++measuredFrames;
   measuredRenderUs = renderUs;
@@ -64,6 +73,8 @@ void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk) {
 }
 grovaClimate::AirValues climatePreviewValues() { return preview; }
 bool setRest(bool enabled) {
+  ++commands;
+  ++generation;
   paused = enabled;
   return true;
 }
@@ -75,6 +86,9 @@ bool restMode_isEnabled() {
   return paused;
 }
 static bool setupRequired = false, wifiTesting = false;
+bool founderApp::canResume() {
+  return !founderOutputTest::running() && !setupRequired && !wifiTesting;
+}
 bool wifiOTA_requiresSetup() {
   return setupRequired;
 }
@@ -84,6 +98,8 @@ bool wifiOTA_isTesting() {
 namespace founderEquipment {
 static uint32_t configRevision = 1;
 static unsigned lightLevel = 0, overrideSeconds = 0;
+static LocalMode mode = LocalMode::Scheduled;
+static bool timed = false;
 bool settingsReady() {
   return true;
 }
@@ -92,19 +108,27 @@ uint32_t localRevision() {
 }
 bool localDevice(unsigned index, LocalDevice& device) {
   if (index != 0) return false;
-  device = {"Grow Light", LocalMode::Scheduled, false, false, lightLevel, overrideSeconds};
+  device = {"Grow Light", mode, timed, false, lightLevel, overrideSeconds};
   return true;
 }
+bool canSetLocalLevel(unsigned index, const LocalDevice& device) {
+  return !paused && !setupRequired && !wifiTesting && index == 0 && !device.timed;
+}
 bool setLocalLevel(unsigned index, unsigned percent) {
+  ++commands;
   if (index != 0 || paused) return false;
   lightLevel = percent;
-  overrideSeconds = 900;
+  if (mode != LocalMode::Manual) overrideSeconds = 900;
   return true;
 }
 bool stopLocalTimed(unsigned) {
-  return false;
+  ++commands;
+  assert(timed && mode == LocalMode::Manual);
+  lightLevel = 0;
+  return true;
 }
 bool cancelLocalOverride(unsigned) {
+  ++commands;
   overrideSeconds = 0;
   return true;
 }
@@ -121,6 +145,7 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
 static unsigned simulatedPort = 7, simulatedPercent = 0;
 static bool portAssigned = false;
 bool fan_startTest(int fan, int percent) {
+  ++commands;
   simulatedPort = 4 + fan;
   simulatedPercent = percent;
   return true;
@@ -157,6 +182,7 @@ bool inhibited() {
   return false;
 }
 bool startTest(unsigned channel, unsigned percent, unsigned duration) {
+  ++commands;
   assert(duration == founderOutputTest::DurationMs);
   assert(!assigned(channel));
   simulatedPort = channel;
@@ -253,6 +279,260 @@ static void waitForText() {
   for (unsigned step = 0; step < 8 && testGraphics::lines.empty(); ++step) {
     founderDisplay::loop();
   }
+}
+
+static void frame(unsigned elapsed = 0, int turn = 0, bool press = false, bool hold = false) {
+  now += elapsed;
+  testGraphics::lines.clear();
+  founderDisplay::navigate(turn, press, hold);
+  // Drain even the 16-page panel without advancing the simulated clock.
+  for (unsigned i = 0; i < 9; ++i) founderDisplay::loop();
+}
+
+static bool shows(const char* label) {
+  return testGraphics::lines.find(label) != std::string::npos;
+}
+
+static void startPanel(uint8_t idle) {
+  testNvs::data["founder-oled/idle-v2"] = {idle, static_cast<uint8_t>(~idle)};
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  frame(5000);
+}
+
+static void warningWake() {
+  const auto before = commands;
+  const auto writes = testNvs::writeAttempts;
+  auto& faults = founderApp::faults;
+  for (uint8_t mode : {0, 1}) {
+    const auto sleeping = [mode] {
+      assert(Wire.oledPowered == (mode == 1) && testGraphics::lines.empty());
+    };
+    now = UINT32_MAX - 90000U;
+    startPanel(mode);
+    frame(60000);
+    sleeping();
+    faults = 1;
+    frame(250);
+    assert(Wire.oledPowered && shows("Warning") && shows("PAUSED"));
+    for (int i = 0; i < 59; ++i) frame(1000);
+    assert(shows("Warning"));
+    frame(1000);
+    sleeping();
+    frame(60000);
+    sleeping();  // Unchanged fault, including across millis rollover.
+    faults = 3;
+    frame(250);
+    assert(shows("Warning"));  // Another active fault alongside the first.
+    faults = 1;
+    frame(250);
+    sleeping();
+    faults = 0;
+    frame(250);
+    sleeping();
+    faults = 1;
+    frame(250);
+    assert(shows("Warning"));
+    frame(0, mode, !mode);
+    assert(shows("Press: Menu") && !shows("Warning"));
+    frame(60000);
+    sleeping();
+    faults = 0;
+    frame(250);
+    sleeping();
+    frame(0, 0, true);
+    faults = 1;
+    frame(500);
+    assert(shows("Press: Menu"));
+    frame(60000);
+    sleeping();  // Already active before sleep.
+    faults = 0;
+  }
+  startPanel(2);
+  faults = 1;
+  frame(60000);
+  assert(shows("Press: Menu") && !shows("Warning"));
+  Wire.oled = false;
+  startPanel(0);
+  const auto bytes = Wire.oledBytes;
+  faults = 0;
+  frame(60000);
+  faults = 1;
+  frame(10000);
+  assert(!founderDisplay::present() && Wire.oledBytes == bytes);
+  Wire.oled = true;
+  faults = 0;
+  assert(commands == before && paused && simulatedPort == 7 && testNvs::writeAttempts == writes);
+}
+
+static void saverBounds() {
+  for (unsigned rotation : {0, 1, 2, 3}) {
+    const bool portrait = rotation % 2;
+    assert(founderDisplay::configure(rotation, portrait ? 96 : 80, portrait ? "sh1107" : "ssd1317"));
+    startPanel(1);
+    frame(0, 0, false, true);
+    frame(60000);
+    // The fake canvas asserts every pixel lies inside the rotated panel.
+    // Sample both turning points and each return to the starting edge.
+    const unsigned right = 85 * (portrait ? 64 - 29 : 128 - 58);
+    const unsigned bottom = 112 * (portrait ? 128 - 7 : 64 - 14);
+    std::array<unsigned, 4> edges{right, bottom, 2 * right, 2 * bottom};
+    std::sort(edges.begin(), edges.end());
+    unsigned elapsed = 0;
+    for (const unsigned edge : edges) {
+      const auto bytes = Wire.oledBytes;
+      frame(edge - elapsed);
+      assert(Wire.oledPowered && Wire.oledBytes > bytes && testGraphics::lines.empty());
+      elapsed = edge;
+    }
+  }
+}
+
+enum class Action { Resume, Pause, Manual, Override, Auto, StopManual, StopAutomatic, Test };
+
+static void stage(Action action, uint8_t idle = 2, int port = 1) {
+  using namespace founderEquipment;
+  timed = action == Action::StopManual || action == Action::StopAutomatic;
+  mode = action == Action::Manual || action == Action::StopManual ? LocalMode::Manual : LocalMode::Scheduled;
+  lightLevel = timed ? 100 : 0;
+  overrideSeconds = action == Action::Auto ? 600 : 0;
+  paused = action == Action::Resume || action == Action::Test;
+  startPanel(idle);
+  frame(0, 0, true);
+  if (action == Action::Resume || action == Action::Pause) {
+    frame(0, 1, true);
+    frame(0, 1, true);
+    assert(shows("Cancel"));
+    frame(0, paused ? 3 : 2);
+    assert(shows("Confirm"));
+  } else if (action == Action::Test) {
+    frame(0, 4, true);
+    frame(0, 1, true);
+    frame(0, port, true);
+    frame(0, 1);
+    assert(shows("Press Run"));
+  } else {
+    frame(0, 2, true);
+    frame(0, 1, true);
+    if (action != Action::Auto) frame(0, 1);
+    assert(shows(timed ? "Press Stop" : action == Action::Auto ? "Press Auto" : "Press Save"));
+  }
+}
+
+static void confirmations() {
+  using namespace founderEquipment;
+  enum class Abort { Hold, Timeout, Mode, Generation, Revision, Setup, WakePress, WakeTurn, PanelLost };
+  const auto writes = testNvs::writeAttempts;
+  for (auto action : {Action::Resume, Action::Pause, Action::Manual, Action::Override, Action::Auto,
+                      Action::StopManual, Action::StopAutomatic, Action::Test}) {
+    const unsigned before = commands;
+    for (auto reason : {Abort::Hold, Abort::Timeout, Abort::Mode, Abort::Generation,
+                        Abort::Revision, Abort::Setup, Abort::WakePress, Abort::WakeTurn, Abort::PanelLost}) {
+      stage(action, reason == Abort::WakePress ? 0 : reason == Abort::WakeTurn ? 1 : 2);
+      switch (reason) {
+        case Abort::Hold: frame(0, 0, false, true); break;
+        case Abort::Timeout: now += 60000; break;  // Always On, input before the next display pass.
+        case Abort::Mode: paused = !paused; break;
+        case Abort::Generation: founderApp::generation += 2; break;  // Back in the original mode.
+        case Abort::Revision: ++configRevision; break;
+        case Abort::PanelLost:
+          Wire.oled = false;
+          frame(500);
+          assert(!founderDisplay::present());
+          Wire.oled = true;
+          break;
+        case Abort::Setup:
+          setupActive = true;
+          frame(500);
+          setupActive = false;
+          break;
+        case Abort::WakePress:
+        case Abort::WakeTurn:
+          frame(60000);
+          founderApp::faults = 1;
+          frame(250);
+          assert(shows("Warning"));
+          frame(0, reason == Abort::WakeTurn, reason == Abort::WakePress);
+          founderApp::faults = 0;
+          break;
+      }
+      frame(0, 0, true);
+      frame(0, 0, true);
+      assert(commands == before && simulatedPort == 7 && testNvs::writeAttempts == writes);
+    }
+
+    stage(action);
+    founderDisplay::navigate(0, true);
+    assert(commands == before + 1);
+    founderDisplay::navigate(0, true);  // Same press again before the next prompt is drawn.
+    assert(commands == before + 1);
+    switch (action) {
+      case Action::Resume: assert(!paused); break;
+      case Action::Pause:
+      case Action::StopAutomatic: assert(paused); break;
+      case Action::Manual: assert(lightLevel == 100 && !overrideSeconds); break;
+      case Action::Override: assert(lightLevel == 100 && overrideSeconds == 900); break;
+      case Action::Auto: assert(!overrideSeconds); break;
+      case Action::StopManual: assert(!lightLevel && !paused); break;
+      case Action::Test: assert(simulatedPort == 7); break;  // Immediate stop stays available.
+    }
+  }
+
+  const unsigned before = commands;
+  // Neither an input combining selection and press nor a second input before
+  // the new frame has been transferred can confirm the new selection.
+  for (auto action : {Action::Resume, Action::Pause, Action::Manual, Action::Override, Action::Test}) {
+    stage(action);
+    frame(0, -1);
+    founderDisplay::navigate(1, true);
+    founderDisplay::navigate(0, true);
+    assert(commands == before);
+  }
+  stage(Action::Test);
+  frame(0, -1);
+  founderDisplay::navigate(1, false);
+  Wire.oled = false;
+  frame(500);
+  founderDisplay::navigate(0, true);
+  assert(!founderDisplay::present() && commands == before);
+  Wire.oled = true;
+  stage(Action::Resume);
+  frame(0, -3);
+  frame(0, 0, true);  // Cancel.
+  frame(0, 0, true);
+  stage(Action::Resume);
+  ++founderVirtualSensors::revision;
+  frame(0, 0, true);
+  stage(Action::Override);
+  mode = LocalMode::Manual;
+  frame(0, 0, true);
+  stage(Action::Auto);
+  frame(0, 1);  // Adjust an override that expires before Save.
+  overrideSeconds = 0;
+  frame(0, 0, true);
+  stage(Action::Test);
+  portAssigned = true;
+  frame(500);
+  portAssigned = false;
+  frame(0, 0, true);
+  assert(commands == before);
+  stage(Action::Test);
+  frame(0, 0, true);
+  assert(simulatedPort == 0);
+  frame(founderOutputTest::DurationMs);
+  frame(0, 0, true);
+  assert(commands == before + 1 && simulatedPort == 7);
+
+  for (bool press : {true, false}) {
+    stage(Action::Test, 2, 6);
+    frame(0, 0, true);
+    ++configRevision;
+    frame(0, 1);
+    assert(simulatedPort == 5 && simulatedPercent == 10);  // No adjustment under a new revision.
+    frame(0, press ? 0 : -1, press);
+    assert(simulatedPort == 7);  // Press and turn to zero both stop immediately.
+  }
+  assert(commands == before + 3);
 }
 
 int main() {
@@ -376,6 +656,7 @@ int main() {
     founderDisplay::loop();
     if (!founderDisplay::present()) completeStartup();
     waitForText();
+    for (unsigned step = 0; step < 8; ++step) founderDisplay::loop();
     if (testGraphics::lines.find(expected) == std::string::npos) {
       std::cerr << "Expected OLED text: " << expected << "\nFrame: " << testGraphics::lines << "\n";
       assert(false);
@@ -549,11 +830,11 @@ int main() {
   check(0, false, "Climate");
   now += 5000;
   check(0, false, "Outputs");
-  founderApp::fault = true;
+  founderApp::faults = 1;
   now += 250;
   check(0, false, "Warning");
   assert(testGraphics::lines.find("Outputs") == std::string::npos);
-  founderApp::fault = false;
+  founderApp::faults = 0;
   now += 5000;
   check(0, false, "Fans");
   check(1, false, "Idle after 1 min");  // Wake returns without moving the selection.
@@ -573,13 +854,14 @@ int main() {
   check(1, true, "Press Back");
   portAssigned = true;
   check(1, false, "Assigned");
-  check(0, true, "Assigned");
+  check(0, true, "Output Test");
   assert(!founderOutputTest::running());
   portAssigned = false;
   paused = false;
   check(0, true, "Pause via Operation");
   assert(!founderOutputTest::running());
   paused = true;
+  check(1, false, "Press Run");
   check(0, true, "Press Stop");
   assert(simulatedPort == 0 && simulatedPercent == 100);
   assert(!founderOutputTest::start(1, 100));
@@ -595,8 +877,9 @@ int main() {
   assert(simulatedPercent == 20);
   assert(founderOutputTest::remainingMs() == 8000);
   now += 8000;
-  check(0, false, "Press Run");
+  check(0, false, "Press Back");
   assert(simulatedPort == 7);
+  check(1, false, "Press Run");
   check(0, true, "Press Stop");
   wifiTesting = true;
   now += 500;
@@ -612,7 +895,8 @@ int main() {
   check(3, true, "Operation");
   assert(paused);  // Confirm cannot release a different configuration.
   check(1, true, "Resume");
-  check(3, true, "ACTIVE");
+  check(3, false, "Confirm");
+  check(0, true, "ACTIVE");
   assert(!paused);
   shownCalendar.epoch = 1800000000;
   shownCalendar.minute = 719;
@@ -631,7 +915,8 @@ int main() {
   check(1, true, "Pause all");
   check(1, true, "All outputs off");
   assert(!paused);
-  check(2, true, "PAUSED");
+  check(2, false, "Confirm");
+  check(0, true, "PAUSED");
   assert(paused);
   founderDisplay::navigate(0, false, true);
   check(0, true, "Settings");
@@ -769,5 +1054,9 @@ int main() {
     founderDisplay::begin();
     assert(!strcmp(founderDisplay::language(), "en") && testNvs::writeAttempts == beforeFallback);
   }
-  std::cout << "OLED daily operation, stored carousel pages, brightness and diagnostics passed\n";
+  testNvs::data.clear();
+  warningWake();
+  confirmations();
+  saverBounds();
+  std::cout << "OLED daily operation, stored carousel pages, warning wake, confirmations and diagnostics passed\n";
 }

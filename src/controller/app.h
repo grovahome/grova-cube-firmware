@@ -52,11 +52,13 @@ struct CommandReceipt {
 };
 bool command(const String& body, String& response, bool remote = false,
              CommandReceipt* receipt = nullptr);
-// HTTP frames can span control passes. Compare the first read with dispatch.
+// Fence HTTP requests and panel reviews across intervening operation commands.
 uint32_t operationGeneration();
+bool canResume();
 bool httpCommand(const String& body, String& response, uint32_t startedGeneration);
 const char* deviceId();
 const char* bootSession();
+uint8_t activeFaultMask();
 bool hasFault();
 grovaClimate::AirValues climatePreviewValues();
 }  // namespace founderApp

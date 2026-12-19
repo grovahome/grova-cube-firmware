@@ -1,5 +1,57 @@
 # Software validation
 
+## Founder .563 OLED
+
+### OLED-004
+
+The [display test](../tests/controller/display_test.cpp) ran the production
+display and output-test service against simulated time, graphics, Wire and
+storage. Screen Off and GROVA Saver showed the existing carousel warning
+for a new active fault. Repeated reads across clock wrap left the deadline
+at 60 seconds. A second fault woke the panel while the first remained
+active. Clearing the second fault returned to idle. Recovery followed by
+recurrence triggered a fresh wake.
+
+A turn or press dismissed the warning without changing the selection.
+The command counter and storage write count stayed unchanged. Tests also
+covered a fault already active before idle, Always On, an absent panel
+and saver travel to both limits and back in all four rotations.
+The [application test](../tests/controller/app_test.cpp) checked a real
+Pause persistence error in simulated storage. The active mask cleared on
+successful retry. A separate recovery left two conflict warnings in the
+event log with an empty active mask.
+
+Physical acceptance still needs the wake, power transition and return to
+idle on SH1107 and SSD panels.
+
+### OLED-003
+
+The encoder fixture checks detents, contact bounce and press handling.
+The display fixture exercises Pause, Resume, manual level, override,
+return to automation, both timed stop paths and service start. Each
+path covers confirmation, repeated input, hold to cancel, a 60-second
+timeout in Always On, mode change, an intervening operation with the
+same final mode, revision change, setup, loss of the panel and the first
+press or turn during a warning. Invalid cases issued no control commands
+or settings writes. The tests also cover explicit Cancel, named sensor
+revision, override expiry, reassignment and the ten-second test deadline.
+
+An immediate second press after Save previously cancelled the new
+override before the Auto prompt appeared. The regression now checks
+that the override survives. A running service test still accepts a direct
+stop after a revision change and rejects a level increase.
+
+Physical acceptance still needs critical confirmations and cancellation
+with the fitted encoder, plus device and service checks on safe loads.
+[Kai's navigation and readability checks](founder-562.md#manuelle-abnahme-durch-kai)
+remain recorded separately.
+
+The controller host suite with Home Assistant discovery, legacy host
+suite, embedded web checks and all 18 mocked browser suites passed.
+The final local `grova_founder_s3` build used 137,508 bytes of static RAM
+and 2,364,621 bytes of flash. No board access, firmware transfer or
+electrical test took place. Both rows retain their hardware flags.
+
 ## Founder .561 contextual help and rule decisions
 
 Chromium opened the embedded dashboard at `/` with local fixtures at 320,

@@ -132,8 +132,31 @@ static constexpr int BuiltinClimatePages = 2;
 static int climatePageCount() {
   return BuiltinClimatePages + 2 * founderVirtualSensors::namedCount();
 }
-static uint32_t reviewRevision = 0;
-static bool reviewPause = false, draftPending = false, timedStopPending = false, deviceRejected = false;
+struct Review {
+  uint32_t revision, generation, startedAt;
+  bool paused;
+
+  void begin() {
+    revision = founderEquipment::localRevision();
+    generation = founderApp::operationGeneration();
+    startedAt = millis();
+    paused = restMode_isEnabled();
+  }
+
+  bool current() const {
+    return revision == founderEquipment::localRevision() &&
+           generation == founderApp::operationGeneration() && paused == restMode_isEnabled();
+  }
+};
+static Review review;
+// Only a completed frame can offer the next action. In particular, a repeated
+// Save press must not cancel the override before "Press Auto" is visible.
+enum class Prompt { None, Confirm, Save, Auto, Run };
+static Prompt pendingPrompt = Prompt::None, visiblePrompt = Prompt::None;
+static uint32_t reviewedSensors = 0;
+static bool draftPending = false, timedStopPending = false, deviceRejected = false;
+static bool reviewingOverride = false, testStarted = false;
+static founderEquipment::LocalMode reviewedMode;
 static unsigned deviceIndex = 0, draftPercent = 0;
 
 using founderEquipment::LocalDevice;
@@ -161,6 +184,8 @@ enum class IdleMode : uint8_t { Off, Grova, AlwaysOn, Carousel };
 static IdleMode idleMode = IdleMode::Off;
 static constexpr uint32_t IdleTimeoutMs = 60000;
 static uint32_t drawAt = 0, probeAt = 0, lastInputAt = 0;
+static uint8_t previousFaults = 0, wakingFaults = 0;
+static uint32_t warningAt = 0;
 static constexpr panel::Caption idleItems[] = {panel::Back, panel::ScreenOff, panel::Saver, panel::AlwaysOn, panel::Carousel};
 static constexpr int IdleItemCount = sizeof(idleItems) / sizeof(idleItems[0]);
 static constexpr const char* portLabels[] = {"12V 1", "5V 1", "12V 2", "0-10V 1", "0-10V 2"};
@@ -208,9 +233,12 @@ void begin() {
   activeAddress = 0;
   founderOutputTest::stop();
   screen = Screen::Home;
+  pendingPrompt = visiblePrompt = Prompt::None;
+  testStarted = draftPending = timedStopPending = reviewingOverride = false;
   selection = 0;
   climate = {};
   panelOff = false;
+  previousFaults = wakingFaults = 0;
   lastInputAt = millis();
   welcome.reset(lastInputAt);
   lastFrameWelcome = false;
@@ -266,26 +294,64 @@ static bool testPortAssigned() {
   return testSelection > 0 && founderOutputs::assigned(testSelection - 1);
 }
 
-static void navigateTest(int turn, bool pressed) {
+// Run both before consuming input and while the display is idle. A temporary
+// interlock must invalidate a draft even if it clears before the next press.
+static bool discardStaleReview(uint32_t now) {
+  const bool expired = !ready || wifiOTA_provisioningActive() || now - review.startedAt >= IdleTimeoutMs;
+  if (screen == Screen::ConfirmOperation) {
+    if (!expired && review.current() && !founderOutputTest::running() &&
+        (!review.paused || (founderApp::canResume() &&
+                            reviewedSensors == founderVirtualSensors::localRevision()))) return false;
+    screen = Screen::Operation;
+    subSelection = 0;
+  } else if (screen == Screen::Device && (draftPending || timedStopPending || reviewingOverride)) {
+    LocalDevice device{};
+    if (!expired && review.current() && founderEquipment::localDevice(deviceIndex, device) &&
+        device.mode == reviewedMode && reviewingOverride == (device.overrideSeconds != 0) &&
+        (timedStopPending ? device.percent != 0 : founderEquipment::canSetLocalLevel(deviceIndex, device)))
+      return false;
+    draftPending = timedStopPending = reviewingOverride = false;
+    deviceSelection = 0;
+    screen = Screen::Devices;
+  } else if (screen == Screen::TestLevel && !founderOutputTest::running() && (testPercent || testStarted)) {
+    if (!testStarted && !expired && review.current() && founderOutputTest::available() && !testPortAssigned())
+      return false;
+    testStarted = false;
+    testPercent = 0;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+static void navigateTest(int turn, bool pressed, Prompt offered) {
   const int step = testSelection <= 3 ? 100 : 10;
   const int target = constrain(testPercent + constrain(turn, -1, 1) * step, 0, 100);
   if (founderOutputTest::running()) {
-    if (pressed) {
+    if (pressed || (turn && target == 0)) {
       founderOutputTest::stop();
+      testStarted = false;
       testPercent = 0;
-    } else if (turn && target != testPercent && founderOutputTest::setLevel(target)) {
+    } else if (turn && target != testPercent && review.current() && founderOutputTest::setLevel(target)) {
       testPercent = target;
     }
     return;
   }
+  if (pressed && !turn && testPercent == 0) {
+    screen = Screen::TestPorts;
+    return;
+  }
+  if (!founderOutputTest::available() || testPortAssigned()) return;
   if (turn) {
+    if (!testPercent) review.begin();
     testRejected = false;
     testPercent = target;
+    return;
   }
-  if (pressed && testPercent == 0) {
-    screen = Screen::TestPorts;
-  } else if (pressed && ready && founderOutputTest::available() && !testPortAssigned()) {
-    testRejected = !founderOutputTest::start(testSelection - 1, testPercent);
+  if (pressed && offered == Prompt::Run) {
+    testStarted = founderOutputTest::start(testSelection - 1, testPercent);
+    testRejected = !testStarted;
+    if (testRejected) testPercent = 0;
   }
 }
 
@@ -296,18 +362,12 @@ static void showDetail(Detail page, Screen back) {
   screen = Screen::Detail;
 }
 
-static void confirmOperation(int turn, bool pressed) {
-  if (reviewRevision != founderEquipment::localRevision() ||
-      reviewPause == restMode_isEnabled() || founderOutputTest::running()) {
-    screen = Screen::Operation;
-    subSelection = 0;
-    return;
-  }
-  const int confirm = reviewPause ? 2 : devices(true).count + 1;
+static void confirmOperation(int turn, bool pressed, Prompt offered) {
+  const int confirm = review.paused ? devices(true).count + 1 : 2;
   confirmSelection = constrain(confirmSelection + turn, 0, confirm);
-  if (!pressed) return;
-  if (confirmSelection == confirm) {
-    deviceRejected = !ready || !founderApp::setRest(reviewPause);
+  if (!pressed || turn) return;
+  if (confirmSelection == confirm && offered == Prompt::Confirm) {
+    deviceRejected = !founderApp::setRest(!review.paused);
     screen = Screen::Operation;
     subSelection = 0;
   } else if (confirmSelection == 0) {
@@ -315,10 +375,10 @@ static void confirmOperation(int turn, bool pressed) {
   }
 }
 
-static void navigateDevice(int turn, bool pressed) {
+static void navigateDevice(int turn, bool pressed, Prompt offered) {
   LocalDevice device{};
-  if (reviewRevision != founderEquipment::localRevision() ||
-      !founderEquipment::localDevice(deviceIndex, device)) {
+  if (!review.current() || !founderEquipment::localDevice(deviceIndex, device) ||
+      device.mode != reviewedMode) {
     deviceSelection = 0;
     screen = Screen::Devices;
     return;
@@ -326,9 +386,11 @@ static void navigateDevice(int turn, bool pressed) {
   if (device.timed) {
     if (turn) {
       timedStopPending = turn > 0 && device.percent != 0;
+      review.startedAt = millis();
       deviceRejected = false;
+      return;
     }
-    if (pressed && timedStopPending && ready && device.percent) {
+    if (pressed && timedStopPending && device.percent) {
       deviceRejected = !(device.mode == LocalMode::Manual
           ? founderEquipment::stopLocalTimed(deviceIndex) : founderApp::setRest(true));
       timedStopPending = false;
@@ -338,37 +400,47 @@ static void navigateDevice(int turn, bool pressed) {
     return;
   }
   if (turn) {
+    if (!founderEquipment::canSetLocalLevel(deviceIndex, device)) {
+      deviceRejected = true;
+      return;
+    }
+    if (!draftPending) review.startedAt = millis();
     const int current = draftPending ? draftPercent : device.percent;
     const int step = device.variable ? 10 : 100;
     const int target = constrain(current + constrain(turn, -1, 1) * step, 0, 100);
     draftPercent = target;
     draftPending = draftPercent != device.percent;
     deviceRejected = false;
+    return;
   }
   if (pressed && draftPending) {
-    deviceRejected = !ready || !founderEquipment::setLocalLevel(deviceIndex, draftPercent);
-    if (!deviceRejected) draftPending = false;
-  } else if (pressed && device.overrideSeconds) {
+    if (offered != Prompt::Save) return;
+    deviceRejected = !founderEquipment::setLocalLevel(deviceIndex, draftPercent);
+    draftPending = false;
+    if (!deviceRejected && device.mode != LocalMode::Manual) {
+      reviewingOverride = true;
+      review.startedAt = millis();
+    }
+  } else if (pressed && reviewingOverride && device.overrideSeconds && !review.paused) {
+    if (offered != Prompt::Auto) return;
     founderEquipment::cancelLocalOverride(deviceIndex);
+    reviewingOverride = false;
   } else if (pressed) {
     screen = Screen::Devices;
   }
 }
 
 void navigate(int turn, bool pressed, bool held) {
-  if ((!turn && !pressed && !held) || wifiOTA_provisioningActive()) {
-    return;
-  }
+  if (!turn && !pressed && !held) return;
   const uint32_t now = millis();
+  const bool discarded = discardStaleReview(now);
+  if (!ready || wifiOTA_provisioningActive()) return;
   const bool waking = idleDue(now) || panelOff;
+  const Prompt offered = visiblePrompt;
+  pendingPrompt = visiblePrompt = Prompt::None;
   lastInputAt = now;
   drawAt = now - 500;
   if (waking || welcome.active(now)) {
-    if (waking && screen == Screen::ConfirmOperation) screen = Screen::Operation;
-    if (waking && screen == Screen::Device) {
-      draftPending = false;
-      timedStopPending = false;
-    }
     welcome.dismiss();
     return;
   }
@@ -377,6 +449,7 @@ void navigate(int turn, bool pressed, bool held) {
     screen = Screen::Home;
     return;
   }
+  if (discarded) return;
   switch (screen) {
     case Screen::Home:
       screen = Screen::Menu;
@@ -409,8 +482,8 @@ void navigate(int turn, bool pressed, bool held) {
       if (turn) deviceRejected = false;
       subSelection = cycle(subSelection, turn, 2);
       if (pressed && subSelection) {
-        reviewRevision = founderEquipment::localRevision();
-        reviewPause = !restMode_isEnabled();
+        review.begin();
+        reviewedSensors = founderVirtualSensors::localRevision();
         confirmSelection = 0;
         screen = Screen::ConfirmOperation;
       } else if (pressed) {
@@ -418,14 +491,18 @@ void navigate(int turn, bool pressed, bool held) {
       }
       break;
     case Screen::ConfirmOperation:
-      confirmOperation(turn, pressed);
+      confirmOperation(turn, pressed, offered);
       break;
     case Screen::Devices: {
       const auto list = devices();
       deviceSelection = cycle(deviceSelection, turn, list.count);
       if (pressed && deviceSelection) {
         deviceIndex = list.indices[deviceSelection - 1];
-        reviewRevision = founderEquipment::localRevision();
+        LocalDevice device{};
+        if (!founderEquipment::localDevice(deviceIndex, device)) break;
+        review.begin();
+        reviewedMode = device.mode;
+        reviewingOverride = device.overrideSeconds != 0;
         draftPending = timedStopPending = deviceRejected = false;
         screen = Screen::Device;
       } else if (pressed) {
@@ -434,7 +511,7 @@ void navigate(int turn, bool pressed, bool held) {
       break;
     }
     case Screen::Device:
-      navigateDevice(turn, pressed);
+      navigateDevice(turn, pressed, offered);
       break;
     case Screen::Settings:
       subSelection = cycle(subSelection, turn, SettingsCount);
@@ -534,12 +611,13 @@ void navigate(int turn, bool pressed, bool held) {
       testSelection = cycle(testSelection, turn, founderOutputTest::PortCount + 1);
       if (pressed) {
         testRejected = false;
+        testStarted = false;
         testPercent = 0;
         screen = testSelection == 0 ? Screen::Service : Screen::TestLevel;
       }
       break;
     case Screen::TestLevel:
-      navigateTest(turn, pressed);
+      navigateTest(turn, pressed, offered);
       break;
   }
 }
@@ -712,7 +790,8 @@ static void operation() {
 }
 
 static void operationReview() {
-  if (reviewPause) {
+  pendingPrompt = Prompt::Confirm;
+  if (!review.paused) {
     const char* entries[] = {word(panel::Cancel), word(panel::AllOff), word(panel::Confirm)};
     list(word(panel::PauseAll), entries, 3, confirmSelection);
   } else {
@@ -747,7 +826,7 @@ static void deviceList() {
 static void deviceScreen() {
   LocalDevice device{};
   if (!founderEquipment::localDevice(deviceIndex, device) ||
-      reviewRevision != founderEquipment::localRevision()) {
+      review.revision != founderEquipment::localRevision()) {
     text(0, 12, word(panel::Changed));
     footer(word(panel::PressBack));
     return;
@@ -786,6 +865,10 @@ static void deviceScreen() {
   }
   footer(deviceRejected ? word(panel::Blocked) : draftPending ? word(panel::PressSave)
       : device.overrideSeconds ? word(panel::PressAuto) : word(panel::SetBack));
+  if (!deviceRejected) {
+    if (draftPending) pendingPrompt = Prompt::Save;
+    else if (device.overrideSeconds) pendingPrompt = Prompt::Auto;
+  }
 }
 
 static void brightnessScreen() {
@@ -845,6 +928,7 @@ static void testLevel() {
   } else {
     text(0, 38, testRejected ? word(panel::TestError) : word(panel::SetLevel));
     footer(testPercent ? word(panel::PressRun) : word(panel::PressBack));
+    if (testPercent) pendingPrompt = Prompt::Run;
   }
 }
 
@@ -1045,15 +1129,31 @@ static void saver(uint32_t idleMs) {
   }
 }
 
-static void carousel(uint32_t idleMs) {
-  if (founderApp::hasFault()) {
-    text(0, 5, word(panel::Warning));
-    divider(13);
-    text(0, 20, word(panel::CheckSystem));
-    text(0, 32, restMode_isEnabled() ? word(panel::Paused) : word(panel::Active));
-    footer(word(panel::TurnPress));
-    return;
+static void warning() {
+  text(0, 5, word(panel::Warning));
+  divider(13);
+  text(0, 20, word(panel::CheckSystem));
+  text(0, 32, restMode_isEnabled() ? word(panel::Paused) : word(panel::Active));
+  footer(word(panel::TurnPress));
+}
+
+// Observe edges even while awake. A warning never counts as encoder activity.
+static bool idleWarning(uint32_t now, bool idle) {
+  if (idleMode == IdleMode::AlwaysOn) return false;
+  if (idleMode == IdleMode::Carousel) return idle && founderApp::hasFault();
+  const uint8_t active = founderApp::activeFaultMask();
+  const uint8_t raised = active & ~previousFaults;
+  previousFaults = active;
+  wakingFaults &= active;
+  if (!idle || now - warningAt >= IdleTimeoutMs) wakingFaults = 0;
+  if (idle && raised) {
+    wakingFaults |= raised;
+    warningAt = now;
   }
+  return wakingFaults != 0;
+}
+
+static void carousel(uint32_t idleMs) {
   IdlePage selected[IdlePageCount];
   unsigned count = 0;
   for (unsigned page = 0; page < IdlePageCount; ++page) {
@@ -1073,6 +1173,7 @@ void loop(bool synchronousBoot) {
   using Flush = GrovaSSD1317::Flush;
   const bool displayWasReady = ready;
   founderOutputTest::loop();
+  discardStaleReview(millis());
   updateClimate();
   const bool setup = wifiOTA_provisioningActive();
   if (setup) {
@@ -1115,10 +1216,12 @@ void loop(bool synchronousBoot) {
   }
   const uint32_t now = millis();
   const bool idle = !setup && idleDue(now);
-  const bool screenOff = idle && idleMode == IdleMode::Off;
+  const bool showWarning = ready && idleWarning(now, idle);
+  const bool screenOff = idle && idleMode == IdleMode::Off && !showWarning;
   const bool showingWelcome = welcome.active(now);
   const uint32_t interval = showingWelcome ? founderBoot::FrameMs :
                             lastFrameWelcome ? 0 : idle ? 250 : 500;
+  if (screenOff && panelOff) framePending = false;
   if (!ready || (screenOff && panelOff) ||
       (!framePending && now - drawAt < interval && !panelOff)) {
     return;
@@ -1152,13 +1255,15 @@ void loop(bool synchronousBoot) {
   }
   const uint32_t renderStarted = esp_timer_get_time();
   if (!framePending) {
+    pendingPrompt = Prompt::None;
     oled.clearDisplay();
     lastFrameWelcome = showingWelcome;
     if (showingWelcome) {
       founderBoot::draw(oled, welcome.elapsed(now), LeftInset);
     } else if (idle) {
       const uint32_t idleMs = now - lastInputAt - IdleTimeoutMs;
-      if (idleMode == IdleMode::Carousel) carousel(idleMs);
+      if (showWarning) warning();
+      else if (idleMode == IdleMode::Carousel) carousel(idleMs);
       else saver(idleMs);
     } else if (setup) {
       accessPointDetails(true);
@@ -1205,6 +1310,7 @@ void loop(bool synchronousBoot) {
     ready = false;
     founderOutputTest::stop();
   }
+  visiblePrompt = ready ? pendingPrompt : Prompt::None;
   panelOff = false;
 }
 }  // namespace founderDisplay

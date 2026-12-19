@@ -725,8 +725,14 @@ sample age. When that signal drops out, the display keeps the last known
 source and marks the sensor offline.
 
 Operation confirms Pause all or Resume. The resume screen lists affected
-schedules and sensor-controlled devices. A configuration change invalidates
-the review. The home screen and web overview preview the next regular timer
+schedules and sensor-controlled devices. OLED reviews bind to the equipment
+revision, Pause state and operation generation used by HTTP. Resume also
+checks the named sensor revision. Pending actions expire after 60 seconds
+even in Always On. Save, Auto, Confirm and Run require a separate press
+after transfer of the corresponding frame. A running test still stops
+immediately on a press or a turn to zero.
+
+The home screen and web overview preview the next regular timer
 change. Paused schedules do not show an upcoming action.
 
 Devices uses configured device and fan assignments. Turn to stage a change
@@ -740,6 +746,10 @@ Settings saves brightness and the idle mode after one minute without encoder
 input. Choose Screen Off, GROVA Saver, Always On or Carousel. Carousel rotates
 read-only pages, gives active controller faults priority and returns to the
 previous screen on encoder input without changing the selected item.
+In Screen Off and GROVA Saver, a newly set bit in the controller's active
+fault mask opens that same warning view for up to 60 seconds. Clearing
+the triggering faults ends the warning. The display keeps the encoder
+inactivity clock separate so polling cannot renew a review or a wake.
 
 Service → Output Test runs one physical connection at a time while operation is paused.
 Select a port, turn to choose a level and press to start. Turn to change the

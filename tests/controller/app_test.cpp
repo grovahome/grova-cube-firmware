@@ -5733,6 +5733,7 @@ int main(int argc, char** argv) {
     assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
     assert(status["healthy"] == false && status["warning"] == "PAUSE_SAVE_FAILED" &&
            status["pause_save_failed"] == true && status["schedule_run_enabled"] == false);
+    assert(founderApp::activeFaultMask() != 0);
     founderApp::loop();
     assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
     testNvs::failKey.clear();
@@ -5740,6 +5741,7 @@ int main(int argc, char** argv) {
     status = statusJson();
     assert(status["healthy"] == true && status["warning"] == "OK" &&
            status["pause_save_failed"] == false && status["rest_mode"]["enabled"] == true);
+    assert(founderApp::activeFaultMask() == 0);
     std::cout << "Founder incomplete Pause storage warning, stop and explicit retry passed\n";
     return 0;
   }
@@ -11107,6 +11109,8 @@ int main(int argc, char** argv) {
         }
         assert(warnings == 1 && endings == 1);
       }
+      // Both warning records survive recovery. Neither is an active panel fault.
+      assert(recovered["active_faults"].size() == 0 && founderApp::activeFaultMask() == 0);
       std::cout << "Exclusive demand: PWM recovery, interrupted timed output, cooldown and paired events passed\n";
       return 0;
     }

@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .563 · A new active controller fault wakes a blank or sleeping
+  OLED for up to one minute. Encoder confirmations expire after one minute
+  and reject intervening operation or configuration changes. An expired
+  service test requires a new level selection before it can run again.
+
 - Founder .562 · Overview puts the next action and device states just below
   live readings. Details keeps memory and past log entries separate from
   active warnings. Rule descriptions lead with what each rule requests
