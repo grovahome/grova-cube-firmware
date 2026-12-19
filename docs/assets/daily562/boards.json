@@ -1,0 +1,381 @@
+{
+  "scope": "UI-001, UI-005, TEST-003, TEST-004, SENS-001, OTA-001, CFG-002. Board reports only.",
+  "before": {
+    "board1": {
+      "cube_id": "grova-core-7C4FADB7F060",
+      "firmware_version": "founder-dev.20261219.561",
+      "firmware_elf_sha256": "0c643a294c1c24c2516d66c654bcceff6d2bb847aff799840ebb9b7e7626a20a",
+      "application_sha256": "7ecf71a52c66600099c53b167bb70f35c9dec38950ef5a2759afe50c03a16a8e",
+      "firmware_ota": {
+        "running_slot": "ota_0",
+        "state": "valid",
+        "acceptance": "accepted"
+      },
+      "boot_session_id": "dbf0c99c06701cc1",
+      "equipment_revision": 31,
+      "equipment_content_sha256": "80372a766ab054f5adebc804af84fe408fe98b4623e4b3fa4092a57b84411e1f",
+      "paused": true,
+      "schedule_resume_pending": false,
+      "schedule_run_enabled": false,
+      "all_outputs_off": true,
+      "analog_setpoints_v": {
+        "0_10V_OUT_1": 0.0,
+        "0_10V_OUT_2": 0.0
+      },
+      "healthy": true
+    },
+    "board2": {
+      "cube_id": "grova-core-7C4FADB7F400",
+      "firmware_version": "founder-dev.20261219.561",
+      "firmware_elf_sha256": "0c643a294c1c24c2516d66c654bcceff6d2bb847aff799840ebb9b7e7626a20a",
+      "application_sha256": "7ecf71a52c66600099c53b167bb70f35c9dec38950ef5a2759afe50c03a16a8e",
+      "firmware_ota": {
+        "running_slot": "ota_1",
+        "state": "valid",
+        "acceptance": "accepted"
+      },
+      "boot_session_id": "0262c4a57592c5a8",
+      "equipment_revision": 0,
+      "equipment_content_sha256": "bb9ae6f0440462fb343abca22b498d13ed17ab42361e52b0f5f524d613c2f10b",
+      "paused": true,
+      "schedule_resume_pending": false,
+      "schedule_run_enabled": false,
+      "all_outputs_off": true,
+      "analog_setpoints_v": {
+        "0_10V_OUT_1": 0.0,
+        "0_10V_OUT_2": 0.0
+      },
+      "healthy": true
+    }
+  },
+  "board2": {
+    "preflight": {
+      "cube_id": "grova-core-7C4FADB7F400",
+      "firmware_version": "founder-dev.20261219.561",
+      "firmware_elf_sha256": "0c643a294c1c24c2516d66c654bcceff6d2bb847aff799840ebb9b7e7626a20a",
+      "application_sha256": "7ecf71a52c66600099c53b167bb70f35c9dec38950ef5a2759afe50c03a16a8e",
+      "firmware_ota": {
+        "running_slot": "ota_1",
+        "state": "valid",
+        "acceptance": "accepted"
+      },
+      "boot_session_id": "0262c4a57592c5a8",
+      "equipment_revision": 4,
+      "equipment_content_sha256": "1965f81c9ed228c02611ef9f4788ac629792526ca22e6c4183d4ccab588853f9",
+      "paused": true,
+      "schedule_resume_pending": false,
+      "schedule_run_enabled": false,
+      "all_outputs_off": true,
+      "analog_setpoints_v": {
+        "0_10V_OUT_1": 0.0,
+        "0_10V_OUT_2": 0.0
+      },
+      "healthy": true
+    },
+    "postflight": {
+      "cube_id": "grova-core-7C4FADB7F400",
+      "firmware_version": "founder-dev.20261219.562",
+      "firmware_elf_sha256": "95b78dc9cfef851354a46e8aabda0557d9183d688d67f0242987f9fd6ff7043e",
+      "application_sha256": "116b1cbb8ca8ffff2ae26699792f6829f19562dffc6344270980c033494f9e53",
+      "firmware_ota": {
+        "running_slot": "ota_0",
+        "state": "valid",
+        "acceptance": "accepted"
+      },
+      "boot_session_id": "5974782a4eb9413e",
+      "equipment_revision": 4,
+      "equipment_content_sha256": "1965f81c9ed228c02611ef9f4788ac629792526ca22e6c4183d4ccab588853f9",
+      "paused": true,
+      "schedule_resume_pending": false,
+      "schedule_run_enabled": false,
+      "all_outputs_off": true,
+      "analog_setpoints_v": {
+        "0_10V_OUT_1": 0.0,
+        "0_10V_OUT_2": 0.0
+      },
+      "healthy": true
+    },
+    "handoff": {
+      "slot_changed": true,
+      "preflight_boot_session_id": "0262c4a57592c5a8",
+      "boot_session_id": "5974782a4eb9413e",
+      "boot_confirmation": "accepted",
+      "capture_receipt_matched": true,
+      "backup_scopes": {
+        "matched": [
+          "equipment",
+          "virtual_sensors",
+          "dashboard_layout",
+          "schedule_timezone",
+          "climate_targets",
+          "climate_inputs",
+          "mqtt_inputs",
+          "rtc_enabled",
+          "saved_ota_hostname_prefix",
+          "display_geometry",
+          "history_limit"
+        ],
+        "omitted": []
+      },
+      "local_records_matched": true,
+      "transition": "upgrade",
+      "outcome": "new_boot_accepted"
+    },
+    "source_pairs": [
+      {
+        "boot": "0262c4a57592c5a8",
+        "uptime_s": 12570,
+        "bus": {
+          "mux_state": "available",
+          "completed_count": 1257,
+          "scope_failure_count": 0,
+          "transport_failure_count": 0,
+          "inventory_age_ms": 5224
+        },
+        "readings": [
+          {
+            "source": "SCD41@ch2/0x62",
+            "age_ms": 5409,
+            "valid": true
+          },
+          {
+            "source": "SHT4x@ch3/0x44",
+            "age_ms": 2103,
+            "valid": true
+          }
+        ]
+      },
+      {
+        "boot": "5974782a4eb9413e",
+        "uptime_s": 10,
+        "bus": {
+          "mux_state": "available",
+          "completed_count": 1,
+          "scope_failure_count": 0,
+          "transport_failure_count": 0,
+          "inventory_age_ms": 9771
+        },
+        "readings": [
+          {
+            "source": "SCD41@ch2/0x62",
+            "age_ms": 2562,
+            "valid": true
+          },
+          {
+            "source": "SHT4x@ch3/0x44",
+            "age_ms": 1999,
+            "valid": true
+          }
+        ]
+      }
+    ],
+    "boot_events": [
+      {
+        "sequence": 6,
+        "type": "FALLBACK_ENDED",
+        "category": "automation",
+        "severity": "info",
+        "uptime_ms": 3264,
+        "epoch_s": 1797694682,
+        "device": "FAN1",
+        "name": "UI FAN",
+        "value": null
+      },
+      {
+        "sequence": 5,
+        "type": "INPUT_RECOVERED",
+        "category": "automation",
+        "severity": "info",
+        "uptime_ms": 3264,
+        "epoch_s": 1797694682,
+        "device": "FAN1",
+        "name": "UI FAN",
+        "priority": 1,
+        "source": "SHT4x@ch3/0x44",
+        "signal": "climate.humidity_pct",
+        "unit": "%",
+        "value": 39.71412
+      },
+      {
+        "sequence": 4,
+        "type": "FALLBACK_REQUIRED",
+        "category": "automation",
+        "severity": "warning",
+        "uptime_ms": 944,
+        "epoch_s": 1797694680,
+        "device": "FAN1",
+        "name": "UI FAN",
+        "value": null,
+        "percent": 0
+      },
+      {
+        "sequence": 3,
+        "type": "INPUT_LOST",
+        "category": "automation",
+        "severity": "warning",
+        "uptime_ms": 944,
+        "epoch_s": 1797694680,
+        "device": "FAN1",
+        "name": "UI FAN",
+        "priority": 1,
+        "source": "SHT4x@ch3/0x44",
+        "signal": "climate.humidity_pct",
+        "unit": "%",
+        "value": null,
+        "input_state": "MISSING"
+      },
+      {
+        "sequence": 2,
+        "type": "PAUSED",
+        "category": "operation",
+        "severity": "info",
+        "uptime_ms": 943,
+        "epoch_s": 1797694680,
+        "value": null
+      },
+      {
+        "sequence": 1,
+        "type": "BOOT",
+        "category": "system",
+        "severity": "info",
+        "reset_reason": "SOFTWARE",
+        "uptime_ms": 904,
+        "epoch_s": 1797694680,
+        "value": null
+      }
+    ],
+    "navigation": [
+      {
+        "lang": "de",
+        "width": 320,
+        "gets": 14,
+        "writes": 0,
+        "blocked": [],
+        "errors": [],
+        "temperature": {
+          "key": "SHT4x@ch3/0x44|climate.temperature_c",
+          "count": 1,
+          "latest": 22.995
+        },
+        "output": {
+          "key": "OUT12_1|actuation.percent",
+          "count": 2,
+          "latest": 0
+        }
+      },
+      {
+        "lang": "de",
+        "width": 390,
+        "gets": 14,
+        "writes": 0,
+        "blocked": [],
+        "errors": [],
+        "temperature": {
+          "key": "SHT4x@ch3/0x44|climate.temperature_c",
+          "count": 1,
+          "latest": 22.995
+        },
+        "output": {
+          "key": "OUT12_1|actuation.percent",
+          "count": 2,
+          "latest": 0
+        }
+      },
+      {
+        "lang": "de",
+        "width": 1440,
+        "gets": 14,
+        "writes": 0,
+        "blocked": [],
+        "errors": [],
+        "temperature": {
+          "key": "SHT4x@ch3/0x44|climate.temperature_c",
+          "count": 1,
+          "latest": 22.995
+        },
+        "output": {
+          "key": "OUT12_1|actuation.percent",
+          "count": 2,
+          "latest": 0
+        }
+      },
+      {
+        "lang": "en",
+        "width": 320,
+        "gets": 14,
+        "writes": 0,
+        "blocked": [],
+        "errors": [],
+        "temperature": {
+          "key": "SHT4x@ch3/0x44|climate.temperature_c",
+          "count": 1,
+          "latest": 22.995
+        },
+        "output": {
+          "key": "OUT12_1|actuation.percent",
+          "count": 2,
+          "latest": 0
+        }
+      },
+      {
+        "lang": "en",
+        "width": 390,
+        "gets": 14,
+        "writes": 0,
+        "blocked": [],
+        "errors": [],
+        "temperature": {
+          "key": "SHT4x@ch3/0x44|climate.temperature_c",
+          "count": 1,
+          "latest": 22.995
+        },
+        "output": {
+          "key": "OUT12_1|actuation.percent",
+          "count": 2,
+          "latest": 0
+        }
+      },
+      {
+        "lang": "en",
+        "width": 1440,
+        "gets": 14,
+        "writes": 0,
+        "blocked": [],
+        "errors": [],
+        "temperature": {
+          "key": "SHT4x@ch3/0x44|climate.temperature_c",
+          "count": 1,
+          "latest": 22.995
+        },
+        "output": {
+          "key": "OUT12_1|actuation.percent",
+          "count": 2,
+          "latest": 0
+        }
+      }
+    ],
+    "restored": {
+      "cube_id": "grova-core-7C4FADB7F400",
+      "firmware_version": "founder-dev.20261219.562",
+      "firmware_elf_sha256": "95b78dc9cfef851354a46e8aabda0557d9183d688d67f0242987f9fd6ff7043e",
+      "application_sha256": "116b1cbb8ca8ffff2ae26699792f6829f19562dffc6344270980c033494f9e53",
+      "firmware_ota": {
+        "running_slot": "ota_0",
+        "state": "valid",
+        "acceptance": "accepted"
+      },
+      "boot_session_id": "5974782a4eb9413e",
+      "equipment_revision": 5,
+      "equipment_content_sha256": "bb9ae6f0440462fb343abca22b498d13ed17ab42361e52b0f5f524d613c2f10b",
+      "paused": true,
+      "schedule_resume_pending": false,
+      "schedule_run_enabled": false,
+      "all_outputs_off": true,
+      "analog_setpoints_v": {
+        "0_10V_OUT_1": 0.0,
+        "0_10V_OUT_2": 0.0
+      },
+      "healthy": true
+    }
+  }
+}

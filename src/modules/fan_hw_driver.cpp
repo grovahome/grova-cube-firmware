@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_timer.h>
 #include "config.h"
 #include "modules/fan_hw_driver.h"
 
@@ -10,6 +11,7 @@ static constexpr int FAN_PWM_RESOLUTION = 8;
 struct FanHardwareChannel {
   int pwm = 0;
   int rpm = 0;
+  CommandUsageCounter usage;
 };
 
 static FanHardwareChannel channels[2];
@@ -36,11 +38,11 @@ bool fanHw_isTachoEnabled(int fan) {
 }
 
 void fanHw_preinit() {
-  pinMode(FAN_PWM, OUTPUT);
   digitalWrite(FAN_PWM, LOW);
+  pinMode(FAN_PWM, OUTPUT);
 #if FAN2_ENABLED
-  pinMode(FAN2_PWM, OUTPUT);
   digitalWrite(FAN2_PWM, LOW);
+  pinMode(FAN2_PWM, OUTPUT);
 #endif
   channels[0] = FanHardwareChannel{};
   channels[1] = FanHardwareChannel{};
@@ -49,13 +51,13 @@ void fanHw_preinit() {
 void fanHw_begin() {
   fanHw_preinit();
   ledcSetup(FAN_PWM_CHANNEL_1, FAN_PWM_FREQUENCY, FAN_PWM_RESOLUTION);
+  fanHw_emergencyStop(1);
   ledcAttachPin(FAN_PWM, FAN_PWM_CHANNEL_1);
 #if FAN2_ENABLED
   ledcSetup(FAN_PWM_CHANNEL_2, FAN_PWM_FREQUENCY, FAN_PWM_RESOLUTION);
+  fanHw_emergencyStop(2);
   ledcAttachPin(FAN2_PWM, FAN_PWM_CHANNEL_2);
 #endif
-  fanHw_emergencyStop(1);
-  fanHw_emergencyStop(2);
 
 #if FAN_TACHO_ENABLED
   pinMode(FAN_TACHO, INPUT);
@@ -71,14 +73,28 @@ void fanHw_begin() {
 void fanHw_writePwm(int fan, int pwm) {
   if (!fanHw_isEnabled(fan)) return;
   pwm = constrain(pwm, 0, 255);
-  channels[indexFor(fan)].pwm = pwm;
+  auto& channel = channels[indexFor(fan)];
   ledcWrite(pwmChannelFor(fan), pwm);
+  if ((channel.pwm != 0) != (pwm != 0)) {
+    const uint64_t now = esp_timer_get_time();
+    if (pwm) {
+      channel.usage.start(now);
+    } else {
+      channel.usage.stop(now);
+    }
+  }
+  channel.pwm = pwm;
 }
 
 void fanHw_emergencyStop(int fan) {
-  if (!fanHw_isEnabled(fan)) return;
-  channels[indexFor(fan)].pwm = 0;
-  ledcWrite(pwmChannelFor(fan), 0);
+  fanHw_writePwm(fan, 0);
+}
+
+FanCommandUsage fanHw_commandUsage(int fan) {
+  if (!fanHw_isEnabled(fan)) return {};
+  const auto& channel = channels[indexFor(fan)];
+  const uint64_t now = channel.pwm ? esp_timer_get_time() : 0;
+  return {channel.usage.onUs(channel.pwm != 0, now) / 1000, channel.usage.starts};
 }
 
 int fanHw_getPwm(int fan) {

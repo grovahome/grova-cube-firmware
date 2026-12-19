@@ -1,0 +1,43 @@
+{
+  "format": "grova-application-profile",
+  "schema_version": 1,
+  "id": "temperature-ventilation",
+  "name": "Temperature ventilation",
+  "description": "Illustrates a role-based, variable-speed ventilation rule with an adjustable temperature target.",
+  "category": "example",
+  "author": "GROVA",
+  "license": "GPL-3.0-only",
+  "version": "0.1.0",
+  "sensor_roles": {
+    "air_temperature": {
+      "label": "Air temperature",
+      "quantity": "climate.temperature_c",
+      "required": true
+    }
+  },
+  "device_roles": {
+    "exhaust_fan": {
+      "label": "Exhaust fan",
+      "capability": "variable",
+      "required": true
+    }
+  },
+  "automation": {
+    "exhaust_fan": {
+      "fallback_percent": 0,
+      "rules": [
+        {
+          "sensor_role": "air_temperature",
+          "direction": "lower",
+          "target": 25,
+          "band": 5,
+          "hysteresis": 0.5,
+          "delay_s": 5
+        }
+      ]
+    }
+  },
+  "safety_notes": [
+    "Example values are for demonstration. Set the target and sensor-loss behavior for the actual installation before activation."
+  ]
+}

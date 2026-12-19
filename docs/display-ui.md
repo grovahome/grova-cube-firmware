@@ -13,6 +13,12 @@ The frozen [GROVA V1 branch](v1-freeze.md) has its own display guide.
 - If the screen is off or showing the saver, the first turn or press wakes it.
   Use a second input to select an item or change a value.
 
+Wait for the selected action to appear before pressing. A pending operation,
+device change or test start expires after one minute, including in **Always On**.
+Hold the knob to abandon it. If operation changes or someone edits the
+assignments, review the current settings again. Expiry of the prompt leaves
+an existing override on its original timer.
+
 The home screen shows the clock, **ACTIVE** or **PAUSED**, and the current
 temperature and humidity. When a timer action is scheduled, the bottom row
 shows its time, action and device. While paused, it shows **Schedule paused**.
@@ -21,9 +27,13 @@ action with **Heute** (today) or **Morgen** (tomorrow).
 
 Press the knob to open the main menu.
 
+Large screen updates may appear in sections. During regular operation the
+controller sends up to two changed OLED pages per main-loop pass. On wake,
+the panel lights after the new screen has finished transferring.
+
 | Menu | Use it to |
 | --- | --- |
-| **Climate** | Check the active sensor, its port, the age of its last measurement, and available temperature, humidity and pressure readings. |
+| **Climate** | Check the active sensor and its age. Turn for the calculated climate and pages for named virtual sensors. Press to go back. |
 | **Operation** | Pause all devices or review which automation will resume. |
 | **Devices** | Check and operate devices already assigned in the web interface. |
 | **Settings** | Set **Idle Mode** and **Brightness** or open **Network** to find the board IP. |
@@ -32,6 +42,17 @@ Press the knob to open the main menu.
 **Sensor offline** means GROVA previously received a temperature reading and
 the source is now unavailable. **Climate** keeps the last known source and
 shows the age of its last sample. The warning clears when the signal returns.
+**Air VPD** follows the source selection in the web overview and shows
+`-- kPa` when the input pair is unavailable. See [virtual climate readings](virtual-sensors.md).
+
+Turn the encoder in **Climate** for **Calculated climate**, then the summary
+pages for named virtual sensors. The summaries show air VPD, dew point,
+absolute humidity and estimated wet-bulb temperature. Keep turning to reach
+the named sensors' detail pages with **Leaf VPD**, **Dew margin**, vapor
+pressure and saturation vapor pressure. An asterisk and
+the **Estimate** label identify leaf VPD based on an estimated leaf temperature.
+An unavailable value is shown as dashes. Press to return to the menu or hold
+to go home.
 
 ## Pause or resume the controller
 
@@ -69,8 +90,17 @@ input.
 | **Screen Off** | Turns the OLED off. |
 | **GROVA Saver** | Moves the GROVA wordmark across the screen and bounces it off the edges. |
 | **Always On** | Leaves the current view visible. |
+| **Carousel** | Shows Home, Climate, Outputs and Fans for five seconds each. An active controller fault takes priority until it clears. |
 
 Press to save the selected option. An asterisk marks the saved choice.
+The first turn or press exits the carousel and restores the prior screen.
+
+In **Screen Off** and **GROVA Saver**, a new active controller fault shows
+**Warning** for up to one minute. The selected idle mode returns when the
+fault clears or the minute ends. The same continuing fault stays quiet.
+A different fault or a recurrence after recovery can wake the panel again.
+The first turn or press dismisses the warning without operating a device.
+Old log entries do not wake the display.
 
 ## Test a physical output
 
@@ -79,6 +109,7 @@ Press to save the selected option. An asterisk marks the saved choice.
    switch and 0–10 V outputs remain under their configured device controls.
 3. Turn to select **ON**, a fan percentage or a voltage setpoint. Press when
    the footer shows **Press Run**. During the test, turn to adjust the level or
-   press to stop. The test ends after ten seconds.
+   press to stop. The test ends after ten seconds. To run another test,
+   select the level again and press **Run**.
 
 Only one port is tested at a time. The voltage shown is the commanded setpoint.

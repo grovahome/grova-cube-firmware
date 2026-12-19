@@ -1,18 +1,64 @@
 # Founder device assignment
 
+## Zone ownership
+
+The profile preview resolves a zone into existing device slots and
+sensor bindings. Each occupied output belongs to one slot. Named zones
+can contain several slots, including both fan ports. A second claim
+on the same channel, including a switched companion, rejects the
+configuration before any zone is installed. The same policy applies
+after a paused restore. Normal demand arbitration stays within a slot.
+
+Overview distinguishes **Entwurf** from **Gespeichert**. Rule demand
+is a controller request. Use the applied output readings and independent
+measurement for actual load operation. Removing a device, changing
+its profile or leaving automatic mode drops its association in the
+editor. Back up the assignment before editing. Earlier firmware cannot
+read schema 9. Keep a compatible backup before changing versions.
+The existing 12 KiB configuration limit still applies.
+
 ## Current web interface
 
-- The overview includes the measurement history and the DC022B enclosure drawing.
-  Select a free output to start setup with that port, or an occupied output to
-  edit its assigned device. The Devices view lists all configured devices.
-- The setup assistant shows only free ports for new devices and leads through
-  device identity, controls and a review of the settings. Daily schedules support
-  up to eight entries and show overlaps before saving.
+- On a new, paused Core, open **Overview** at `/`. Select the detected
+  sensors to inspect readings, **Set up Core** to assign devices, or
+  **Show readings only** for a monitor. This last choice belongs to the
+  Core ID in this browser at this address. If local storage is blocked,
+  the choice lasts for the open page. Reopen setup under **System**.
+- Live readings, **Next action** and device status appear together on
+  **Overview**. Current warnings stay above the view. Open **Details**
+  below the calculated climate to inspect memory or the last warning
+  recorded in the log. The two widgets retain their own visibility
+  settings in saved and imported layouts.
+- In **Devices**, choose **Add device** and select a pump, light, fan
+  or pulse valve. Check the label for DC voltage or the data sheet for
+  the control input. Unknown values do not select a port. A matching
+  port type alone cannot establish electrical compatibility. Check current
+  draw, supply voltage and wiring separately.
+- When a calculated dew point is missing, use **View sensor** to inspect
+  the affected input or **Check sources** to review the bindings. A card
+  can show a reading from another port.
+- The wizard excludes occupied ports including companion supplies. If
+  no matching port is free, it identifies known owners and power feeds.
+  Alternatively open the DC022B port map and select a free connector or
+  edit an existing assignment. Choose the operating mode, check limits
+  and review the device and output before saving.
+- Expand a device on **Overview** to see the history link when its port
+  has recorded data. Earlier samples belong to the port and may predate
+  the current assignment. Use **Sensors** for individual sensor histories.
 - A new device gets one controller port. A 0–10 V output supplies the control
   signal and the connected device is powered separately. Existing paired
   assignments remain recognized and retain their original power port.
-- Saving pauses the outputs if needed and leaves them paused. Resume operation
-  separately after reviewing the devices that may start.
+- **Saved rules** explains each request or warning before listing its
+  source, target, band and hysteresis. A strict limit only triggers above
+  or below its value. Hysteresis and delay can keep a previous state active.
+  Normal requests follow the configured policy and conditions.
+  **Rule diagnostics** lists the individual contributions. A fan can have
+  different values for requested output, applied command and measured rpm.
+  **Simulate saved rules** requests a demand preview from the Core. It
+  neither tests operating interlocks nor changes the outputs.
+- The completion message requires matching device settings and confirmed
+  Pause. **Go to overview** keeps the outputs paused. Review schedules
+  and automatic rules in the separate resume dialog before releasing them.
 
 The following dated engineering notes also describe earlier UI workflows.
 
@@ -52,6 +98,7 @@ feedback is available in this implementation.
 | `pump` | DC pump | Switched 5 V or 12 V | Timed pulse only, boot lock 10 min, maximum 10 s (configurable lower), persistent recent event IDs |
 | `valve_pulse` | Monostable, normally closed DC valve | Switched 5 V or 12 V | Timed pulse only, maximum 10 s (configurable lower), persistent recent event IDs |
 | `light_switch` | DC light | Switched 5 V or 12 V | Boolean on/off |
+| `light_pwm_12v` | 12 V LED explicitly rated for supply PWM | Qualified 12 V port only, none enabled on .556 | Local manual brightness 0–100%, immediate off at zero |
 | `light_0_10v` | Light with compatible dimming input | 0-10 V | 0-100%; optional exclusively assigned 5/12 V power output; power on before setpoint, setpoint zero before power off |
 | `fan_switch` | DC fan | Switched 5 V or 12 V | Boolean on/off; no tacho feedback |
 | `fan_0_10v` | Fan with compatible control input | 0-10 V | 0-100%; no tacho feedback |
@@ -64,6 +111,59 @@ and 0-10 V pumps are not selectable native profiles yet: their required feedback
 failure handling and protections must be defined and implemented first.
 The two dedicated PWM/tacho fan connectors retain the existing fan service and
 its controls. They are not interchangeable with the switched or 0-10 V outputs.
+
+### LED-001 port qualification
+
+On Founder .556 the [board qualification](../include/boards/led_pwm_qualification.h)
+has no approved channels or frequency. The standard catalog stays at seven
+profiles. A request, backup or old light assignment cannot enable PWM.
+The [Core S3 schematic](hardware/core-s3/SCH_Schematic1_2026-11-01.pdf)
+dated 1 November 2026 matches the supplied copy byte for byte.
+
+| Candidate | S3 GPIO | Schematic low-side stage | Proposed LEDC channel |
+| --- | ---: | --- | ---: |
+| `OUT12_1` | 4 | CN1, Q1/Q2, R3/R5, D1 | 4 |
+| `OUT12_2` | 6 | CN8, Q5/Q6, R37/R39, D3 | 5 |
+
+The drawing shows two parallel AOD4184A devices per port, a 100 Ω gate
+resistor, 10 kΩ pulldown and indicator branch. The [prototype photo](hardware/core-s3/photos/core-s3-board.jpg)
+shows two 12 V terminals. It does not establish the fitted revision or
+parts on either current board. The RTC part number is also unconfirmed
+and does not enter this output mapping.
+
+The pinned S3 Arduino HAL maps each channel pair to one LEDC timer.
+The [fan driver](../src/modules/fan_hw_driver.cpp) uses 0/1 on timer 0
+at 25 kHz, 8 bits. The [0–10 V outputs](../src/controller/outputs.cpp)
+use 2/3 on timer 1 at 5 kHz, 12 bits. LED-001 uses the vacant 4/5 pair
+on timer 2 with the same XTAL source, initialized only on first demand.
+The pump cutoff uses general-purpose timer group 1, timer 0. GPIO 5
+is the 5 V switch. No LED request may claim it.
+
+Before enabling either port, match the PCB revision, fitted MOSFETs
+and gate network to the drawing. Under a documented PWM-rated load
+measure gate drive and load waveform, qualify frequency, current,
+switching losses and temperature. Scope zero, both ramp directions,
+Pause, startup/reset, OTA and fault stops for unintended pulses.
+Keep unverified or failed ports disabled. The original on/off
+observations stand independently.
+
+### Manual LED control
+
+Only an explicitly qualified port advertises `led_pwm_12v: true` in
+`output_capabilities`. In Pause assign `light_pwm_12v` with `voltage: 12`
+and manual mode. The existing German/English device card sends integer
+`percent` via [set_device](api.md). No schedule, sensor rule, switched
+power companion, MQTT setpoint, group or encoder start is available.
+The stored mapping contains no brightness. No schema change is required.
+
+Positive targets ramp by one percentage point per 10 ms of elapsed time,
+starting with one step immediately. The loop can skip intermediate steps.
+Zero, Stop, reassignment and interlocks cancel the target and disconnect
+PWM immediately. A driver failure also latches the affected port off
+until reinitialization. Clearing a block never replays a level.
+`requested_percent` is the target and `applied_percent` is the commanded
+level. Runtime counts positive drive time. Fixed-rate consumption estimates
+exclude variable LED loads.
 
 ## Assignment and manual controls
 
@@ -79,13 +179,72 @@ restores mapping and may resume enabled plans after readiness/time checks; manua
 ON requests are not replayed. Explicit Pause remains durable.
 Invalid stored mappings leave every channel unassigned and report a settings error.
 
+From .491 the browser binds manual start and setpoint commands to the
+displayed boot and equipment revision. A changed assignment invalidates
+the old control even if the slot ID still exists. Check the new assignment
+before retrying. Explicit device stops remain available across changes.
+
 Device commands are `set_device`, `run_device`, `stop_device`. Timed starts require
 `runtime_ms` and a unique `event_id`; they cannot be prolonged by sending a
 normal on/set command or another start while running. The last 16 accepted
 slot/event pairs are reserved in NVS before energizing, including across reboot.
-This bounded history is not unlimited exactly-once delivery. Remote commands
+From Founder .393, loading this history checks the write position against
+occupied slots, validates each stored ID and rejects duplicate slot/event
+pairs. The same ID on different slots remains valid. A malformed history
+blocks release and is preserved for diagnosis. Once 16 newer pairs have
+been accepted, the oldest pair no longer has replay protection. Remote commands
 still require unique command identity and synchronized, unexpired deadlines;
 remote timed starts additionally require deadlines within 60 seconds.
+
+From .472, a timed start with an expiry rechecks the clock after
+reserving the event and any daily charge. A missing clock, a step back
+before the dispatch sample or reaching the expiry prevents the start.
+Scheduled and sensor pulses also require a usable clock at that point.
+A daily charge can only fund a start on its original UTC day. Failed
+starts keep the reservation. A manual pulse without a deadline or
+daily limit retains its existing clock-independent behavior.
+
+From .473 a sensor-triggered pump resolves the cached inputs again
+after reservation. All rule inputs must still be valid, with the same
+values and selected sources. A newly selected fallback needs a new
+evaluation. This check issues no sensor request and does not advance
+hysteresis or delay state. A later demand must pass the existing
+cooldown, minute and daily guards.
+
+### Local action groups
+
+From Founder .456 a local `apply_actions` control request contains exactly
+six fields. Supply `cmd`, a new `cmd_id`, `boot_session_id`, the current
+equipment `expected_revision`, a synchronized `expires_at_s` up to 60
+seconds ahead and an `actions` array. The existing local control headers
+apply. MQTT is excluded. Use the ordinary global stop for emergencies.
+
+Supply one to seven rows. Each row has a `kind`, a nonempty `targets` list
+and only the arguments in the table. Targets are assigned manual slots
+`dev1` through `dev5` and enabled manual fans `FAN1` and `FAN2`. Group
+membership lasts one request. A slot may appear only once across all rows.
+
+| Kind | Arguments | Permitted members |
+| --- | --- | --- |
+| `stop` | None | Any manual member |
+| `switch` | Boolean `state` | Switched devices |
+| `level` | Integer `percent` from 0 through 100 | Variable analog devices or PWM fans |
+| `pulse` | Positive integer `runtime_ms` and unique `event_id` | One timed member, at most one pulse per request |
+
+The controller checks all members before issuing any demand. Execution
+follows slot order within each phase, first stops, then continuous demands,
+then the timed start. The ordinary journal and configured daily runtime
+limit apply to that start. A refused list cannot apply a valid subset.
+Requests reaching dispatch can consume a command ID even on failure.
+
+Driver and storage writes cannot be atomic. An execution failure requests
+global Pause, including unrelated equipment. `ACTION_FAILED` reports
+confirmed Pause and `SETTINGS_STORAGE` reports unconfirmed Pause. Inspect
+the actual outputs, saved Pause and reservations after either failure or a
+lost reply. Never replay the list automatically. No group persists or starts
+on boot. These semantics have only been exercised with simulated drivers.
+
+### Output protection
 
 All profiles inherit output ownership and Rest/setup/OTA interlocks. A shared
 1 ms hardware timer (group 1 / timer 0, reserved in the Founder target) clears
@@ -102,6 +261,14 @@ the old generic `set_output` command is rejected. The UI marks these as free
 output tests. Test them without protection-dependent loads. The device catalog,
 capabilities, assignments, applied state, remaining pulse time and blocking
 reason are available in the normal status response.
+
+From Founder .486 use one target and one demand per request. Device
+commands take `id`, while `test_output` takes `output`. The command
+rejects both targets together or a target containing a NUL. Provide
+either `state` or `percent` for a continuous setting or raw test.
+Reserve `runtime_ms` and `event_id` for `run_device`, which rejects
+both continuous fields even when false, zero or null. Use `stop_device`
+or `stop_all` for an explicit stop.
 
 ## Validation
 

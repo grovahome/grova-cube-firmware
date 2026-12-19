@@ -41,6 +41,20 @@ int main(int argc, char** argv) {
     assert(WiFi.target == "old-network"); connected();
     assert(ArduinoOTA.begins == 1); assert(!restMode_isEnabled());
     assert(!testNvs::data.count("grova-wifi/credentials"));
+  } else if (scenario == "credentials_probe" || scenario == "credentials_namespace") {
+    saveOriginal();
+    const auto saved = testNvs::data.at("grova-wifi/credentials");
+    strcpy(testLegacySsid, "obsolete");
+    strcpy(testLegacyPassword, "old-password");
+    WiFi.target.clear();
+    if (scenario == "credentials_probe") testNvs::missKeyOnce = "grova-wifi/credentials";
+    else testNvs::failBegin = "grova-wifi";
+    boot();
+    assert(WiFi.target.empty() && !wifiOTA_storageReady() && wifiOTA_requiresSetup());
+    assert(testNvs::data.at("grova-wifi/credentials") == saved && restMode_isEnabled());
+    testNvs::failBegin.clear();
+    boot();
+    assert(WiFi.target == "original" && wifiOTA_storageReady() && !wifiOTA_requiresSetup());
   } else if (scenario == "saved_precedence") {
     saveOriginal(); strcpy(testLegacySsid, "obsolete"); strcpy(testLegacyPassword, "old-password");
     boot(); assert(WiFi.target == "original"); assert(!wifiOTA_requiresSetup());
@@ -102,6 +116,38 @@ int main(int argc, char** argv) {
     strcpy(testLegacySsid, "obsolete"); strcpy(testLegacyPassword, "old-password");
     boot(); assert(!wifiOTA_storageReady()); assert(!wifiOTA_requiresSetup());
     assert(WiFi.target == "original");
+  } else if (scenario == "key_read_failure" || scenario == "key_probe_failure") {
+    saveOriginal();
+    const auto key = testNvs::data.at("grova-wifi/setup-key");
+    if (scenario == "key_probe_failure") testNvs::missKeyOnce = "grova-wifi/setup-key";
+    else testNvs::failReadKey = "grova-wifi/setup-key";
+    const auto attempts = testNvs::writeAttempts;
+    boot();
+    assert(testNvs::writeAttempts == attempts && testNvs::data.at("grova-wifi/setup-key") == key);
+    assert(!wifiOTA_storageReady() && WiFi.target == "original");
+    testNvs::failReadKey.clear();
+    boot();
+    assert(wifiOTA_storageReady() && !memcmp(key.data(), wifiOTA_setupPassword(), key.size()));
+  } else if (scenario == "key_unverified") {
+    testNvs::afterWrite = [](const std::string& key) {
+      if (key == "grova-wifi/setup-key") testNvs::data[key].front() ^= 1;
+    };
+    boot();
+    assert(!wifiOTA_storageReady() && wifiOTA_requiresSetup());
+    assert(!wifiOTA_submit("home", "password") && restMode_isEnabled());
+  } else if (scenario == "replacement_unverified") {
+    saveOriginal();
+    const auto original = testNvs::data.at("grova-wifi/credentials");
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == "grova-wifi/credentials") testNvs::data[key] = original;
+    };
+    assert(wifiOTA_submit("replacement", "new-password"));
+    tick(); connected();
+    assert(!wifiOTA_isTesting() && std::string(wifiOTA_setupError()) == "storage_failed");
+    assert(WiFi.target == "original");
+    testNvs::afterWrite = {};
+    boot();
+    assert(WiFi.target == "original" && !wifiOTA_requiresSetup());
   } else if (scenario == "setup_key_write_failure") {
     testNvs::failKey = "grova-wifi/setup-key"; boot();
     assert(!wifiOTA_storageReady()); assert(!wifiOTA_submit("home", "password"));

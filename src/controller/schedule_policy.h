@@ -134,6 +134,18 @@ inline unsigned previousDate(unsigned date) {
   const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
   return year * 1000 + (leap ? 365 : 364);
 }
+// Elapsed wall-clock minutes within the next 24-hour schedule preview that
+// are already covered by a durable pulse token. Date keys skip unused days
+// at year boundaries, so compare calendar days before subtracting minutes.
+inline unsigned consumedWaitMinutes(uint32_t consumed, unsigned date, unsigned minute) {
+  const unsigned consumedDate = consumed / 1440;
+  const unsigned consumedMinute = consumed % 1440;
+  if (consumedDate < date) return 0;
+  if (consumedDate == date) return consumedMinute > minute ? consumedMinute - minute : 0;
+  if (previousDate(consumedDate) == date) return 1440 - minute + consumedMinute;
+  return 2880;
+}
+
 struct Occurrence {
   uint32_t token = 0;
   unsigned slot = 0, ageMinutes = 0;
@@ -157,4 +169,49 @@ inline Occurrence latest(const Plan& plan, unsigned date, unsigned minute) {
   }
   return result;
 }
+
+struct PreviewClock {
+  unsigned minute, date, transitionDelta;
+  int shift;
+  unsigned transitionDate;
+};
+inline Change nextCalendarChange(const Plan& plan, PreviewClock clock, bool pulse,
+                                 unsigned lockWait, uint32_t consumed, uint32_t released) {
+  auto waitAt = [&](unsigned date, unsigned minute, unsigned wait) {
+    if (!pulse) return wait;
+    const unsigned ledger = consumedWaitMinutes(consumed, date, minute);
+    const unsigned release = released == UINT32_MAX ? 0 : consumedWaitMinutes(released, date, minute);
+    if (ledger > wait) wait = ledger;
+    if (release && release - 1 > wait) wait = release - 1;
+    return wait;
+  };
+  auto change = nextChange(plan, clock.minute, pulse, waitAt(clock.date, clock.minute, lockWait));
+  if (!plan.enabled || clock.transitionDelta > 1440 || change.delta < clock.transitionDelta) return change;
+  const unsigned jump = clock.transitionDelta;
+  const unsigned before = (clock.minute + jump - 1) % 1440;
+  const unsigned after = (int(clock.minute + jump) + clock.shift + 1440) % 1440;
+  if (jump > lockWait) {
+    bool due = false;
+    if (pulse) {
+      const auto last = latest(plan, clock.transitionDate, after);
+      due = last.token > consumed && (released == UINT32_MAX || last.token >= released) &&
+            (last.ageMinutes == 0 || (clock.shift > 0 && last.ageMinutes <= unsigned(clock.shift) &&
+                                      last.ageMinutes <= plan.catchUpMinutes));
+    } else {
+      due = percent(plan, before) != percent(plan, after);
+    }
+    if (due) {
+      change.minute = after;
+      change.delta = jump;
+      change.percent = pulse ? 100 : percent(plan, after);
+      return change;
+    }
+  }
+  const unsigned remaining = lockWait > jump ? lockWait - jump : 0;
+  change = nextChange(plan, after, pulse, waitAt(clock.transitionDate, after, remaining));
+  if (change.delta > 1440 - jump) return {};
+  change.delta += jump;
+  return change;
+}
+
 }  // namespace founderSchedule
