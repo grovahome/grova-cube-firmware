@@ -1,0 +1,242 @@
+{
+  "scope": "PROF-003 / HUB-004 · Controller telemetry only. Board 2, loads disconnected.",
+  "board": "grova-core-7C4FADB7F400",
+  "commit": "290f9cf4bb39aba89c56769cfbe942a236794349",
+  "application_sha256": "7ecf71a52c66600099c53b167bb70f35c9dec38950ef5a2759afe50c03a16a8e",
+  "profile": "profiles/examples/humidity-exhaust.json",
+  "profile_sha256": "7fa9816a0294aa4b0f21b0b1b56e25fa61c6e40fb76afe830ec6d2a3b0a84f6e",
+  "requests": [
+    "GET /",
+    "GET /api/v1/status",
+    "GET /api/v1/history",
+    "GET /api/v1/history/summary",
+    "POST /api/v1/profiles/bindings/preview",
+    "POST /api/v1/profiles/import/preview",
+    "POST /api/v1/profiles/import/preview",
+    "GET /api/v1/configuration",
+    "POST /api/v1/control",
+    "GET /api/v1/status"
+  ],
+  "download_sha256": "9deb50a5be2ebddbf4cad6293cfb96e24ce9f95ad0126a1e909edfbd2848dd5f",
+  "backup_revision": 2,
+  "command": {
+    "cmd": "configure_equipment",
+    "expected_revision": 2,
+    "start_plans": false,
+    "pause_before_save": true
+  },
+  "changed": [
+    {
+      "role": "exhaust_fan",
+      "slot": 5,
+      "name": "UI FAN",
+      "rule_count": 1
+    }
+  ],
+  "automation": {
+    "fallback_percent": 0,
+    "rules": [
+      {
+        "source": "SHT4x@ch3/0x44",
+        "signal": "climate.humidity_pct",
+        "direction": "lower",
+        "target": 65,
+        "band": 10,
+        "hysteresis": 2,
+        "delay_s": 15
+      }
+    ]
+  },
+  "event": {
+    "sequence": 5,
+    "type": "CONFIGURATION_SAVED",
+    "category": "configuration",
+    "severity": "info",
+    "uptime_ms": 12439547,
+    "epoch_s": 1797694226,
+    "value": null,
+    "revision": 3
+  },
+  "snapshots": [
+    {
+      "boot": "0262c4a57592c5a8",
+      "firmware": "founder-dev.20261219.561",
+      "uptime_s": 12438,
+      "revision": 2,
+      "paused": true,
+      "run": false,
+      "pending": false,
+      "warning": "OK",
+      "duties": {
+        "OUT12_1": 0,
+        "OUT5_1": 0,
+        "OUT12_2": 0,
+        "0_10V_OUT_1": 0,
+        "0_10V_OUT_2": 0,
+        "FAN1": 0,
+        "FAN2": 0
+      },
+      "volts": {
+        "0_10V_OUT_1": 0,
+        "0_10V_OUT_2": 0
+      },
+      "output_command_usage": {
+        "OUT12_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "OUT5_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "OUT12_2": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "0_10V_OUT_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "0_10V_OUT_2": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "FAN1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "FAN2": {
+          "on_ms": 0,
+          "starts": 0
+        }
+      },
+      "timed_digital_cutoff": {
+        "deadline_count": 0,
+        "last_lag_us": 0,
+        "max_lag_us": 0
+      },
+      "event_total": 4,
+      "snapshot_sha256": "516ce43736613361d377f744bbdb60df61a6b2c5fa3e535f367b5be5b2544ac7"
+    },
+    {
+      "boot": "0262c4a57592c5a8",
+      "firmware": "founder-dev.20261219.561",
+      "uptime_s": 12439,
+      "revision": 3,
+      "paused": true,
+      "run": false,
+      "pending": false,
+      "warning": "OK",
+      "duties": {
+        "OUT12_1": 0,
+        "OUT5_1": 0,
+        "OUT12_2": 0,
+        "0_10V_OUT_1": 0,
+        "0_10V_OUT_2": 0,
+        "FAN1": 0,
+        "FAN2": 0
+      },
+      "volts": {
+        "0_10V_OUT_1": 0,
+        "0_10V_OUT_2": 0
+      },
+      "output_command_usage": {
+        "OUT12_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "OUT5_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "OUT12_2": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "0_10V_OUT_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "0_10V_OUT_2": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "FAN1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "FAN2": {
+          "on_ms": 0,
+          "starts": 0
+        }
+      },
+      "timed_digital_cutoff": {
+        "deadline_count": 0,
+        "last_lag_us": 0,
+        "max_lag_us": 0
+      },
+      "event_total": 5,
+      "snapshot_sha256": "fad8fd8686c1ef9ce702b0007f14fce10e681667697f00797d86f2649a58671b"
+    },
+    {
+      "boot": "0262c4a57592c5a8",
+      "firmware": "founder-dev.20261219.561",
+      "uptime_s": 12466,
+      "revision": 3,
+      "paused": true,
+      "run": false,
+      "pending": false,
+      "warning": "OK",
+      "duties": {
+        "OUT12_1": 0,
+        "OUT5_1": 0,
+        "OUT12_2": 0,
+        "0_10V_OUT_1": 0,
+        "0_10V_OUT_2": 0,
+        "FAN1": 0,
+        "FAN2": 0
+      },
+      "volts": {
+        "0_10V_OUT_1": 0,
+        "0_10V_OUT_2": 0
+      },
+      "output_command_usage": {
+        "OUT12_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "OUT5_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "OUT12_2": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "0_10V_OUT_1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "0_10V_OUT_2": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "FAN1": {
+          "on_ms": 0,
+          "starts": 0
+        },
+        "FAN2": {
+          "on_ms": 0,
+          "starts": 0
+        }
+      },
+      "timed_digital_cutoff": {
+        "deadline_count": 0,
+        "last_lag_us": 0,
+        "max_lag_us": 0
+      },
+      "event_total": 5,
+      "snapshot_sha256": "7909c990ec2c95e4daaf2f6cfbe37d593c17a9d160a20856b7109ae1f1f757c2"
+    }
+  ]
+}

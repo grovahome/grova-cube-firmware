@@ -567,6 +567,13 @@ The named-entry evidence is from November. Calibration against
 reference instruments, power interruption and fan actuation remain
 separate checks.
 
+## Founder .562 on 19 December 2026
+
+[Two-board browser and OTA record](founder-562.md) · Board 1 read-only,
+Board 2 isolated, paused assignment and profile import, normal application
+update, sensor identity across a boot change and equipment restore. Existing
+load checks stand. The two boots do not establish same-boot recovery.
+
 ## TEST-004 bench matrix on 18 December 2026
 
 Board 1 is `grova-core-7C4FADB7F060`. Board 2 is `grova-core-7C4FADB7F400`.
