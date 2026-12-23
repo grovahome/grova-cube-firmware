@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder bench tools · Check the time from an observed sensor loss to a
+  fresh sample and compare an interrupted OTA transfer and recovery against
+  one backup. CI checks the proposed command permissions for future devices.
+  Founder access and firmware stay unchanged.
+
 - Founder .564 · Each fault that wakes Screen Off or GROVA Saver gets
   its own minute. A brief second fault no longer prolongs the first warning.
 

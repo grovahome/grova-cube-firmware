@@ -81,6 +81,36 @@ class RecoveryTest(unittest.TestCase):
             self.assertTrue(report["idle_counters_unchanged"])
             self.assertEqual(report["i2c_root_scan"][1]["transport_failure_count"], 2)
 
+    def test_loss_to_sample_limit_includes_the_entire_loss_second(self):
+        args = self.first, self.lost, self.last, BOARD, SOURCE, SIGNAL
+        self.assertNotIn("loss_to_sample_ms", recovery.compare(*args))
+        # Loss at 24.000-24.999 s, new measurement at 27.750 s, read at 28 s.
+        report = recovery.compare(*args, max_loss_to_sample_ms=3750)
+        self.assertEqual(report["loss_to_sample_ms"], dict(min=2751, max=3750, limit=3750))
+        for limit, reason in ((3749, "Cannot confirm"), (2751, "Cannot confirm"), (2750, "Exceeded")):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, rf"2751\.\.3750 ms.*{reason}"):
+                recovery.compare(*args, max_loss_to_sample_ms=limit)
+
+    def test_loss_to_sample_limit_uses_unwrapped_measurement_and_subsecond_offset(self):
+        # The 32-bit timer wraps within the loss second. At the final status
+        # the controller clock is 400 ms into its reported uptime second.
+        start = 4294967
+        first, lost, last = status(start-4), dict(status(start), devices=[]), status(start+4)
+        last["devices"][0]["signals"][0]["sampled_at_ms"] += 400
+        args = first, lost, last, BOARD, SOURCE, SIGNAL
+        report = recovery.compare(*args, max_loss_to_sample_ms=4150,
+                                  descriptors=(descriptor(first), descriptor(last)))
+        self.assertTrue(report["serial_identity_matched"])
+        self.assertEqual(report["loss_to_sample_ms"], dict(min=3151, max=4150, limit=4150))
+        with self.assertRaisesRegex(ValueError, "Cannot confirm"):
+            recovery.compare(*args, max_loss_to_sample_ms=4149)
+
+    def test_loss_to_sample_limit_rejects_bad_values(self):
+        args = self.first, self.lost, self.last, BOARD, SOURCE, SIGNAL
+        for limit in (True, False, 0, -1, 2**32, 5000.0, "5000"):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "max-loss-to-sample-ms"):
+                recovery.compare(*args, max_loss_to_sample_ms=limit)
+
     def test_present_signal_stale_invalid_or_missing(self):
         for quality, age in (("STALE", 10000), ("INVALID", 800), ("MISSING", None)):
             first = status(14, 0)
@@ -92,6 +122,9 @@ class RecoveryTest(unittest.TestCase):
             if age is None:
                 signal["sampled_at_ms"] = None
             self.assertEqual(compare(first, middle, self.last)["loss"], quality)
+            # A retained stale sample is not the time of the loss observation.
+            report = recovery.compare(first, middle, self.last, BOARD, SOURCE, SIGNAL, max_loss_to_sample_ms=3750)
+            self.assertEqual(report["loss_to_sample_ms"], dict(min=2751, max=3750, limit=3750))
             signal["value"] = 0
             with self.assertRaises(ValueError):
                 compare(first, middle, self.last)
@@ -260,7 +293,18 @@ class RecoveryTest(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True, check=True)
             self.assertEqual(json.loads(result.stdout)["source"], SOURCE)
             self.assertNotIn("serial_identity_matched", json.loads(result.stdout))
+            self.assertNotIn("loss_to_sample_ms", json.loads(result.stdout))
             self.assertNotIn(STATUS["ip"], result.stdout)
+            timed = [*command, "--max-loss-to-sample-ms"]
+            result = subprocess.run([*timed, "4000"], capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout)["loss_to_sample_ms"], dict(min=2751, max=3750, limit=4000))
+            for value, reason in (("3749", "Cannot confirm"), ("1000", "Exceeded"),
+                                  ("0", "max-loss-to-sample-ms"), ("4000.5", "max-loss-to-sample-ms")):
+                refused = subprocess.run([*timed, value], capture_output=True, text=True)
+                with self.subTest(value=value):
+                    self.assertEqual((refused.returncode, refused.stdout), (2, ""))
+                    self.assertIn(reason, refused.stderr)
+                    self.assertNotIn("Traceback", refused.stderr)
             descriptors = [Path(temp) / name for name in ("before.json", "after.json")]
             for dest, sample in zip(descriptors, (self.first, self.last)):
                 dest.write_text(json.dumps(descriptor(sample)))

@@ -1,6 +1,6 @@
 # Founder access and permissions
 
-SEC-001 · 18 December 2026 · Founder .541
+SEC-001 · 23 December 2026 · Founder .564
 
 The [local access decision](architecture.md#founder-local-access-decision)
 allows operational access to clients on the reachable LAN. The controller
@@ -53,7 +53,7 @@ Those broker permissions do not grant or restrict HTTP access.
 
 The owner approved [SEC-001](founder-decisions.md#1-sec-001) on 18 December
 2026 for future individually authorized devices. Development devices keep
-the current LAN access above. The roles are inactive in Founder .541.
+the current LAN access above. The roles are inactive in Founder .564.
 
 | Role | Approved scope | Acceptance example |
 | --- | --- | --- |
@@ -67,3 +67,44 @@ and a settings change. Verify that unauthenticated requests cannot change
 state. Account recovery must work offline with physical access to the
 device. Preserve local USB recovery. Pairing and session management
 remain deferred.
+
+## Future command permissions
+
+This offline contract maps the approved roles to the `cmd` values in the
+[shared dispatcher](../src/controller/app.cpp). On a future paired device,
+unauthenticated clients and Viewers may issue **no** control commands.
+Administrators inherit Operator permissions. Unknown and disabled commands
+stay unavailable to everyone. Founder development devices continue to use
+the current access rules above.
+
+The transport column describes today's `POST /api/v1/control` and MQTT
+command paths. A role cannot enable an unsupported transport or override
+an equipment assignment, deadline, revision check or safety interlock.
+
+| Minimum role | Commands | Current transport | Scope |
+| --- | --- | --- | --- |
+| Operator | `set_rest_mode`, `stop_all` | HTTP and MQTT | Pause, explicit Resume or global stop. |
+| Operator | `set_device`, `run_device`, `stop_device`, `set_fan_manual` | HTTP and MQTT | Operate configured equipment. PWM light brightness requires local HTTP with the current boot and revision. Stopping an automated device can pause the entire Core. |
+| Operator | `apply_actions` | HTTP | Operate a group of configured manual devices at the reviewed revision. |
+| Administrator | `test_output` | HTTP | Address a raw output for service. |
+| Administrator | `configure_equipment`, `reset_equipment`, `restore_equipment`, `profile_phase` | HTTP | Manage assignments, rules, schedules and profile phases. Saving with plan start is still a configuration change. |
+| Administrator | `repair_pump_budget`, `repair_fan_policy`, `usage_meter` | HTTP | Repair protection settings or change usage accounting. |
+| Administrator | `confirm_sensor_replacement`, `set_sensor_offset`, `reset_sensor_offsets`, `set_climate_inputs` | HTTP | Change sensor bindings or calibration. |
+| Administrator | `save_virtual_sensor`, `delete_virtual_sensor`, `reset_virtual_sensors`, `restore_virtual_sensors` | HTTP | Manage computed signals. |
+| Administrator | `set_targets`, `set_rtc_config`, `set_display_config` | HTTP and MQTT | Change climate targets, RTC or display geometry. Selecting a display controller requires HTTP. |
+| Administrator | `set_manual_time`, `set_schedule_timezone`, `reset_climate_targets` | HTTP | Set time, change the schedule timezone or reset targets. |
+| Administrator | `set_dashboard_layout`, `reset_dashboard_layout`, `set_history_retention` | HTTP | Change shared display or history settings. |
+| Administrator | `set_mqtt_config`, `set_mqtt_inputs`, `restore_mqtt_inputs`, `set_ota_hostname` | HTTP | Manage connectivity and input bindings. |
+| Administrator | `restore_setting` | HTTP | Restore one reviewed setting in saved Pause. |
+| Disabled | `set_fan_auto`, `set_fan_policy` | None | Legacy fan policies are disabled. Configure automation through equipment settings. |
+
+For `apply_actions`, review the whole list before acting. Only `stop`,
+`switch`, `level` and `pulse` on eligible manual targets are in scope.
+Reject overlapping targets and allow at most one pulse. For
+`restore_setting`, require Administrator permission for both the wrapper
+and the command generated from the selected setting.
+
+The [offline CI check](../tests/controller/http_routes_test.py) compares
+this inventory with the dispatcher, the grouped actions and the setting
+translations. It checks the permission design only. Live role enforcement
+and physical offline recovery remain open.

@@ -132,7 +132,10 @@ def descriptor_sample(status, snapshot, source, signal):
     return identities[source], age
 
 
-def compare(before, lost, after, board, source, signal, *, descriptors=None):
+def compare(before, lost, after, board, source, signal, *, descriptors=None, max_loss_to_sample_ms=None):
+    if max_loss_to_sample_ms is not None and (
+            type(max_loss_to_sample_ms) is not int or not 1 <= max_loss_to_sample_ms <= UINT32_MAX):
+        raise ValueError(f"--max-loss-to-sample-ms must be an integer from 1 to {UINT32_MAX}")
     identity = paired_identity(before, after)
     paired_identity(before, lost)
     if (identity["cube_id"] != board or not {"hardware_profile", "firmware_build_env", "equipment_revision",
@@ -164,18 +167,29 @@ def compare(before, lost, after, board, source, signal, *, descriptors=None):
     if fault[1] is not None and fault[1] < first[1]:
         raise ValueError("Loss sample predates the previous measurement on this source")
     # Exclude the whole loss second and retain the single-cycle capture limit.
+    loss_second_ms = times[1] * 1000
     elapsed = (times[2] - times[1]) * 1000
-    if elapsed + 1000 > UINT32_MAX or last[1] < (times[1] + 1) * 1000:
+    if elapsed + 1000 > UINT32_MAX or last[1] < loss_second_ms + 1000:
         raise ValueError("Recovery sample must demonstrably follow the loss")
     if descriptors is not None:
         previous, current = descriptors
         original, age = descriptor_sample(before, previous, source, signal)
         recovered, _ = descriptor_sample(after, current, source, signal)
-        if first[1] + age >= times[1] * 1000:
+        if first[1] + age >= loss_second_ms:
             raise ValueError("First descriptor must precede the loss second")
         if original != recovered:
             raise ValueError("Sensor serial or replacement counter changed")
         identity["serial_identity_matched"] = True
+    if max_loss_to_sample_ms is not None:
+        # A loss snapshot gives its uptime second, not the physical disconnect
+        # or reconnect time. Use every possible millisecond in that second.
+        upper = last[1] - loss_second_ms
+        lower = upper - 999
+        if upper > max_loss_to_sample_ms:
+            verdict = "Exceeded" if lower > max_loss_to_sample_ms else "Cannot confirm"
+            raise ValueError(f"Loss snapshot to recovered sample spans {lower}..{upper} ms. "
+                             f"{verdict} the {max_loss_to_sample_ms} ms limit")
+        identity["loss_to_sample_ms"] = {"min": lower, "max": upper, "limit": max_loss_to_sample_ms}
     return {**identity, "uptime_s": times, "source": source, "signal": signal, "loss": fault[0],
             "recovered_sample_ms": last[1] & UINT32_MAX, "idle_counters_unchanged": True, "i2c_root_scan": scans}
 
@@ -188,11 +202,15 @@ def main():
         parser.add_argument(option, required=True)
     parser.add_argument("--descriptors", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
                         help="Match two saved SHT4x or SCD41 descriptors to their status samples")
+    parser.add_argument("--max-loss-to-sample-ms", type=int, metavar="N",
+                        help="Require at most N ms from the start of the loss snapshot's uptime second "
+                             "to the recovered sample. Physical reconnect time is unknown.")
     args = parser.parse_args()
     try:
         files = (args.before, args.lost, args.after)
         descriptors = tuple(map(read_status, args.descriptors)) if args.descriptors else None
-        report = compare(*map(read_status, files), args.board_id, args.source, args.signal, descriptors=descriptors)
+        report = compare(*map(read_status, files), args.board_id, args.source, args.signal,
+                         descriptors=descriptors, max_loss_to_sample_ms=args.max_loss_to_sample_ms)
     except (ValueError, OSError, OverflowError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

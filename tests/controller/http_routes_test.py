@@ -1,4 +1,4 @@
-"""Keep the Founder HTTP route table in sync with its WebServer registrations."""
+"""Check Founder route coverage and the offline command permission contract."""
 
 from collections import Counter
 from pathlib import Path
@@ -15,19 +15,31 @@ ROUTE_SOURCES = ("src/controller/web.cpp", "src/modules/wifi_web.cpp")
 PATH = r"/[a-zA-Z0-9_./~-]*"
 METHOD = r"[A-Z]+"
 
-# Recognize direct calls in the two route modules and skip comments and literals,
-# including the raw string holding the Wi-Fi page.
-CPP_TOKENS = re.compile(
+# Skip comments and literals, including the raw string holding the Wi-Fi page.
+CPP_SKIP = (
     r'//[^\n]*|/\*.*?\*/'
     r'|R"(?P<delimiter>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=delimiter)"'
     r'|"(?:\\.|[^"\\])*"'
     r"|'(?:\\.|[^'\\])*'"
-    r'|(?P<call>\bserver\s*\.\s*on\s*\()',
-    re.DOTALL,
 )
+CPP_TOKENS = re.compile(CPP_SKIP + r'|(?P<call>\bserver\s*\.\s*on\s*\()', re.DOTALL)
+COMMAND_COMPARE = r'\b(?:strcmp\s*\(\s*cmd|exactString\s*\(\s*j\s*\[\s*"cmd"\s*\])\s*,'
 REGISTRATION = re.compile(rf'\s*"(?P<path>{PATH})"\s*,\s*HTTP_(?P<method>{METHOD})\s*,')
 TABLE_ROW = re.compile(r"\|\s*(?P<routes>[^|]+?)\s*\|[^|]*\|")
 DOC_ROUTE = re.compile(rf'`({METHOD}) ({PATH})`')
+
+
+def dispatch_literals(source, prefix):
+    """Collect direct dispatcher comparisons or assignments, skipping C++ comments and strings."""
+    names = set()
+    for token in re.finditer(CPP_SKIP + rf'|(?P<call>{prefix})', source, re.DOTALL):
+        if token.group("call") is None:
+            continue
+        literal = re.match(r'\s*"([a-z0-9_]+)"\s*[);]', source[token.end():])
+        if not literal:
+            raise ValueError(f"Expected a literal after {token.group('call')}")
+        names.add(literal.group(1))
+    return names
 
 
 def registered_routes(source, filename):
@@ -75,6 +87,66 @@ def route_differences(registered, documented):
         for label, routes in differences
         for method, path in sorted(routes)
     ]
+
+
+class FutureCommandPermissionsTest(unittest.TestCase):
+    """Review the proposed roles offline, without changing Founder access."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = (ROOT / "src/controller/app.cpp").read_text(encoding="utf-8")
+        matrix = (ROOT / "docs/founder-access.md").read_text(encoding="utf-8")
+        section = matrix.split("## Future command permissions\n", 1)[1].split("\n## ", 1)[0]
+        cls.permissions = {}
+        for line in section.splitlines():
+            if not line.startswith("| ") or line.startswith(("| Minimum role ", "| ---")):
+                continue
+            role, commands, transport, scope = (field.strip() for field in line.split("|")[1:-1])
+            if role not in {"Operator", "Administrator", "Disabled"} or not scope:
+                raise ValueError(f"Unknown role or missing scope: {line}")
+            for item in commands.split(", "):
+                match = re.fullmatch(r"`([a-z0-9_]+)`", item)
+                if not match or match[1] in cls.permissions:
+                    raise ValueError(f"Invalid or duplicate command: {item}")
+                cls.permissions[match[1]] = (role, transport)
+
+    def test_inventory_matches_shared_dispatcher(self):
+        self.assertEqual(set(self.permissions), dispatch_literals(self.app, COMMAND_COMPARE))
+
+    def test_only_equipment_operations_and_pause_controls_allow_operator(self):
+        operator = {"set_rest_mode", "stop_all", "run_device", "stop_device",
+                    "set_device", "set_fan_manual", "apply_actions"}
+        disabled = {"set_fan_auto", "set_fan_policy"}
+        mqtt = (operator - {"apply_actions"}) | {"set_targets", "set_display_config", "set_rtc_config"}
+        self.assertEqual({name for name, (role, _) in self.permissions.items() if role == "Operator"}, operator)
+        self.assertEqual({name for name, (role, _) in self.permissions.items() if role == "Disabled"}, disabled)
+        for name, (_, transport) in self.permissions.items():
+            with self.subTest(command=name):
+                if name in disabled:
+                    self.assertEqual(transport, "None")
+                else:
+                    self.assertEqual(transport, "HTTP and MQTT" if name in mqtt else "HTTP")
+
+    def test_group_actions_and_restore_targets_stay_in_scope(self):
+        equipment = (ROOT / "src/controller/equipment.cpp").read_text(encoding="utf-8")
+        self.assertEqual(dispatch_literals(equipment, r'\bstrcmp\s*\(\s*kind\s*,'),
+                         {"stop", "switch", "level", "pulse"})
+        restored = dispatch_literals(self.app, r'\bcommand\s*\[\s*"cmd"\s*\]\s*=')
+        self.assertEqual(restored, {"set_targets", "set_climate_inputs", "set_rtc_config",
+                                    "set_schedule_timezone", "set_ota_hostname",
+                                    "set_history_retention", "set_display_config"})
+        for name in restored:
+            self.assertEqual(self.permissions[name][0], "Administrator", name)
+
+    def test_command_extraction_skips_comments_and_rejects_dynamic_names(self):
+        sample = '''
+        // strcmp(cmd, "obsolete")
+        const char* text = R"cmd(strcmp(cmd, "example"))cmd";
+        if (exactString(j["cmd"], "restore_setting") || !strcmp(cmd, "set_device")) {}
+        '''
+        self.assertEqual(dispatch_literals(sample, COMMAND_COMPARE), {"restore_setting", "set_device"})
+        with self.assertRaises(ValueError):
+            dispatch_literals("strcmp(cmd, dynamicName)", COMMAND_COMPARE)
 
 
 class FounderHttpRoutesTest(unittest.TestCase):

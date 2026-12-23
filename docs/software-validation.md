@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder P0 offline checks
+
+23 December 2026 · All 159 tests across these four suites passed locally.
+No device was contacted. The firmware and the Founder LAN policy are unchanged.
+
+| Roadmap item | Test suite | Tests | Evidence |
+| --- | --- | ---: | --- |
+| TEST-004 | [Sensor recovery](../tests/controller/sensor_recovery_test.py) | 17 | A synthetic loss at uptime second 24 and a fresh sample at 27.750 s gave a 2,751–3,750 ms interval. Tests covered both bounds, missing evidence, descriptor pairing and clock wrap. |
+| OTA-001 | [OTA checks](../tests/controller/check_ota_test.py) | 99 | The combined check accepted a partial transfer and a new boot of the original application. It rejected changed configuration, mismatched silicon, a substituted candidate, unrelated boots and missing or changed output counters. |
+| OTA-001 | [Update comparisons](../tests/controller/soak_update_test.py) | 33 | Existing checks for image identity, boot state, receipt continuity and archived settings still passed. |
+| SEC-001 | [HTTP routes and command permissions](../tests/controller/http_routes_test.py) | 10 | The proposed matrix covers 7 Operator commands, 30 Administrator commands and 2 disabled commands. Checks include 4 grouped action types and 7 translations of restored settings. |
+
+The [sensor interval](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+measures the gap from the loss observation to the fresh sample. The
+[OTA comparison](board-bringup.md#check-an-interrupted-transfer-and-recovery-together)
+requires separate sender and electrical evidence for physical acceptance.
+The [permission checks](founder-access.md#future-command-permissions) inspect
+the current C++ command literals and the design table. They do not authenticate
+users or enforce roles.
+
 ## Founder .564 overlapping OLED warnings
 
 The [display test](../tests/controller/display_test.cpp) reproduced a shared

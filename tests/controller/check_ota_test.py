@@ -790,6 +790,73 @@ class CheckOtaTest(unittest.TestCase):
 
         return run, prior, post, candidate
 
+    def test_interrupted_transfer_and_recovery_use_one_baseline(self):
+        _, prior, failure, candidate = self.partial_transfer_files()
+        folder = self.image.parent
+        before, failed, after = (folder / name for name in ("before.json", "failed.json", "recovered.json"))
+        base = [sys.executable, Path(check_ota.__file__).with_name("verify_soak_update.py"),
+                folder / "backup.zip", after, self.image, "--board-id", BOARD, "--expect-slot", "ota_0",
+                "--capture-receipt", before, "--interrupted-transfer", failed, candidate]
+
+        def counters(starts):
+            usage = {port: dict(starts=0, on_ms=0) for port in check_ota.FOUNDER_OUTPUT_IDS}
+            usage["FAN1"] = dict(starts=starts, on_ms=100 * starts)
+            return dict(output_command_usage=usage,
+                        timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+
+        evidence = dict(chip_revision=0, checked_chip_revision=0, schedule_resume_pending=False,
+                        schedule_run_enabled=False, pause_save_failed=False, idle_counters=counters(1))
+        prior.update(evidence)
+        failure.update(evidence)
+        recovered = dict(prior, boot_session_id="03"*8, idle_counters=counters(0), ota_failure_count=0)
+        del recovered["ota_last_error"]
+
+        def check(first, middle, last):
+            for path, data in zip((before, failed, after), (first, middle, last)):
+                path.write_text(json.dumps(data))
+            return subprocess.run([*base, "--verify-recovery"], capture_output=True, text=True)
+
+        result = check(prior, failure, recovered)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["outcome"], "previous_image_running")
+        self.assertTrue(report["new_boot_counters_zero"])
+        transfer = report["interrupted_transfer"]
+        self.assertEqual(transfer["outcome"], "partial_transfer_size_matched")
+        self.assertEqual(transfer["boot_session_id"], prior["boot_session_id"])
+        self.assertTrue(transfer["idle_counters_unchanged"])
+        self.assertEqual(transfer["size_matched_local_candidate"], verify_ota_image(candidate))
+        self.assertNotIn("rollback", report)
+
+        for flags in ([], ["--require-handoff"], ["--verify-recovery", "--failed-boot", failed, candidate]):
+            misuse = subprocess.run([*base, *flags], capture_output=True, text=True)
+            self.assertEqual((misuse.returncode, misuse.stdout), (2, ""), misuse.stderr)
+
+        def no_counters(row):
+            return {k: v for k, v in row.items() if k != "idle_counters"}
+
+        cases = [(no_counters(prior), no_counters(failure), recovered),
+                 (prior, failure, no_counters(recovered)),
+                 (prior, failure, dict(recovered, idle_counters=counters(1))),
+                 (prior, failure, dict(recovered, ota_failure_count=1, ota_last_error="RECEIVE")),
+                 (prior, failure, dict(recovered, boot_session_id=prior["boot_session_id"])),
+                 (prior, {k: v for k, v in failure.items() if k != "pause_save_failed"}, recovered),
+                 (prior, {k: v for k, v in failure.items() if k != "checked_chip_revision"}, recovered)]
+        for change in (dict(boot_session_id=recovered["boot_session_id"]), dict(cube_id="grova-core-112233445566"),
+                       dict(ota_failure_count=3), dict(equipment_revision=1), dict(idle_counters=counters(2)),
+                       dict(firmware_image_sha256="ab"*32), dict(chip_revision=1, checked_chip_revision=1),
+                       dict(chip_revision=1), dict(schedule_run_enabled=True)):
+            cases.append((prior, dict(failure, **change), recovered))
+        for index, records in enumerate(cases):
+            with self.subTest(case=index):
+                result = check(*records)
+                self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        candidate.write_bytes(self.image.read_bytes())
+        substituted = check(prior, failure, recovered)
+        self.assertEqual((substituted.returncode, substituted.stdout), (1, ""))
+        self.assertIn("candidate", substituted.stderr)
+
     def test_idle_since_boot_uses_postflight_totals_and_requires_a_different_boot(self):
         # Reuse the verified original archive and application without a transfer.
         _, prior, _, _ = self.partial_transfer_files()

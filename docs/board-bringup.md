@@ -669,6 +669,20 @@ during loss. Older captures without a unit remain usable.
 The report retains the three scan states. Three status files alone
 identify a lane and type. Record the fitted serial separately.
 
+To check an observation deadline, choose the limit in milliseconds before
+the run and append `--max-loss-to-sample-ms N`. The start is the observation
+of loss in `loss.json`. The end is the timestamp of the fresh sample in
+`after.json`. The tool cannot time the physical disconnect or reconnect.
+Keep the intervention time and the independent recovery limit in the
+bench record.
+
+The loss file gives a whole uptime second. If it says 24 s and the
+recovered sample is at 27.750 s, the gap lies between 2,751 and 3,750 ms.
+An inclusive 3,750 ms limit passes and adds `loss_to_sample_ms` with
+`min`, `max` and `limit` to the report. A 3,000 ms limit is inconclusive.
+A 2,500 ms limit is exceeded. Both unsuccessful cases exit with code 2
+and a distinct diagnostic. Omitting the option preserves the untimed check.
+
 For an optional SHT4x or SCD41 serial check, save a GET of
 `/api/v1/sensors/descriptors` immediately after each healthy status
 before and after the interruption. Append
@@ -3083,6 +3097,32 @@ slot, boot acceptance evidence, installed image and archived settings.
 The tool rechecks the candidate against the saved file metadata.
 Compare the reported phase to the expected error and retain the
 sender log, electrical trace and subsequent recovery result separately.
+
+#### Check an interrupted transfer and recovery together
+
+After the [recovery boot](#supervised-interruption), use the same archive,
+original application and preflight receipt for both comparisons. Collect
+`--require-idle-counters` on all three `check_ota.py` receipts. Use
+`--require-valid-slot` with the original slot, health, running image,
+zero analog setpoints and all archived settings on the recovery capture.
+All three receipts must include the observed and checked chip revision
+and explicit saved Pause flags.
+
+~~~sh
+python tools/verify_soak_update.py before.zip recovered.json current.bin --board-id BOARD_ID --expect-slot ORIGINAL_SLOT --capture-receipt before.json --verify-recovery --interrupted-transfer failed.json candidate.bin
+~~~
+
+The nested `interrupted_transfer` result requires one new partial transfer
+in the original boot and unchanged output counters through the failure.
+The outer `previous_image_running` result requires a different boot of the
+original image and slot. The new boot must report zero output starts,
+on-time, timed cutoffs and OTA failures. Any missing required observation
+leaves the combined check without a success report.
+
+Keep the sender log, boot order and independent electrical trace with the
+run. These files alone cannot prove the identity of the bytes sent, physical
+output levels or why the board restarted. Use `--failed-boot` separately
+for a fully written candidate that failed during startup.
 
 #### Supervised interruption
 

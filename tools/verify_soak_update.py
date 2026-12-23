@@ -309,6 +309,27 @@ def verify_handoff(manifest, receipt, post, image, board, slot, *, expected_rese
     return result
 
 
+def interrupted_transfer_evidence(manifest, before, recovery, image, failed_path, candidate_path):
+    """Tie an original-boot partial write to a separately verified return to that image."""
+    if not recovery.get("new_boot_counters_zero") or recovery.get("ota_failure_count") != 0:
+        raise ValueError("Recovery requires zero output counters and zero OTA failures in the new boot")
+    failed = read_receipt(failed_path)
+    # Reuse the verified original application only on the same observed silicon.
+    # verify_failed_transfer checks this receipt's running digest against that image.
+    if (not isinstance(failed, dict) or "checked_chip_revision" not in failed or
+            receipt_chip_revision(failed, required=True) != image["checked_chip_revision"]):
+        raise ValueError("Interrupted transfer requires matching observed and checked chip revisions")
+    if any(failed.get(key) is not False for key in
+           ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed")):
+        raise ValueError("Interrupted transfer requires explicit saved Pause evidence")
+    transfer = verify_failed_transfer(manifest, before, failed, image, recovery["cube_id"],
+                                      recovery["running_slot"], candidate_path,
+                                      require_chip_revision=True, require_running_image=True)
+    if not transfer.get("idle_counters_unchanged"):
+        raise ValueError("Interrupted transfer requires unchanged output counters in the original boot")
+    return transfer
+
+
 def failed_boot_evidence(recovery, status_path, application):
     """Tie a rejected candidate to a recovery comparison without inferring boot order or cause."""
     status = read_status(status_path)
@@ -394,8 +415,11 @@ if __name__ == "__main__":
                       help="Verify a new normal boot with the original slot, application and configuration")
     mode.add_argument("--failed-transfer-image", type=Path, metavar="CANDIDATE.bin",
                       help="Compare one partial transfer on the original boot. The positional application stays current.")
-    parser.add_argument("--failed-boot", nargs=2, type=Path, metavar=("STATUS.json", "CANDIDATE.bin"),
-                        help="With --verify-recovery, check a separate failed boot from saved local status and image")
+    incident = parser.add_mutually_exclusive_group()
+    incident.add_argument("--failed-boot", nargs=2, type=Path, metavar=("STATUS.json", "CANDIDATE.bin"),
+                          help="With --verify-recovery, check a separate failed boot from saved local status and image")
+    incident.add_argument("--interrupted-transfer", nargs=2, type=Path, metavar=("FAILED.json", "CANDIDATE.bin"),
+                          help="With --verify-recovery, check a partial transfer and idle counters across three receipts")
     parser.add_argument("--release-bundle", type=Path, help="Recheck a signed OTA ZIP against the accepted application")
     parser.add_argument("--publisher-key", type=Path, help="Independently trusted OpenSSH Ed25519 public key")
     parser.add_argument("--channel", choices=CHANNELS, help="Intended channel in the signed bundle")
@@ -415,6 +439,8 @@ if __name__ == "__main__":
     strict = args.require_handoff or args.verify_recovery
     if args.failed_boot and not args.verify_recovery:
         parser.error("--failed-boot requires --verify-recovery")
+    if args.interrupted_transfer and not args.verify_recovery:
+        parser.error("--interrupted-transfer requires --verify-recovery")
     if args.failed_transfer_image and (not args.capture_receipt or args.require_new_boot or args.require_slot_change):
         parser.error("--failed-transfer-image requires --capture-receipt and the same boot and slot")
     if args.recovery_application and not args.require_handoff:
@@ -453,6 +479,9 @@ if __name__ == "__main__":
                                     allow_switch=args.allow_channel_switch)
             if args.failed_boot:
                 result["failed_boot"] = failed_boot_evidence(result, *args.failed_boot)
+            if args.interrupted_transfer:
+                result["interrupted_transfer"] = interrupted_transfer_evidence(
+                    manifest, before, result, image, *args.interrupted_transfer)
             omitted = result["backup_scopes"]["omitted"]
             if args.require_all_backup_scopes and omitted:
                 raise ValueError("Missing backup scopes: " + ", ".join(omitted))
