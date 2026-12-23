@@ -308,6 +308,37 @@ static void warningWake() {
     const auto sleeping = [mode] {
       assert(Wire.oledPowered == (mode == 1) && testGraphics::lines.empty());
     };
+    const auto overlap = [&] {
+      now = UINT32_MAX - 125000U;  // millis() wraps during the overlap.
+      faults = 0;
+      startPanel(mode);
+      frame(60000);
+      sleeping();
+      faults = 1;
+      frame(250);
+      assert(shows("Warning"));
+      faults = 3;
+      frame(59000);
+      assert(shows("Warning"));
+    };
+
+    overlap();
+    faults = 1;  // The second fault clears before the first minute ends.
+    frame(500);
+    assert(shows("Warning"));
+    frame(500);
+    sleeping();  // The first fault still expires at 60 s.
+
+    overlap();
+    faults = 2;  // The second fault gets its own full minute.
+    frame(1000);
+    assert(shows("Warning"));
+    frame(58750);
+    assert(shows("Warning"));
+    frame(250);
+    sleeping();
+    faults = 0;
+
     now = UINT32_MAX - 90000U;
     startPanel(mode);
     frame(60000);

@@ -746,9 +746,10 @@ Settings saves brightness and the idle mode after one minute without encoder
 input. Choose Screen Off, GROVA Saver, Always On or Carousel. Carousel rotates
 read-only pages, gives active controller faults priority and returns to the
 previous screen on encoder input without changing the selected item.
-In Screen Off and GROVA Saver, a newly set bit in the controller's active
-fault mask opens that same warning view for up to 60 seconds. Clearing
-the triggering faults ends the warning. The display keeps the encoder
+In Screen Off and GROVA Saver, each bit that rises in the controller's
+active fault mask during idle starts its own 60-second timer. The warning
+view stays open until the last of those faults clears or its timer expires.
+A new fault cannot extend an earlier timer. The display keeps the encoder
 inactivity clock separate so polling cannot renew a review or a wake.
 
 Service → Output Test runs one physical connection at a time while operation is paused.

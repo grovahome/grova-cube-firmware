@@ -185,7 +185,8 @@ static IdleMode idleMode = IdleMode::Off;
 static constexpr uint32_t IdleTimeoutMs = 60000;
 static uint32_t drawAt = 0, probeAt = 0, lastInputAt = 0;
 static uint8_t previousFaults = 0, wakingFaults = 0;
-static uint32_t warningAt = 0;
+static constexpr unsigned FaultBits = 8;  // One timer per bit in activeFaultMask().
+static uint32_t warningAt[FaultBits] = {};
 static constexpr panel::Caption idleItems[] = {panel::Back, panel::ScreenOff, panel::Saver, panel::AlwaysOn, panel::Carousel};
 static constexpr int IdleItemCount = sizeof(idleItems) / sizeof(idleItems[0]);
 static constexpr const char* portLabels[] = {"12V 1", "5V 1", "12V 2", "0-10V 1", "0-10V 2"};
@@ -1144,11 +1145,13 @@ static bool idleWarning(uint32_t now, bool idle) {
   const uint8_t active = founderApp::activeFaultMask();
   const uint8_t raised = active & ~previousFaults;
   previousFaults = active;
-  wakingFaults &= active;
-  if (!idle || now - warningAt >= IdleTimeoutMs) wakingFaults = 0;
-  if (idle && raised) {
-    wakingFaults |= raised;
-    warningAt = now;
+  wakingFaults = idle ? (wakingFaults & active) | raised : 0;
+  if (!wakingFaults) return false;
+  for (unsigned i = 0; i < FaultBits; ++i) {
+    const uint8_t bit = 1U << i;
+    if (!(wakingFaults & bit)) continue;
+    if (raised & bit) warningAt[i] = now;
+    else if (now - warningAt[i] >= IdleTimeoutMs) wakingFaults &= ~bit;
   }
   return wakingFaults != 0;
 }

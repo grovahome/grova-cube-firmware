@@ -2,6 +2,13 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .564 · 23. Dezember 2026 · Offline
+
+**114/117 entwickelt · 42/117 final validiert.** Bei überlappenden
+[OLED-Warnungen](software-validation.md#founder-564-overlapping-oled-warnings)
+gilt die Minutengrenze für jeden Fehler einzeln. OLED-004 bleibt
+**Software tested · H**. Der letzte dokumentierte Boardstand ist .562.
+
 ### Founder .563 · 19. Dezember 2026 · Offline
 
 **114/117 entwickelt · 42/117 final validiert.** Die [Hosttests für OLED-003
@@ -2291,7 +2298,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | OLED-001 | P1 | Software tested · H | Fixed home, climate/network/devices/service pages. Climate includes calculated readings and one page per saved named sensor. Carousel users can select individual pages and add calculated air values. [Kai confirmed readability](founder-562.md#manuelle-abnahme-durch-kai) during normal menu navigation. Panel type and orientation were not documented separately. | VS-008, DIAG-001 | extend current menu with bounded page presets and supported signal metadata | Selected pages persist and degrade cleanly on missing inputs | page config, large labels, unsupported signals | Verify readability in both landscape and portrait on a 128×64 panel |
 | OLED-002 | P2 | Software tested · H | An optional persistent idle mode rotates four read-only pages every five seconds. An active controller fault takes priority and an encoder turn or press returns to the previous screen. [Validation](software-validation.md#founder-idle-oled-carousel) | OLED-001, HIST-006 | add optional carousel plus prioritized warning overlay and return | Fixed/manual mode unaffected; return after warning or input | timing, alert precedence, sleep/wake | Encoder interaction and apparent flicker |
 | OLED-003 | P1 | Software tested · H | [Kai confirmed normal menu navigation with the physical encoder](founder-562.md#manuelle-abnahme-durch-kai). [Founder .563](software-validation.md#founder-563-oled) checks operation, device and service actions against current mode and revision. Host tests cover cancellation, timeout, wake and repeated input. | CORE-005, CORE-002 | display/inputs; reuse command policy and test confirmation surfaces | Critical actions confirmed with stable revision and valid mode | navigation, detent bounce, stale review, cancel and timeout | Encoder confirmation of critical actions with mode and revision checks, device controls with safe loads |
-| OLED-004 | P1 | Software tested · H | Contrast presets, idle modes, multiple panel mappings and headless boot exist. [Founder .563](software-validation.md#founder-563-oled) wakes Screen Off and GROVA Saver for new active faults, with a 60 s limit and early return on recovery. | OLED-003, HIST-006 | display driver and panel presets; controlled alert wake policy | Display absent does not block control; presets and timing work on supported panels | missing device, restart persistence, saver bounds and warning policy | Wake, return, orientation and onboarding readability on SH1107 and SSD panels |
+| OLED-004 | P1 | Software tested · H | Contrast presets, idle modes, multiple panel mappings and headless boot exist. [Founder .563](software-validation.md#founder-563-oled) wakes Screen Off and GROVA Saver for new active faults. [Founder .564](software-validation.md#founder-564-overlapping-oled-warnings) applies the 60 s limit and early return on recovery independently to each fault. | OLED-003, HIST-006 | display driver and panel presets; controlled alert wake policy | Display absent does not block control; presets and timing work on supported panels | missing device, restart persistence, saver bounds and warning policy | Wake, return, orientation and onboarding readability on SH1107 and SSD panels |
 
 ### Connectivity and external interfaces
 

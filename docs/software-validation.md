@@ -1,5 +1,24 @@
 # Software validation
 
+## Founder .564 overlapping OLED warnings
+
+The [display test](../tests/controller/display_test.cpp) reproduced a shared
+timer in .563. A second fault at 59 seconds cleared half a second later,
+but the first fault kept the warning visible past its original minute.
+
+On .564, both Screen Off and GROVA Saver returned to idle at 60 seconds
+in that case. When the first fault cleared instead, the second kept the
+warning visible until 119 seconds, one minute after it appeared. Both
+cases crossed the 32-bit clock wrap in simulation. The test recorded no
+output commands or settings writes.
+
+The controller suite passed with Home Assistant discovery and the compiled
+OTA image. Legacy host tests, embedded web checks and all 18 mocked
+Chromium suites also passed. The local
+`grova_founder_s3` build used 137,540 bytes of static RAM and 2,364,517
+bytes of flash. No board was updated. OLED-004 still needs physical wake
+and return checks on SH1107 and SSD panels.
+
 ## Founder .563 OLED
 
 ### OLED-004

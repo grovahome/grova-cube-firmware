@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .564 · Each fault that wakes Screen Off or GROVA Saver gets
+  its own minute. A brief second fault no longer prolongs the first warning.
+
 - Founder .563 · A new active controller fault wakes a blank or sleeping
   OLED for up to one minute. Encoder confirmations expire after one minute
   and reject intervening operation or configuration changes. An expired

@@ -95,9 +95,11 @@ input.
 Press to save the selected option. An asterisk marks the saved choice.
 The first turn or press exits the carousel and restores the prior screen.
 
-In **Screen Off** and **GROVA Saver**, a new active controller fault shows
-**Warning** for up to one minute. The selected idle mode returns when the
-fault clears or the minute ends. The same continuing fault stays quiet.
+In **Screen Off** and **GROVA Saver**, each new controller fault shows
+**Warning** for up to one minute from its own onset. When faults overlap,
+the warning stays visible while any of them is still active and within
+its first minute. The panel then returns to the selected idle mode.
+The same continuing fault stays quiet.
 A different fault or a recurrence after recovery can wake the panel again.
 The first turn or press dismisses the warning without operating a device.
 Old log entries do not wake the display.
