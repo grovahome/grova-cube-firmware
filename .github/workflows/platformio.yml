@@ -45,6 +45,30 @@ jobs:
           python tests/controller/event_webhook_test.py
           python tests/controller/event_webhook_interop.py
 
+  founder-access:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install paired access build and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsodium-dev
+          python -m pip install platformio==6.1.19 jsonschema==4.25.1 Jinja2==3.1.6 'cryptography[ssh]==50.0.0'
+      - name: Test paired MQTT sender with temporary keys
+        run: python tests/controller/paired_mqtt_command_test.py
+      - name: Build Founder paired access firmware
+        run: pio run -e grova_founder_s3_access
+      - name: Check paired access on host
+        run: |
+          python tests/controller/check_paired_access.py
+          python tests/controller/check_paired_network.py
+
   build:
     needs: push-coverage
     if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
@@ -95,6 +119,12 @@ jobs:
       - name: Verify Board 2 soak verdict reconciliation
         run: python tests/controller/soak_audit_test.py
 
+      - name: Check Founder acceptance ledger and offline bench evidence
+        run: |
+          python tests/controller/founder_acceptance_test.py
+          python tests/controller/long_workloads_test.py
+          python tests/controller/reset_trace_test.py
+
       - name: Verify bench update evidence against the pinned image and backup
         run: python tests/controller/soak_update_test.py
 
@@ -142,6 +172,9 @@ jobs:
       - name: Test Founder OTA status check
         run: python tests/controller/check_ota_test.py
 
+      - name: Rehearse publisher rotation with temporary keys
+        run: python tests/controller/publisher_rotation_test.py
+
       - name: Test read-only configuration restore planning
         run: python tests/controller/configuration_restore_plan_test.py
 
@@ -188,11 +221,12 @@ jobs:
           docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
             --workdir /workspace python:3.11-slim-bookworm sh -ec '
               apt-get update -qq
-              apt-get install -y --no-install-recommends mosquitto g++ openssl libmbedtls-dev
-              python -m pip install --quiet paho-mqtt==2.1.0
+              apt-get install -y --no-install-recommends mosquitto g++ openssl libmbedtls-dev libsodium-dev
+              python -m pip install --quiet paho-mqtt==2.1.0 cryptography==50.0.0
               runuser -u nobody -- python tests/controller/mqtt_acl_test.py
               runuser -u nobody -- python tests/controller/mqtt_tls_interop.py
               runuser -u nobody -- python tests/controller/mqtt_input_interop.py
+              runuser -u nobody -- python tests/controller/mqtt_paired_interop.py
             '
 
       - name: Verify the standalone Founder OTA image

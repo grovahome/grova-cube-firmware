@@ -1,5 +1,88 @@
 # Software validation
 
+## Founder .566 role and bench checks
+
+24 December 2026 · All observations below are offline. The last
+documented board firmware remains .562. See the [open acceptance
+checks](founder-acceptance.md) for what still needs to be measured.
+
+### ESP32-S3 builds
+
+| PlatformIO environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137556 | 2370624 |
+| `grova_founder_s3_access` | 136176 | 2462080 |
+| `grova_founder_s3_signed` | 137704 | 2484112 per test key |
+
+Both signed builds used separate temporary publisher keys. Each simulated
+receiver accepted its own transfer. The [replacement rehearsal](founder-signing.md)
+reported 12 and 9 refused transfers, including transfers from the other
+publisher. The standard image passed standalone identity and first-flash
+package verification. The 99 OTA status tests, 70 package checks and 33
+update evidence checks passed. Sixteen aborted simulated transfers left
+no tracked allocations in the updater test. Static RAM figures come from
+the linker and do not establish runtime memory headroom.
+
+The native controller suite exercised the standard .566 application
+through the OTA callback. Two independent Chromium contexts decoded
+the same 686260-byte dashboard from 194880 gzip bytes each. The
+separate host suite passed 25 lifecycle and 23 Wi-Fi setup scenarios.
+The S3 bring-up and frozen V1 targets also compiled.
+
+### SEC-001 on the isolated access profile
+
+The [native application test](../tests/controller/check_paired_access.py)
+exercised the USB account commands, HTTP request parser and application
+dispatcher with simulated storage and outputs. A Viewer could read status.
+A refused command left settings and output writes unchanged. The same
+command ID remained available for an authorized write. An Operator could
+release Pause and stop operation. Tests also covered role replacement,
+revocation, a missing commit acknowledgement, an unreadable or damaged
+record and a reset of the access table from the simulated USB console.
+The Wi-Fi fixture changed station addresses with the ArduinoOTA listener
+disabled.
+
+The [network test](../tests/controller/check_paired_network.py) used a
+simulated TLS stream and broker. It delivered a signed 4096-byte frame
+in fragments. It checked the Core and boot context, slot role, sequence,
+revocation and TLS configuration. The [browser checks](../tests/controller/check_access_ui.cjs)
+used simulated status responses to test all three roles, the transition
+to Viewer during Resume confirmation, and ordinary access without a
+role header. The [lab procedure](founder-access.md#paired-lab-profile)
+lists the remaining checks on a phone, a physical Core and a broker.
+
+Under load the browser checks could observe a link after the page had
+replaced it, or a fresh poll could overwrite the test sample during a
+JSON download. The focus check now reads the active link and its exact
+series in one browser operation. The export check holds only the
+30-second poll while testing the local sample and read counts. Explicit
+requests still exercise the ordinary refresh path.
+
+A second [MQTT check](../tests/controller/mqtt_paired_interop.py) used
+Paho and the native PubSubClient over TLS with Mosquitto 2.0.11 on
+loopback. A signed Operator stop reached a simulated command handler
+and produced a positive acknowledgement exactly once. Repeating the
+frame increased the drop counter. A signed settings change returned
+`ACCESS_ROLE`. The real network path used mbedTLS 2.28.3 and a
+disposable certificate. The handler did not drive physical equipment.
+All 17 loopback checks passed, including existing ACL, TLS and input
+interoperability checks.
+
+### Offline regressions
+
+| Scope | Test cases | Evidence |
+| --- | ---: | --- |
+| SEC-001 | 20 | The HTTP inventory matches the shared command dispatcher. The paired MQTT tool signs exact JSON bytes and reserves counters across invocations. |
+| SEC-004 | 10 | [Publisher replacement](founder-signing.md) compares two saved boots, release files and publisher keys. |
+| TEST-004 and PERF-003 | 23 | [Reset and workload checks](founder-bench-qualification.md) cover sampled output levels, timing, board identity and independent workload stages. The acceptance list matches the feature matrix. |
+| CORE-003 and DIAG-002 | 29 | [Fan status, trace and combined evidence](#fan-stall-evidence-checks) on synthetic fixtures. |
+| SENS-001 and NET-003 | 28 | [Sensor recovery](../tests/controller/sensor_recovery_test.py) and [RTC retention](../tests/controller/rtc_retention_test.py) on saved fixtures. |
+
+All 110 cases in the eleven listed suites passed. No real reset, sensor
+interruption, RTC battery interval or loaded fan stall was measured.
+The workload preflight returned `BLOCKED` with SEC-001, SEC-004 and
+TEST-004 still partial. No long run was started.
+
 ## Fan stall evidence checks
 
 24 December 2026 · All 29 synthetic checks passed offline. The

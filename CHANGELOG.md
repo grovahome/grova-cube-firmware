@@ -6,6 +6,15 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .566 · Add an [isolated access profile](docs/founder-access.md#paired-lab-profile)
+  with USB pairing, three dashboard roles, revocation, offline recovery
+  and signed MQTT commands over TLS. HTTP Basic requires an isolated
+  network. The regular development profile keeps its LAN access.
+- Founder qualification · Rehearse [publisher replacement](docs/founder-signing.md)
+  with disposable keys, verify archived reset measurements and check the
+  long-run prerequisites. The [acceptance list](docs/founder-acceptance.md)
+  tracks every outstanding observation. No board was updated.
+
 - Founder fan checks · Verify a paused fan test, measure PWM cutoff after
   tachometer feedback loss and match the trace to the original status files.
   The tools read local captures only. Firmware remains at .565.
