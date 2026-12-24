@@ -1,5 +1,52 @@
 # Software validation
 
+## Founder .565 clock and fan checks
+
+24 December 2026 · Offline checks for CORE-003, DIAG-002, NET-003 and
+TEST-004. The last documented board version remains .562.
+
+- The [fan regression](../tests/controller/fan_output_test.cpp) simulated
+  FAN1 at 40% for a full 32-bit millisecond cycle in 4,096 steps. The
+  final two-second sample had no pulses. Previously the driver granted
+  another eight seconds of startup time. The corrected driver cut PWM and
+  reported device fault priority on that update. After a deliberate restart
+  the test observed no fault at 7,999 ms and a cutoff at 8,000 ms.
+  Paused tests covered both channels, the idle peer, deadline cleanup and
+  a latched stall. The endurance run remains separate.
+- The [clock tests](../tests/controller/clock_test.cpp) distinguish
+  startup from a later successful probe or enable operation. They cover
+  disabled RTC use, a failed system time update, backup setup recovery
+  and NTP correction. [Status tests](../tests/controller/app_test.cpp)
+  check the initial sample and explicit null locally and its omission
+  from MQTT.
+- The [offline RTC comparison](board-bringup.md#offline-rtc-comparison)
+  uses two saved status files. In the synthetic example, 3,613,000 ms
+  between captures with 100 ms uncertainty gave a minimum span of
+  3,600,400 ms and a signed error from −1,100 to +1,100 ms. The interval
+  met a 1,100 ms limit. At 1,099 ms it was inconclusive.
+  The [11 comparison tests](../tests/controller/rtc_retention_test.py)
+  include 10,000 repeatable synthetic timelines. The calculated bounds
+  covered each known error and never overstated the minimum span.
+  External reference uncertainty could not extend the upper bound on
+  clock advance since boot.
+
+Both PlatformIO targets affected by the fan driver built locally.
+`grova_founder_s3` used 137,556 bytes of static RAM and 2,365,853 bytes
+of flash. The image check found `founder-dev.20261224.565`. The two
+browser contexts each loaded 193,775 bytes of compressed HTML and
+received status. The dashboard showed the initial RTC time and active
+fan test in German and English. The fan card also showed a fault
+during Pause.
+
+Controller tests passed with Home Assistant discovery and the compiled
+OTA image. All 48 legacy host scenarios, HTTP route checks, web checks
+and 18 Chromium suites passed. The browser tests waited for page load
+when switching controllers. An automation run hit the time limit while
+builds were running and passed separately after compilation finished.
+
+The [physical checks](board-bringup.md#open-physical-checks) still require
+a loaded fan, independent power observations and a reference clock.
+
 ## Founder P0 offline checks
 
 23 December 2026 · All 159 tests across these four suites passed locally.

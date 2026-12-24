@@ -2266,6 +2266,19 @@ user and password as complete text. Their byte limits are 128, 64
 and 128 respectively. Embedded zero bytes and ASCII control bytes
 below 32 are rejected before saved settings or the active MQTT
 connection can change.
+
+From Founder .565, local status includes `rtc.boot_sample`. If the initial
+RV-3032 read set the system clock, the object contains the UTC `epoch_s`,
+monotonic `uptime_ms` immediately before setting it and the driver's
+`backup_configured` flag at that point. This flag describes configuration
+only. A battery switchover needs independent evidence. The sample is
+`null` if startup did not use the RTC. The older `rtc.used_for_boot` flag
+can also become true on a later probe or when enabling the RTC. Neither
+recovery nor a subsequent time correction changes the initial sample.
+Settings shows the original UTC time or indicates that the controller
+did not use the RTC at startup. Older responses without the field omit
+this row. MQTT telemetry omits `boot_sample`.
+
 When the status clock snapshot has no valid epoch, `time_source` is
 `none`. On Founder, `rtc.last_read_ok` reports whether the last
 hardware-clock read returned a usable calendar value. The RTC's valid
@@ -3242,6 +3255,14 @@ starts and durations beyond the exact JSON integer range. After a lost
 reply check the saved totals and table revision before proceeding.
 The version 1–9 configuration archives omit these counters and the
 separate phase cursor.
+
+### Fan diagnostics during Pause
+
+From Founder .565, the fan under test reports `mode: REST` and
+`reason: OUTPUT TEST`. A healthy idle fan reports `REST OFF` as its
+reason. A latched tachometer fault takes precedence over Pause and
+reports `tacho_fault: true`, `mode: FAULT` and `reason: STALL OFF` on
+the affected channel. Ending the test leaves a latched fault visible.
 
 ### Commanded fan usage
 

@@ -5,6 +5,13 @@
 #include "controller/rtc_codec.h"
 
 namespace founderClock {
+struct RtcBootSample {
+  uint32_t epoch;  // Zero unless the initial RTC read set the system clock.
+  uint32_t uptimeMs;
+  bool backupConfigured;
+};
+RtcBootSample rtcBootSample();
+
 struct CalendarTime {
   uint32_t epoch = 0;
   unsigned minute = 1440;

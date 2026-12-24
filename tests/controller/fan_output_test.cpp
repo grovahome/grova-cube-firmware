@@ -83,6 +83,8 @@ static void checkPausedFanTest(unsigned port, int channel, int tachoPin) {
   allowedPwmChannel = channel;
   const auto started = nowMs;
   assert(start(port, TestPercent));
+  assert(!strcmp(fan_getReasonName(channel + 1), "OUTPUT TEST"));
+  assert(!strcmp(fan_getReasonName(2 - channel), "REST OFF"));
   assert(remainingMs() == DeadlineMs);
   assert(!start(port == 5 ? 6 : 5, TestPercent));
 
@@ -112,6 +114,9 @@ static void checkPausedFanTest(unsigned port, int channel, int tachoPin) {
   allowedPwmChannel = -1;
   loop();
   assert(!running() && !fan_testing());
+  assert(!strcmp(fan_getReasonName(channel + 1), "REST OFF"));
+  assert(!strcmp(fan_getDecisionPriorityName(channel + 1), "REST"));
+  assert(!strcmp(fan_getReasonName(), "REST OFF"));
   assert((pwm == std::array<int, 4>{}));
 
   // With Pause still active, later fan updates must keep all PWM channels at zero.
@@ -130,6 +135,9 @@ static void checkPausedFanStall(unsigned port, int channel, int fan) {
   nowMs += FAN_RAMP_INTERVAL_MS;
   fan_loop();  // The stall delay starts on the first fan update with spin demand.
   assert(pwm.at(channel) > 0);
+  assert(!strcmp(fan_getModeName(fan), "REST"));
+  assert(!strcmp(fan_getReasonName(fan), "OUTPUT TEST"));
+  assert(!strcmp(fan_getDecisionPriorityName(fan), "MANUAL"));
   const auto faultAt = nowMs + FAN_TACHO_FAULT_DELAY_MS;
 
   // Leave the tachometer silent and exercise the ordinary loop order.
@@ -152,6 +160,9 @@ static void checkPausedFanStall(unsigned port, int channel, int fan) {
   fan_loop();
   assert(fan_getTachoFault(fan) && !fan_testing());
   assert((pwm == std::array<int, 4>{}));
+  assert(!strcmp(fan_getModeName(fan), "FAULT"));
+  assert(!strcmp(fan_getReasonName(fan), "STALL OFF"));
+  assert(!strcmp(fan_getDecisionPriorityName(fan), "DEVICE_FAULT"));
 
   // The driver cuts PWM first. The service then clears the active port.
   allowedPwmChannel = -1;
@@ -161,8 +172,50 @@ static void checkPausedFanStall(unsigned port, int channel, int fan) {
   assert(fan_getTachoFault(fan) && !start(port, TestPercent));
   nowMs += FAN_RAMP_INTERVAL_MS;
   fan_loop();
+  fan_forceOff();  // A repeated Stop must not acknowledge or mask the fault.
   assert(fan_getTachoFault(fan));
+  assert(!strcmp(fan_getDecisionPriorityName(fan), "DEVICE_FAULT"));
+  assert(!strcmp(fan_getReasonName(fan), "STALL OFF"));
+  if (fan == 1) assert(!strcmp(fan_getReasonName(), "STALL OFF"));
   assert((pwm == std::array<int, 4>{}));
+}
+
+static void checkContinuousFanStall() {
+  // Keep the device above the supervision threshold for a full millis() cycle.
+  nowMs = 1000;
+  fan_begin();
+  assert(restMode_setEnabled(false, false));
+  allowedPwmChannel = 0;
+  const auto pulse = tachoInterrupts.at(FAN_TACHO);
+  assert(fan_setDemand(1, 40) && fan_setDemand(2, 0));
+  fan_loop();
+  constexpr unsigned chunks = 4096;
+  constexpr uint32_t chunkMs = (uint64_t{1} << 32) / chunks;
+  for (unsigned i = 0; i < chunks; ++i) {
+    // 117 RPM in each compressed interval. Reserve one silent sample at the end.
+    nowMs += chunkMs - (i + 1 == chunks ? FAN_TACHO_SAMPLE_MS : 0);
+    for (unsigned edge = 0; edge < 4096; ++edge) pulse();
+    fan_loop();
+    assert(!fan_getTachoFault(1) && getFanRPM() >= FAN_TACHO_MIN_RPM && pwm[0] > 0);
+  }
+  nowMs += FAN_TACHO_SAMPLE_MS;
+  fan_loop();
+  assert(getFanRPM() == 0);
+  assert(fan_getTachoFault(1) && pwm[0] == 0);
+  assert(!strcmp(fan_getReasonName(1), "STALL OFF"));
+  assert(!strcmp(fan_getDecisionPriorityName(1), "DEVICE_FAULT"));
+
+  // A deliberate restart still gets the full initial spin-up delay.
+  assert(fan_setManual(1, 40, false));
+  fan_loop();
+  nowMs += FAN_TACHO_FAULT_DELAY_MS - 1;
+  fan_loop();
+  assert(!fan_getTachoFault(1) && pwm[0] > 0);
+  ++nowMs;
+  fan_loop();
+  assert(fan_getTachoFault(1) && pwm[0] == 0);
+  assert(restMode_setEnabled(true, false));
+  allowedPwmChannel = -1;
 }
 
 static void checkPausedAnalogTest(unsigned port, int channel) {
@@ -447,6 +500,7 @@ int main() {
   checkPausedFanTest(6, 1, FAN2_TACHO);
   checkPausedFanStall(5, 0, 1);
   checkPausedFanStall(6, 1, 2);
+  checkContinuousFanStall();
   checkFanCommandUsage();
 
   std::cout << "Founder PWM port tests: isolation, deadline cutoff and latched stall cutoff passed\n";

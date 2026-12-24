@@ -89,11 +89,21 @@ void FanDevice::update() {
   if (!checkingSpin_) {
     checkingSpin_ = true;
     spinDemandSince_ = now;
+#if defined(GROVA_FOUNDER_APP)
+    spinDelayElapsed_ = false;
+#endif
     return;
   }
 
-  if (now - spinDemandSince_ >= config_.stall.faultDelayMs &&
-      fanHw_getRpm(fan_) < config_.stall.minimumRpm) {
+  const bool delayElapsed = now - spinDemandSince_ >= config_.stall.faultDelayMs;
+#if defined(GROVA_FOUNDER_APP)
+  // Continuous demand gets only one startup delay, even after a full millis() cycle.
+  spinDelayElapsed_ = spinDelayElapsed_ || delayElapsed;
+  if (!spinDelayElapsed_) return;
+#else
+  if (!delayElapsed) return;
+#endif
+  if (fanHw_getRpm(fan_) < config_.stall.minimumRpm) {
     faultLatched_ = true;
     requestedPercent_ = 0;
     appliedPwm_ = 0;

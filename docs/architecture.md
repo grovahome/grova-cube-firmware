@@ -672,6 +672,14 @@ Founder application and equipment service.
 | Test completion and cancellation | The OLED stops the test on operator stop or exit and when it detects a display failure. The test service checks its ten-second deadline, continued availability and driver state in the main loop. The fan loop drops the test when Rest is released. When a stall latches, the fan device writes zero in that update. The test service then clears the active port, and the fan service rejects a new test on the faulted channel while its latch is set. The deadline for a PWM test is cooperative and depends on the loop continuing to run. |
 | Forced stop | Boot initializes both channels at zero. Failed OTA boot acceptance, explicit Pause or Stop all, and the ArduinoOTA start callback call `fan_forceOff`, which cancels a fan test and writes zero immediately to both channels. WLAN setup requirement or a connection trial forces Rest in the main loop. The test service also cancels during an active setup AP. Equipment's ordinary zero request applies to the normal path. For example, saving an assignment without toggling operation clears normal demand while a separate PWM Output Test can still run to its stop condition. |
 
+Founder .565 grants the eight-second spin-up delay once per continuous
+request at or above 30% with tachometer monitoring enabled. Once the delay
+has elapsed, a full cycle of the 32-bit millisecond counter cannot start it
+again. A reading below 100 RPM then latches a stall and cuts PWM in the
+same fan update. The driver reports device fault priority immediately,
+including during a paused test. Stopping or dropping below the threshold
+resets monitoring for the next start. The fault still requires acknowledgement.
+
 Since Founder .261, a running service test blocks release from the encoder,
 HTTP and MQTT. A global Pause or Stop ends the test synchronously and clears
 its port reservation. Zero PWM describes the controller command. Verify
@@ -849,6 +857,13 @@ timestamp before write-back is enabled. The loop checks the wall-clock
 range again at each periodic write before converting it to the RTC format.
 When an RTC appears after startup, the first successful read can seed the
 system before a valid SNTP update.
+
+From Founder .565, startup records the UTC epoch, monotonic uptime and
+backup configuration in RAM only when the initial read sets system time.
+Later probes, changes to the RTC setting and network corrections leave
+this record intact until reboot. The [offline comparison](board-bringup.md#offline-rtc-comparison)
+uses this record to exclude late recovery.
+
 The paused controller can accept a manual UTC epoch through its local
 API when valid NTP time is unavailable. Founder advances the chosen
 epoch with the monotonic timer for the current boot. A later valid

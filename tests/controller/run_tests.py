@@ -45,6 +45,8 @@ with build_directory('grova-founder-tests-') as temp:
         '-o', str(clock_binary),
     ], cwd=root, check=True)
     subprocess.run([str(clock_binary)], cwd=root, check=True)
+    for mode in ('initial', 'backup-failed', 'disabled', 'set-failed'):
+        subprocess.run([str(clock_binary), '--boot-sample', mode], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--timezone'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--clock-readback'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--manual-rtc'], cwd=root, check=True)

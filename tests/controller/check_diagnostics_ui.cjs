@@ -1168,12 +1168,23 @@ const {chromium}=require(args['--playwright']||'playwright');
   // Continue the clock tests in a fresh tab context for the replacement Core.
   assert(await page.locator('#coreChange').isVisible());
   assert.equal(packets.length,0);
-  await page.locator('#coreChange button').click();
+  await Promise.all([page.waitForEvent('load'),page.locator('#coreChange button').click()]);
   await page.waitForFunction(id=>connected&&state?.cube_id===id&&el('coreChange').hidden,replacementId);
   await idle();
   await page.evaluate(()=>showView('settings'));
   const manualClock=page.getByRole('button',{name:'Browserzeit übernehmen'});
   assert(await page.locator('#manualClock').isHidden());
+  const clockPanel=page.locator('#clock');
+  delete d.rtc.boot_sample;  // Older firmware has no initial sample record.
+  await refreshFixture();
+  assert.doesNotMatch(await clockPanel.innerText(),/Hardware-Uhr beim Start/);
+  d.rtc.used_for_boot=true;
+  d.rtc.boot_sample=null;  // Later recovery must not imply a successful startup read.
+  await refreshFixture();
+  assert.match(await clockPanel.innerText(),/Hardware-Uhr beim Start\s+Zeit nicht übernommen/);
+  d.rtc.boot_sample={epoch_s:Date.UTC(2026,11,3,6,2,4)/1000,uptime_ms:1375,backup_configured:true};
+  await refreshFixture();
+  assert.match(await clockPanel.innerText(),/2026-12-03 06:02:04 UTC/);
   d.manual_time_available=true;d.rest_mode.enabled=false;
   d.boot_session_id='a1234567890bcdef';
   await refreshFixture();
@@ -1185,6 +1196,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const epoch=Date.UTC(2026,11,3,15,45,20)/1000;
   await page.evaluate(stamp=>{Date.now=()=>stamp*1000;},epoch);
   await page.selectOption('#uiLanguage','en');
+  assert.match(await clockPanel.innerText(),/Hardware clock at startup\s+2026-12-03 06:02:04 UTC/);
   const dismiss=page.waitForEvent('dialog').then(dialog=>{
    assert.match(dialog.message(),/Use browser time.*16:45:20.*Operation will stay paused/);
    return dialog.dismiss();
@@ -1200,6 +1212,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>state?.time_source==='manual'&&!busy);
   assert.deepEqual(packets,[{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id}]);
   assert.match(await page.locator('#clock').innerText(),/Manuell bis zum nächsten NTP-Abgleich/);
+  assert.match(await clockPanel.innerText(),/2026-12-03 06:02:04 UTC/);
   assert.match(await page.locator('#message').textContent(),/Browserzeit übernommen/);
   assert(await page.locator('#manualRtcOption').isHidden());
   d.manual_time_rtc_available=true;

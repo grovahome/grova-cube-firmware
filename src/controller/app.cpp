@@ -1171,6 +1171,17 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["rtc"]["valid"] = rtc_hasValidTime();
   j["rtc"]["backup_configured"] = founderRtc::backupConfigured();
   j["rtc"]["used_for_boot"] = rtc_wasUsedForBoot();
+  if (view == StatusView::Local) {
+    const auto sample = founderClock::rtcBootSample();
+    if (sample.epoch) {
+      auto boot = j["rtc"]["boot_sample"].to<JsonObject>();
+      boot["epoch_s"] = sample.epoch;
+      boot["uptime_ms"] = sample.uptimeMs;
+      boot["backup_configured"] = sample.backupConfigured;
+    } else {
+      j["rtc"]["boot_sample"] = nullptr;
+    }
+  }
   j["rtc"]["last_read_ok"] = rtc_lastReadOk();
   j["rtc"]["last_write_ok"] = rtc_lastWriteOk();
   static constexpr const char* keys[] = {"temperature_c", "humidity_pct", "pressure_hpa",

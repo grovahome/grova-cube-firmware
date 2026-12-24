@@ -9210,6 +9210,7 @@ const deviceCaptions={
  scheduledOn:['Zeitplan · aktiv','Schedule active'],scheduledWait:['Zeitplan · warte auf Uhrzeit','Schedule waiting for the clock'],
  fanUsage:['PWM seit Neustart','PWM since restart'],active:['aktiv','active'],oneStart:['Start','start'],starts:['Starts','starts'],
  pwmUnknown:['PWM unbekannt','PWM unknown'],rpm:['U/min','rpm'],tach:['Drehzahlfehler – Anschluss prüfen','Fan speed fault. Check the connection.'],
+ fanTest:['Ausgangstest aktiv','Output test active'],
  storage:['Tageslimit: Speicher nicht verfügbar','Daily limit unavailable. Check storage.'],
  clock:['Tageslimit: gültige Uhrzeit erforderlich','Daily limit requires a valid clock.'],
  budget:['Heute verfügbar (UTC): ','Available today (UTC): '],of:[' von ',' of '],
@@ -9305,7 +9306,8 @@ function renderFanStates(d){
   el('fan'+n).textContent=(Number.isFinite(f.current_pct)?deviceLevel(f.current_pct,true):deviceText('pwmUnknown'))+
    (Number.isFinite(f.rpm)?' · '+deviceNumber(f.rpm)+' '+deviceText('rpm'):'');
   const note=el('fanReason'+n);
-  note.textContent=f.tacho_fault?deviceText('tach'):d.rest_mode.enabled?deviceReason('REST',diagnosticLabels):
+  note.textContent=f.tacho_fault?deviceText('tach'):f.reason==='OUTPUT TEST'?deviceText('fanTest'):
+   d.rest_mode.enabled?deviceReason('REST',diagnosticLabels):
    config.override_remaining_s?overrideText(config.override_remaining_s):
    config.mode==='automatic'?controllerReason(config,{connection:'pwm'},note):config.plan?.enabled?
    deviceText(d.time_synced?'scheduledOn':'scheduledWait'):deviceReason('MANUAL');
@@ -9550,6 +9552,12 @@ function renderConnectionSettings(d){
  row(el('clock'),uiText('timeLabel'),d.time_synced?
   new Date(d.epoch_s*1000).toLocaleString(eventLanguages[uiLanguage].locale,{timeZone:d.schedule_timezone||'Europe/Berlin'}):uiText('unsynced'));
  row(el('clock'),uiText('rtcLabel'),uiText(!d.rtc.enabled?'disabledClock':d.rtc.present?(d.rtc.valid?'clockReady':'checkClock'):'noClock'));
+ const boot=d.rtc.boot_sample;
+ if(boot===null){
+  row(el('clock'),uiText('rtcAtBoot'),uiText('rtcNotUsed'));
+ }else if(Number.isInteger(boot?.epoch_s)&&boot.epoch_s>=1704067200&&boot.epoch_s<=4102444799){
+  row(el('clock'),uiText('rtcAtBoot'),new Date(boot.epoch_s*1000).toISOString().slice(0,19).replace('T',' ')+' UTC');
+ }
  el('rtcToggle').textContent=uiText(d.rtc.enabled?'rtcOff':'rtcOn');
  if(d.time_source==='manual')row(el('clock'),systemText('timeSource',uiLanguage),uiText('manualTime'));
 }
@@ -10356,6 +10364,7 @@ const uiCaptions={
  directMode:['GROVA-Direktmodus','GROVA direct mode'],linked:['Verbunden','Connected'],unlinked:['Nicht verbunden','Disconnected'],
  timeLabel:['Uhrzeit','Time'],zoneLabel:['Zeitzone für Zeitpläne','Time zone for schedules'],applyZone:['Zeitzone übernehmen','Apply time zone'],
  rtcLabel:['Hardware-Uhr','Hardware clock'],rtcToggle:['Hardware-Uhr umschalten','Toggle hardware clock'],
+ rtcAtBoot:['Hardware-Uhr beim Start','Hardware clock at startup'],rtcNotUsed:['Zeit nicht übernommen','Time not used'],
  rtcOff:['Hardware-Uhr deaktivieren','Disable hardware clock'],rtcOn:['Hardware-Uhr aktivieren','Enable hardware clock'],
  disabledClock:['Deaktiviert','Disabled'],clockReady:['Bereit','Ready'],checkClock:['Zeit prüfen','Check time'],
  noClock:['Nicht erkannt','Not detected'],unsynced:['Noch nicht synchronisiert','Not synchronised yet'],

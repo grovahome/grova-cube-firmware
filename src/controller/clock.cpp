@@ -16,6 +16,7 @@ static uint8_t zoneIndex = 0;
 static bool zoneValid = true, rtcSettingValid = true;
 static bool enabled = true, settingsOk = false, valid = false, readOk = false, writeOk = false,
             bootRtc = false;
+static founderClock::RtcBootSample initialRtc = {};
 static std::atomic<uint32_t> ntpReceived{0};
 static bool ntpKnown = false;
 static uint32_t manualEpoch = 0;
@@ -29,16 +30,23 @@ static uint32_t validatedEpoch(time_t stamp) {
 static void synced(timeval* time) {
   if (time && validatedEpoch(time->tv_sec)) ntpReceived.store(1, std::memory_order_relaxed);
 }
-static void readRtc() {
+static void readRtc(founderClock::RtcBootSample* sample = nullptr) {
   uint32_t stamp = 0;
   readOk = enabled && founderRtc::read(stamp);
   valid = readOk;
   if (!readOk || ntpKnown || bootRtc || manualEpoch) return;
   timeval tv = {};
   tv.tv_sec = stamp;
-  if (stamp && validatedEpoch(tv.tv_sec) == stamp && settimeofday(&tv, nullptr) == 0) {
+  if (!stamp || validatedEpoch(tv.tv_sec) != stamp) return;
+  // Timestamp before setting the clock so uptime bounds its possible advance.
+  const uint32_t startMs = sample ? uint32_t(esp_timer_get_time() / 1000) : 0;
+  if (settimeofday(&tv, nullptr) == 0) {
     bootRtc = true;
+    if (sample) *sample = {stamp, startMs, founderRtc::backupConfigured()};
   }
+}
+founderClock::RtcBootSample founderClock::rtcBootSample() {
+  return initialRtc;
 }
 void time_begin() {
   settingsOk = settings.begin("founder-time", false);
@@ -74,9 +82,8 @@ void time_begin() {
   const char* zone = founderClock::Timezones[zoneIndex].posix;
   if (setenv("TZ", zone, 1) != 0) zoneValid = false;
   tzset();
-  if (enabled) {
-    readRtc();
-  }
+  // Later probes may recover the clock, but cannot supply startup evidence.
+  if (enabled) readRtc(&initialRtc);
   sntp_set_time_sync_notification_cb(synced);
   configTzTime(zone, "pool.ntp.org");
 }

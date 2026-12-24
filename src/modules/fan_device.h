@@ -30,6 +30,9 @@ class FanDevice {
   int appliedPwm_ = 0;
   bool faultLatched_ = false;
   bool checkingSpin_ = false;
+#if defined(GROVA_FOUNDER_APP)
+  bool spinDelayElapsed_ = false;
+#endif
   bool boostActive_ = false;
   uint32_t spinDemandSince_ = 0;
   uint32_t boostStarted_ = 0;

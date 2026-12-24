@@ -499,7 +499,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   // Reappearance of the original ID must not unlock a mixed draft.
   assert(await changedCore.isVisible());
   assert.equal(await page.evaluate(()=>send({cmd:'set_rest_mode',enabled:false})),false);
-  await changedCore.locator('button').click();
+  await Promise.all([page.waitForEvent('load'),changedCore.locator('button').click()]);
   await page.waitForFunction(()=>connected&&state?.cube_id&&el('coreChange').hidden);
   mode='changed-core';
   assert.equal(await page.evaluate(()=>send({cmd:'set_rest_mode',enabled:false})),false);

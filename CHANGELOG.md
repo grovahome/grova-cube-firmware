@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .565 · Keep fan stall protection active after 49.7 days of
+  continuous demand. Show paused output tests and latched stalls on each
+  fan. Record the initial RV-3032 time separately from later recovery and
+  compare saved readings with an independent interval offline.
+
 - Founder bench tools · Check the time from an observed sensor loss to a
   fresh sample and compare an interrupted OTA transfer and recovery against
   one backup. CI checks the proposed command permissions for future devices.

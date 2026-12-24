@@ -20,13 +20,17 @@ static unsigned rtcBegins = 0, rtcReads = 0, rtcWrites = 0;
 static bool backupReady = true;
 static uint32_t lastRtcWrite = 0;
 static bool rtcReadable = false;
+static bool setTimeFails = false;
+static unsigned setTimeDelayMs = 0;
 static bool rtcPresent = true, rtcWritable = true;
 static void (*onSync)(timeval*) = nullptr;
 
 unsigned long millis() { return uptimeMs; }
 time_t testClockTime(time_t*) { return wallClock; }
 int testClockSetTime(const timeval* value, const void*) {
+  if (setTimeFails) return -1;
   wallClock = value->tv_sec;
+  uptimeMs += setTimeDelayMs;
   return 0;
 }
 static std::string activeTimezone;
@@ -61,6 +65,43 @@ static void notifySync(uint32_t stamp) {
 }
 
 int main(int argc, char** argv) {
+  if (argc == 3 && !strcmp(argv[1], "--boot-sample")) {
+    const std::string mode = argv[2];
+    rtcReadable = true;
+    backupReady = mode != "backup-failed";
+    setTimeFails = mode == "set-failed";
+    if (mode == "disabled") testNvs::data["founder-time/rtc-policy"] = {0, 255};
+    setTimeDelayMs = 5;
+    uptimeMs = 1375;
+    time_begin();
+    if (mode == "disabled" || setTimeFails) {
+      assert(!founderClock::rtcBootSample().epoch && !isTimeSynced());
+      assert(rtcReads == unsigned(setTimeFails));
+      setTimeFails = false;
+      if (mode == "disabled") assert(rtc_setEnabled(true));
+      else {
+        uptimeMs = 30000;
+        time_loop();
+      }
+      assert(rtc_wasUsedForBoot() && founderClock::epoch() == RtcTime);
+      assert(!founderClock::rtcBootSample().epoch);
+      return 0;
+    }
+    const auto sample = founderClock::rtcBootSample();
+    assert(sample.epoch == RtcTime && sample.uptimeMs == 1375);
+    assert(sample.backupConfigured == backupReady && rtcReads == 1 && rtcWrites == 0);
+    backupReady = true;
+    uptimeMs = 30000;
+    wallClock = NtpTime;
+    notifySync(NtpTime);
+    time_loop();
+    assert(rtcReads == 2 && rtcWrites == 1 && lastRtcWrite == NtpTime);
+    assert(founderClock::epoch() == NtpTime && rtc_setEnabled(false));
+    const auto retained = founderClock::rtcBootSample();
+    assert(retained.epoch == RtcTime && retained.uptimeMs == 1375);
+    assert(retained.backupConfigured == sample.backupConfigured);
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--timezone")) {
     time_begin();
     assert(time_settingsReady() && !strcmp(founderClock::timezoneName(), "Europe/Berlin"));
@@ -262,6 +303,7 @@ int main(int argc, char** argv) {
   uptimeMs = 30000;
   time_loop();
   assert(rtcReads == 2 && rtcWrites == 0 && founderClock::epoch() == RtcTime);
+  assert(rtc_wasUsedForBoot() && !founderClock::rtcBootSample().epoch);
   assert(strcmp(time_getSourceName(), "rtc") == 0);
 
   // An invalid notification cannot authorize a write of the RTC-sourced time.

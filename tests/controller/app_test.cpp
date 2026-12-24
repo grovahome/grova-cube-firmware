@@ -266,8 +266,12 @@ bool rtc_isPresent() {
 bool rtc_hasValidTime() {
   return true;
 }
+static founderClock::RtcBootSample initialRtc = {};
+founderClock::RtcBootSample founderClock::rtcBootSample() {
+  return initialRtc;
+}
 bool rtc_wasUsedForBoot() {
-  return false;
+  return initialRtc.epoch != 0;
 }
 bool rtc_lastReadOk() {
   return true;
@@ -15384,6 +15388,17 @@ int main(int argc, char** argv) {
   JsonDocument uptimeReport;
   assert(!deserializeJson(uptimeReport, founderApp::status()));
   assert(uptimeReport["uptime_s"] == 4294979);
+  assert(!uptimeReport["rtc"]["boot_sample"].isUnbound() && uptimeReport["rtc"]["boot_sample"].isNull());
+  initialRtc = {1796284800, 1234, false};
+  const auto rtcReport = statusJson();
+  assert(rtcReport["rtc"]["boot_sample"]["epoch_s"] == initialRtc.epoch);
+  assert(rtcReport["rtc"]["boot_sample"]["uptime_ms"] == initialRtc.uptimeMs);
+  assert(rtcReport["rtc"]["boot_sample"]["backup_configured"] == false);
+  assert(rtcReport["rtc"]["backup_configured"] == true);
+  JsonDocument rtcTelemetry;
+  assert(!deserializeJson(rtcTelemetry, founderApp::status(founderApp::StatusView::Mqtt)));
+  assert(rtcTelemetry["rtc"]["used_for_boot"] == true && rtcTelemetry["rtc"]["boot_sample"].isUnbound());
+  initialRtc = {};
   const std::string bootSession = uptimeReport["boot_session_id"] | "";
   assert(bootSession.size() == 16 && bootSession.find_first_not_of("0123456789abcdef") == std::string::npos);
   simulatedTimerOffsetUs = 0;

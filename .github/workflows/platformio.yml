@@ -104,6 +104,9 @@ jobs:
       - name: Verify archived sensor loss and recovery comparisons
         run: python tests/controller/sensor_recovery_test.py
 
+      - name: Verify RTC startup and timing comparisons from saved status
+        run: python tests/controller/rtc_retention_test.py
+
       - name: Test saved analog worksheets with synthetic readings
         run: python tests/controller/analog_worksheet_test.py
 

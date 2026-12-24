@@ -643,6 +643,56 @@ For separate instrumented checks, record board, build, actual fixture,
 instrumentation, uncertainty and limits. Long workload checks remain in
 [Action](MASTER_ROADMAP.md#action-after-development) after 117/117.
 
+### Offline RTC comparison
+
+Use Founder .565 or later. Agree on the minimum interval and maximum
+clock error before the run. Record the board, fitted battery, power
+sources, independent reference and its uncertainty. Keep a separate
+record of when main power actually went off and came back.
+
+1. With saved Pause, zero outputs and a healthy RV-3032, save local
+   `GET /api/v1/status` as `before.json` after NTP has synchronized the
+   controller and `rtc.last_write_ok` is true. Record the capture time
+   on the independent reference.
+2. Keep the same board, firmware, slot and equipment revision. Arrange
+   local access without NTP for the next power-on. Check the fixture
+   for alternate power paths, including USB. Observe the planned power
+   interruption independently.
+3. Save `after.json` and the second reference reading on the new
+   `POWER_ON` boot while the source is still `rtc`. Both captures need
+   saved Pause, zero outputs and a readable clock with backup configured.
+   The second needs an initial `rtc.boot_sample` with backup configured.
+   A later successful probe cannot substitute for that sample.
+
+Use the independently measured interval between captures for
+`--reference-ms`. Include both capture offsets, read timing and reference
+uncertainty in `--uncertainty-ms`. This example uses synthetic values.
+Set `BOARD` to the expected `cube_id`.
+
+```sh
+python tools/check_rtc_retention.py before.json after.json --board-id "$BOARD" \
+  --reference-ms 3613000 --uncertainty-ms 100 \
+  --min-duration-ms 3600000 --max-error-ms 1100
+```
+
+The [tool](../tools/check_rtc_retention.py) compares the controller's
+UTC advance between captures with the reference. It expands the signed
+error interval by one second for timestamp resolution plus the stated
+uncertainty. The minimum span ends at the original RTC sample. The tool
+subtracts the upper bound on the time spent waiting for the second
+capture after that sample.
+
+| `interval_verdict` | Exit | Meaning |
+| --- | ---: | --- |
+| `PASS` | 0 | The lower bound meets the minimum duration and the entire error interval is within tolerance. |
+| `FAIL` | 1 | The entire error interval is outside tolerance. |
+| `INCONCLUSIVE` | 2 | The duration is insufficient or the error interval crosses a limit. |
+
+Invalid evidence exits with 2 and no JSON report. Save the original
+files with the output. A pass covers the observed controller time only.
+The interval can include powered time. Battery switchover, duration
+without main power and isolated clock drift require separate measurements.
+
 ### Offline comparison of a sensor interruption
 
 Use three saved local status files from the same paused boot. Select
