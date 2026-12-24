@@ -47,6 +47,19 @@ def replay(*replies, gap_at=None):
     return recorder.replay(iter(map(json.dumps, rows)))
 
 
+class CaptureClock:
+    """Advance the recorder's sample clock independently of host scheduling."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
 class BenchTest(unittest.TestCase):
     def test_selected_recovery_checks_every_observation_and_accepts_legacy_replay(self):
         fixture = {**FIXTURE, "format": "grova-running-rule-v1", "planned_samples": 4,
@@ -100,7 +113,8 @@ class BenchTest(unittest.TestCase):
         primary, fallback, returned = (snapshot(s, n) for n, s in enumerate(("primary", "fallback", "primary")))
         with tempfile.TemporaryDirectory() as root:
             args = argparse.Namespace(origin="http://fixture", output=Path(root) / "trace.jsonl")
-            with patch.object(recorder, "get_status", side_effect=[primary, fallback, returned]) as reads:
+            with patch.object(recorder, "time", CaptureClock()), \
+                    patch.object(recorder, "get_status", side_effect=[primary, fallback, returned]) as reads:
                 recorder.record(args, fixture)
             self.assertEqual(reads.call_count, 3)
             raw = args.output.read_text()
@@ -310,7 +324,8 @@ class BenchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             args = argparse.Namespace(origin="http://unused", output=Path(root) / "trace.jsonl")
             sequence = [inventory(), preview("primary"), preview("fallback"), preview("primary"), inventory()]
-            with patch.object(recorder, "request_json", side_effect=sequence) as fetch:
+            with patch.object(recorder, "time", CaptureClock()), \
+                    patch.object(recorder, "request_json", side_effect=sequence) as fetch:
                 recorder.record(args, fixture)
             self.assertEqual([call.args[1] for call in fetch.call_args_list],
                              [recorder.SENSOR_DESCRIPTORS_PATH] + [recorder.REDUNDANCY_PREVIEW_PATH] * 3 + [recorder.SENSOR_DESCRIPTORS_PATH])
@@ -333,6 +348,7 @@ class BenchTest(unittest.TestCase):
 
     def test_capture_transport_and_exclusive_file(self):
         calls = []
+        clock = CaptureClock()
 
         class Controller(BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -343,6 +359,7 @@ class BenchTest(unittest.TestCase):
                 body = preview("primary" if len(calls) in (1, 3) else "fallback")
                 if len(calls) == 4:
                     body["cube_id"] = "wrong"
+                clock.sleep(0.01)  # Simulate 10 ms of service before returning the real HTTP response.
                 wire = json.dumps(body).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(wire)))
@@ -354,17 +371,18 @@ class BenchTest(unittest.TestCase):
             worker.start()
             try:
                 origin = f"http://127.0.0.1:{server.server_port}"
-                args = argparse.Namespace(origin=origin, output=Path(root) / "bench.jsonl", interval=0.001, samples=4)
+                args = argparse.Namespace(origin=origin, output=Path(root) / "bench.jsonl")
                 fixture = copy.deepcopy(FIXTURE)
                 fixture.update(planned_samples=4, interval_s=0.1)
-                recorder.record(args, fixture)
+                with patch.object(recorder, "time", clock):
+                    recorder.record(args, fixture)
                 with args.output.open() as stream:
                     report = recorder.replay(iter(stream))
                 self.assertTrue(report["complete"])
                 self.assertEqual(len(report["failover_recoveries"]), 1)
                 cycle = report["failover_recoveries"][0]
-                self.assertGreaterEqual(cycle["recovery_request_end_s"], cycle["recovery_elapsed_s"])
-                self.assertGreaterEqual(report["events"][-1]["request_end_elapsed_s"], report["events"][-1]["elapsed_s"])
+                self.assertEqual((cycle["recovery_elapsed_s"], cycle["recovery_request_end_s"]), (0.2, 0.21))
+                self.assertEqual(report["events"][-1]["request_end_elapsed_s"], 0.31)
                 self.assertEqual(report["unavailable"], 1)
                 self.assertEqual(calls, [(recorder.REDUNDANCY_PREVIEW_PATH, origin, fixture["policy"])] * 4)
                 with self.assertRaises(FileExistsError):

@@ -76,6 +76,7 @@ jobs:
           pio run -e grova_founder_s3_access
       - name: Check paired access on host
         run: |
+          python tests/controller/paired_https_measurement_test.py
           python tests/controller/check_paired_access.py --browser
           python tests/controller/check_paired_network.py
 
@@ -135,9 +136,12 @@ jobs:
           python tests/controller/long_workloads_test.py
           python tests/controller/reset_trace_test.py
           python tests/controller/founder_bench_test.py
+          python tests/controller/prepare_founder_bench_test.py
 
       - name: Verify bench update evidence against the pinned image and backup
-        run: python tests/controller/soak_update_test.py
+        run: |
+          python tests/controller/soak_update_test.py
+          python tests/controller/ota_rollback_test.py
 
       - name: Test electrical pump pulse and load evidence with simulated traces
         run: python tests/controller/pump_trace_test.py

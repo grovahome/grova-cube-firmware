@@ -45,7 +45,9 @@ Die [Beschlüsse zu SEC-001 und SEC-004](founder-decisions.md#p0--sicherheit-und
 lassen den LAN-Zugang und das freie Flashen auf Entwicklungsgeräten bestehen.
 Die [individuellen Rechte](founder-access.md#paired-lab-profile) werden
 auf `grova_founder_s3_access` über [HTTPS je Core](founder-https.md)
-mit deaktiviertem OTA geprüft. Die [Prüfung eines signierten Starts](founder-signing.md#compare-a-signed-boot-offline)
+mit deaktiviertem OTA geprüft. Die
+[Speichermessung mit zwei Verbindungen](founder-https.md#measure-two-concurrent-sessions)
+ergänzt den Test am Telefon. Die [Prüfung eines signierten Starts](founder-signing.md#compare-a-signed-boot-offline)
 verknüpft zwei USB-Meldungen mit der freigegebenen Anwendung.
 Der [Abgleich zum Herausgeberwechsel](founder-signing.md)
 prüft archivierte Dateien und Gerätemeldungen. Irreversible Eingriffe bedürfen
@@ -59,14 +61,18 @@ einer eigenen Freigabe auf den dafür vorgesehenen Geräten.
 ## Versorgung, Start und Speicherung
 
 Der [Hardwarebefund für .562](founder-562.md#offen-und-blockiert) grenzt die Lücken ein.
-Für TEST-004 zuerst Versorgung und Wiederherstellung klären. Der
+Für TEST-004 zuerst Versorgung und Wiederherstellung klären. Dann
+[neun Messblätter vorbereiten](founder-bench-qualification.md#leeres-archiv-anlegen).
+Der
 [gemeinsame Abgleich](founder-bench-qualification.md#gemeinsame-prüfung-der-werkbankdaten)
 bezieht sich auf ein Board und eine Ausgangsfirmware. Für die
 [Reset-Messung](founder-bench-qualification.md) alle sieben Ausgänge
 gleichzeitig aufzeichnen. Der
 [RTC-Vergleich](board-bringup.md#offline-rtc-comparison) und der
 [Abgleich einer unterbrochenen Übertragung](board-bringup.md#check-an-interrupted-transfer-and-recovery-together)
-werten unterschiedliche Versuche aus. Die erfolgreiche normale Aktualisierung beider
+werten unterschiedliche Versuche aus. Nach einem abgelehnten Start den
+[Rollback anhand der archivierten Dateien prüfen](founder-rollback.md).
+Die erfolgreiche normale Aktualisierung beider
 Boards auf .562 bleibt anerkannt.
 
 | ID | Prio | Abhängigkeiten | Nächster Schritt | Nachweis für die Abnahme |

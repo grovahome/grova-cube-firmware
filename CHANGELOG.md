@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .568 · Defer paired HTTPS allocations until the first byte and
+  report session, handshake and stack measurements to administrators.
+  Add a [two-session memory check](docs/founder-https.md#measure-two-concurrent-sessions),
+  [bench worksheets and plan validation](docs/founder-bench-qualification.md#leeres-archiv-anlegen)
+  and an [offline OTA rollback comparison](docs/founder-rollback.md).
+  Keep ArduinoJson views alive while iterating and remove a narrowing
+  conversion in the native device tests.
+
 - Founder .567 · Require [board-specific HTTPS](docs/founder-https.md)
   for paired lab builds, including setup and station handover. The
   application and ELF contain a private key. Keep both out of distribution.

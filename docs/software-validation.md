@@ -1,5 +1,60 @@
 # Software validation
 
+## Founder .568 bench preparation and diagnostics
+
+24 December 2026 · Local builds, loopback connections and simulated
+observations. The latest documented board firmware remains .562.
+[Final acceptance](founder-acceptance.md) stands at 42 of 117 with
+115 developed. SEC-004 and TEST-004 still block the long workloads.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137556 | 2370640 |
+| `grova_founder_s3_access` | 136208 | 2471200 |
+| `grova_founder_s3_signed` | 137744 | 2484816 for each of two temporary pins |
+
+The native controller suite passed without the 13 warnings seen on .567.
+Named ArduinoJson views remain in scope through iteration. The device
+fixture explicitly uses the target timer width. The 25 lifecycle and
+23 Wi-Fi scenarios passed. The Python run covered 772 tests in 39 suites.
+The compiled dashboard matched .567 byte for byte. Chromium passed
+four targeted suites covering roles, diagnostics, simultaneous dashboard
+loads and backup import and export. Web syntax, translations and display
+widths also passed.
+
+A parallel run exposed a scheduling-dependent gap in the redundancy
+capture test. The loopback server still uses HTTP. A test clock now
+supplies a fixed 10 ms service interval and checks the exact request
+windows. All three capture cases passed ten consecutive runs. Real
+capture timing and the independent gap rejection tests are unchanged.
+
+**Paired HTTPS.** A verified loopback connection to the native mbedTLS
+server ran the [four-sample measurement](founder-https.md#measure-two-concurrent-sessions).
+It observed 1, 2, 1 and 1 active sessions in one boot with four completed
+negotiations and no handshake errors. The test rejected memory requests
+from viewers and operators. The regular build omitted the HTTPS fields.
+An idle preconnection expired without a TLS failure. A partial handshake
+timed out at 4000 ms across a 32-bit timer wrap. Mobile Chromium exercised
+the paired page, roles, status and control permissions on loopback.
+Paired MQTT checks also passed. Static RAM and native tests do not
+establish peak heap use, worker stack headroom, latency or stop times on
+the actual S3.
+
+**OTA.** The signed transfer tests accepted the intended image under
+each temporary publisher and rejected 12 and 9 unsuitable transfers,
+respectively. The [rollback comparison](founder-rollback.md) checked
+synthetic observations for a return to the previous slot, a failed SDK
+request and an unavailable fallback. A return only proves which image
+is now running. Independent records are needed to identify the attempted
+candidate. No board was updated and no production keys were used.
+
+**Bench preparation.** With a synthetic board ID and revision, the
+[preparation tool](founder-bench-qualification.md#leeres-archiv-anlegen)
+created nine empty worksheets from the regular .568 binary. The incomplete
+plan failed preflight. The private HTTPS and publisher-pinned .568 images
+were rejected. Physical measurements and the supervised recovery tests
+remain open.
+
 ## Founder .567 paired HTTPS and release checks
 
 24 December 2026 · Local builds and simulated observations. The latest
