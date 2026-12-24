@@ -5,7 +5,7 @@ const args = {};
 for (let i=2; i<process.argv.length; i+=2) args[process.argv[i]]=process.argv[i+1];
 const {chromium}=require(args['--playwright']||'playwright');
 
-async function checkRepeatedNetwork(browser,html,ip){
+async function checkRepeatedNetwork(browser,html,ip,setup){
   const page=await browser.newPage();
   try{
     const refresh=require('./refresh_fixture.cjs').bind(null,page,{wifi:true});
@@ -14,6 +14,7 @@ async function checkRepeatedNetwork(browser,html,ip){
     let status=saved,submits=0,receive;
     await page.route('**/*',route=>{
       const req=route.request();
+      assert.equal(new URL(req.url()).origin,new URL(setup).origin);
       if(new URL(req.url()).pathname!=='/api/v1/wifi')return route.fulfill({contentType:'text/html',body:html});
       if(req.method()==='GET')return route.fulfill({json:status});
       ++submits;
@@ -21,7 +22,7 @@ async function checkRepeatedNetwork(browser,html,ip){
     });
     for(const outcome of ['pending','lost','replaced','missing','invalid-address','confirmed']){
       status=saved;
-      await page.goto('http://grova.test/wifi');
+      await page.goto(setup);
       await page.waitForFunction(()=>storageReady);
       await page.fill('#ssid',saved.ssid);
       await page.click('#next');
@@ -50,18 +51,23 @@ async function checkRepeatedNetwork(browser,html,ip){
   }finally{await page.close();}
 }
 
-(async()=>{
-  const html=fs.readFileSync('src/modules/wifi_web.cpp','utf8').match(/R"HTML\(([\s\S]*?)\)HTML"/)[1];
-  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
+async function checkWizard(browser,html,protocol){
+  const paired=protocol==='https:',setup=paired?'https://192.168.4.1/wifi':'http://grova.test/wifi';
+  const page=await browser.newPage({viewport:{width:320,height:800},isMobile:paired,hasTouch:paired});
   try {
-    const page=await browser.newPage({viewport:{width:320,height:800}});
     const refreshFixture=require('./refresh_fixture.cjs').bind(null,page,{wifi:true});
     const errors=[],submissions=[];
     let directRequests=0,scanFailure='';
     let status={state:'setup',error:'',connected:false,requires_key:false,testing:false,storage_ready:true,ssid:'',ip:'-'};
+    if(paired)Object.assign(status,{direct_available:true,setup_ip:'192.168.4.1'});
     page.on('pageerror',error=>errors.push(error.message));
-    await page.route('http://grova.test/**',route=>{
-      const request=route.request(), pathname=new URL(request.url()).pathname;
+    await page.route('**/*',route=>{
+      const request=route.request(), {origin,pathname}=new URL(request.url());
+      if(pathname==='/'){
+        assert([new URL(setup).origin,'https://10.42.23.20'].includes(origin));
+        return route.fulfill({contentType:'text/html',body:'<title>Core</title>'});
+      }
+      assert.equal(origin,new URL(setup).origin);
       if(pathname==='/api/v1/wifi/direct'){
         assert.equal(request.method(),'POST');
         assert.equal(request.headers()['x-grova-setup-request'],'1');
@@ -84,7 +90,7 @@ async function checkRepeatedNetwork(browser,html,ip){
       }
       return route.fulfill({contentType:'text/html',body:html});
     });
-    await page.goto('http://grova.test/wifi');
+    await page.goto(setup);
     await page.waitForFunction(()=>storageReady);
     const locale=page.locator('#setupLanguage');
     const choose=language=>locale.selectOption(language);
@@ -110,7 +116,7 @@ async function checkRepeatedNetwork(browser,html,ip){
     }
     scanFailure='';
     assert.equal(await page.locator('#passwordStep').isVisible(),false);
-    assert.equal(await page.locator('#directChoice').isVisible(),false);
+    assert.equal(await page.locator('#directChoice').isVisible(),paired);
     await page.locator('#scan').click();
     await page.locator('#networks').selectOption('Werkstatt');
     await page.locator('#next').click();
@@ -140,24 +146,32 @@ async function checkRepeatedNetwork(browser,html,ip){
     await page.locator('#password').fill('test-only-corrected');
     await page.locator('#save').click();
     await testingMessage.waitFor();
-    status={...status,state:'saved',error:'',testing:false,connected:true,ssid:'Werkstatt',ip:'192.0.2.8'};
+    status={...status,state:'saved',error:'',testing:false,connected:true,ssid:'Werkstatt',ip:paired?'10.42.23.20':'192.0.2.8'};
     await page.locator('#step').filter({hasText:/3 von 3/}).waitFor();
     assert.equal(await page.locator('#password').inputValue(),'');
-    await checkRepeatedNetwork(browser,html,status.ip);
+    await checkRepeatedNetwork(browser,html,status.ip,setup);
     await choose('en');
     assert.equal(await page.locator('#step').innerText(),'Step 3 of 3');
     assert.match(await page.locator('#message').innerText(),/Connected to Werkstatt/);
     assert.match(await page.locator('#destination').innerText(),/Join the selected network/);
     assert.deepEqual(await page.evaluate(()=>Object.entries(localStorage)),[['grova.setupLanguage','en']]);
     await choose('de');
-    assert.equal(await page.locator('#appLink').getAttribute('href'),'http://192.0.2.8/');
+    const appLink=page.locator('#appLink');
+    const openDashboard=async target=>{
+      assert.equal(await appLink.getAttribute('href'),target);
+      if(paired){
+        await appLink.click();
+        await page.waitForURL(target);
+      }
+    };
+    const reopenSetup=()=>paired?page.goto(setup):page.reload();
+    await openDashboard(paired?'https://10.42.23.20/#onboarding':'http://192.0.2.8/');
     assert.equal(submissions.length,2);
     status={state:'setup',error:'',connected:false,requires_key:false,testing:false,storage_ready:true,
       direct_available:true,setup_ip:'192.168.4.1'};
-    await page.reload();
+    await reopenSetup();
     await page.locator('#directStart').click();
-    await page.locator('#appLink').waitFor();
-    assert.equal(await page.locator('#appLink').getAttribute('href'),'http://192.168.4.1/#onboarding');
+    await appLink.waitFor();
     assert.match(await page.locator('#message').innerText(),/Ausgänge sind pausiert/);
     await choose('en');
     assert.match(await page.locator('#message').innerText(),/Outputs are paused/);
@@ -165,10 +179,12 @@ async function checkRepeatedNetwork(browser,html,ip){
     await choose('de');
     assert.equal(directRequests,1);
     assert.equal(submissions.length,2);
-    await page.reload();
+    await openDashboard(protocol+'//192.168.4.1/#onboarding');
+    await reopenSetup();
     await page.locator('#message').filter({hasText:'Der Direktmodus ist aktiv'}).waitFor();
     assert.equal(await page.locator('#directChoice').isVisible(),false);
     assert.equal(await page.locator('#returnLink').isVisible(),true);
+    assert.equal(await page.locator('#returnLink').evaluate(link=>link.href),new URL('/',setup).href);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert(await page.locator('#addressPanel').isHidden());
     const device='GROVA-AABBCCDDEEFF',ip='10.42.23.30',old='10.42.23.20',token='1020304050607080';
@@ -178,6 +194,7 @@ async function checkRepeatedNetwork(browser,html,ip){
      setup_ssid:device,ssid:'Test',ip:old,static_saved:false,address_settings_ok:true,address_available:false};
     await page.route('**/*',route=>{
       const request=route.request(),url=new URL(request.url());
+      assert.equal(url.protocol,protocol);
       assert(!url.href.includes(key)&&!url.href.includes(token));
       if(url.pathname==='/api/v1/wifi'){
         assert.equal(request.method(),'GET');
@@ -200,7 +217,7 @@ async function checkRepeatedNetwork(browser,html,ip){
       }
       return route.fulfill({contentType:'text/html',body:html});
     });
-    await page.goto('http://'+old+'/wifi');
+    await page.goto(protocol+'//'+old+'/wifi');
     const panel=page.locator('#addressPanel'),start=page.locator('#tryAddress');
     await panel.locator('summary').click();
     assert(await start.isDisabled());
@@ -238,11 +255,12 @@ async function checkRepeatedNetwork(browser,html,ip){
     const link=page.locator('#addressLink');
     await link.waitFor();
     assert.deepEqual(sent[1],[old,{action:'try',device,ip,mask:'255.255.255.0',gateway:'10.42.23.1',dns:'10.42.23.1'}]);
-    const next='http://'+ip+'/wifi#station='+device;
+    const next=protocol+'//'+ip+'/wifi#station='+device;
     assert.equal(await link.getAttribute('href'),next);
     status={...status,ip,testing:true,connected:false,address_available:false,address_trial:token,
      address_ready:false,address_remaining_s:119,setup_ssid:'GROVA-000000000000'};
     await link.click();
+    await page.waitForURL(next);
     await page.locator('#message').filter({hasText:'Andere Gerätekennung'}).waitFor();
     await choose('en');
     assert.match(await page.locator('#message').innerText(),/Different device ID/);
@@ -297,6 +315,15 @@ async function checkRepeatedNetwork(browser,html,ip){
     assert.equal(await page.locator('h1').innerText(),'Set up Wi-Fi');
     assert.equal(sent.length,4);
     assert.deepEqual(errors,[]);
-    console.log('Wi-Fi wizard passed: network scan, failed trial, retry, saved connection, paused direct setup and station IPv4 trial with separate confirmation');
+    console.log('Wi-Fi wizard passed over '+protocol+' network scan, failed trial, retry, saved connection, paused direct setup and station IPv4 trial with separate confirmation');
+  }finally{await page.close();}
+}
+
+(async()=>{
+  const html=fs.readFileSync('src/modules/wifi_web.cpp','utf8').match(/R"HTML\(([\s\S]*?)\)HTML"/)[1];
+  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
+  try{
+    await checkWizard(browser,html,'http:');
+    await checkWizard(browser,html,'https:');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

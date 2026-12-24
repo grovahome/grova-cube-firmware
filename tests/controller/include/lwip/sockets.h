@@ -6,7 +6,14 @@
 #include <cstdint>
 #include <string>
 
-inline constexpr int MSG_DONTWAIT = 8;
+#if defined(GROVA_PAIRED_ACCESS) && defined(__linux__)
+#include <sys/socket.h>
+namespace testSocket {
+inline int listener = -1;
+}
+#else
+inline constexpr int MSG_DONTWAIT = 8, MSG_PEEK = 2;
+#endif
 
 namespace testSocket {
 inline std::string sent, secondSent, thirdSent;
@@ -19,7 +26,11 @@ inline int (*onSend)(size_t length) = nullptr;
 }
 
 inline int lwip_recv(int socket, void* buffer, size_t length, int flags) {
-  assert(socket >= 1 && socket <= 3 && flags == MSG_DONTWAIT && length <= 1024);
+#if defined(GROVA_PAIRED_ACCESS) && defined(__linux__)
+  if (testSocket::listener >= 0) return ::recv(socket, buffer, length, flags);
+#endif
+  assert(socket >= 1 && socket <= 3 && length <= 1024);
+  assert(flags == MSG_DONTWAIT || flags == (MSG_DONTWAIT | MSG_PEEK));
   ++testSocket::receives;
   auto& data = testSocket::input[socket];
   if (data.empty()) {
@@ -28,11 +39,14 @@ inline int lwip_recv(int socket, void* buffer, size_t length, int flags) {
   }
   const auto n = std::min(length, data.size());
   memcpy(buffer, data.data(), n);
-  data.erase(0, n);
+  if (!(flags & MSG_PEEK)) data.erase(0, n);
   return int(n);
 }
 
 inline int lwip_send(int socket, const void* buffer, size_t length, int flags) {
+#if defined(GROVA_PAIRED_ACCESS) && defined(__linux__)
+  if (testSocket::listener >= 0) return ::send(socket, buffer, length, flags | MSG_NOSIGNAL);
+#endif
   assert((socket >= 1 && socket <= 3) && flags == MSG_DONTWAIT);
   ++testSocket::attempts;
   const auto hook = socket == 1 ? testSocket::onSend : socket == 3 ? testSocket::onThirdSend : nullptr;

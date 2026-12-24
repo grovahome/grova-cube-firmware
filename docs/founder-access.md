@@ -1,16 +1,18 @@
 # Founder access and permissions
 
-SEC-001 · 24 December 2026 · Founder .566
+SEC-001 · 24 December 2026 · Founder .567
 
 The [local access decision](architecture.md#founder-local-access-decision)
-keeps LAN access open on regular `founder-dev.20261224.566` devices.
+keeps LAN access open on regular `founder-dev.20261224.567` devices.
 These devices have no individual HTTP accounts or role checks. A matching
 request header identifies a local request or its intended controller. It
 cannot establish the person's identity.
 
 The opt-in [paired lab profile](#paired-lab-profile) adds HTTP and MQTT
-role checks. Use it only on an isolated bench. HTTP Basic sends reusable
-credentials over unencrypted HTTP. The profile does not provide HTTPS.
+role checks. Use it only on an isolated bench. The S3 serves every web
+route over [HTTPS with a per-Core certificate](founder-https.md). This
+lab image contains the server private key. Keep it on the trusted build
+host and the designated Core.
 
 ## Current HTTP access
 
@@ -118,8 +120,9 @@ implements the role and transport checks for lab builds.
 
 ## Paired lab profile
 
-Build with `pio run -e grova_founder_s3_access`. Check for
-`access-lab.20261224.566` on the intended Core before the trial. Use a
+[Prepare the certificate and build the paired image](founder-https.md#create-a-short-lived-identity)
+with `GROVA_HTTPS_DIR` set. Check the USB fingerprint and look for
+`access-lab.20261224.567` on the intended Core before the trial. Use a
 dedicated board with loads disconnected. ArduinoOTA stays disabled.
 Keep USB under physical control for updates and recovery. The separate
 [signed OTA qualification](founder-signing.md) uses a different build.
@@ -154,7 +157,7 @@ the board and flash remains essential.
 
 ### HTTP checks
 
-Use HTTP Basic with the username `grova<slot>` and the issued password
+Use HTTP Basic over verified HTTPS with the username `grova<slot>` and the issued password
 on every request, including the setup page. A well-formed request without
 valid credentials returns 401 `ACCESS_REQUIRED`. An authenticated request
 outside the assigned role returns 403 `ACCESS_ROLE`. A successful
@@ -165,7 +168,7 @@ After setup, check the response headers on the isolated network. Set
 at the prompt.
 
 ```sh
-curl --include --user grova2 "http://$CORE_IP/api/v1/status"
+curl --include --cacert "$GROVA_HTTPS_DIR/ca.pem" --user grova2 "https://$CORE_IP/api/v1/status"
 ```
 
 Viewers and operators can GET the dashboard, both status routes, signals,
@@ -239,8 +242,8 @@ bench. Refresh status before starting the new sequence.
 Run `python tests/controller/http_routes_test.py` for route and command
 coverage and `python tests/controller/paired_mqtt_command_test.py` for
 offline signing, byte preservation, key handling and counter storage.
-After building the paired target and installing the libsodium development
-headers, run `python tests/controller/check_paired_access.py` and
+After building the paired target and installing the libsodium, mbedTLS
+and OpenSSL development headers, run `python tests/controller/check_paired_access.py` and
 `python tests/controller/check_paired_network.py`. These tests use
 disposable keys, a simulated network and the native application and broker
 code. The [dashboard test](../tests/controller/check_access_ui.cjs)
@@ -249,7 +252,8 @@ covers role changes while the page is open. The
 uses a local TLS broker and a driverless peer to verify the command
 and acknowledgement path.
 
-On a designated board, still verify each HTTP role and setup path, signed delivery over TLS,
+On a designated board, still verify each HTTPS role and setup path,
+signed delivery over TLS,
 rejection without output or configuration changes, persistence across
 reboot and offline USB recovery with loads disconnected. Production
 approval and the regular LAN policy remain separate decisions.

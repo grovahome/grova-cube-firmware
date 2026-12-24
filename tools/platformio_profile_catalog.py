@@ -12,6 +12,8 @@ destination = Path(env.subst("$BUILD_DIR")) / "grova_generated"
 sys.path.insert(0, str(project / "tools"))
 from founder_updater import founder_updater
 from manifest_signature import write_publisher_header
+if env.subst("$PIOENV") == "grova_founder_s3_access":
+    from founder_https import prepare_access_build
 sys.path.pop(0)
 
 
@@ -27,6 +29,8 @@ def build_updater(build_env, node):
 
 
 env.AddBuildMiddleware(build_updater, "*Updater.cpp")
+if env.subst("$PIOENV") == "grova_founder_s3_access":
+    prepare_access_build(destination)
 if env.subst("$PIOENV") == "grova_founder_s3_signed":
     publisher = os.environ.get("GROVA_OTA_PUBLISHER_KEY")
     if not publisher:

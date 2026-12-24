@@ -19,6 +19,7 @@
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/http_request.h"
+#include "controller/https.h"
 #include "controller/json_response.h"
 #include "controller/page.h"
 #include "controller/profile_bindings.h"
@@ -72,9 +73,17 @@ class FounderWebServer final : public WebServer {
     if (input.slots < RequestSlots && uint32_t(millis()) - lastPrepareMs >= PrepareRetryMs)
       prepareRequests();
     for (auto& pending : requests) {
+#ifdef GROVA_PAIRED_ACCESS
+      // The pinned SDK allocates TLS record buffers in internal RAM.
+      // Requests and dashboard transfers share the same two-session limit.
+      if (input.active + dashboard.active >= RequestSlots) break;
+#endif
       if (pending.active || !pending.frame) continue;
       pending.client = _server.available();
       if (pending.client.fd() >= 0) {
+#ifdef GROVA_PAIRED_ACCESS
+        pending.tls.start(pending.client.fd());
+#endif
         pending.active = true;
         pending.started = millis();
         if (++input.active > input.maxActive) input.maxActive = input.active;
@@ -85,6 +94,13 @@ class FounderWebServer final : public WebServer {
       auto& pending = requests[nextRequest];
       nextRequest = (nextRequest + 1) % RequestSlots;
       if (!pending.active) continue;
+#ifdef GROVA_PAIRED_ACCESS
+      // Do not release the socket or session while the worker still owns it.
+      if (pending.tls.handshaking()) {
+        recordReadStep(started);
+        return;
+      }
+#endif
       int status = 0;
       const int socket = pending.client.fd();
       const auto elapsed = [&]() { return uint32_t(millis()) - pending.started; };
@@ -93,7 +109,11 @@ class FounderWebServer final : public WebServer {
       } else if (elapsed() >= founderHttp::Request::DeadlineMs) {
         increment(pending.frame->started() ? input.timeouts : input.idle);
       } else {
+#ifdef GROVA_PAIRED_ACCESS
+        const int count = pending.tls.read(incoming, sizeof(incoming));
+#else
         const int count = lwip_recv(socket, incoming, sizeof(incoming), MSG_DONTWAIT);
+#endif
         if (count < 0) {
           if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
             recordReadStep(started);
@@ -124,10 +144,20 @@ class FounderWebServer final : public WebServer {
       if (status) {
         _currentClient = pending.client;
         dispatchGeneration = &pending.generation;
+#ifdef GROVA_PAIRED_ACCESS
+        activeTls = &pending.tls;
+#endif
         dispatch(*pending.frame, status);
+#ifdef GROVA_PAIRED_ACCESS
+        activeTls = nullptr;
+#endif
         dispatchGeneration = nullptr;
         _currentClient = {};
       }
+#ifdef GROVA_PAIRED_ACCESS
+      if (status && pending.client.fd() >= 0) pending.tls.close();
+      else pending.tls = {};
+#endif
       // A dashboard transfer may still own a copy of this client.
       pending.client = {};
       pending.frame->clear();
@@ -154,6 +184,15 @@ class FounderWebServer final : public WebServer {
 
   const founderApp::HttpWriteFailure& writeFailure() const { return failure; }
 
+#ifdef GROVA_PAIRED_ACCESS
+  // There is no ArduinoOTA listener in the paired build.
+  void startOtaWatch() {
+    sendHeader("Cache-Control", "no-store");
+    sendBoundedJson(503, {}, R"({"error":"OTA_WATCH_UNAVAILABLE"})");
+  }
+  void advanceOtaWatch() {}
+  void sendOtaEvent(OtaTransferEvent, OtaTransferProgress) {}
+#else
   void startOtaWatch() {
     if (watch.active || !wifiOTA_otaReady()) {
       sendHeader("Cache-Control", "no-store");
@@ -216,6 +255,7 @@ class FounderWebServer final : public WebServer {
       watch.finished = true;
   }
 
+#endif
   void startDashboard(bool gzip) {
     for (auto& page : pages) {
       if (page.body) continue;
@@ -233,6 +273,9 @@ class FounderWebServer final : public WebServer {
       // WebServer releases its WiFiClient after dispatch. Retain the shared
       // socket handle and only a pointer to the immutable flash body.
       page.client = _currentClient;
+#ifdef GROVA_PAIRED_ACCESS
+      page.tls = std::move(*activeTls);
+#endif
       page.body = gzip ? DashboardGzip : FOUNDER_PAGE;
       page.offset = 0;
       page.started = millis();
@@ -263,7 +306,11 @@ class FounderWebServer final : public WebServer {
 
  protected:
   size_t _currentClientWrite(const char* bytes, size_t length) override {
+#ifdef GROVA_PAIRED_ACCESS
+    if (!boundedSendActive || !activeTls) return 0;
+#else
     if (!boundedSendActive) return WebServer::_currentClientWrite(bytes, length);
+#endif
     if (failure.reason) return 0;
     const int socket = _currentClient.fd();
     size_t written = 0;
@@ -274,7 +321,11 @@ class FounderWebServer final : public WebServer {
            uint32_t(millis()) - boundedSendStarted < SendBudgetMs) {
       // This loop can span the end of a supervised OLED port test.
       founderOutputTest::loop();
+#ifdef GROVA_PAIRED_ACCESS
+      const auto sent = activeTls->write(bytes + written, length - written);
+#else
       const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
+#endif
       if (sent > 0) {
         written += size_t(sent);
       } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
@@ -287,6 +338,11 @@ class FounderWebServer final : public WebServer {
     founderOutputTest::loop();
     if (written != length) {
       failure = {reason, uint32_t(length), uint32_t(written), headerSent ? "body" : "header"};
+#ifdef GROVA_PAIRED_ACCESS
+      // A shared WiFiClient may still own the descriptor. After WANT_WRITE
+      // either retry the original buffer or discard TLS without close_notify.
+      *activeTls = {};
+#endif
       _currentClient.stop();
     } else {
       headerSent = true;
@@ -296,15 +352,23 @@ class FounderWebServer final : public WebServer {
 
   size_t _currentClientWrite_P(const char* bytes, size_t length) override {
     // On the ESP32 the program-memory response is memory-mapped.
-    if (boundedSendActive) return _currentClientWrite(bytes, length);
-    return WebServer::_currentClientWrite_P(bytes, length);
+#ifndef GROVA_PAIRED_ACCESS
+    if (!boundedSendActive) return WebServer::_currentClientWrite_P(bytes, length);
+#endif
+    return _currentClientWrite(bytes, length);
   }
 
  private:
   static constexpr unsigned RequestSlots = 2;
   static constexpr uint32_t PrepareRetryMs = 5000;
   uint32_t lastPrepareMs = 0;
+#ifdef GROVA_PAIRED_ACCESS
+  founderHttps::Session* activeTls = nullptr;
+#endif
   struct PendingRequest {
+#ifdef GROVA_PAIRED_ACCESS
+    founderHttps::Session tls;
+#endif
     decltype(_currentClient) client{};
     using Frame = founderHttp::Request;
     static_assert(sizeof(Frame) <= 5 * 1024, "HTTP input header budget");
@@ -416,6 +480,7 @@ class FounderWebServer final : public WebServer {
     _responseHeaders = String();
   }
 
+#ifndef GROVA_PAIRED_ACCESS
   static constexpr uint32_t WatchMs = 120000;
   struct OtaWatch {
     decltype(_currentClient) client{};
@@ -423,10 +488,14 @@ class FounderWebServer final : public WebServer {
     bool active = false, finished = false;
   };
   OtaWatch watch;
+#endif
   static constexpr unsigned PageSlots = 2;
   static constexpr uint32_t PageBudgetMs = 5000;
   static constexpr size_t PageChunk = 16 * 1024;
   struct PageTransfer {
+#ifdef GROVA_PAIRED_ACCESS
+    founderHttps::Session tls;
+#endif
     decltype(_currentClient) client{};
     String header;
     const char* body = nullptr;
@@ -441,7 +510,11 @@ class FounderWebServer final : public WebServer {
         const bool inHeader = offset < header.length();
         const char* data = inHeader ? header.c_str() + offset : body + (offset - header.length());
         const size_t remaining = (inHeader ? header.length() : total) - offset;
+#ifdef GROVA_PAIRED_ACCESS
+        const auto sent = tls.write(data, remaining < PageChunk ? remaining : PageChunk);
+#else
         const auto sent = lwip_send(socket, data, remaining < PageChunk ? remaining : PageChunk, MSG_DONTWAIT);
+#endif
         if (sent > 0) {
           offset += size_t(sent);
           if (offset < total) return;
@@ -449,6 +522,10 @@ class FounderWebServer final : public WebServer {
           return;
         }
       }
+#ifdef GROVA_PAIRED_ACCESS
+      if (socket >= 0 && offset == total) tls.close();
+      else tls = {};
+#endif
       client.stop();
       --dashboard.active;
       if (expired) increment(dashboard.timeouts);
@@ -473,7 +550,12 @@ class FounderWebServer final : public WebServer {
 DashboardTiming dashboardTiming() { return dashboard; }
 InputTiming inputTiming() { return input; }
 
+#ifdef GROVA_PAIRED_ACCESS
+static FounderWebServer server(443);
+static bool httpsEnabled = false;
+#else
 static FounderWebServer server(80);
+#endif
 using founderApp::HistoryRoute;
 using founderApp::PreviewRoute;
 using founderApp::SnapshotRoute;
@@ -727,6 +809,13 @@ static bool offersEncoding(const String& header, const char* encoding) {
 
 void begin() {
 #ifdef GROVA_PAIRED_ACCESS
+  httpsEnabled = founderHttps::matchesCore(founderApp::deviceId());
+  if (!httpsEnabled) {
+    Serial.println("HTTPS board mismatch. Rebuild for this Core over USB.");
+    return;
+  }
+  Serial.print("HTTPS certificate SHA-256 ");
+  Serial.println(founderHttps::fingerprint());
   if (!founderAccess::begin(founderApp::deviceId())) Serial.println("Local access locked. Use USB recovery.");
 #endif
   server.prepareRequests();
@@ -994,6 +1083,9 @@ void begin() {
   server.begin();
 }
 void loop() {
+#ifdef GROVA_PAIRED_ACCESS
+  if (!httpsEnabled) return;
+#endif
   server.advanceOtaWatch();
   server.advanceRequest();
   server.advanceDashboard();

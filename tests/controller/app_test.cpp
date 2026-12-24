@@ -2313,6 +2313,9 @@ static void checkLedPwm(const char* scenario, const char* snapshot) {
 
 #ifdef GROVA_PAIRED_ACCESS
 #include "paired_access_cases.h"
+#ifdef __linux__
+#include "https_loopback.h"
+#endif
 #endif
 
 int main(int argc, char** argv) {
@@ -3035,6 +3038,9 @@ int main(int argc, char** argv) {
   founderEquipment::begin();
   signalRegistry_begin();
 #ifdef GROVA_PAIRED_ACCESS
+#ifdef __linux__
+  if (!strcmp(mode, "--paired-browser")) return runPairedBrowser();
+#endif
   if (!strcmp(mode, "--paired-access")) {
     assert(argc == 4);
     founderApp::finishBootAcceptance();

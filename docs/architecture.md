@@ -898,10 +898,13 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .566
+The [separate lab profile](founder-access.md#paired-lab-profile) in .567
 requires a USB-issued grant per client. Configuration, device control
-and read access use different permissions. HTTP Basic in this profile
-requires an isolated network. MQTT requires a TLS broker and a signed
+and read access use different permissions. The S3 accepts HTTP Basic only
+over [verified HTTPS](founder-https.md) on port 443. Two request slots
+share a total limit of two TLS sessions with long dashboard transfers.
+Each handshake runs in a separate FreeRTOS task with its own deadline.
+MQTT requires a TLS broker and a signed
 command bound to a specific Core, boot, slot and sequence number.
 Updates stay on USB in this profile. The separate [publisher rotation
 exercise](founder-signing.md) uses the signed OTA build.

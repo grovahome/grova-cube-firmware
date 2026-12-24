@@ -356,6 +356,15 @@ class CheckOtaTest(unittest.TestCase):
                 result, output, _ = self.run_check(status, *options, dashboard=layout, after_status=after)
                 self.assertEqual((result, output), (2, ""))
 
+    def test_usb_lab_image_is_excluded_from_release_tools(self):
+        from package_firmware import application_identity
+        data = ota_image(identity=b"\x1eGROVA-FOUNDER-S3:access-lab.20261224.567\0GROVA-PLAN:3\0")
+        self.image.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "local USB"):
+            verify_ota_image(self.image)
+        with self.assertRaisesRegex(ValueError, "local USB"):
+            application_identity(data)
+
     def test_application_option_checks_embedded_version_and_elf(self):
         self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"))
         result, output, error = self.run_check(STATUS, "--application", str(self.image))

@@ -25,5 +25,6 @@ def app_command(root, temp, binary, compiler="g++", zig=False, paired=False):
         'src/modules/signal_registry.cpp',
     ]
     if paired:
-        api_command += ['-DGROVA_PAIRED_ACCESS=1', 'src/controller/access.cpp', '-lsodium']
+        api_command += ['-DGROVA_PAIRED_ACCESS=1', 'src/controller/access.cpp', 'src/controller/https.cpp',
+                        '-lsodium', '-lmbedtls', '-lmbedx509', '-lmbedcrypto', '-lssl', '-lcrypto', '-lz']
     return api_command + ['-o', str(binary)]

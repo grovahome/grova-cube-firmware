@@ -2,9 +2,7 @@
 #include <WiFi.h>
 #include "modules/wifi_web.h"
 #include "modules/wifi_ota.h"
-#if defined(GROVA_FOUNDER_APP)
 #include "modules/request_origin.h"
-#endif
 
 static const char PAGE[] PROGMEM = R"HTML(
 <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -229,7 +227,7 @@ function ipv4(value){
 function stationLink(ip){
  if(!ipv4(ip))return;
  const link=el('addressLink');
- link.href='http://'+ip+'/wifi#station='+station.setup_ssid;
+ link.href=location.protocol+'//'+ip+'/wifi#station='+station.setup_ssid;
  say('addressLink','addressLink',ip);
  link.hidden=false;
 }
@@ -315,7 +313,7 @@ async function refresh(){
    pendingSsid='';connectedIp=s.ip;stage=3;el('password').value='';el('returnLink').hidden=true;
    say('message','connected',s.ssid);
    say('destination',s.requires_key?'open':'switchNetwork');
-   el('appLink').href='http://'+connectedIp+'/'+(pendingOnboarding?'#onboarding':'');say('appLink','app',connectedIp);el('appLink').hidden=false;
+   el('appLink').href=location.protocol+'//'+connectedIp+'/'+(pendingOnboarding?'#onboarding':'');say('appLink','app',connectedIp);el('appLink').hidden=false;
   }else if(s.error){
    pendingSsid='';
    say('message',statusError(s.error,s.disconnect_reason));
@@ -349,7 +347,7 @@ el('directStart').onclick=async()=>{
   stage=3;el('returnLink').hidden=true;
   say('message','directSaved');
   say('destination','directStay');
-  el('appLink').href='http://'+address+'/#onboarding';say('appLink','app',address);el('appLink').hidden=false;
+  el('appLink').href=location.protocol+'//'+address+'/#onboarding';say('appLink','app',address);el('appLink').hidden=false;
  }catch(e){
   say('message',e.rejected?e.setupCode:'directLost',address);
  }finally{directBusy=false;controls();}
@@ -425,7 +423,7 @@ static bool onDirectAddress(WebServer& server) {
   if (!onSetupAp(server)) return false;
   const String host = server.header("Host");
   String address = WiFi.softAPIP().toString();
-  return address.length() && (host == address.c_str() || (address.concat(":80") && host == address.c_str()));
+  return address.length() && (host == address.c_str() || (address.concat(founderHttp::DefaultPort) && host == address.c_str()));
 }
 
 static bool rejectDirectAddress(WebServer& server) {
@@ -560,7 +558,7 @@ void wifiWeb_register(WebServer& server) {
     String address = local.toString();
     const String host = server.header("Host");
     if (onSetupAp(server) || !wifiOTA_isConnected() || !(local == WiFi.localIP()) ||
-        !address.length() || !(host == address.c_str() || (address.concat(":80") && host == address.c_str()))) {
+        !address.length() || !(host == address.c_str() || (address.concat(founderHttp::DefaultPort) && host == address.c_str()))) {
       server.send_P(403, "application/json",
                     R"({"message":"Aktuelle WLAN-IP des Core direkt öffnen.","error":"WIFI_ADDRESS_INTERFACE"})");
       return;

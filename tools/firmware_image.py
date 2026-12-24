@@ -280,6 +280,10 @@ def verify_ota_image_data(data, filename, *, chip_revision=None):
         if not match or embedded.find(FOUNDER_VERSION_PREFIX, start) != -1:
             raise ValueError("Invalid or duplicate Founder firmware version in OTA image")
         report["firmware_version"] = match.group()[:-1].decode("ascii")
+        # The paired USB lab build contains an individual Core's TLS key.
+        # Reject it even if renamed or copied into a normal build directory.
+        if report["firmware_version"].startswith("access-lab."):
+            raise ValueError("Private access-lab image is restricted to local USB provisioning")
         if embedded.startswith(PLAN_LEDGER_TAG, match.end()):
             report["supports_plan_ledger_v3"] = True
             offset = match.end() + len(PLAN_LEDGER_TAG)

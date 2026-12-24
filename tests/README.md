@@ -36,6 +36,24 @@ python tests/controller/check_web.py
 python tests/controller/http_routes_test.py
 ```
 
+For [paired HTTPS](../docs/founder-https.md), build the separate
+`grova_founder_s3_access` target with disposable credentials. On Linux
+install `libsodium-dev libmbedtls-dev libssl-dev libnss3-tools zlib1g-dev`
+and the Node and Playwright dependencies below. Use the same Python
+environment as the paired build.
+
+```sh
+python tests/controller/founder_https_test.py
+python tests/controller/check_paired_access.py --browser
+python tests/controller/check_paired_network.py
+```
+
+Pass a local Chromium executable after `--browser` to use an installed
+browser. Omit the option for the native OpenSSL client alone. The extra
+test binds a temporary listener to IPv4 loopback, runs the application
+with simulated hardware, and installs a disposable issuer only in the
+temporary browser home. No Core address or login is needed.
+
 For the VS-008 discovery check install `Jinja2==3.1.6` in the test
 environment and add `--check-ha-discovery` to the controller runner.
 It renders the generated Home Assistant templates with packets from

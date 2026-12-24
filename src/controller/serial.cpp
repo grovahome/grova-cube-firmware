@@ -4,6 +4,7 @@
 #ifdef GROVA_PAIRED_ACCESS
 #include <esp_system.h>
 #include "controller/access_console.h"
+#include "controller/https.h"
 #endif
 #ifdef GROVA_SIGNED_OTA
 #include <esp_secure_boot.h>
@@ -81,6 +82,12 @@ static void scanI2c() {
 static void handle() {
   line[length] = 0;
 #ifdef GROVA_PAIRED_ACCESS
+  if (strlen(line) == length && !strcmp(line, "access fingerprint")) {
+    if (founderHttps::matchesCore(founderApp::deviceId()))
+      Serial.printf("HTTPS certificate SHA-256 %s\n", founderHttps::fingerprint());
+    else Serial.println("HTTPS board mismatch. Rebuild for this Core over USB.");
+    return;
+  }
   if (strlen(line) == length && !strncmp(line, "access ", 7)) {
     founderAccess::manageAccess(line + 7, Serial, WiFi.getMode() != WIFI_OFF, esp_fill_random);
     return;
@@ -163,7 +170,7 @@ void loop() {
   bool open = bool(Serial);
   if (open && !wasOpen) {
 #ifdef GROVA_PAIRED_ACCESS
-    Serial.println("Paired access: access pause | access pair <1..8> <viewer|operator|admin>"
+    Serial.println("Paired access: access fingerprint | access pause | access pair <1..8> <viewer|operator|admin>"
                    " | access mqtt <1..8> <operator|admin> <public hex> | access revoke <1..8> | access reset CONFIRM");
 #endif
 #ifdef GROVA_SIGNED_OTA

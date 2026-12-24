@@ -77,8 +77,10 @@ setup. Missing or invalid credentials produce 401 `ACCESS_REQUIRED`.
 Insufficient permissions produce 403 `ACCESS_ROLE`. Both status
 aliases return `X-GROVA-Role` on success. Its values are `viewer`,
 `operator` and `admin`. The dashboard uses the header for feedback.
-The Core authorizes every request and decoded operation. Only use
-this build on an isolated network because HTTP is unencrypted.
+The Core authorizes every request and decoded operation. Use
+`https://` on port 443 and the [verified board certificate](founder-https.md)
+for every route on the isolated bench. A supplied browser origin must use
+HTTPS and match the request authority. Port 80 stays closed in this profile.
 
 ### Restore preview storage evidence
 

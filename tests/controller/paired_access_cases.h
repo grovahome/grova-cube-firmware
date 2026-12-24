@@ -1,6 +1,7 @@
 #pragma once
 
 #include <sodium/utils.h>
+#include "https_client.h"
 #include "controller/access_console.h"
 
 struct AccessConsole {
@@ -17,6 +18,8 @@ struct AccessConsole {
 static void checkPairedAccess(const char* clientKey, const char* messagePath) {
   using namespace founderAccess;
   founderWeb::begin();
+  assert(testWeb::started && testWeb::started->port == 443);
+  checkHttpsFailures();
   const auto usb = [](const std::string& command, bool active = true) {
     AccessConsole console;
     manageAccess(command.c_str(), console, active, [](uint8_t* output, size_t size) {
@@ -27,26 +30,30 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
   const auto* core = founderApp::deviceId();
   const auto* boot = founderApp::bootSession();
   const auto transfer = [](const std::string& path, const std::string& auth,
-                           const std::string& body, unsigned expected) {
+                           const std::string& body, unsigned expected, bool insecureOrigin = false) {
     auto& server = *testWeb::started;
     server.responseHeaders.clear();
     testSocket::sent.clear();
-    std::string request = path + " HTTP/1.1\r\nHost: grova.local\r\nOrigin: http://grova.local\r\n";
+    std::string request = path + " HTTP/1.1\r\nHost: grova.local:443\r\n";
+    request += insecureOrigin ? "Origin: http://grova.local\r\n" : "Origin: https://grova.local\r\n";
+    if (path == "GET /") request += "Accept-Encoding: gzip\r\n";
     if (!auth.empty()) request += "Authorization: " + auth + "\r\n";
     if (path == "POST /api/v1/wifi") request += "Content-Type: application/x-www-form-urlencoded\r\n";
     else if (!body.empty()) request += "Content-Type: application/json\r\n";
     request += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
-    for (size_t offset = 0; offset < request.size(); offset += 19) {
-      if (!offset) testWeb::nextClient = 1;
-      assert(testSocket::input[1].empty());
-      testSocket::input[1] = request.substr(offset, 19);
-      founderWeb::loop();
-    }
-    if (testSocket::sent.find("HTTP/1.1 " + std::to_string(expected)) != 0) {
-      std::cerr << path << " expected " << expected << ", got " << testSocket::sent.substr(0, 12) << "\n";
+    const auto response = httpsExchange(request);
+    if (response.find("HTTP/1.1 " + std::to_string(expected)) != 0) {
+      std::cerr << path << " expected " << expected << ", got " << response.substr(0, 12) << "\n";
       assert(false);
     }
-    assert(auth.empty() || testSocket::sent.find(auth) == std::string::npos);
+    assert(auth.empty() || response.find(auth) == std::string::npos);
+    if (path == "GET /" && expected == 200) {
+      const auto bodyStart = response.find("\r\n\r\n") + 4;
+      assert(bodyStart > 3 && response.size() > bodyStart + 16384);
+      const auto length = std::stoul(server.responseHeaders.at("Content-Length").c_str());
+      assert(length == response.size() - bodyStart);
+      assert(response.compare(bodyStart, 2, "\x1f\x8b") == 0);
+    }
   };
   const auto pair = [](unsigned slot, Role role, uint8_t seed) {
     const uint8_t random[16] = {seed};
@@ -86,6 +93,15 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
     assert(testWeb::started->responseHeaders.at("X-GROVA-Role") == expected);
     transfer(status, "", "", 401);
   }
+  // Short writes and intermittent backpressure through record boundaries.
+  testSocket::onSend = [](size_t length) {
+    if (testSocket::attempts % 3) return int(std::min<size_t>(length, 611));
+    errno = EAGAIN;
+    return -1;
+  };
+  transfer("GET /", view, "", 200);
+  testSocket::onSend = nullptr;
+  transfer(control, admin, targets, 403, true);
   const auto saved = testNvs::data;
   const auto writes = outputDriverWrites;
   transfer(control, view, release, 403);
@@ -151,5 +167,5 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
   transfer(status, admin, "", 401);
   const auto recovered = pair(1, Role::Administrator, 8);
   transfer(status, recovered, "", 200);
-  std::cout << "Paired HTTP grants, command roles, signed MQTT, revocation and offline recovery passed\n";
+  std::cout << "Verified HTTPS, paired grants, command roles, signed MQTT, revocation and offline recovery passed\n";
 }

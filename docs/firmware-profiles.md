@@ -15,7 +15,7 @@ for compatibility. See [architecture](architecture.md) for current S3 behavior.
 
 | Target | Scope |
 | --- | --- |
-| `grova_founder_s3_access` | [USB pairing and roles](founder-access.md#paired-lab-profile) on an isolated network. Unencrypted HTTP Basic, signed MQTT over TLS, USB updates only. |
+| `grova_founder_s3_access` | [USB pairing and roles](founder-access.md#paired-lab-profile) on an isolated network. [Per-Core HTTPS](founder-https.md) with HTTP Basic, signed MQTT over TLS, USB updates only. Requires `GROVA_HTTPS_DIR`. Keep the image private. |
 | `grova_founder_s3_signed` | [Publisher verification](founder-signing.md) with one separately provided public key. The regular LAN policy still applies. |
 
 The default target remains `grova_founder_s3`. Both optional builds
