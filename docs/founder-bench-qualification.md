@@ -1,4 +1,4 @@
-# Founder · Reset und Langzeittests
+# Founder · Werkbank und Langzeittests
 
 **TEST-004 und PERF-003 · 24. Dezember 2026.** Die folgenden Befehle
 lesen lokale Dateien. Sie kontaktieren kein Board und starten keinen
@@ -96,6 +96,163 @@ Instruments ab. Kürzere Impulse, die tatsächlich angelegte Versorgung,
 manuelle ROM-Wiederherstellung mit GPIO46 und ein abgebrochenes OTA
 benötigen eigene Nachweise.
 
+## Gemeinsame Prüfung der Werkbankdaten
+
+Der [lokale Abgleich](../tools/check_founder_bench.py) wertet neun Versuche
+für **ein Board und eine Ausgangsfirmware** aus. Er liest Originaldateien.
+Bereits erstellte Ergebnisberichte gehen nicht in die Bewertung ein.
+
+```sh
+python tools/check_founder_bench.py "$ARCHIV" --board-id "$BOARD"
+```
+
+In `$ARCHIV` liegen die geprüfte Anwendung `firmware.bin`, der vorab
+festgelegte `plan.json` und je Versuch ein Unterordner. Die Board-ID
+unabhängig vom Archiv wählen. Der Plan benennt den bestückten Aufbau
+in `fixture`, die Chiprevision als Ganzzahl und den SHA-256 der gesamten
+Anwendungsdatei. Das Werkzeug prüft die Binärdatei und gleicht Version,
+ELF, laufendes Image, Chip und Board mit den Controllerdaten ab.
+Je Versuch gehören Datum, Messgerät und Planbezug in `record.json`.
+SHA-256-Werte als 64 kleine Hexzeichen über die unveränderten Dateibytes
+eintragen. Den vereinbarten Plan samt Prüfsumme getrennt aufbewahren.
+
+| Ergebnis | Exit | Bedeutung |
+| --- | ---: | --- |
+| `READY_FOR_REVIEW` | 0 | Alle neun Auswertungen sind vollständig und widerspruchsfrei. |
+| `FAIL` | 1 | Mindestens ein Messbefund verfehlt die Vorgabe eindeutig, auch bei fehlenden weiteren Versuchen. |
+| `INCOMPLETE` | 2 | Mindestens ein Versuchsordner fehlt. Die vorliegenden Versuche stehen unter `stages`. |
+| `INCONCLUSIVE` | 2 | Alle Ordner liegen vor. Mindestens eine Messung oder Zuordnung bleibt unklar. |
+| Keine JSON-Ausgabe | 2 | Ein angelegter Versuch ist unvollständig, Daten sind ungültig oder Identitäten passen nicht zusammen. |
+
+`physical_acceptance` bleibt **OPEN**. Die Person am Prüfstand muss
+die Herkunft der Daten, den tatsächlichen Aufbau, Grenzwerte,
+Zeitzuordnung und das Senderprotokoll prüfen. Prüfsummen allein belegen
+weder die Herkunft noch den Zeitpunkt einer Festlegung. Unabhängiger
+Pumpenschutz, manuelle Betriebsfreigabe und Hardwareabnahme bleiben
+separate Nachweise.
+
+### USB-Versorgung und manuelle Wiederherstellung
+
+Die [Hinweise zu H2, U10 und GPIO46](board-bringup.md#1-power-and-boot)
+beschreiben die offenen Probleme. **Nie alle drei Kontakte von H2
+verbinden.** Der Versuch `power` deckt ausschließlich USB an H2 1–2
+bei getrennter externer Versorgung ab. Die Stellung 2–3 gehört zur
+externen Versorgung. Das Werkzeug setzt keine bestimmte Nacharbeit
+an R24 oder R58 voraus.
+
+Dieses Beispiel für `plan.json` enthält nur die ersten beiden Versuche.
+Alle Zahlen sind synthetisch. Die tatsächlich zulässigen Spannungsbereiche
+und Unsicherheiten vor Ort unabhängig festlegen. Jede Spannungsgrenze
+enthält Minimum und Maximum in Volt als Dezimalzeichenfolgen.
+
+```json
+{
+  "cube_id": "grova-core-001122AABBCC",
+  "chip_revision": 1,
+  "fixture": "<Platinenstand und bestückter Aufbau>",
+  "application_sha256": "<firmware.bin>",
+  "power": {"limits_v": {
+    "H2_1": ["4.8", "5.2"], "H2_2": ["4.8", "5.2"], "H2_3": ["-0.1", "0.1"],
+    "U10_VIN": ["4.8", "5.2"], "U10_EN": ["2", "5.2"], "3V3": ["3.2", "3.4"]
+  }},
+  "manual": {"limits_v": {"GPIO0": ["-0.1", "0.4"], "GPIO46": ["-0.1", "0.4"]}}
+}
+```
+
+Beispiel für `power/record.json`. Die ersten vier Felder werden für
+**jeden** Versuch benötigt. In `measured_v` steht je Messpunkt zuerst
+der Wert, dann der absolute Fehler in Volt. Die Auswertung vergleicht
+die vollständigen Fehlerintervalle mit den vorgegebenen Grenzen.
+
+```json
+{
+  "cube_id": "grova-core-001122AABBCC",
+  "plan_sha256": "<plan.json>",
+  "date": "2026-12-24",
+  "instrument": "<Messgerät und Messbereich>",
+  "h2": "1-2",
+  "external_power_connected": false,
+  "u10_enable_circuit": "<tatsächliche Beschaltung von R24 und U10 EN>",
+  "measured_v": {
+    "H2_1": ["5", "0.01"], "H2_2": ["5", "0.01"], "H2_3": ["0", "0.01"],
+    "U10_VIN": ["5", "0.01"], "U10_EN": ["5", "0.01"], "3V3": ["3.3", "0.01"]
+  }
+}
+```
+
+Für `manual/record.json` die vier gemeinsamen Felder um die folgenden
+Angaben ergänzen. Das gemeinsame Messfenster beider Pins muss die
+Resetfreigabe einschließlich ihrer Zeitunsicherheit umfassen. Für die
+Spannungen den gesamten beobachteten Bereich einschließlich Messfehler
+abdecken. Alle Zeitfenster verwenden Millisekunden derselben Messuhr.
+
+```json
+{
+  "entry": "manual_boot_reset",
+  "automatic_reset": false,
+  "rtc_int_r58_circuit": "<tatsächlich bestückte Schaltung>",
+  "reset_release_ms": ["0", "1"],
+  "simultaneous_measurement_ms": ["-1", "2"],
+  "measured_v": {"GPIO0": ["0", "0.01"], "GPIO46": ["0.1", "0.01"]},
+  "rom_sha256": "<rom.log>"
+}
+```
+
+`manual/rom.log` enthält die unveränderte Textausgabe eines ESP32-S3-ROM-Starts.
+Erkannt werden ein einzelner Boot mit `DOWNLOAD(USB/UART0)` und anschließend
+`waiting for download`. Unbekannte Formate und mehrere Starts bleiben
+unklar. Die Zuordnung zum manuellen BOOT/RESET-Vorgang muss unabhängig
+beobachtet werden. Automatischer USB-Serial/JTAG-Einstieg zählt hier nicht.
+
+### Weitere Versuche im selben Archiv
+
+Vor der ersten Messung je vorgesehenem Ordner das gleichnamige Objekt
+im Plan ergänzen. In jedem Ordner liegt ein eigenes `record.json` mit
+den vier gemeinsamen Feldern und den versuchsspezifischen Angaben.
+Das [vollständige synthetische Beispiel](../tests/controller/founder_bench_test.py)
+erzeugt alle neun Versuche in einem temporären Verzeichnis.
+
+| Ordner | Weitere Dateien | Vorgaben im Plan |
+| --- | --- | --- |
+| `reset` | `before.json`, `after.json`, `outputs.csv` | `channels`, `max_gap_ms`, `time_uncertainty_ms`, `min_pulse_ms` wie im [Messprotokoll](#messprotokoll) |
+| `rtc` | `before.json`, `after.json` | `min_duration_ms`, `max_error_ms` |
+| `sensor`, `bus` | jeweils `before.json`, `lost.json`, `after.json` und ggf. Deskriptoren | `source`, `signal`, `max_loss_to_sample_ms`, `max_reconnect_to_sample_ms` |
+| `FAN1`, `FAN2` | jeweils `before.json`, `running.json`, `fault.json`, `trace.csv` | `levels_pct` als Dreierliste, `max_cutoff_ms`, `max_gap_ms`, `time_uncertainty_ms`, `min_off_ms` |
+| `ota` | `backup.zip`, `before.json`, `failed.json`, `recovered.json`, `candidate.bin`, `sender.log`, `outputs.csv` | dieselben vier Felder wie für Reset, dazu ursprünglicher `slot` |
+
+- Für Reset das vollständige [Messprotokoll](#messprotokoll) verwenden.
+  Für beide Lüfter je ein [Lüfterprotokoll](board-bringup.md#fan-stall-evidence)
+  mit `load` und `intervention` ergänzen. Die beiden Läufe müssen zeitlich
+  getrennt sein. Messwerte und Zeiten für CSV-Auswertungen sind
+  Dezimalzeichenfolgen.
+- Für Uhr, Sensor und Bus enthält das Objekt `status_sha256` je Statusdatei
+  einen Eintrag unter dem Dateinamen ohne `.json`. Zeiten in diesen drei
+  Versuchen sind ganze Millisekunden. Für die [RTC-Prüfung](board-bringup.md#offline-rtc-comparison)
+  die Referenzuhr in `reference_clock`, das Aufnahmeintervall in
+  `reference_ms`, den Fehler in `uncertainty_ms` und die getrennt gemessene
+  stromlose Dauer in `power_off_ms` mit `power_off_uncertainty_ms` angeben.
+  Die Mindestdauer gilt auch für den stromlosen Abschnitt.
+- Für [Sensor und Bus](board-bringup.md#offline-comparison-of-a-sensor-interruption)
+  `sensor_id` und `intervention` protokollieren. `reconnect_uptime_ms` ist
+  ein Paar aus frühestem und spätestem Zeitpunkt der Wiederverbindung auf
+  der ungekürzten Laufzeitachse des Controllers, nach der Verlustsekunde
+  und vor der neuen Messung. Die beiden Fristen laufen ab Verlustaufnahme
+  bzw. Wiederverbindung. SHT4x und SCD41 benötigen `before-descriptors.json`
+  und `after-descriptors.json` mit Prüfsummen in `descriptor_sha256` unter
+  `before` und `after`. Für den Busversuch einen eigenen Verlust mit neuem
+  Transportfehler oder ausgefallenem Multiplexer und anschließendem neuen
+  Scan im ursprünglichen Multiplexerzustand belegen.
+- Für [unterbrochene Updates](board-bringup.md#compare-saved-files-before-a-recovery-boot)
+  die drei OTA-Belege unverändert ablegen. `receipt_sha256` enthält
+  `before`, `failed` und `recovered`. Die Felder `candidate_sha256`,
+  `sender_sha256` und `trace_sha256` gehören zu lokalem Kandidaten,
+  Senderprotokoll und eigener Siebenkanalmessung. Auf deren Zeitachse
+  die vier getrennten Fenster `before_ms`, `interrupt_ms`, `failed_ms`
+  und `recovered_ms` wie beim Reset angeben. Der Abgleich prüft Teilübertragung,
+  Rückkehr zum ursprünglichen Image, gespeicherte Pause und die im Backup
+  enthaltene Konfiguration. Die Dateigröße allein identifiziert die
+  gesendeten Bytes nicht. Die Ursache des Neustarts bleibt offen.
+
 ## Freigabestand der Langzeittests
 
 ```sh
@@ -111,8 +268,8 @@ wertet keine Langzeitaufzeichnungen aus. `READY` mit Exit 0 zeigt
 nur den erreichten Entwicklungsstand. Der konkrete Aufbau und die
 Freigabe der Messungen bleiben gesondert zu prüfen.
 
-Am 24. Dezember ergab die Vorprüfung **114/117** mit SEC-001, SEC-004
-und TEST-004 als offenen Punkten. Alle drei Läufe der
+Für .567 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
+als offenen Entwicklungspunkten. Alle drei Läufe der
 [Action-Phase](MASTER_ROADMAP.md#action-after-development) bleiben offen.
 Der [separat akzeptierte 24-Stunden-Lauf](MASTER_ROADMAP.md#board-2-workload-qualification)
 mit zwei Status-Timeouts wird keinem der drei Zeiträume angerechnet.

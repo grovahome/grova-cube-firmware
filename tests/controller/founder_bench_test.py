@@ -1,0 +1,337 @@
+"""Recompute synthetic Founder evidence from local files, with no board or HTTP fixture."""
+
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from check_ota_test import BOARD, STATUS, ota_image
+from fan_stall_test import snapshots
+import rtc_retention_test as clock
+import sensor_recovery_test as sensor
+import check_founder_bench as bench
+import configuration_backup as backup
+from firmware_image import verify_ota_image
+
+
+def save(path, data):
+    raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+    path.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+ROM = (b"ESP-ROM:esp32s3-20210327\r\nBuild:Mar 27 2021\r\n"
+       b"rst:0x1 (POWERON),boot:0x0 (DOWNLOAD(USB/UART0))\r\nwaiting for download\r\n")
+
+
+class BenchTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        raw = ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.0.0\0")
+        digest = save(self.root / "firmware.bin", raw)
+        self.identity = dict(cube_id=BOARD, chip_revision=1, firmware_image_sha256=raw[-32:].hex(),
+                             firmware_version="v1.0.0")
+        self.channels = sorted(bench.FOUNDER_OUTPUT_IDS)
+        level = dict(channels={port: ["0.1", "4.9", "0.1"] for port in self.channels},
+                     max_gap_ms="102", min_pulse_ms="103", time_uncertainty_ms="1")
+        guard = dict(levels_pct=["0.10", "0.5", "0.05"], max_cutoff_ms="3101", max_gap_ms="12",
+                     time_uncertainty_ms="1", min_off_ms="500")
+        recovery = dict(source=sensor.SOURCE, signal=sensor.SIGNAL, max_loss_to_sample_ms=3750,
+                        max_reconnect_to_sample_ms=1750)
+        self.plan = dict(cube_id=BOARD, chip_revision=1, application_sha256=digest, fixture="test-1",
+                         power=dict(limits_v=dict(H2_1=["4.8", "5.2"], H2_2=["4.8", "5.2"],
+                                                  H2_3=["-0.1", "0.1"], U10_VIN=["4.8", "5.2"],
+                                                  U10_EN=["2", "5.2"], **{"3V3": ["3.2", "3.4"]})),
+                         manual=dict(limits_v=dict(GPIO0=["-0.1", "0.4"], GPIO46=["-0.1", "0.4"])),
+                         reset=level, rtc=dict(min_duration_ms=3600000, max_error_ms=1100),
+                         sensor=recovery, bus=recovery, FAN1=guard, FAN2=guard, ota=dict(level, slot="ota_1"))
+        self.digest = save(self.root / "plan.json", self.plan)
+
+    def put(self, name, **fields):
+        folder = self.root / name
+        folder.mkdir(exist_ok=True)
+        save(folder / "record.json", dict(cube_id=BOARD, plan_sha256=self.digest, instrument="scope-1",
+                                           date="2026-12-24", **fields))
+
+    def patch(self, name, **fields):
+        path = self.root / name / "record.json"
+        save(path, dict(json.loads(path.read_text()), **fields))
+
+    def check(self):
+        return bench.check(self.root, BOARD)
+
+    def cli(self, code):
+        result = subprocess.run([sys.executable, bench.__file__, self.root, "--board-id", BOARD],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return json.loads(result.stdout) if result.stdout else None
+
+    def power(self, supply="3.3"):
+        measured = {pin: ["5", "0.01"] for pin in bench.RAILS}
+        measured.update({"3V3": [supply, "0.01"], "H2_3": ["0", "0.01"]})
+        self.put("power", h2="1-2", external_power_connected=False, u10_enable_circuit="fixture-R24",
+                 measured_v=measured)
+
+    def manual(self, gpio46="0.1", rom=ROM):
+        folder = self.root / "manual"
+        folder.mkdir(exist_ok=True)
+        self.put("manual", entry="manual_boot_reset", automatic_reset=False, rtc_int_r58_circuit="fixture-R58",
+                 measured_v=dict(GPIO0=["0", "0.01"], GPIO46=[gpio46, "0.01"]),
+                 reset_release_ms=["0", "1"], simultaneous_measurement_ms=["-1", "2"],
+                 rom_sha256=save(folder / "rom.log", rom))
+
+    def status(self, name, **samples):
+        folder = self.root / name
+        folder.mkdir(exist_ok=True)
+        return {key: save(folder / (key + ".json"), dict(sample, **self.identity))
+                for key, sample in samples.items()}
+
+    def rtc(self):
+        self.put("rtc", status_sha256=self.status("rtc", before=clock.status(False), after=clock.status(True)),
+                 reference_clock="clock-1", reference_ms=3613000, uncertainty_ms=100,
+                 power_off_ms=3600200, power_off_uncertainty_ms=200)
+
+    def interruption(self, name, start, failures):
+        first, lost, last = sensor.status(start), dict(sensor.status(start + 4), devices=[]), sensor.status(start + 8)
+        for sample in (lost, last):
+            sample["i2c_root_scan"]["transport_failure_count"] += failures
+        last["i2c_root_scan"]["completed_count"] += 1
+        hashes = self.status(name, before=first, lost=lost, after=last)
+        descriptors = {key: save(self.root / name / (key + "-descriptors.json"), sensor.descriptor(sample))
+                       for key, sample in (("before", first), ("after", last))}
+        reconnect = (start + 6) * 1000
+        self.put(name, intervention="test", sensor_id="test", status_sha256=hashes, descriptor_sha256=descriptors,
+                 reconnect_uptime_ms=[reconnect, reconnect + 100])
+
+    def off_trace(self, name, last=3000):
+        rows = [",".join(["time_ms", *self.channels])]
+        rows.extend(str(tick) + ",0"*7 for tick in range(-1000, last + 1, 100))
+        return save(self.root / name / "outputs.csv", "\n".join(rows).encode())
+
+    def reset(self):
+        before = snapshots()[0]
+        after = dict(deepcopy(before), boot_session_id="cd"*8, reset_reason="EXTERNAL", uptime_s=2)
+        hashes = self.status("reset", before=before, after=after)
+        self.put("reset", **self.plan["reset"], reset_reason="EXTERNAL", reset_release_ms=["0", "5"],
+                 before=dict(sha256=hashes["before"], capture_ms=["-550", "-450"], boot_session_id="ab"*8),
+                 after=dict(sha256=hashes["after"], capture_ms=["2100", "2300"], boot_session_id="cd"*8),
+                 trace_sha256=self.off_trace("reset"))
+
+    def fan(self, name):
+        samples = dict(zip(("before", "running", "fault"), snapshots(name)))
+        boot = ("fa" if name == "FAN1" else "fb") * 8
+        for sample in samples.values():
+            sample["boot_session_id"] = boot
+        hashes = self.status(name, **samples)
+        rows = [f"time_ms,{name}"]
+        for stamp in range(-500, 11001, 10):
+            step = 1 + (stamp - 1000) // 250 if 1000 <= stamp < 9000 else 0
+            rows.append(f"{stamp},{step * 200 / 255:.3f}")
+        trace = save(self.root / name / "trace.csv", "\n".join(rows).encode())
+        windows = {key: dict(sha256=hashes[key], capture_ms=[str(at - 10), str(at + 10)])
+                   for key, at in zip(samples, (0, 5000, 10000))}
+        self.put(name, fan=name, load="fixture", intervention="test", loss_ms=["5900", "5910"],
+                 boot_session_id=boot, trace_sha256=trace, **windows)
+
+    def ota(self):
+        folder = self.root / "ota"
+        folder.mkdir()
+        image = verify_ota_image(self.root / "firmware.bin")
+        save(folder / "candidate.bin", ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.1.0\0"))
+        candidate = verify_ota_image(folder / "candidate.bin")
+        equipment = dict(format="grova-core-equipment", version=1, hardware_profile=STATUS["hardware_profile"],
+                         firmware_version=image["firmware_version"], configuration=dict(revision=0, equipment=[], fan_ports=[]))
+        virtual = dict(format="grova-virtual-climate", controller=BOARD.removeprefix("grova-core-"),
+                       version=1, next_id=1, items=[])
+        dashboard = dict(version=1, revision=0, layout=None)
+        usage = {port: dict(starts=0, on_ms=0) for port in self.channels}
+        before = dict(self.identity, application_sha256=image["application_sha256"],
+                      firmware_elf_sha256=image["firmware_elf_sha256"], hardware_profile=STATUS["hardware_profile"],
+                      firmware_ota=dict(running_slot="ota_1", state="valid", sdk_only=True),
+                      boot_session_id="01"*8, checked_chip_revision=1, ota_failure_count=0, ota_ready=True,
+                      healthy=True, settings_ok=True, paused=True, all_outputs_off=True,
+                      analog_setpoints_v={"0_10V_OUT_1": 0, "0_10V_OUT_2": 0},
+                      schedule_resume_pending=False, schedule_run_enabled=False, pause_save_failed=False,
+                      idle_counters=dict(output_command_usage=usage,
+                                         timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0)),
+                      equipment_revision=0, virtual_sensors_revision=4, dashboard_layout_revision=0,
+                      equipment_sha256=backup.equipment_digest(equipment, 0, image["firmware_version"]),
+                      virtual_sensors_sha256=backup.virtual_sensor_digest(virtual, BOARD),
+                      dashboard_layout_sha256=backup.dashboard_layout_digest(dashboard))
+        backup.write_backup(folder / "backup.zip", before, equipment, virtual, dashboard)
+        failed = dict(before, ota_failure_count=1, ota_last_error="RECEIVE", size_matched_local_candidate=candidate,
+                      ota_last_failed_transfer=dict(written_bytes=12, total_bytes=candidate["application_bytes"]))
+        receipts = dict(before=before, failed=failed, recovered=dict(before, boot_session_id="02"*8))
+        hashes = {name: save(folder / (name + ".json"), receipt) for name, receipt in receipts.items()}
+        self.put("ota", before_ms=["-100", "-50"], interrupt_ms=["10", "20"], failed_ms=["50", "100"],
+                 recovered_ms=["2000", "2500"], trace_sha256=self.off_trace("ota", 3100),
+                 sender_sha256=save(folder / "sender.log", b"fixture transfer\n"), receipt_sha256=hashes,
+                 candidate_sha256=candidate["application_sha256"])
+
+    def test_complete_recomputed_dossier_keeps_hardware_open(self):
+        self.power()
+        self.manual()
+        self.rtc()
+        self.interruption("sensor", 20, 0)
+        self.interruption("bus", 40, 1)
+        self.reset()
+        self.fan("FAN1")
+        self.fan("FAN2")
+        self.ota()
+        report = self.cli(0)
+        self.assertEqual(report["evidence_verdict"], "READY_FOR_REVIEW")
+        self.assertEqual(report["physical_acceptance"], "OPEN")
+        self.assertTrue(report["stages"]["ota"]["sender_log_requires_review"])
+        self.assertEqual(report["stages"]["ota"]["outcome"], "previous_image_running")
+        self.manual("0.4")
+        self.assertEqual(self.cli(2)["evidence_verdict"], "INCONCLUSIVE")
+        self.power("0")
+        self.assertEqual(self.cli(1)["evidence_verdict"], "FAIL")
+
+    def test_missing_and_power_boundaries(self):
+        self.power("3.21")
+        report = self.cli(2)
+        self.assertEqual(report["evidence_verdict"], "INCOMPLETE")
+        self.assertEqual(report["stages"]["power"]["verdict"], "PASS")
+        self.assertEqual(report["stages"]["ota"]["verdict"], "MISSING")
+        self.power("3.2")
+        self.assertEqual(self.check()["stages"]["power"]["verdict"], "INCONCLUSIVE")
+        self.power("0")
+        self.assertEqual(self.cli(1)["evidence_verdict"], "FAIL")
+        for bad in (dict(h2="1-2-3"), dict(h2="2-3"), dict(external_power_connected=0),
+                    dict(measured_v={}), dict(plan_sha256="a"*64), dict(instrument=" "), dict(date="2026-02-29")):
+            self.power()
+            self.patch("power", **bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.check()
+
+    def test_voltage_bands_cannot_reclassify_a_dead_rail_or_high_strap(self):
+        self.power()
+        self.manual()
+        for stage, pin, reading in (("power", "U10_EN", "0"), ("power", "H2_3", "5"), ("manual", "GPIO0", "3.3")):
+            path = self.root / stage / "record.json"
+            original = path.read_bytes()
+            data = json.loads(original)
+            data["measured_v"][pin][0] = reading
+            save(path, data)
+            self.assertEqual(self.check()["stages"][stage]["verdict"], "FAIL")
+            path.write_bytes(original)
+        for stage, pin in (("manual", "GPIO0"), ("power", "H2_3"), ("power", "U10_EN"), ("power", "3V3")):
+            plan = deepcopy(self.plan)
+            plan[stage]["limits_v"][pin] = ["0", "5"]
+            digest = save(self.root / "plan.json", plan)
+            self.patch("manual", plan_sha256=digest)
+            self.patch("power", plan_sha256=digest)
+            with self.subTest(stage=stage, pin=pin), self.assertRaisesRegex(ValueError, stage):
+                self.check()
+
+    def test_manual_recovery_requires_both_lows_and_one_rom_boot(self):
+        self.manual("3.3")
+        self.assertEqual(self.check()["stages"]["manual"]["verdict"], "FAIL")
+        for raw in (ROM * 2, ROM.replace(b"POWERON", b"USB_RESET"), b"waiting for download\n"):
+            self.manual(rom=raw)
+            self.assertEqual(self.check()["stages"]["manual"]["verdict"], "INCONCLUSIVE")
+        for bad in (dict(automatic_reset=True), dict(entry="auto"), dict(rom_sha256="0"*64),
+                    dict(reset_release_ms=["0", "3"])):
+            self.manual()
+            self.patch("manual", **bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.check()
+
+    def test_distinct_bus_fault_and_bounded_sensor_recovery(self):
+        self.interruption("sensor", 20, 0)
+        self.interruption("bus", 20, 0)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            self.check()
+        self.interruption("bus", 40, 0)
+        self.assertEqual(self.check()["stages"]["bus"]["verdict"], "INCONCLUSIVE")
+        for limit, expected in ((3750, "PASS"), (3749, "INCONCLUSIVE"), (2750, "FAIL")):
+            self.plan["sensor"]["max_loss_to_sample_ms"] = limit
+            self.digest = save(self.root / "plan.json", self.plan)
+            self.interruption("sensor", 20, 0)
+            self.interruption("bus", 40, 1)
+            self.assertEqual(self.check()["stages"]["sensor"]["verdict"], expected)
+
+    def test_rtc_requires_independent_off_interval_and_one_application(self):
+        self.rtc()
+        self.patch("rtc", power_off_ms=3600000)
+        self.assertEqual(self.check()["stages"]["rtc"]["verdict"], "INCONCLUSIVE")
+        self.patch("rtc", power_off_ms=3700000)
+        with self.assertRaisesRegex(ValueError, "cannot fit"):
+            self.check()
+        self.identity["firmware_image_sha256"] = "a2"*32
+        self.rtc()
+        with self.assertRaisesRegex(ValueError, "running application"):
+            self.check()
+
+    def test_intervention_time_and_sensor_identity(self):
+        self.interruption("sensor", 20, 0)
+        for start, expected in ((26000, "PASS"), (25999, "INCONCLUSIVE"), (25800, "FAIL")):
+            self.patch("sensor", reconnect_uptime_ms=[start, start + 100])
+            self.assertEqual(self.check()["stages"]["sensor"]["verdict"], expected)
+        self.patch("sensor", reconnect_uptime_ms=[24999, 27000])
+        with self.assertRaisesRegex(ValueError, "reconnect window"):
+            self.check()
+        self.interruption("sensor", 20, 0)
+        path = self.root / "sensor" / "after-descriptors.json"
+        changed = json.loads(path.read_text())
+        changed["items"][0]["replacements_since_boot"] += 1
+        hashes = json.loads((path.parent / "record.json").read_text())["descriptor_sha256"]
+        self.patch("sensor", descriptor_sha256=dict(hashes, after=save(path, changed)))
+        with self.assertRaisesRegex(ValueError, "replacement"):
+            self.check()
+
+    def test_cross_run_reuse_and_wrong_board(self):
+        self.reset()
+        self.ota()
+        with self.assertRaisesRegex(ValueError, "commissioned"):
+            bench.check(self.root, "grova-core-112233445566")
+        self.patch("ota", trace_sha256=self.off_trace("ota"))
+        with self.assertRaisesRegex(ValueError, "independent traces"):
+            self.check()
+
+    def test_two_fans_cannot_claim_the_same_boot_interval(self):
+        self.fan("FAN1")
+        self.fan("FAN2")
+        folder = self.root / "FAN2"
+        record = json.loads((folder / "record.json").read_text())
+        record["boot_session_id"] = "fa"*8
+        for phase in ("before", "running", "fault"):
+            path = folder / (phase + ".json")
+            sample = dict(json.loads(path.read_text()), boot_session_id=record["boot_session_id"])
+            record[phase]["sha256"] = save(path, sample)
+        save(folder / "record.json", record)
+        with self.assertRaisesRegex(ValueError, "simultaneous"):
+            self.check()
+
+    def test_original_bytes_and_predeclared_limits(self):
+        self.reset()
+        self.patch("reset", min_pulse_ms="150")
+        with self.assertRaisesRegex(ValueError, "thresholds"):
+            self.check()
+        self.reset()
+        self.ota()
+        self.patch("ota", failed_ms=["10", "15"])
+        with self.assertRaisesRegex(ValueError, "windows"):
+            self.check()
+        self.patch("ota", failed_ms=["50", "100"])
+        for name in ("before.json", "sender.log", "outputs.csv"):
+            path = self.root / "ota" / name
+            raw = path.read_bytes()
+            path.write_bytes(raw + b"\n")
+            with self.subTest(file=name), self.assertRaises(ValueError):
+                self.check()
+            path.write_bytes(raw)
+        self.fan("FAN2")
+        (self.root / "FAN2" / "running.json").write_text("{}")
+        self.assertIsNone(self.cli(2))
+
+
+if __name__ == "__main__":
+    unittest.main()
