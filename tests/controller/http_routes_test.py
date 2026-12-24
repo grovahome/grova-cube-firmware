@@ -90,7 +90,7 @@ def route_differences(registered, documented):
 
 
 class FutureCommandPermissionsTest(unittest.TestCase):
-    """Review the proposed roles offline, without changing Founder access."""
+    """Keep the documented permissions aligned with the opt-in paired profile."""
 
     @classmethod
     def setUpClass(cls):
@@ -112,6 +112,15 @@ class FutureCommandPermissionsTest(unittest.TestCase):
 
     def test_inventory_matches_shared_dispatcher(self):
         self.assertEqual(set(self.permissions), dispatch_literals(self.app, COMMAND_COMPARE))
+
+    def test_paired_firmware_matches_matrix(self):
+        source = (ROOT / "src/controller/access_policy.h").read_text(encoding="utf-8")
+        rows = re.findall(r'\{"([a-z0-9_]+)", Role::(Operator|Administrator|None), (true|false)\}', source)
+        self.assertEqual(len(rows), len(self.permissions))
+        actual = {name: ("Disabled", "None") if role == "None" and mqtt == "false" else
+                  (role, "HTTP and MQTT" if mqtt == "true" else "HTTP")
+                  for name, role, mqtt in rows}
+        self.assertEqual(actual, self.permissions)
 
     def test_only_equipment_operations_and_pause_controls_allow_operator(self):
         operator = {"set_rest_mode", "stop_all", "run_device", "stop_device",

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cerrno>
+#include <fstream>
 #include <iostream>
 
 #include "controller/app.h"
@@ -25,18 +26,35 @@ void founderOutputTest::loop() { serviceChecks.push_back(uptime); }
 static unsigned long fixtureEpoch = 1796731200;
 unsigned long getEpochSeconds() { return fixtureEpoch; }
 namespace founderNetwork {
-// This fixture checks configuration and failed TLS handshakes. Certificate and wire
-// checks use the production TLS implementation against a separate broker.
-struct BrokerTls::Session {};
+// Mock only the TLS boundary. Certificate checks use the production TLS
+// implementation against a separate broker.
+struct BrokerTls::Session { int socket; };
 BrokerTls::BrokerTls() = default;
 BrokerTls::~BrokerTls() = default;
 bool BrokerTls::validAuthority(const char* ca) { return !strcmp(ca, "fixture authority"); }
+#ifdef GROVA_PAIRED_ACCESS
+static bool trustBroker = false;
+TlsResult BrokerTls::connect(int socket, const char* hostname, const char* ca, uint32_t epoch) {
+  assert(socket == 1 && !strcmp(hostname, "broker.lan") && validAuthority(ca) && epoch == fixtureEpoch);
+  if (!trustBroker) return TlsResult::Trust;
+  session = std::make_unique<Session>();
+  session->socket = socket;
+  return TlsResult::Ok;
+}
+int BrokerTls::read(uint8_t* bytes, size_t count) {
+  return lwip_recv(session->socket, bytes, count, MSG_DONTWAIT);
+}
+int BrokerTls::write(const uint8_t* bytes, size_t count) {
+  return lwip_send(session->socket, bytes, count, MSG_DONTWAIT);
+}
+#else
 TlsResult BrokerTls::connect(int, const char*, const char*, uint32_t) {
   uptime += 81;
   return TlsResult::Trust;
 }
 int BrokerTls::read(uint8_t*, size_t) { assert(false); return -1; }
 int BrokerTls::write(const uint8_t*, size_t) { assert(false); return -1; }
+#endif
 }
 static bool wifiConnected = true;
 static bool snapshotReady = true;
@@ -55,7 +73,34 @@ bool wifiOTA_requiresSetup() { return false; }
 bool wifiOTA_isTesting() { return false; }
 
 namespace founderApp {
+#ifdef GROVA_PAIRED_ACCESS
+const char* deviceId() { return "grova-core-563412000000"; }
+const char* bootSession() { return "0001020304050607"; }
+static founderAccess::Role receivedRole = founderAccess::Role::None;
+
+// Keep dispatch observable without driving equipment. check_paired_access.py
+// covers the real dispatcher and application effects separately.
+bool authorizedCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
+                       uint32_t generation, founderAccess::Role role, bool& forbidden) {
+  assert(remote && receipt && !generation);
+  receivedRole = role;
+  receivedCommands.emplace_back(body.c_str(), body.length());
+  JsonDocument command;
+  assert(!deserializeJson(command, body.c_str()) && command["boot_session_id"] == bootSession());
+  forbidden = !founderAccess::mayCommand(role, command["cmd"].as<const char*>(), remote);
+  if (forbidden) {
+    response = R"({"error":"ACCESS_ROLE"})";
+    return false;
+  }
+  const auto* id = command["cmd_id"].as<const char*>();
+  assert(id && strlen(id) <= CommandIdMaxBytes);
+  strcpy(receipt->id, id);
+  receipt->hasId = true;
+  return true;
+}
+#else
 const char* deviceId() { return "grova-core-test"; }
+#endif
 String status(StatusView view, StatusBudget* budget) {
   assert(view == StatusView::Mqtt && budget && budget->maxBytes < testMqtt::bufferBytes);
   budget->compact = statusCompact;
@@ -911,6 +956,123 @@ static void testVirtualTelemetry(JsonDocument& config) {
   std::cout << "Founder virtual MQTT metrics report independent timing and failures\n";
 }
 
+#ifdef GROVA_PAIRED_ACCESS
+static void testPairedNetwork(JsonDocument& config, const char* operatorKey, const char* adminKey,
+                              const std::string& directory) {
+  using founderAccess::Role;
+  assert(founderAccess::begin(founderApp::deviceId()));
+  assert(founderAccess::pairMqtt(4, Role::Operator, operatorKey));
+  assert(founderAccess::pairMqtt(8, Role::Administrator, adminKey));
+
+  // Inherit a v1 plaintext broker and a valid external input binding.
+  auto& broker = testNvs::data["founder-mqtt/config"];
+  broker = {1, 0, 0, 0, 0x5b, 0x07};  // version 1, port 1883
+  broker.resize(332);
+  memcpy(broker.data() + 6, "broker.lan", 10);
+  const std::string inputs = R"({"v":1,"inputs":[{"id":"room","signal":"light.lux"}]})";
+  testNvs::data["founder-mqtt/inputs"].assign(inputs.begin(), inputs.end());
+  const auto saved = testNvs::data;
+  founderNetwork::begin();
+  assert(networkStatus()["settings_ok"] == true && networkStatus()["host"] == "broker.lan");
+  assert(networkStatus()["tls"] == false && founderMqttInputs::bank().count == 1);
+  uptime += 30000;
+  founderNetwork::loop();
+  assert(!testDns::queries && !testMqtt::tcpConnectCalls && !testMqtt::connectCalls);
+  JsonDocument bindings;
+  assert(!deserializeJson(bindings, inputs));
+  assert(!founderNetwork::configureInputs(bindings["inputs"]));
+  config["host"] = "broker.lan";
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  config["tls"] = false;
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  config["tls"] = true;
+  config["port"] = 8883;
+  config["tls_ca"] = "unknown";
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()) && testNvs::data == saved);
+  config["tls_ca"] = "fixture authority";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::begin();
+  assert(networkStatus()["tls"] == true && networkStatus()["settings_ok"] == true);
+  fixtureEpoch = 0;
+  founderNetwork::loop();
+  assert(!testDns::queries && !testMqtt::tcpConnectCalls);
+  fixtureEpoch = 1796731200;
+  founderNetwork::loop();
+  assert(networkStatus()["tls_last_error"] == "CERTIFICATE_TRUST" && !testMqtt::connectCalls);
+  founderNetwork::trustBroker = true;
+  testMqtt::exerciseSocket = testMqtt::exerciseSubscribeSocket = true;
+  uptime += 30000;
+  founderNetwork::loop();
+  founderNetwork::loop();  // Finish the initial telemetry and virtual signal publications.
+  const auto base = std::string("grova/v1/cubes/") + founderApp::deviceId();
+  const auto topic = base + "/command";
+  assert(founderNetwork::connected() && testMqtt::serverPort == 8883);
+  assert(testMqtt::subscriptions == std::vector<std::string>{topic});
+  const auto current = testNvs::data;
+  config["tls"] = false;
+  config.remove("tls_ca");
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(testNvs::data == current && founderNetwork::connected());
+
+  const auto load = [&](const char* name) {
+    std::ifstream input(directory + "/" + name, std::ios::binary);
+    assert(input);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+  };
+  const auto deliver = [](const std::string& destination, const std::string& payload, byte header = 0x30) {
+    auto& socket = testSocket::input[1];
+    assert(socket.empty());
+    const auto frame = publishFrame(payload, header, destination);
+    socket.assign(frame.begin(), frame.end());
+    testSocket::sent.clear();
+    for (unsigned pass = 0; pass < 10 && !socket.empty(); ++pass) founderNetwork::loop();
+    assert(socket.empty() && founderNetwork::connected());
+  };
+  const auto& packets = testMqtt::published;
+  const auto drop = [&](const std::string& destination, const std::string& payload, byte header = 0x30) {
+    const auto before = packets.size(), commands = receivedCommands.size();
+    deliver(destination, payload, header);
+    assert(packets.size() == before && receivedCommands.size() == commands && testSocket::sent.empty());
+  };
+  const auto dispatch = [&](const std::string& frame, Role role, const char* expectedId) {
+    const auto before = packets.size(), commands = receivedCommands.size();
+    founderApp::receivedRole = Role::None;
+    deliver(topic, frame);
+    assert(founderApp::receivedRole == role && receivedCommands.size() == commands + 1);
+    assert(receivedCommands.back() == frame.substr(frame.find('\n', 129) + 1));
+    assert(packets.size() == before + 1 && packets.back().topic == base + "/ack" && !packets.back().retained);
+    assert(testSocket::sent == packets.back().payload);
+    JsonDocument ack;
+    assert(!deserializeJson(ack, testSocket::sent));
+    if (expectedId) assert(ack["ok"] == true && ack["cmd_id"] == expectedId);
+    else assert(ack["ok"] == false && ack["error"] == "ACCESS_ROLE" && ack["cmd_id"].isUnbound());
+  };
+
+  drop(base + "/input/room", R"({"v":1,"value":14,"unit":"lx","epoch_s":1796731200})");
+  assert(networkStatus()["input_drops"] == 1 && !founderMqttInputs::bank().entries[0].epoch);
+  const auto stop = load("stop"), denied = load("denied");
+  assert(stop.size() == 4096);
+  drop(topic, stop.substr(stop.find('\n', 129) + 1));  // Unsigned body.
+  drop(topic, stop, 0x31);  // Retained delivery.
+  drop(base + "/ack", stop);
+  drop(topic, load("old-boot"));
+  drop(topic, load("other-key"));
+  assert(networkStatus()["command_frame_drops"] == 5);
+  dispatch(stop, Role::Operator, "stop");
+  drop(topic, stop);
+  dispatch(denied, Role::Operator, nullptr);
+  drop(topic, denied);  // A role denial also consumes the authenticated counter.
+  dispatch(load("targets"), Role::Administrator, "targets");
+  assert(testNvs::data == current && founderAccess::revoke(8));
+  drop(topic, load("revoked"));
+  assert(networkStatus()["command_frame_drops"] == 8);
+  bindings["inputs"].to<JsonArray>();
+  assert(founderNetwork::configureInputs(bindings["inputs"]));
+  assert(!founderNetwork::connected() && !founderMqttInputs::bank().count);
+  std::cout << "Paired MQTT TLS gating, disabled inputs, signed delivery, roles, replay and revocation passed\n";
+}
+#endif
+
 int main(int argc, char** argv) {
   const std::string scenario = argc > 1 ? argv[1] : "";
   if (scenario == "corrupt") {
@@ -936,6 +1098,11 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+#ifdef GROVA_PAIRED_ACCESS
+  assert(scenario == "paired" && argc == 5);
+  testPairedNetwork(config, argv[2], argv[3], argv[4]);
+  return 0;
+#endif
   if (scenario == "stalled-cutoff") {
     testStalledCutoff(config);
     return 0;

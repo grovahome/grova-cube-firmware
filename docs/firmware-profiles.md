@@ -11,6 +11,17 @@ The S3 board profile is `include/boards/grova_core_s3.h`. V1 is
 `include/boards/grova_core_v1.h`. Build and persisted identifiers are retained
 for compatibility. See [architecture](architecture.md) for current S3 behavior.
 
+## Optional S3 qualification profiles
+
+| Target | Scope |
+| --- | --- |
+| `grova_founder_s3_access` | [USB pairing and roles](founder-access.md#paired-lab-profile) on an isolated network. Unencrypted HTTP Basic, signed MQTT over TLS, USB updates only. |
+| `grova_founder_s3_signed` | [Publisher verification](founder-signing.md) with one separately provided public key. The regular LAN policy still applies. |
+
+The default target remains `grova_founder_s3`. Both optional builds
+are for supervised qualification. The access build uses the `access-lab`
+version prefix outside the accepted OTA channels.
+
 ## Historical V1 profile record — 10 November 2026
 
 The following baseline describes V1 before the S3 split; statements about the

@@ -69,6 +69,17 @@ registrations in the Founder web application and shared Wi-Fi module. Update the
 table when a registration changes. The setup fallback for unmatched GET requests
 is handled separately by the server.
 
+### Paired lab profile
+
+The separate [paired profile](founder-access.md#paired-lab-profile)
+requires a USB-issued HTTP Basic credential on all routes, including
+setup. Missing or invalid credentials produce 401 `ACCESS_REQUIRED`.
+Insufficient permissions produce 403 `ACCESS_ROLE`. Both status
+aliases return `X-GROVA-Role` on success. Its values are `viewer`,
+`operator` and `admin`. The dashboard uses the header for feedback.
+The Core authorizes every request and decoded operation. Only use
+this build on an isolated network because HTTP is unencrypted.
+
 ### Restore preview storage evidence
 
 From Founder .552 an equipment preview that cannot resolve a named rule

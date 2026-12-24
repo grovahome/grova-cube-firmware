@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "controller/access.h"
 #include <ArduinoJson.h>
 
 #include "controller/operation.h"
@@ -56,6 +57,10 @@ bool command(const String& body, String& response, bool remote = false,
 uint32_t operationGeneration();
 bool canResume();
 bool httpCommand(const String& body, String& response, uint32_t startedGeneration);
+#ifdef GROVA_PAIRED_ACCESS
+bool authorizedCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
+                       uint32_t startedGeneration, founderAccess::Role role, bool& forbidden);
+#endif
 const char* deviceId();
 const char* bootSession();
 uint8_t activeFaultMask();

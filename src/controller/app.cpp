@@ -1547,13 +1547,31 @@ static bool usableCommandId(const char* id) {
 }
 
 static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
-                           bool operationChanged) {
+                           bool operationChanged
+#ifdef GROVA_PAIRED_ACCESS
+                           , founderAccess::Role role = founderAccess::Role::None, bool* forbidden = nullptr
+#endif
+                           ) {
   response = "";
   if (receipt) *receipt = {};
   JsonDocument j;
   if (body.length() > founderEquipment::BackupMaxBytes || !founderJson::readStrictObject(body, j)) {
     return result(response, false, "Invalid command JSON", "COMMAND_JSON");
   }
+#ifdef GROVA_PAIRED_ACCESS
+  // Check before translating a restore and before any command ID,
+  // counter, settings or actuation state can change.
+  const auto permitted = [&]() {
+    const auto name = j["cmd"].as<JsonString>();
+    return name && strlen(name.c_str()) == name.size() &&
+           founderAccess::mayCommand(role, name.c_str(), remote);
+  };
+  const auto rejectRole = [&]() {
+    if (forbidden) *forbidden = true;
+    return result(response, false, "Command not permitted", "ACCESS_ROLE");
+  };
+  if (!permitted()) return rejectRole();
+#endif
   if (exactString(j["cmd"], "restore_setting")) {
     if (remote || operationChanged || !pausedForMaintenance() || founderOutputTest::running())
       return result(response, false, "Use local saved Pause for a setting restore", "PAUSE_REQUIRED");
@@ -1561,6 +1579,9 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     if (!settingCommand(j.as<JsonObjectConst>(), command))
       return result(response, false, "Refresh the restore plan for this setting", "RESTORE_SETTING");
     j = std::move(command);
+#ifdef GROVA_PAIRED_ACCESS
+    if (!permitted()) return rejectRole();
+#endif
   }
   const JsonVariantConst idField = j["cmd_id"];
   const auto commandId = idField.as<JsonString>();
@@ -2060,6 +2081,14 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
 }
 
+#ifdef GROVA_PAIRED_ACCESS
+bool authorizedCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
+                       uint32_t startedGeneration, founderAccess::Role role, bool& forbidden) {
+  forbidden = false;
+  return executeCommand(body, response, remote, receipt, !remote && startedGeneration != operationChanges,
+                        role, &forbidden);
+}
+#endif
 bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
   return executeCommand(body, response, remote, receipt, false);
 }

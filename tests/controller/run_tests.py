@@ -2,6 +2,7 @@
 from itertools import permutations
 from pathlib import Path
 import argparse,gzip,shutil,subprocess,sys
+from app_harness import app_command
 from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path)
 p.add_argument('--ota-application', type=Path, action='append', default=[],
@@ -97,14 +98,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(binary),'fail_timer'],cwd=root,check=True)
 
     api_binary=Path(temp)/'founder_app_tests.exe'
-    api_command=[a.compiler]+(['c++'] if a.zig else [])
-    for generator in ('embed_profile_catalog.py', 'embed_dashboard.py'):
-        subprocess.run([sys.executable, str(root / 'tools' / generator), temp], cwd=root, check=True)
-    api_command += ['-I', temp]
-    api_command += ['-DGROVA_FOUNDER_APP=1', 'src/controller/dashboard_layout.cpp', 'src/controller/output_test.cpp']
-    api_command += ['src/controller/sensor_offsets.cpp', 'src/controller/phase_cursor.cpp']
-    api_command += ['src/controller/usage_meter.cpp']
-    api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/sensor_redundancy.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/modules/wifi_web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
+    api_command = app_command(root, temp, api_binary, a.compiler, a.zig)
     subprocess.run(api_command,cwd=root,check=True)
     identity, compressed = (Path(temp) / name for name in ("dashboard.html", "dashboard.html.gz"))
     headers = Path(temp) / 'dashboard.headers'

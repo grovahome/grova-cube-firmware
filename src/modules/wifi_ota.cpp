@@ -527,7 +527,12 @@ void wifiOTA_loop() {
     if (apOpen) closeSetupAfter(ApClosePolicy::Online, now, wifiOTA_setupCloseDelayMs());
 #if defined(GROVA_FOUNDER_APP)
     // Update writes directly to the other slot, which may be needed for rollback.
+#ifdef GROVA_PAIRED_ACCESS
+    // ArduinoOTA has no paired principal. This isolated profile uses USB updates.
+    constexpr bool otaAllowed = false;
+#else
     const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA && !founderApp::bootAcceptanceBlocksOperation();
+#endif
     // DHCP can change a lease without a station disconnect. Drop the
     // old UDP listener and mDNS registration before serving the new IP.
     if (!otaAllowed || advertisedIp != static_cast<uint32_t>(address)) stopFounderOta();

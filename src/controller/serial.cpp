@@ -1,6 +1,10 @@
 #include "controller/serial.h"
 
 #include <Arduino.h>
+#ifdef GROVA_PAIRED_ACCESS
+#include <esp_system.h>
+#include "controller/access_console.h"
+#endif
 #include <WiFi.h>
 #include <esp_partition.h>
 #include <esp_spiffs.h>
@@ -69,8 +73,15 @@ static void scanI2c() {
   Serial.println(
       "Scan complete; mux isolated. ACK does not identify a device.");
 }
+
 static void handle() {
   line[length] = 0;
+#ifdef GROVA_PAIRED_ACCESS
+  if (strlen(line) == length && !strncmp(line, "access ", 7)) {
+    founderAccess::manageAccess(line + 7, Serial, WiFi.getMode() != WIFI_OFF, esp_fill_random);
+    return;
+  }
+#endif
   if (!strcmp(line, "status")) {
     const String status = founderApp::status();
     Serial.println(status.length() ? status.c_str() : founderApp::StatusMemoryError);
@@ -131,6 +142,10 @@ static void handle() {
 void loop() {
   bool open = bool(Serial);
   if (open && !wasOpen) {
+#ifdef GROVA_PAIRED_ACCESS
+    Serial.println("Paired access: access pause | access pair <1..8> <viewer|operator|admin>"
+                   " | access mqtt <1..8> <operator|admin> <public hex> | access revoke <1..8> | access reset CONFIRM");
+#endif
     Serial.println("GROVA Founder USB: status | i2c | setup | display "
                    "<rotation 0..3> <offset> | panel <controller> | ota progress on/off | ota select <version|cancel>"
                    " | history save <1..8> <source> <signal> | history read <1..8>");

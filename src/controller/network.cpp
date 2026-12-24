@@ -21,6 +21,7 @@
 #include <new>
 
 #include "controller/app.h"
+#include "controller/access.h"
 #include "controller/output_test.h"
 #include "controller/json_response.h"
 #include "controller/storage_checksum.h"
@@ -721,6 +722,13 @@ void begin() {
   transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char* receivedTopic, byte* bytes, unsigned length) {
     const bool live = transport.takeLivePublishHeader();
+#ifdef GROVA_PAIRED_ACCESS
+    // The existing external sensor protocol has no publisher signature.
+    if (!tlsRecord || (receivedTopic && !strncmp(receivedTopic, inputPrefix, strlen(inputPrefix)))) {
+      incrementCounter(inputDrops);
+      return;
+    }
+#endif
     if (receivedTopic && !strncmp(receivedTopic, inputPrefix, strlen(inputPrefix))) {
       const auto* id = receivedTopic + strlen(inputPrefix);
       auto& inputs = founderMqttInputs::bank();
@@ -737,11 +745,24 @@ void begin() {
       return;
     }
     if (length > MaxCommandPayloadBytes || (length && memchr(bytes, 0, length))) return;
+    const uint8_t* commandBytes = bytes;
+#ifdef GROVA_PAIRED_ACCESS
+    const auto role = founderAccess::mqttRole(founderApp::bootSession(), commandBytes, length);
+    if (role == founderAccess::Role::None) {
+      incrementCounter(commandFrameDrops);
+      return;
+    }
+#endif
     String body;
-    if (length && !body.concat(reinterpret_cast<const char*>(bytes), length)) return;
+    if (length && !body.concat(reinterpret_cast<const char*>(commandBytes), length)) return;
     String response;
     founderApp::CommandReceipt receipt;
+#ifdef GROVA_PAIRED_ACCESS
+    bool forbidden = false;
+    const bool accepted = founderApp::authorizedCommand(body, response, true, &receipt, 0, role, forbidden);
+#else
     const bool accepted = founderApp::command(body, response, true, &receipt);
+#endif
     JsonDocument detail;
     const bool hasDetail = !deserializeJson(detail, response);
     JsonDocument answer;
@@ -774,6 +795,9 @@ void begin() {
 bool configureInputs(JsonVariantConst list, JsonVariantConst expected) {
   founderMqttInputs::Bank next;
   if (!ready || !next.parse(list)) return false;
+#ifdef GROVA_PAIRED_ACCESS
+  if (next.count) return false;  // Allow clearing inherited unsigned inputs only.
+#endif
   auto& current = founderMqttInputs::bank();
   if (!expected.isUnbound()) {
     founderMqttInputs::Bank prior;
@@ -805,6 +829,9 @@ bool configureInputs(JsonVariantConst list, JsonVariantConst expected) {
 }
 
 static bool subscribeInputs() {
+#ifdef GROVA_PAIRED_ACCESS
+  return true;  // Unpaired sensor topics stay unsubscribed.
+#else
   const auto& inputs = founderMqttInputs::bank();
   for (unsigned i = 0; i < inputs.count; ++i) {
     char topic[96];
@@ -812,6 +839,7 @@ static bool subscribeInputs() {
     if (!mqtt.subscribe(topic, 0)) return false;
   }
   return true;
+#endif
 }
 
 bool configure(JsonObjectConst j) {
@@ -841,6 +869,9 @@ bool configure(JsonObjectConst j) {
     return false;
   }
   next.port = port;
+#ifdef GROVA_PAIRED_ACCESS
+  if (*next.host && !j["tls"].as<bool>()) return false;
+#endif
   if ((!j["tls"].isUnbound() || tlsRecord) && !j["tls"].is<bool>()) return false;
   std::unique_ptr<char[]> nextTls;
   size_t bytes = sizeof(CheckedConfig);
@@ -897,7 +928,11 @@ void loop() {
     const bool online = connected() && wifiOTA_isConnected() && !wifiOTA_requiresSetup() && !wifiOTA_isTesting();
     inputs.expire(online ? getEpochSeconds() : 0, millis());
   }
-  if (!wifiOTA_isConnected() || wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
+  bool available = wifiOTA_isConnected() && !wifiOTA_requiresSetup() && !wifiOTA_isTesting();
+#ifdef GROVA_PAIRED_ACCESS
+  available = available && tlsRecord;  // Ignore inherited plaintext settings and drain any pending dial.
+#endif
+  if (!available) {
     if (sending) finishSnapshot(false);
     brokerLookup.usable = false;
     discardBrokerSession();

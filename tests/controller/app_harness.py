@@ -1,0 +1,29 @@
+"""Build the same native Founder application for the default and paired test profiles."""
+import subprocess
+import sys
+
+
+def app_command(root, temp, binary, compiler="g++", zig=False, paired=False):
+    target = "grova_founder_s3_access" if paired else "grova_founder_s3"
+    api_command = [compiler] + (['c++'] if zig else [])
+    for generator in ('embed_profile_catalog.py', 'embed_dashboard.py'):
+        subprocess.run([sys.executable, str(root / 'tools' / generator), temp], cwd=root, check=True)
+    api_command += ['-I', temp]
+    api_command += ['-DGROVA_FOUNDER_APP=1', 'src/controller/dashboard_layout.cpp', 'src/controller/output_test.cpp']
+    api_command += ['src/controller/sensor_offsets.cpp', 'src/controller/phase_cursor.cpp']
+    api_command += ['src/controller/usage_meter.cpp']
+    api_command += [
+        '-std=c++17', '-Wall', '-Wextra', '-DARDUINOJSON_ENABLE_ARDUINO_STRING=1',
+        '-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0', '-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0',
+        '-DARDUINOJSON_ENABLE_PROGMEM=0', '-Itests/controller/include', '-Itests/host/include', '-Isrc',
+        '-Iinclude', f'-I.pio/libdeps/{target}/ArduinoJson/src', 'tests/controller/app_test.cpp',
+        '-Itests/host/wifi_include', 'src/controller/app.cpp', 'src/controller/sensor_redundancy.cpp',
+        'src/controller/virtual_sensors.cpp', 'src/controller/equipment.cpp',
+        'src/controller/automation.cpp', 'src/controller/event_log.cpp', 'src/controller/history.cpp',
+        'src/controller/web.cpp', 'src/modules/wifi_web.cpp', 'src/controller/profile_bindings.cpp',
+        'src/controller/outputs.cpp', 'src/controller/timed_digital.cpp', 'src/modules/rest_mode.cpp',
+        'src/modules/signal_registry.cpp',
+    ]
+    if paired:
+        api_command += ['-DGROVA_PAIRED_ACCESS=1', 'src/controller/access.cpp', '-lsodium']
+    return api_command + ['-o', str(binary)]

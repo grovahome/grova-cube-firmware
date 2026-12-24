@@ -2311,6 +2311,10 @@ static void checkLedPwm(const char* scenario, const char* snapshot) {
   off();
 }
 
+#ifdef GROVA_PAIRED_ACCESS
+#include "paired_access_cases.h"
+#endif
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   if (!strcmp(mode, "--led-pwm") && !strcmp(argv[2], "load")) {
@@ -3030,6 +3034,14 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+#ifdef GROVA_PAIRED_ACCESS
+  if (!strcmp(mode, "--paired-access")) {
+    assert(argc == 4);
+    founderApp::finishBootAcceptance();
+    checkPairedAccess(argv[2], argv[3]);
+    return 0;
+  }
+#endif
   if (otaReturnTest) {
     const std::string fault = argv[3];
     founderApp::finishBootAcceptance();

@@ -10,6 +10,7 @@
 #include <cerrno>
 
 #include "controller/app.h"
+#include "controller/access.h"
 #include "controller/output_test.h"
 #include "controller/automation.h"
 #include "controller/dashboard_layout.h"
@@ -48,6 +49,9 @@ class FounderWebServer final : public WebServer {
  public:
   using WebServer::WebServer;
 
+#ifdef GROVA_PAIRED_ACCESS
+  founderAccess::Role requestRole = founderAccess::Role::None;
+#endif
   void prepareRequests() {
     lastPrepareMs = millis();
     input.slots = input.externalSlots = 0;
@@ -341,6 +345,11 @@ class FounderWebServer final : public WebServer {
     for (int i = 0; i < _headerKeysCount; ++i) {
       auto& field = _currentHeaders[i];
       if (!field.key.length()) return false;
+#ifdef GROVA_PAIRED_ACCESS
+      // The bounded frame is cleared after dispatch. Do not copy credentials
+      // to WebServer's dynamic header Strings.
+      if (!strcasecmp(field.key.c_str(), "Authorization")) continue;
+#endif
       const char* value = frame.header(field.key.c_str());
       if (!value) continue;
       field.value = value;
@@ -365,6 +374,13 @@ class FounderWebServer final : public WebServer {
     _currentVersion = frame.version;
     _contentLength = CONTENT_LENGTH_NOT_SET;
     _chunked = false;
+#ifdef GROVA_PAIRED_ACCESS
+    if (status == 200) {
+      requestRole = founderAccess::httpRole(frame.header("Authorization"));
+      if (requestRole == founderAccess::Role::None) status = 401;
+      else if (!founderAccess::mayRequest(requestRole, frame.post, frame.path)) status = 403;
+    }
+#endif
     if (status == 200 && !install(frame)) status = 503;
     if (status == 200) {
       // The shared setup handlers also use send()/send_P() directly.
@@ -376,11 +392,21 @@ class FounderWebServer final : public WebServer {
       boundedSendActive = false;
     } else {
       sendHeader("Cache-Control", "no-store");
+#ifdef GROVA_PAIRED_ACCESS
+      if (status == 401 || status == 403) {
+        if (status == 401) sendHeader("WWW-Authenticate", "Basic realm=\"GROVA Core\"");
+        sendBoundedJson(status, {}, status == 401 ? R"({"ok":false,"error":"ACCESS_REQUIRED"})"
+                                                  : R"({"ok":false,"error":"ACCESS_ROLE"})");
+      } else
+#endif
       if (status == 413 && frame.path && !strcmp(frame.path, "/api/v1/control"))
         sendBoundedJson(400, {}, R"({"ok":false,"message":"Invalid command JSON","error":"REQUEST_BODY_TOO_LARGE"})");
       else
         sendBoundedJson(status, {}, R"({"ok":false,"error":"HTTP_REQUEST"})");
     }
+#ifdef GROVA_PAIRED_ACCESS
+    requestRole = founderAccess::Role::None;
+#endif
     for (unsigned i = 0; i < frame.argCount; ++i) arguments[i] = {};
     for (int i = 0; i < _headerKeysCount; ++i) _currentHeaders[i].value = String();
     _currentHandler = nullptr;
@@ -700,6 +726,9 @@ static bool offersEncoding(const String& header, const char* encoding) {
 }
 
 void begin() {
+#ifdef GROVA_PAIRED_ACCESS
+  if (!founderAccess::begin(founderApp::deviceId())) Serial.println("Local access locked. Use USB recovery.");
+#endif
   server.prepareRequests();
   wifiWeb_register(server);
   server.on("/", HTTP_GET, []() {
@@ -716,6 +745,13 @@ void begin() {
     const bool deflate = server.arg("compression") == "deflate" && offersEncoding(encoding, "deflate");
     const auto response = sendTimedJson([](String& output) {
       output = founderApp::status();
+#ifdef GROVA_PAIRED_ACCESS
+      if (output.length()) {
+        const auto role = server.requestRole;
+        server.sendHeader("X-GROVA-Role", role == founderAccess::Role::Administrator ? "admin" :
+                                              role == founderAccess::Role::Operator ? "operator" : "viewer");
+      }
+#endif
       return output.length() ? 200 : 503;
     }, founderApp::StatusMemoryError, deflate);
     founderApp::recordStatusHttp(response, server.writeFailure());
@@ -927,9 +963,16 @@ void begin() {
     String body, response;
     if (!readJsonBody(body)) return;
     const uint32_t buildStart = esp_timer_get_time();
+#ifdef GROVA_PAIRED_ACCESS
+    bool forbidden = false;
+    const bool ok = founderApp::authorizedCommand(body, response, false, nullptr, server.commandGeneration(),
+                                                   server.requestRole, forbidden);
+    const unsigned status = forbidden ? 403 : ok ? 200 : 400;
+#else
     const bool ok = founderApp::httpCommand(body, response, server.commandGeneration());
-    const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
     const unsigned status = ok ? 200 : 400;
+#endif
+    const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
     const bool usedFallback = !response.length();
     const char* fallback = ok ? R"({"ok":true,"message":"Command accepted"})"
                               : R"({"ok":false,"message":"Command rejected","error":"COMMAND_REJECTED"})";

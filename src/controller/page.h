@@ -6,6 +6,7 @@ static const char FOUNDER_PAGE[] PROGMEM = R"HTML(
 .controller-card{margin-bottom:20px}.controller-card>.heading{margin:0 0 12px}.controller-layout{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:24px;align-items:center}#controllerMap{display:block;width:100%;max-width:650px;margin:auto}.connector{cursor:pointer;outline:none}.connector .hit{fill:#1f2c24;stroke:#52614f;stroke-width:3}.connector text{font:14px system-ui,sans-serif;fill:#dce8d4;pointer-events:none}.connector .screen-label{font-size:32px;fill:#c3eea8;letter-spacing:6px}.connector .screen-small{font-size:14px;fill:#c3eea8;letter-spacing:5px}.connector .occupied{fill:#c3eea8;stroke:#263927;stroke-width:2;visibility:hidden}.connector.is-occupied .occupied{visibility:visible}.connector.is-occupied .hit{stroke:#729d57}.connector.future .hit{stroke-dasharray:6 4}.connector:hover .hit,.connector:focus-visible .hit,.connector.is-selected .hit{stroke:#b4da82;stroke-width:6}.connector[data-connector=encoder] .hit{fill:#27352c}.connector[data-connector=encoder] text{fill:#263927}.connector .sensor-label{font-size:16px;fill:#dce8d4}#controllerMap>text{font:14px system-ui,sans-serif;fill:#59654f}#controllerMap .case-wordmark{font-size:28px;letter-spacing:6px}.map-legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;margin:24px 0}.port.is-selected{border-left:3px solid var(--accent);padding-left:16px}#connectorHeading{margin:8px 0}#connectorLive:empty{display:none}@media(max-width:760px){.controller-layout{grid-template-columns:1fr}.controller-layout aside{border-top:1px solid var(--line);padding-top:16px}#controllerMap{max-width:500px}}#backupPreview,#trendSummary{overflow-wrap:anywhere}
 :root{color-scheme:light dark;--bg:light-dark(#f4f6f2,#141b17);--panel:light-dark(#fff,#1c2620);--line:light-dark(#d5e0d5,#38473c);--text:light-dark(#17251c,#eaf1e9);--muted:light-dark(#526357,#acbdb0);--accent:light-dark(#245e47,#a8dcb8);--accent-text:light-dark(#fff,#142c1d);--selected:light-dark(#e0efe5,#293f30);--pause:light-dark(#f9efdc,#342c1c);--pause-text:light-dark(#6b471c,#f2cf9a)}
 main{max-width:1160px;padding:22px 24px 45px}
+fieldset[data-admin],#deviceControls{display:contents}
 header{padding:0 0 16px;border-bottom:1px solid var(--line)}
 header h1{font-size:23px;margin:0;letter-spacing:-.025em}header h1 span{font-weight:500;color:var(--muted)}
 .app-layout{display:grid;grid-template-columns:145px minmax(0,1fr);gap:22px;margin-top:14px}
@@ -226,6 +227,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 @media(max-width:480px){#historyPlot{padding:10px 11px 6px}#trendTools button{font-size:13px}#trendStats small{font-size:11px}}
 </style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
 <header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span><section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section></header>
+<p class="notice" role="status" id="accessNotice" hidden></p>
 <section class="card" role="alert" id="coreChange" hidden>
 <h2>Anderer Core unter dieser Adresse</h2>
 <p>Die Gerätekennung hat sich geändert. Steuerbefehle sind in diesem Fenster gesperrt. Prüfe die Adresse und die Kennung am Gerät. Beim Neuladen gehen offene Entwürfe verloren.</p>
@@ -265,7 +267,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <section class="card" id="setupIntro" hidden aria-labelledby="setupStart">
 <p id="setupNoSensors" data-ui="setupNoSensors"></p>
 <button type="button" id="setupSensors" onclick="showView('sensors')"><strong></strong><span></span></button>
-<div class="actions"><button type="button" id="setupStart" class="primary" data-ui="onboardingTitle" onclick="openOnboarding()"></button>
+<div class="actions"><fieldset data-admin><button type="button" id="setupStart" class="primary" data-ui="onboardingTitle" onclick="openOnboarding()"></button></fieldset>
 <button type="button" id="monitorOnly" data-ui="monitorOnly" onclick="useAsMonitor()"></button></div>
 </section>
 <div class="overview-stack">
@@ -276,18 +278,20 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </section>
 <section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
 
-<section id="deviceState" aria-label="Gerätezustände"><div class="heading"><h3 data-ui="manage">Geräte</h3><button data-device-caption="viewAll" onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p data-device-caption="repairInfo">Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button data-device-caption="repair" id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p data-device-caption="empty" class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
+<section id="deviceState" aria-label="Gerätezustände"><div class="heading"><h3 data-ui="manage">Geräte</h3><button data-device-caption="viewAll" onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p data-device-caption="repairInfo">Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button data-device-caption="repair" id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p data-device-caption="empty" class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><fieldset id="deviceControls"><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></fieldset></section>
 <section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
 <h3 id="virtualClimateHeading" data-ui="virtualClimateHeading"></h3>
 <small id="climateNote" data-ui="climateNote"></small><span id="climateQuality"></span>
 <button type="button" id="climateHelp" hidden></button><div id="virtualClimateValues"></div>
 <details id="climateInputSettings">
-<summary data-ui="climateInputs"></summary><p class="sub" id="virtualClimateSource"></p><p class="sub" data-ui="climateExplanation"></p><div id="climateSourceControls">
+<summary data-ui="climateInputs"></summary><p class="sub" id="virtualClimateSource"></p><p class="sub" data-ui="climateExplanation"></p><fieldset data-admin>
+<div id="climateSourceControls">
 <label><span data-ui="climateTemp"></span><select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
 <label><span data-ui="climateHumidity"></span><select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
 <div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled data-ui="saveClimateSources"></button>
 <button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled data-ui="resetClimateSources"></button></div>
-</div></details>
+</div></fieldset>
+</details>
 </section>
 <details id="overviewDetails" class="card" hidden>
 <summary data-ui="overviewDetails"></summary>
@@ -311,8 +315,10 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <div class="actions">
 <button type="button" onclick="if(saveDashboardCards())layoutNote('localSaved')" data-ui="saveHere"></button>
 <button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled data-ui="loadSharedDashboard"></button>
+<fieldset data-admin>
 <button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled data-ui="saveSharedDashboard"></button>
 <button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled data-ui="resetSharedDashboard"></button>
+</fieldset>
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
@@ -400,6 +406,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="submit" data-chart-en="Save reference in this browser">Referenz im Browser speichern</button>
 <button type="button" data-chart-en="Remove reference" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
 <p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
+<fieldset data-admin>
 <details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary data-chart-en="Custom measurement">Eigene Messgröße</summary>
 <form onsubmit="event.preventDefault();calculateHistoryRecipe()">
 <label><span data-chart-en="Expression (JSON)">Rechenvorschrift (JSON)</span><textarea id="historyRecipeInput" rows="7" required spellcheck="false" oninput="clearHistoryRecipe()"></textarea></label>
@@ -435,6 +442,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="submit" id="climateScoreSubmit" disabled data-chart-en="Calculate climate score">Klimabewertung berechnen</button>
 <p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
 </form></details>
+</fieldset>
 </details>
 </section>
 <details class="card" id="usageMeters" hidden><summary data-period-en="Estimate consumption">Verbrauch schätzen</summary>
@@ -449,13 +457,16 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <label><span id="meterRateLabel">Leistung in W</span><input id="meterRate" inputmode="decimal" maxlength="11" oninput="gateUsageMeters()"></label>
 <label><span id="meterLimitLabel">Hinweis ab Wh</span><input id="meterLimit" inputmode="decimal" maxlength="11" oninput="gateUsageMeters()"></label>
 </div>
+<fieldset data-admin>
 <button type="button" id="meterStart" onclick="meterCommand('start')" disabled data-period-en="Start counting now">Ab jetzt zählen</button>
 <button type="button" id="meterResume" onclick="meterCommand('resume')" disabled data-period-en="Resume counting now">Ab jetzt weiterzählen</button>
 <button type="button" id="meterSave" onclick="meterCommand('save')" disabled data-period-en="Save meter reading">Zählerstand speichern</button>
 <button type="button" id="meterClear" onclick="meterCommand('clear')" disabled data-period-en="Remove meter">Zähler entfernen</button>
+</fieldset>
 </details>
 </section>
 <section id="view-manage" aria-label="Geräte" hidden>
+<fieldset data-admin>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
 <div id="deviceLinks" class="device-links"></div>
 <div id="bulkPanel" class="actions"><button id="bulkEquipment" data-ui="editPorts" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
@@ -504,8 +515,9 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <details id="assignment" open><summary data-ui="editHeading">Belegung bearbeiten</summary><div id="equipmentEditor"></div><div class="actions" id="bulkSave"><button id="saveEquipment" class="primary" onclick="saveEquipment()" disabled data-ui="editSave">Pausiert speichern</button><button id="discardEquipment" onclick="buildEquipmentEditor(state)" data-ui="editDiscard">Entwurf verwerfen / neu laden</button></div><p class="sub" data-ui="editAnalog">0–10 V liefert das Steuersignal. Das Gerät wird separat versorgt.</p></details>
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()" data-ui="editCancel">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)" data-ui="editBack">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden data-ui="editRemove">Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
-</section></section>
+</section></fieldset></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<fieldset data-admin>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
 <label><span data-ui="redSignal">Messgröße</span><select id="redundancySignal" onchange="refreshRedundancySources()">
@@ -594,13 +606,14 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button type="button" id="removeNamedClimate" onclick="saveNamedClimate(true)" hidden data-ui="vRemove">Entfernen</button>
 <button type="button" onclick="closeNamedClimate()" data-ui="vCancel">Abbrechen</button></div>
 </form>
-</section></section>
+</section></fieldset></section>
 <section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2>
 <label id="uiLanguageBar"><span id="uiLanguageLabel">Sprache / Language</span>
 <select id="uiLanguage" onchange="setUiLanguage(this.value,true)" aria-describedby="uiLanguageScope">
 <option value="" disabled>Je Bereich</option>
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
 <p id="uiLanguageScope" class="sub"></p><div class="settings stack">
+<fieldset data-admin>
 <div><button type="button" id="systemSetup" data-ui="onboardingTitle" onclick="openOnboarding()" disabled></button>
 <small id="setupNote" data-ui="setupPause" hidden></small></div>
 <section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
@@ -616,6 +629,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p class="sub" id="retentionStatus" role="status"></p>
 <button type="button" id="saveRetention" onclick="saveHistoryRetention()" disabled data-period-en="Save limit in Pause">Obergrenze in Pause speichern</button>
 </details>
+</fieldset>
 <details class="card" id="historyLanguages"><summary data-ui="historyLanguages">Sprache für Verlauf und Ereignisse</summary>
 <label><span data-period-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span>
 <select id="periodLanguage" onchange="setPeriodLanguage(this.value,true)">
@@ -623,6 +637,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </select></label>
 <label><span data-event-en="Language for events, warnings and output safety">Sprache für Ereignisse, Warnungen und Ausgangssicherheit</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 </details>
+<fieldset data-admin>
 <h3 data-ui="advancedSettings"></h3>
 <details class="card" id="settingReview"><summary data-ui="oneSetting">Einzelne Systemeinstellung wiederherstellen</summary>
 <p class="sub" data-ui="stepHelp">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
@@ -691,12 +706,14 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled data-ui="checkNamed">Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled data-ui="restoreNamed">Klimasensoren wiederherstellen</button>
 <p class="sub" id="virtualWriteHint" role="status" hidden data-ui="namedWriteHint">Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.</p>
 </details>
+</fieldset>
 <section class="card"><h3>Display</h3><p id="displayStatus" class="sub"></p>
 <details id="panelGuide" ontoggle="renderPanelGuide()"><summary>Menü am Display · OLED menu</summary>
 <label>Sprache der Anleitung · Guide language<select id="panelGuideLocale" onchange="renderPanelGuide(true)"><option value="de">Deutsch</option><option value="en">English</option></select></label>
 <div id="panelGuideBody"><p id="panelLocale"></p><p id="panelSteps"></p>
 <details><summary id="panelWordsTitle"></summary><ul id="panelWords"></ul></details></div>
 </details>
+<fieldset data-admin>
 <details><summary data-ui="displaySetup">Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
 <label>Controller<select id="displayController" onchange="updateDisplayOffset(true)">
 <option value="ssd1317" data-offset="80" data-max="95">SSD1317</option>
@@ -706,8 +723,10 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 </select></label>
 <label><span data-ui="displayOrientation">Ausrichtung</span><select id="displayRotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
 <label><span data-ui="displayOffset">Zeilenoffset</span><input id="displayOffset" type="number" min="0" max="95" value="80" required></label>
-<button id="saveDisplay" type="submit" disabled data-ui="displaySave">Display speichern</button></form></details></section>
-<section class="card"><details><summary data-ui="advanced">Erweitert</summary><details><summary data-ui="brokerSetup">MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label><span data-ui="brokerUser">Benutzer</span><input id="mqttUser" maxlength="64" autocomplete="username"></label><label><span data-ui="brokerPass">Passwort</span><input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> <span data-ui="brokerTls">TLS mit privater CA</span></label><label id="mqttCaField" hidden><span data-ui="brokerPem">Öffentliches CA-Zertifikat (PEM)</span><textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small data-ui="brokerReuse">Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()" data-ui="brokerSave">MQTT speichern</button><p class="sub" data-ui="brokerHelp">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
+<button id="saveDisplay" type="submit" disabled data-ui="displaySave">Display speichern</button></form></details></fieldset>
+</section>
+<section class="card"><details><summary data-ui="advanced">Erweitert</summary><fieldset data-admin>
+<details><summary data-ui="brokerSetup">MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label><span data-ui="brokerUser">Benutzer</span><input id="mqttUser" maxlength="64" autocomplete="username"></label><label><span data-ui="brokerPass">Passwort</span><input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> <span data-ui="brokerTls">TLS mit privater CA</span></label><label id="mqttCaField" hidden><span data-ui="brokerPem">Öffentliches CA-Zertifikat (PEM)</span><textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small data-ui="brokerReuse">Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()" data-ui="brokerSave">MQTT speichern</button><p class="sub" data-ui="brokerHelp">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
 <details id="otaWatchPanel" hidden><summary>OTA-Übertragung beobachten</summary>
 <p class="sub">Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.</p>
@@ -732,6 +751,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <label><span data-ui="bindingFile">Zuweisungen aus Sicherung prüfen</span><input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
 <p id="mqttInputRestoreReview" role="status"></p>
 <button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()" data-ui="bindingApply">Geprüfte Zuweisungen in Pause übernehmen</button></details>
+</fieldset>
 <details><summary id="diagnosticsTitle"></summary>
 <div id="bootLanguageBar">
 <label><span id="bootLanguageLabel"></span>
@@ -739,9 +759,13 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
 <p class="sub" id="bootUnavailable"></p></div>
 <div id="system" tabindex="-1"></div>
+<fieldset data-admin>
 <div id="fanPolicyRepair" class="notice" hidden><p id="fanRepairNote"></p>
 <button type="button" id="repairFanPolicy1" onclick="repairFanPolicy(1)" hidden disabled></button>
-<button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled></button></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled></button><details id="outputTests"><summary></summary><p class="notice"></p><div id="outputs"></div></details><details><summary id="rawSensorsTitle"></summary><pre id="devices"></pre></details></details></details></section></div></section>
+<button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled></button></div></fieldset>
+<button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled></button><fieldset data-admin>
+<details id="outputTests"><summary></summary><p class="notice"></p><div id="outputs"></div></details></fieldset>
+<details><summary id="rawSensorsTitle"></summary><pre id="devices"></pre></details></details></details></section></div></section>
 <div id="message" role="status" aria-live="polite"></div>
 <script>
 const el=id=>document.getElementById(id);
@@ -887,8 +911,31 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  }
  else if(pendingEquipment.uncertain){pendingEquipment=null;uiNote('message','edUnconfirmed');}
 }
+// The controller authorizes every request. This hint only gates the dashboard.
+// A disabled fieldset preserves the independent safety checks on its children.
+let dashboardRole='',canConfigure=true,canOperate=true;
+function renderAccess(){
+ const notice=el('accessNotice');
+ const text=dashboardRole?uiText('access_'+dashboardRole):'';
+ if(notice.textContent!==text)notice.textContent=text;
+ notice.hidden=!dashboardRole;
+}
+function updateAccess(header){
+ // A standard Core sends no role. Once paired, unexpected replies allow viewing only.
+ if(header===null&&!dashboardRole)return;
+ const role=['admin','operator'].includes(header)?header:'viewer';
+ if(role===dashboardRole)return;
+ dashboardRole=role;
+ canConfigure=role==='admin';
+ canOperate=role!=='viewer';
+ el('deviceControls').disabled=!canOperate;
+ for(const group of document.querySelectorAll('fieldset[data-admin]'))group.disabled=!canConfigure;
+ document.querySelector('a[href="/wifi"]').hidden=!canConfigure;
+ renderAccess();
+}
 function commandFailure(code,detail){
  const categories={
+  ACCESS_REQUIRED:'cmdSignIn',ACCESS_ROLE:'cmdRole',
   BOOT_SESSION_INVALID:'cmdSession',BOOT_SESSION_REQUIRED:'cmdSession',CONTROL_CHANGED:'cmdSession',
   EQUIPMENT_REVISION:'cmdSession',RESTORE_CONTEXT:'cmdSession',CONTROL_INTERLOCK:'cmdInterlock',
   PAUSE_REQUIRED:'cmdInterlock',SETTINGS_STORAGE:'cmdStorage',RESTORE_SPACE:'cmdStorage',
@@ -907,6 +954,9 @@ function commandFailure(code,detail){
  }
 }
 async function send(payload){lastCommandUncertain=false;
+ if(!canOperate||(!canConfigure&&!['set_rest_mode','stop_all','set_device','run_device','stop_device','set_fan_manual','apply_actions'].includes(payload.cmd))){
+  commandFailure('ACCESS_ROLE');return false;
+ }
  const diagnostics=['set_ota_hostname','repair_fan_policy','test_output'].includes(payload.cmd);
  if(coreChanged){el('coreChange').scrollIntoView({block:'start'});return false;}
  if(!controlCore||!connected){uiNote('message','cmdNoCore');return false;}
@@ -1104,7 +1154,7 @@ function updateOnboarding(){
  if(location.hash==='#onboarding'&&connected&&state?.rest_mode?.enabled===false){
   history.replaceState(null,'',location.pathname+location.search);
  }
- panel.hidden=location.hash!=='#onboarding'||!fresh||!confirmedPause(state)||!!wizard;
+ panel.hidden=!canConfigure||location.hash!=='#onboarding'||!fresh||!confirmedPause(state)||!!wizard;
  const intro=el('setupIntro');
  intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
  el('rest').hidden=!!(!panel.hidden||!receipt.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
@@ -3320,6 +3370,8 @@ function gateControls(){
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
  el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0||(e?.profile==='light_pwm_12v'&&(!state.healthy||e.reason==='OUTPUT_INIT'))));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
+ if(!canOperate)el('rest').disabled=true;
+ if(!canConfigure)el('pumpBudgetRepair').disabled=true;
  const resumeDialog=el('resumeDialog');
  gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
@@ -3382,6 +3434,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(visibilityEpoch!==statusVisibilityEpoch||commandEpoch!==uncertainCommandEpoch)return false;
  if(!r.ok)throw Error('Status nicht erreichbar');
  if(typeof d?.cube_id!=='string'||!d.cube_id)throw Error('Controllerkennung fehlt');
+ updateAccess(r.headers.get('X-GROVA-Role'));
  if(!controlCore)controlCore=d.cube_id;
  else if(controlCore!==d.cube_id)blockChangedCore(d.cube_id);
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
@@ -4589,6 +4642,7 @@ function openBulk(){
  if(bulkOpen)selectConnector('all');
 }
 function startWizard(id){
+ if(!canConfigure)return;
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving)return;
  const existing=id&&portDevice(id);
  if(coreChanged||!state.equipment_settings_ok||id&&!existing&&!availablePorts().includes(id))return;
@@ -9509,6 +9563,14 @@ function appendDeviceRow(parent,box,output){
   controls.open=true;
   controls.classList.add('inline-controls');
  }
+ // Device cards can be rebuilt after a role has already been received.
+ for(const action of details.querySelectorAll('button[data-device-caption^="edit"],button[data-ui="simSaved"]')){
+  const group=document.createElement('fieldset');
+  group.dataset.admin='';
+  group.disabled=!canConfigure;
+  action.replaceWith(group);
+  group.append(action);
+ }
  box.append(details);
  parent.append(box);
 }
@@ -9587,6 +9649,14 @@ const uiCaptions={
  cmdResume:["Freigabe bestätigt.","Release confirmed."],
  cmdSaved:["Gespeichert / übernommen.","Saved and applied."],
  cmdUncertain:["Antwort fehlt. Ausführung unklar. Status wird neu abgefragt. Keine automatische Wiederholung.","No reply. Execution unknown. Checking the status again. No automatic retry."],
+ access_viewer:['Nur lesen · Du siehst Messwerte und Verläufe. Zum Steuern, Stoppen oder Pausieren brauchst du die Rolle Bedienung oder Administration.',
+  'Viewer · Readings and history only. Operating, stopping or pausing equipment requires an operator or administrator.'],
+ access_operator:['Bedienung · Du kannst Geräte steuern, pausieren und den Betrieb fortsetzen. Einstellungen ändert die Administration.',
+  'Operator · You can control equipment, pause and resume. Only administrators can change settings.'],
+ access_admin:['Administration · Du kannst Geräte steuern und Einstellungen ändern.',
+  'Administrator · You can control equipment and change settings.'],
+ cmdSignIn:['Bitte melde dich erneut am Core an.','Sign in to the Core again.'],
+ cmdRole:['Deine Rolle erlaubt diesen Befehl nicht.','Your role does not allow this command.'],
  cmdRejected:["Befehl abgelehnt. Eingaben und aktuellen Gerätestand prüfen.","Command rejected. Check the inputs and current device state."],
  cmdSession:["Sitzung oder Konfiguration geändert. Stand neu laden und Eingaben prüfen.","Session or configuration changed. Reload and check the inputs."],
  cmdInterlock:["Ausführung gesperrt. Pausenstatus und Warnungen prüfen.","Action blocked. Check Pause and warnings."],
@@ -10553,6 +10623,7 @@ function savedLanguage(key,fallback){
 function setUiLanguage(value,save=false){
  uiLanguage=value==='en'?'en':'de';
  document.documentElement.lang=uiLanguage;
+ renderAccess();
  const t=uiText,nav=document.querySelector('nav'),skip=document.querySelector('.skip-link');
  nav.lang=skip.lang=el('uiLanguageBar').lang=el('uiLanguageScope').lang=el('onboarding').lang=uiLanguage;
  nav.setAttribute('aria-label',t('navigation'));

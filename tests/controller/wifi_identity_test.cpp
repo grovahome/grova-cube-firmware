@@ -696,6 +696,24 @@ static void checkChannelSelection() {
 }
 
 int main(int argc, char** argv) {
+#ifdef GROVA_PAIRED_ACCESS
+  if (argc == 2 && !strcmp(argv[1], "--paired-access")) {
+    strcpy(testLegacySsid, "fixture");
+    strcpy(testLegacyPassword, "test-only");
+    restMode_begin();
+    wifiOTA_begin();
+    WiFi.link = WL_CONNECTED;
+    for (unsigned minute = 0; minute < 3; ++minute) {
+      WiFi.stationIp = minute + 1;
+      wifiOTA_loop();
+      assert(wifiOTA_isConnected() && !wifiOTA_setupActive() && !wifiOTA_otaReady());
+      assert(!ArduinoOTA.begins && !ArduinoOTA.handles && !ArduinoOTA.start);
+      now += 60000;
+    }
+    std::cout << "Paired Wi-Fi station remained online with ArduinoOTA disabled\n";
+    return 0;
+  }
+#endif
   if (argc >= 2 && !strcmp(argv[1], "--staged")) {
     strcpy(testLegacySsid, "fixture");
     strcpy(testLegacyPassword, "test-only");
