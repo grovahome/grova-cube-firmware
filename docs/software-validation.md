@@ -1,5 +1,76 @@
 # Software validation
 
+## Founder .567 paired HTTPS and release checks
+
+24 December 2026 · Local builds and simulated observations. The latest
+documented board firmware is .562. [Final acceptance](founder-acceptance.md)
+remains at 42 of 117 completed items. The development count is 115 of 117.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137556 | 2370640 |
+| `grova_founder_s3_access` | 136144 | 2470224 |
+| `grova_founder_s3_signed` | 137744 | 2484816 for each of two temporary pins |
+
+The V1 and S3 bring-up targets also built. The pump bench tests compiled
+without upload or execution. All 744 tests across 36 Python suites passed,
+as did the native controller suite, 25 lifecycle scenarios and 23 Wi-Fi
+scenarios. The native compiler still warns about temporary ArduinoJson
+views and a narrowing conversion in the device fixture. Static RAM
+excludes TLS record buffers, handshake tasks, dynamic allocations and
+fragmentation. An
+actual S3 must establish concurrency limits and latency under load.
+
+### SEC-001 paired profile
+
+The [HTTPS procedure](founder-https.md) covers the trust anchor, addresses,
+credential handling and USB fingerprint. Ten certificate tests passed.
+A separate OpenSSL client exercised the mbedTLS server, HTTP framing,
+dispatcher and role checks in one native process. The tests covered a
+wrong hostname, plaintext, a stalled handshake, a stalled response,
+short writes, a complete gzip response, rejected origins, authorization,
+revocation and fresh access after offline recovery. The release checker
+refused the actual paired application. Keep the key-bearing image private.
+
+A mobile Chromium context connected to the native HTTPS endpoint on
+loopback with a temporary trust store. The browser decoded the gzip page
+and deflated status. Two separate clients received the expected role.
+The same `stop_all` request was rejected for the Viewer and accepted for
+the Administrator. The native fixture used simulated hardware and host
+zlib in place of ESP ROM compression. All 19 regular browser suites
+passed, including the HTTP and HTTPS station handover scenarios with
+simulated replies. The browser blocked local file navigation in the
+separate profile hub test. The offline test passed with the generated
+HTML loaded directly into memory, including a byte-for-byte download.
+
+The command matrix covers 39 commands. The native MQTT peer and
+17 loopback checks covered ACLs, broker TLS, external inputs and
+delivery of a signed command. USB recovery and per-origin browser
+login still require the intended Core and phone. The regular development
+profile keeps its LAN access.
+
+### SEC-004 release and boot reports
+
+The [release rehearsal](founder-signing.md#qualify-one-release-offline)
+used disposable keys. Two compiled receivers accepted their own images
+and rejected 12 and 9 unsuitable transfers respectively. A separate
+2484864-byte signed-profile application passed staging, review, three
+detached signatures, catalog selection and package verification. Its
+2484928-byte transfer was compared with simulated status and security
+reports for revision 103. The source checkout was under development.
+The [boot comparison](founder-signing.md#compare-a-signed-boot-offline)
+kept physical acceptance open. The 13 release and five boot tests cover
+approval, retirement, signature scope, device identity and reported
+protection settings. No production key, flash or eFuse was changed.
+
+### TEST-004 archive review
+
+The [nine-stage comparison](founder-bench-qualification.md#gemeinsame-prüfung-der-werkbankdaten)
+passed ten integration tests with generated recordings. The remaining
+work requires observations on a supervised bench. The long-run preflight
+reported `BLOCKED` with SEC-004 and TEST-004 outstanding. No duration
+was credited for a simulated measurement.
+
 ## Founder .566 role and bench checks
 
 24 December 2026 · All observations below are offline. The last

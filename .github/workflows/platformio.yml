@@ -55,18 +55,28 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
       - name: Install paired access build and test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsodium-dev
+          sudo apt-get install -y --no-install-recommends libsodium-dev libmbedtls-dev libssl-dev libnss3-tools zlib1g-dev
+          npm ci
+          npx playwright install --with-deps chromium
           python -m pip install platformio==6.1.19 jsonschema==4.25.1 Jinja2==3.1.6 'cryptography[ssh]==50.0.0'
       - name: Test paired MQTT sender with temporary keys
         run: python tests/controller/paired_mqtt_command_test.py
-      - name: Build Founder paired access firmware
-        run: pio run -e grova_founder_s3_access
+      - name: Test HTTPS provisioning and build a private, disposable paired image
+        run: |
+          python tests/controller/founder_https_test.py
+          export GROVA_HTTPS_DIR="$RUNNER_TEMP/paired-tls"
+          python tools/founder_https.py generate --board-id grova-core-563412000000 --output "$GROVA_HTTPS_DIR" --ip 127.0.0.1 --dns localhost
+          pio run -e grova_founder_s3_access
       - name: Check paired access on host
         run: |
-          python tests/controller/check_paired_access.py
+          python tests/controller/check_paired_access.py --browser
           python tests/controller/check_paired_network.py
 
   build:
@@ -124,6 +134,7 @@ jobs:
           python tests/controller/founder_acceptance_test.py
           python tests/controller/long_workloads_test.py
           python tests/controller/reset_trace_test.py
+          python tests/controller/founder_bench_test.py
 
       - name: Verify bench update evidence against the pinned image and backup
         run: python tests/controller/soak_update_test.py
@@ -210,6 +221,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libsodium-dev
+          python tests/controller/signed_release_test.py
+          python tests/controller/signed_boot_test.py
           python tests/controller/check_signed_ota.py --platformio pio
 
       - name: Verify MQTT permissions, TLS and external readings on loopback

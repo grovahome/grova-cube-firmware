@@ -6,6 +6,15 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .567 · Require [board-specific HTTPS](docs/founder-https.md)
+  for paired lab builds, including setup and station handover. The
+  application and ELF contain a private key. Keep both out of distribution.
+  The regular Founder LAN policy remains unchanged.
+- Founder qualification · [Verify three signed release files](docs/founder-signing.md#qualify-one-release-offline)
+  against an approved manifest and compare a USB security report with
+  the running application. [Review nine bench observations](docs/founder-bench-qualification.md#gemeinsame-prüfung-der-werkbankdaten)
+  as one archive. Physical acceptance remains open.
+
 - Founder .566 · Add an [isolated access profile](docs/founder-access.md#paired-lab-profile)
   with USB pairing, three dashboard roles, revocation, offline recovery
   and signed MQTT commands over TLS. HTTP Basic requires an isolated

@@ -1,12 +1,12 @@
 # Founder · Offene Abnahmen
 
-**75 offen · 114 von 117 entwickelt · 42 von 117 abschließend validiert.**
+**75 offen · 115 von 117 entwickelt · 42 von 117 abschließend validiert.**
 
 Stand 24. Dezember 2026 nach der [Funktionsmatrix](MASTER_ROADMAP.md#feature-matrix).
 22 Punkte haben ihre Hardwareabnahme bestanden. Bei weiteren 20 erfüllt der
-Softwaretest das letzte Abnahmekriterium. Offen sind die 72 softwaregetesteten
-Punkte mit Kennzeichen H und die drei teilweise umgesetzten Punkte
-**SEC-001, SEC-004 und TEST-004**. Alle 75 verlangen einen praktischen Nachweis.
+Softwaretest das letzte Abnahmekriterium. Offen sind die 73 softwaregetesteten
+Punkte mit Kennzeichen H und die zwei teilweise umgesetzten Punkte
+**SEC-004 und TEST-004**. Alle 75 verlangen einen praktischen Nachweis.
 
 ## Nächste Schritte
 
@@ -44,7 +44,9 @@ können als Grundlage dienen.
 Die [Beschlüsse zu SEC-001 und SEC-004](founder-decisions.md#p0--sicherheit-und-wiederherstellung)
 lassen den LAN-Zugang und das freie Flashen auf Entwicklungsgeräten bestehen.
 Die [individuellen Rechte](founder-access.md#paired-lab-profile) werden
-auf `grova_founder_s3_access` mit deaktiviertem OTA geprüft.
+auf `grova_founder_s3_access` über [HTTPS je Core](founder-https.md)
+mit deaktiviertem OTA geprüft. Die [Prüfung eines signierten Starts](founder-signing.md#compare-a-signed-boot-offline)
+verknüpft zwei USB-Meldungen mit der freigegebenen Anwendung.
 Der [Abgleich zum Herausgeberwechsel](founder-signing.md)
 prüft archivierte Dateien und Gerätemeldungen. Irreversible Eingriffe bedürfen
 einer eigenen Freigabe auf den dafür vorgesehenen Geräten.
@@ -57,7 +59,9 @@ einer eigenen Freigabe auf den dafür vorgesehenen Geräten.
 ## Versorgung, Start und Speicherung
 
 Der [Hardwarebefund für .562](founder-562.md#offen-und-blockiert) grenzt die Lücken ein.
-Für TEST-004 zuerst Versorgung und Wiederherstellung klären. Für die
+Für TEST-004 zuerst Versorgung und Wiederherstellung klären. Der
+[gemeinsame Abgleich](founder-bench-qualification.md#gemeinsame-prüfung-der-werkbankdaten)
+bezieht sich auf ein Board und eine Ausgangsfirmware. Für die
 [Reset-Messung](founder-bench-qualification.md) alle sieben Ausgänge
 gleichzeitig aufzeichnen. Der
 [RTC-Vergleich](board-bringup.md#offline-rtc-comparison) und der
@@ -149,7 +153,7 @@ bleiben die [Leistungsgrenzen](board-bringup.md#founder-performance-acceptance-r
 und die tatsächlich speicherbare Konfiguration maßgeblich.
 Die [drei Langzeitläufe](MASTER_ROADMAP.md#action-after-development) zählen separat
 unter „Action“. Die [Prüfung für Board 2](../tools/check_long_workloads.py) liest die
-Entwicklungsstände direkt aus der Matrix. Beim Stand von 114 ist der Start gesperrt.
+Entwicklungsstände direkt aus der Matrix. Beim Stand von 115 ist der Start gesperrt.
 Der [24-Stunden-Lauf](board-bringup.md#board-2-24-hour-retry-on-15-and-16-december-2026)
 bleibt trotz zweier Statuslücken vom Eigentümer akzeptiert. Der Prüfer meldete `FAIL`.
 
