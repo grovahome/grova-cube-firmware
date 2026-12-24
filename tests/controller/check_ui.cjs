@@ -854,7 +854,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await metrics.nth(0).locator('[data-trend]').isVisible());
   await temperatureLink.focus();
   await refreshFixture();
-  assert(await temperatureLink.evaluate(link=>document.activeElement===link));
+  // A poll can replace the cards between locator resolution and evaluation.
+  // Check the focused element and its exact series in the same browser turn.
+  const focusedSeries=selector=>page.evaluate(selector=>{
+   const active=document.activeElement;
+   return active?.matches(selector)?active.dataset.series:null;
+  },selector);
+  assert.equal(await focusedSeries('#signals > article:first-child a'),'SHT4x@root0/0x44|climate.temperature_c');
   await temperatureLink.press('Enter');
   assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@root0/0x44|climate.temperature_c');
   assert(await page.locator('#trendSeries').evaluate(select=>document.activeElement===select));
@@ -874,7 +880,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const sensorHistoryLink=sensorMeasurement.getByRole('link',{name:'Verlauf: Temperatur'});
   await sensorHistoryLink.focus();
   await refreshFixture();
-  assert(await sensorHistoryLink.evaluate(link=>link===document.activeElement));
+  assert.equal(await focusedSeries('#sensorList .sensor-reading a'),'SHT4x@ch3/0x44|climate.temperature_c');
   await sensorHistoryLink.press('Enter');
   assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@ch3/0x44|climate.temperature_c');
   await page.click('#nav-overview');

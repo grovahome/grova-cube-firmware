@@ -244,10 +244,12 @@ headers, run `python tests/controller/check_paired_access.py` and
 `python tests/controller/check_paired_network.py`. These tests use
 disposable keys, a simulated network and the native application and broker
 code. The [dashboard test](../tests/controller/check_access_ui.cjs)
-covers role changes while the page is open.
+covers role changes while the page is open. The
+[loopback integration test](../tests/controller/mqtt_paired_interop.py)
+uses a local TLS broker and a driverless peer to verify the command
+and acknowledgement path.
 
-On a designated board,
-still verify each HTTP role and setup path, signed delivery over TLS,
+On a designated board, still verify each HTTP role and setup path, signed delivery over TLS,
 rejection without output or configuration changes, persistence across
 reboot and offline USB recovery with loads disconnected. Production
 approval and the regular LAN policy remain separate decisions.

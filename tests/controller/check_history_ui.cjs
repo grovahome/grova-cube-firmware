@@ -27,6 +27,12 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  await page.addInitScript(()=>{
+   const schedule=window.setInterval.bind(window);
+   window.setInterval=(callback,delay,...args)=>schedule(delay===30000
+    ? (...values)=>{if(!window.testHoldHistoryPoll)callback(...values);}
+    : callback,delay,...args);
+  });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
@@ -613,6 +619,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(fs.readFileSync(await liveDownload.path(),'utf8'),
    'uptime_ms,epoch_s,value:SHT4x@ch0/0x44|climate.temperature_c [C],value:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
    '0,,24,30\r\n30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
+  // A real 30-second poll can replace the rollover fixture between exports.
+  // Drain it and keep explicit refreshes and request-count assertions active.
+  await page.evaluate(()=>{window.testHoldHistoryPoll=true;});
+  await page.waitForFunction(()=>!historyBusy);
   await page.evaluate(()=>{historyData.samples[0].uptime_ms=0xffffffff;});
   await page.locator('#trendRange').selectOption('1');
   assert.match(await page.locator('#trendSummary').innerText(),/Min 26 °C.*Min 31 °C/);
@@ -693,6 +703,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(historyRequests,readsBeforeTranslation);
   assert.deepEqual(await page.evaluate(()=>[historyReceivedAt.getTime(),historyFetchedAt,historyPointUptime]),fetched);
   await page.evaluate(()=>refreshHistory());
+  await page.evaluate(()=>{window.testHoldHistoryPoll=false;});
   assert.equal(await point.inputValue(),'1');
   await page.locator('#trendPointDetails summary').click();
   const comparisonLines=await page.evaluate(()=>{

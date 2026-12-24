@@ -19,10 +19,12 @@ from founder_share_input import Route
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build_peer(binary):
+def build_peer(binary, paired=False):
     deps = ROOT / ".pio/libdeps/grova_founder_s3"
     pubsub = deps / "PubSubClient/src"
     host = Path("tests/controller/mqtt_host")
+    profile = (["-DGROVA_PAIRED_ACCESS=1", "src/controller/access.cpp", "-lsodium"]
+               if paired else ["src/controller/devices.cpp", "src/controller/i2c_bus.cpp"])
     subprocess.run([
         "g++", "-std=c++17", "-O1", "-DARDUINOJSON_ENABLE_ARDUINO_STRING=1", "-DARDUINOJSON_ENABLE_STD_STRING=1",
         "-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0", "-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0", "-DARDUINOJSON_ENABLE_PROGMEM=0",
@@ -30,23 +32,25 @@ def build_peer(binary):
         "-Itests/controller/include", "-Itests/host/include", "-Itests/host/wifi_include", "-Isrc", "-Iinclude",
         "-I" + str(deps / "ArduinoJson/src"), str(host / "input_peer.cpp"), str(pubsub / "PubSubClient.cpp"),
         "src/controller/network.cpp", "src/controller/mqtt_tls.cpp", "src/modules/signal_registry.cpp",
-        "src/controller/devices.cpp", "src/controller/i2c_bus.cpp",
+        *profile,
         "-lmbedtls", "-lmbedx509", "-lmbedcrypto", "-o", str(binary),
     ], cwd=ROOT, check=True)
 
 
-class ExternalInputInterop(unittest.TestCase):
+class NativeMqttPeer(unittest.TestCase):
+    paired = False
+
     @classmethod
     def setUpClass(cls):
         build = tempfile.TemporaryDirectory()
         cls.addClassCleanup(build.cleanup)
         cls.binary = Path(build.name) / "input-peer"
-        build_peer(cls.binary)
+        build_peer(cls.binary, cls.paired)
 
     @contextmanager
-    def founder(self, directory, port, password, cube):
+    def founder(self, directory, port, password, cube, **fixture):
         process = subprocess.Popen([str(self.binary), str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   text=True, env={**os.environ, "FIXTURE_ID": cube, "FIXTURE_PASS": password,
+                                   text=True, env={**os.environ, **fixture, "FIXTURE_ID": cube, "FIXTURE_PASS": password,
                                                    "FIXTURE_CA": str(directory / "ca.pem")})
         def step(command="step"):
             process.stdin.write(command + "\n")
@@ -74,6 +78,8 @@ class ExternalInputInterop(unittest.TestCase):
             time.sleep(.01)
         self.fail(f"Missing expected status, last input was {status.get('inputs')}")
 
+
+class ExternalInputInterop(NativeMqttPeer):
     @staticmethod
     def value(status):
         return status["inputs"][0]["value"]

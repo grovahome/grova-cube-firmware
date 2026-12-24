@@ -45,6 +45,31 @@ String status(StatusView, StatusBudget*) {
   serializeJson(status, wire);
   return String(wire.c_str());
 }
+#ifdef GROVA_PAIRED_ACCESS
+const char* bootSession() { return "0001020304050607"; }
+static unsigned stops = 0, denials = 0;
+
+// The loopback peer has no drivers. Exercise the real transport and role
+// policy, then acknowledge a fixture stop without touching equipment.
+bool authorizedCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
+                       uint32_t generation, founderAccess::Role role, bool& forbidden) {
+  JsonDocument command;
+  assert(remote && receipt && !generation && role == founderAccess::Role::Operator);
+  assert(!deserializeJson(command, body.c_str()) && command["boot_session_id"] == bootSession());
+  assert(command["expires_at_s"].as<uint32_t>() > getEpochSeconds());
+  forbidden = !founderAccess::mayCommand(role, command["cmd"].as<const char*>(), remote);
+  if (forbidden) {
+    ++denials;
+    response = R"({"error":"ACCESS_ROLE"})";
+    return false;
+  }
+  assert(command["cmd"] == "stop_all" && command["cmd_id"] == "stop");
+  strcpy(receipt->id, "stop");
+  receipt->hasId = true;
+  ++stops;
+  return true;
+}
+#endif
 bool command(const String&, String&, bool, CommandReceipt*) { std::abort(); }
 }
 namespace founderVirtualSensors {
@@ -66,6 +91,10 @@ int main(int argc, char** argv) {
     config["tls_ca"] = ca;
   }
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+#ifdef GROVA_PAIRED_ACCESS
+  assert(founderAccess::begin(founderApp::deviceId()));
+  assert(founderAccess::pairMqtt(4, founderAccess::Role::Operator, getenv("FIXTURE_PUBLIC_KEY")));
+#else
   assert(!deserializeJson(list, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
   assert(founderNetwork::configureInputs(list.as<JsonVariantConst>()));
   founderAutomation::Config rules;
@@ -77,6 +106,7 @@ int main(int argc, char** argv) {
   rule.target = 50;
   rule.band = 10;
   founderAutomation::State ruleState{};
+#endif
   std::string line;
   while (std::getline(std::cin, line)) {
     if (line == "down") online = false;
@@ -87,11 +117,16 @@ int main(int argc, char** argv) {
     founderNetwork::loop();
     JsonDocument report;
     founderNetwork::appendStatus(report.to<JsonObject>(), true);
+#ifdef GROVA_PAIRED_ACCESS
+    report["stops"] = founderApp::stops;
+    report["denials"] = founderApp::denials;
+#else
     auto decision = founderAutomation::evaluate(rules, ruleState, millis(), true, [](unsigned id, const char* source) {
       return founderDevices::readSignal(static_cast<SignalId>(id), source);
     });
     report["rule_demand"] = decision.percent;
     report["rule_reason"] = decision.reason;
+#endif
     std::string body;
     serializeJson(report, body);
     std::cout << body << std::endl;
