@@ -110,6 +110,17 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
   transfer(control, admin, R"({"cmd":"set_fan_auto"})", 403);
   transfer("POST /api/v1/wifi", op, "ssid=fixture&password=fixture", 403);
   transfer("GET /api/v1/configuration", view, "", 403);
+  transfer("GET /api/v1/diagnostics/memory", view, "", 403);
+  transfer("GET /api/v1/diagnostics/memory", op, "", 403);
+  const auto beforeSnapshot = founderHttps::timing().established;
+  transfer("GET /api/v1/diagnostics/memory", admin, "", 200);
+  JsonDocument memory;
+  assert(testWeb::started->body.length() <= 1024 && !deserializeJson(memory, testWeb::started->body));
+  const auto metrics = memory["https"];
+  assert(metrics["cube_id"] == core && metrics["boot_session_id"] == boot);
+  assert(metrics["established"] == beforeSnapshot + 1 && metrics["active"] == 1 && metrics["max_active"] == 1);
+  assert(metrics["failed"] == 2 && metrics["timeouts"] == 1 && metrics["setup_errors"] == 0);
+  assert(metrics["max_handshake_ms"] == 4000 && metrics["min_worker_stack_bytes"].isNull());
   String response;
   assert(!founderApp::command(release.c_str(), response, false));
   assert(testNvs::data == saved && outputDriverWrites == writes && restMode_isEnabled());

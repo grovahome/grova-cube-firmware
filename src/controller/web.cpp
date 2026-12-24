@@ -929,7 +929,24 @@ void begin() {
       appendRegion("internal_8bit", internal);
       appendRegion("psram_8bit", external);
       founderHistory::appendStorageFootprint(report["history_storage"].to<JsonObject>());
+#ifdef GROVA_PAIRED_ACCESS
+      const auto metrics = founderHttps::timing();
+      auto tls = report["https"].to<JsonObject>();
+      tls["cube_id"] = founderApp::deviceId();
+      tls["boot_session_id"] = founderApp::bootSession();
+      tls["active"] = metrics.active;
+      tls["max_active"] = metrics.maxActive;
+      tls["established"] = metrics.established;
+      tls["setup_errors"] = metrics.setupErrors;
+      tls["failed"] = metrics.failed;
+      tls["timeouts"] = metrics.timeouts;
+      tls["max_handshake_ms"] = metrics.maxHandshakeMs;
+      if (metrics.minWorkerStackBytes == UINT32_MAX) tls["min_worker_stack_bytes"] = nullptr;
+      else tls["min_worker_stack_bytes"] = metrics.minWorkerStackBytes;
+      return founderJson::writeBoundedObject(output, report, 1024);
+#else
       return founderJson::writeBoundedObject(output, report, 512);
+#endif
     }, R"({"error":"MEMORY_SNAPSHOT_UNAVAILABLE","message":"Memory snapshot unavailable"})");
   });
   server.on("/api/v1/dashboard/layout", HTTP_GET, []() {

@@ -1,6 +1,6 @@
 # HTTPS on the paired Founder bench
 
-**SEC-001 · access-lab.20261224.567** · This procedure covers the isolated
+**SEC-001 · access-lab.20261224.568** · This procedure covers the isolated
 `grova_founder_s3_access` target. Use [USB pairing and local roles](founder-access.md#paired-lab-profile)
 on a dedicated Core with loads disconnected. The regular development
 firmware keeps its existing LAN policy.
@@ -119,6 +119,34 @@ Measure minimum free internal memory, the largest free block, loop latency
 and output stop times with the broker connected and two browser clients.
 A successful compile gives no runtime memory guarantee.
 
+## Measure two concurrent sessions
+
+On a commissioned station with saved Pause and disconnected loads, close
+other clients first. Use the covered IPv4 address as `CORE_IP`, the board
+ID from trusted USB as `BOARD` and the 64 lowercase hex digits from
+`access fingerprint` as `FINGERPRINT`. Use the verified public issuer and
+the username of a paired administrator. The tool prompts for the password
+with terminal echo disabled. Keep it out of command arguments and logs.
+
+```sh
+umask 077
+python tools/measure_paired_https.py "$CORE_IP" --ca "$GROVA_HTTPS_DIR/ca.pem" \
+  --board-id "$BOARD" --fingerprint "$FINGERPRINT" --user grova1 > paired-memory.json
+```
+
+The [reader](../tools/measure_paired_https.py) verifies the trust chain,
+IP, board name and leaf fingerprint on each connection before submitting
+credentials. It only requests [memory diagnostics](api.md#paired-lab-profile).
+It samples one session, two overlapping sessions, the remaining session
+and a new session. Check for exit code 0 before keeping the JSON. A reboot,
+unexpected session counts or an increase in setup errors, failures or
+timeouts invalidates the run. The report omits credentials.
+
+These four samples show free memory and the largest free blocks at the
+time of each request. Handshake buffers may already have been freed.
+Keep `physical_acceptance` open until separate measurements cover peak
+allocation, concurrent phone use, loop timing and independent output stops.
+
 ## What the tests cover
 
 Run `python tests/controller/founder_https_test.py` for the
@@ -133,7 +161,10 @@ application over encrypted memory buffers. Mobile Chromium then connects
 to the native application on a disposable loopback port using a separate
 temporary trust store and two client roles. Both clients load the
 dashboard and receive status. Only the administrator can issue the
-tested command among those two clients. The independent Wi-Fi wizard
+tested command among those two clients. The same native endpoint runs
+the four-sample measurement. Run
+`python tests/controller/paired_https_measurement_test.py` for rejected
+identity, framing, restart and counter cases. The independent Wi-Fi wizard
 suite uses simulated replies for AP and station transitions.
 
 Qualification on an actual phone and Core must still verify trust

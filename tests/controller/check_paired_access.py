@@ -15,10 +15,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 from host_build import build_directory
 from founder_https import generate, write_header
+from measure_paired_https import measure
 from paired_mqtt_command import public_hex, sign_command
 
 
-def browser_check(binary, temp, ca, browser):
+def browser_check(binary, temp, ca, browser, metadata):
     # Both locations are private to the disposable browser process. Chromium
     # uses different Linux NSS database paths depending on the release.
     home = temp / "browser-home"
@@ -35,6 +36,13 @@ def browser_check(binary, temp, ca, browser):
             ready, port = server.stdout.readline().strip().split()
             if ready != "READY" or not port.isdecimal() or not 1 <= int(port) <= 65535:
                 raise RuntimeError("Invalid paired test endpoint")
+            report = measure("127.0.0.1", ca, metadata["cube_id"], metadata["certificate_sha256"],
+                             "grova2", "cd" * 16, port=int(port))
+            samples = report["samples"]
+            assert samples["concurrent"]["active"] == 2 and samples["after"]["established"] == 4
+            assert samples["after"]["min_worker_stack_bytes"] is None
+            assert all(samples["after"][key] == 0 for key in ("setup_errors", "failed", "timeouts"))
+            print("Two concurrent verified HTTPS sessions, slot reuse and handshake metrics passed", flush=True)
             command = ["node", "tests/controller/check_https_ui.cjs", port, home]
             if browser:
                 command.append(browser)
@@ -54,7 +62,7 @@ def main():
     with build_directory("grova-paired-") as temp:
         wifi = temp / "paired-wifi"
         subprocess.run(["g++", "-std=c++17", "-DGROVA_FOUNDER_APP=1", "-DGROVA_PAIRED_ACCESS=1",
-                        '-DGROVA_FIRMWARE_VERSION="access-lab.20261224.567"',
+                        '-DGROVA_FIRMWARE_VERSION="access-lab.20261224.568"',
                         "-Itests/host/wifi_include", "-Itests/host/include", "-Isrc", "-Iinclude",
                         "tests/controller/wifi_identity_test.cpp", "tests/controller/wifi_glue.cpp",
                         "src/modules/wifi_ota.cpp", "src/modules/rest_mode.cpp", "-o", wifi],
@@ -66,7 +74,7 @@ def main():
         board, boot = "grova-core-563412000000", "0001020304050607"
         tls = temp / "https"
         generate(tls, board, ips=("127.0.0.1",), dns=("grova.local",))
-        write_header(tls, temp / "grova_https.h")
+        metadata = write_header(tls, temp / "grova_https.h")
         subprocess.run(app_command(ROOT, temp, binary, paired=True), cwd=ROOT, check=True)
         message = json.dumps(dict(cmd="set_rest_mode", enabled=False, boot_session_id=boot,
                                   cmd_id="paired-run", expires_at_s=1800000010)).encode()
@@ -75,7 +83,7 @@ def main():
         subprocess.run([binary, "--paired-access", public_hex(client), frame], cwd=ROOT, check=True,
                        env=dict(os.environ, FOUNDER_TEST_CA=str(tls / "ca.pem")))
         if args.browser is not None:
-            browser_check(binary, temp, tls / "ca.pem", args.browser)
+            browser_check(binary, temp, tls / "ca.pem", args.browser, metadata)
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ const char* fingerprint() { return CertificateSha256; }
 namespace {
 constexpr int Suites[] = {MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, 0};
 constexpr uint32_t HandshakeMs = 4000;
+Timing totals;
+void count(uint32_t& value) {
+  if (value != UINT32_MAX) ++value;
+}
 
 bool retrySocket() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 int receive(void* context, unsigned char* bytes, size_t length) {
@@ -43,8 +47,10 @@ bool pending(int code) {
 }
 }  // namespace
 
+Timing timing() { return totals; }
+
 struct Session::State {
-  explicit State(int fd) : socket(fd), started(millis()) {
+  State(int fd, uint32_t accepted) : socket(fd), accepted(accepted), started(millis()) {
     mbedtls_entropy_init(&entropy);
     mbedtls_ctr_drbg_init(&random);
     mbedtls_ssl_config_init(&config);
@@ -53,6 +59,7 @@ struct Session::State {
     mbedtls_x509_crt_init(&leaf);
   }
   ~State() {
+    if (established) --totals.active;
     mbedtls_ssl_free(&ssl);
     mbedtls_ssl_config_free(&config);
     mbedtls_pk_free(&key);
@@ -87,10 +94,15 @@ struct Session::State {
     return true;
   }
 
-  enum class Phase { Negotiating, Ready, Failed };
+  enum class Phase { Negotiating, Ready, SetupError, Timeout, Failed };
+
+  // Include any wait for the first byte in the connection deadline, but
+  // measure negotiation time from the first byte until the worker finishes.
+  bool expired() const { return uint32_t(millis()) - accepted >= HandshakeMs; }
   Phase step() {
-    if (uint32_t(millis()) - started >= HandshakeMs) return Phase::Failed;
+    if (expired()) return Phase::Timeout;
     const int result = mbedtls_ssl_handshake(&ssl);
+    if (expired()) return Phase::Timeout;
     if (pending(result)) return Phase::Negotiating;
     return result == 0 ? Phase::Ready : Phase::Failed;
   }
@@ -100,15 +112,29 @@ struct Session::State {
   // per fixed input slot. Ownership returns to the loop at the release store.
   static void negotiate(void* argument) {
     auto& self = *static_cast<State*>(argument);
-    auto result = self.setup() ? self.step() : Phase::Failed;
+    auto result = self.setup() ? self.step() : Phase::SetupError;
     while (result == Phase::Negotiating) {
       vTaskDelay(1);
       result = self.step();
     }
+    self.workerStackBytes = uxTaskGetStackHighWaterMark(nullptr);
+    self.elapsed = uint32_t(millis()) - self.started;
     self.phase.store(result, std::memory_order_release);
     vTaskDelete(nullptr);
   }
 #endif
+
+  void record(Phase result) {
+    if (elapsed > totals.maxHandshakeMs) totals.maxHandshakeMs = elapsed;
+    if (workerStackBytes < totals.minWorkerStackBytes) totals.minWorkerStackBytes = workerStackBytes;
+    if (result == Phase::Ready) {
+      established = true;
+      count(totals.established);
+      if (++totals.active > totals.maxActive) totals.maxActive = totals.active;
+    } else if (result == Phase::Timeout) count(totals.timeouts);
+    else if (result == Phase::SetupError) count(totals.setupErrors);
+    else count(totals.failed);
+  }
 
   int finishIO(int result) {
     if (result > 0) return result;
@@ -123,8 +149,9 @@ struct Session::State {
   }
 
   int socket;
-  uint32_t started;
-  bool attempted = false;
+  uint32_t accepted, started;
+  uint32_t elapsed = 0, workerStackBytes = UINT32_MAX;
+  bool established = false;
   std::atomic<Phase> phase{Phase::Negotiating};
   mbedtls_entropy_context entropy;
   mbedtls_ctr_drbg_context random;
@@ -139,37 +166,48 @@ Session::~Session() = default;
 Session::Session(Session&&) noexcept = default;
 Session& Session::operator=(Session&&) noexcept = default;
 
-void Session::start(int socket) {
-  state.reset(new (std::nothrow) State(socket));
+void Session::start(int fd) {
+  socket = fd;
+  accepted = millis();
 }
 
 bool Session::handshaking() {
-  if (!state) return false;
-  if (!state->attempted) {
-    // Browsers preconnect TCP sockets. Wait for the first TLS byte before
-    // allocating record buffers or a task stack. Peek without consuming it.
+  if (!state) {
+    // Defer all mbedTLS state, record buffers and the task stack until
+    // the first byte. An idle browser preconnection is not a TLS error.
     unsigned char first;
-    const int count = lwip_recv(state->socket, &first, 1, MSG_PEEK | MSG_DONTWAIT);
-    if (uint32_t(millis()) - state->started >= HandshakeMs || count == 0 || (count < 0 && !retrySocket())) {
-      state->phase = State::Phase::Failed;
+    const int bytes = uint32_t(millis()) - accepted >= HandshakeMs ? 0 :
+        lwip_recv(socket, &first, 1, MSG_PEEK | MSG_DONTWAIT);
+    if (bytes < 0) return retrySocket();
+    if (!bytes) {
+      socket = -1;
       return false;
     }
-    if (count < 0) return true;
-    state->attempted = true;
+    state.reset(new (std::nothrow) State(socket, accepted));
+    if (!state) {
+      count(totals.setupErrors);
+      return false;
+    }
 #ifdef ARDUINO_ARCH_ESP32
     if (xTaskCreate(State::negotiate, "https-accept", 16384, state.get(), 1, nullptr) != pdPASS)
-      state->phase = State::Phase::Failed;
+      state->phase = State::Phase::SetupError;
 #else
-    if (!state->setup()) state->phase = State::Phase::Failed;
+    if (!state->setup()) state->phase = State::Phase::SetupError;
 #endif
   }
+  if (state->established) return false;
 #ifndef ARDUINO_ARCH_ESP32
   if (state->phase == State::Phase::Negotiating) state->phase = state->step();
+  state->elapsed = uint32_t(millis()) - state->started;
 #endif
-  return state->phase.load(std::memory_order_acquire) == State::Phase::Negotiating;
+  const auto phase = state->phase.load(std::memory_order_acquire);
+  if (phase == State::Phase::Negotiating) return true;
+  state->record(phase);
+  return false;
 }
 
 int Session::read(char* buffer, size_t length) {
+  if (socket < 0) return 0;
   if (!state || state->phase != State::Phase::Ready) {
     errno = ECONNRESET;
     return -1;

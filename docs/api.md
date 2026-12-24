@@ -82,6 +82,25 @@ The Core authorizes every request and decoded operation. Use
 for every route on the isolated bench. A supplied browser origin must use
 HTTPS and match the request authority. Port 80 stays closed in this profile.
 
+In this profile, the administrator's `GET /api/v1/diagnostics/memory`
+response remains version 1 and adds an `https` object. The response is
+bounded to 1024 bytes. Regular builds retain the 512-byte limit and omit
+this object.
+
+- `cube_id` and `boot_session_id` identify the scope of the measurements.
+- `active` counts established sessions including this request and ongoing
+  dashboard transfers. `max_active` is the peak since boot, at most two.
+- `established`, `setup_errors`, `failed` and `timeouts` count successful
+  negotiations, setup errors, failed negotiations and expired negotiations.
+  TCP sockets that never send data count as idle HTTP input.
+- `max_handshake_ms` is the longest observed negotiation from first data
+  to completion, including unsuccessful attempts. The four-second deadline
+  starts at TCP acceptance. `min_worker_stack_bytes` is the smallest observed
+  remaining worker stack on the ESP32, or `null` without a measurement.
+
+See [the two-session procedure](founder-https.md#measure-two-concurrent-sessions)
+for the sampling order and limits of the observations.
+
 ### Restore preview storage evidence
 
 From Founder .552 an equipment preview that cannot resolve a named rule

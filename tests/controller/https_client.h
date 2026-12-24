@@ -68,6 +68,7 @@ static std::string httpsExchange(const std::string& request, const char* host = 
     }
   }
   assert(done && offset == request.size() && !founderWeb::inputTiming().active);
+  assert(founderHttps::timing().active == 0);
   assert(SSL_get_verify_result(client) == (request.empty() ? X509_V_ERR_HOSTNAME_MISMATCH : X509_V_OK));
   SSL_free(client);
   SSL_CTX_free(context);
@@ -79,18 +80,40 @@ static void checkHttpsFailures() {
   assert(!founderHttps::matchesCore("grova-core-000000000000"));
   assert(strlen(founderHttps::fingerprint()) == 64);
   const auto complete = founderWeb::inputTiming().complete;
+  const auto idle = founderWeb::inputTiming().idle;
+  const auto initial = founderHttps::timing();
   testWeb::nextClient = 1;
   testSocket::input[1] = "GET / HTTP/1.1\r\nHost: grova.local\r\n\r\n";
   founderWeb::loop();
   assert(!founderWeb::inputTiming().active && testSocket::sent.find("HTTP/") == std::string::npos);
   testSocket::input[1].clear();
+  assert(founderHttps::timing().failed == initial.failed + 1);
   testWeb::nextClient = 1;
   founderWeb::loop();
   assert(founderWeb::inputTiming().active == 1);
   nowMs += 4001;
   founderWeb::loop();
   assert(!founderWeb::inputTiming().active);
+  assert(founderWeb::inputTiming().idle == idle + 1);
+  assert(founderHttps::timing().timeouts == initial.timeouts);
+  // A partial handshake must expire even across a 32-bit uptime wrap.
+  const auto previousTime = nowMs;
+  nowMs = UINT32_MAX - 1000;
+  testWeb::nextClient = 1;
+  testSocket::input[1] = "\x16";
+  founderWeb::loop();
+  nowMs += 3999;
+  founderWeb::loop();
+  assert(founderWeb::inputTiming().active == 1);
+  ++nowMs;
+  founderWeb::loop();
+  assert(!founderWeb::inputTiming().active);
+  const auto timedOut = founderHttps::timing();
+  assert(timedOut.timeouts == initial.timeouts + 1 && timedOut.maxHandshakeMs == 4000);
+  assert(!timedOut.active && !timedOut.established && !timedOut.setupErrors);
+  nowMs = previousTime;
   assert(httpsExchange("", "unrelated.local").empty());
   assert(founderWeb::inputTiming().complete == complete);
   assert(httpsExchange("GET / HTTP/1.1\r\nHost: grova.local\r\n\r\n", "grova.local", true).empty());
+  assert(founderHttps::timing().established == initial.established + 1);
 }
