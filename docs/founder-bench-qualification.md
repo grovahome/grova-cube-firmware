@@ -102,6 +102,55 @@ Der [lokale Abgleich](../tools/check_founder_bench.py) wertet neun Versuche
 für **ein Board und eine Ausgangsfirmware** aus. Er liest Originaldateien.
 Bereits erstellte Ergebnisberichte gehen nicht in die Bewertung ein.
 
+### Leeres Archiv anlegen
+
+Für einen neuen Prüfstand `BOARD` und `REV` aus der unabhängig geprüften
+Board-ID und der beobachteten Chiprevision übernehmen. Die Revision wird
+als Hauptversion mal 100 plus Unterversion angegeben. Für `ARCHIV` einen
+neuen privaten Ordner außerhalb des Repositories wählen. Der übergeordnete
+Ordner muss bereits existieren. `BIN` bezeichnet die ausgewählte lokale
+`firmware.bin` aus dem regulären Entwicklungsprofil `grova_founder_s3`.
+
+```sh
+python tools/prepare_founder_bench.py init "$ARCHIV" \
+  --application "$BIN" --board-id "$BOARD" --chip-revision "$REV"
+```
+
+Die [Vorbereitung](../tools/prepare_founder_bench.py) prüft Aufbau,
+Prüfsumme, eingebettete Entwicklungsversion und Chipkompatibilität der
+Anwendung. Sie lehnt das private HTTPS-Profil, Images mit eingebettetem
+OTA-Herausgeberschlüssel und vorhandene Zielordner ab. Nur die geprüften
+Anwendungsbytes werden aus dem Build übernommen. Das Ergebnis `DRAFT`
+enthält einen editierbaren `plan.json` und neun leere Protokollvorlagen
+unter `worksheets/` mit einer kurzen Anleitung.
+
+1. In `plan.json` die `null`-Felder für den Aufbau, die Quellen und
+   die vorab vereinbarten Grenzwerte ausfüllen. Die Formate sind unten
+   je Versuch beschrieben.
+2. Den Plan mit dem folgenden Befehl prüfen. Für eine Teilprüfung etwa
+   `--stage power --stage manual` anfügen. `checked_stages` nennt den
+   geprüften Umfang. Ohne Auswahl müssen alle neun Abschnitte vorliegen.
+
+```sh
+python tools/prepare_founder_bench.py preflight "$ARCHIV" \
+  --board-id "$BOARD" --chip-revision "$REV"
+```
+
+Bei `PLAN_VALID` den endgültigen Plan und den ausgegebenen
+`plan_sha256` getrennt sichern. Die Prüfung liest nur den Plan und die
+Firmware. Ein Fehler führt zu Exit 2. Die fachliche Eignung der
+Grenzwerte ist am Prüfstand zu beurteilen.
+
+Erst für einen tatsächlichen Versuch die zugehörige Datei, etwa
+`worksheets/power.json`, nach `power/record.json` kopieren. Die
+Prüfsumme des endgültigen Plans und die Beobachtungen dort eintragen.
+Jede nachträgliche Änderung des Plans, auch an Leerzeichen, ändert die
+Prüfsumme für sämtliche Versuche. Bei einem neuen Plan ein eigenes
+Archiv anlegen. Ein ausgefüllter Plan allein ergibt beim Abgleich
+`INCOMPLETE` mit neun fehlenden Versuchen.
+
+### Beobachtungen auswerten
+
 ```sh
 python tools/check_founder_bench.py "$ARCHIV" --board-id "$BOARD"
 ```
@@ -268,7 +317,7 @@ wertet keine Langzeitaufzeichnungen aus. `READY` mit Exit 0 zeigt
 nur den erreichten Entwicklungsstand. Der konkrete Aufbau und die
 Freigabe der Messungen bleiben gesondert zu prüfen.
 
-Für .567 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
+Für .568 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
 als offenen Entwicklungspunkten. Alle drei Läufe der
 [Action-Phase](MASTER_ROADMAP.md#action-after-development) bleiben offen.
 Der [separat akzeptierte 24-Stunden-Lauf](MASTER_ROADMAP.md#board-2-workload-qualification)

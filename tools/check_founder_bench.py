@@ -54,14 +54,33 @@ def within(low, high, lower, upper):
     return "PASS" if lower <= low and high <= upper else "INCONCLUSIVE"
 
 
-def voltages(limits, measured, pins):
-    if any(not isinstance(row, dict) or row.keys() != pins for row in (limits, measured)):
-        raise ValueError("Expected voltage limits and observations for every measurement point")
-    result = {}
-    for pin in sorted(pins):
-        low, high = window(limits[pin])
+def voltage_bands(limits, pins):
+    if not isinstance(limits, dict) or limits.keys() != pins:
+        raise ValueError("Expected voltage limits for every measurement point")
+    bands = {pin: window(limits[pin]) for pin in sorted(pins)}
+    for pin, (low, high) in bands.items():
         if low >= high:
             raise ValueError(f"Empty voltage range for {pin}")
+        if pin in STRAPS and not low <= 0 <= high < Decimal("3.3"):
+            raise ValueError("Expected a declared LOW range for both straps")
+    # Distinguish powered rails from a dead rail without assuming an EN circuit or tolerance.
+    if pins == RAILS:
+        for pin in ("H2_1", "H2_2", "U10_VIN", "3V3"):
+            nominal = Decimal("3.3") if pin == "3V3" else 5
+            low, high = bands[pin]
+            if not 0 < low <= nominal <= high:
+                raise ValueError(f"Invalid nominal supply range for {pin}")
+        low, high = bands["H2_3"]
+        if not low <= 0 <= high < bands["H2_2"][0] or bands["U10_EN"][0] <= 0:
+            raise ValueError("Expected separate unpowered H2 pin 3 and active U10 EN ranges")
+    return bands
+
+
+def voltages(limits, measured, pins):
+    if not isinstance(measured, dict) or measured.keys() != pins:
+        raise ValueError("Expected observations for every measurement point")
+    result = {}
+    for pin, (low, high) in voltage_bands(limits, pins).items():
         reading = measured[pin]
         if not isinstance(reading, list) or len(reading) != 2:
             raise ValueError("Expected voltage and absolute uncertainty")
@@ -77,18 +96,7 @@ def power(_folder, plan, record):
     require_text(record, "u10_enable_circuit")
     if record.get("h2") != "1-2" or record.get("external_power_connected") is not False:
         raise ValueError("USB-only evidence requires H2 1-2 with external power disconnected")
-    limits = plan["limits_v"]
-    readings = voltages(limits, record["measured_v"], RAILS)
-    # Require the declared bands to distinguish powered rails from a dead rail.
-    # No assumption about a particular EN circuit or board-specific tolerance.
-    for pin in ("H2_1", "H2_2", "U10_VIN", "3V3"):
-        nominal = Decimal("3.3") if pin == "3V3" else 5
-        low, high = window(limits[pin])
-        if not 0 < low <= nominal <= high:
-            raise ValueError(f"Invalid nominal supply range for {pin}")
-    low, high = window(limits["H2_3"])
-    if not low <= 0 <= high < window(limits["H2_2"])[0] or window(limits["U10_EN"])[0] <= 0:
-        raise ValueError("Expected separate unpowered H2 pin 3 and active U10 EN ranges")
+    readings = voltages(plan["limits_v"], record["measured_v"], RAILS)
     return {"readings": readings, "verdict": verdict(*(row["verdict"] for row in readings.values()))}
 
 
@@ -109,10 +117,6 @@ def manual(folder, plan, record):
     if not observed[0] <= release[0] <= release[1] <= observed[1]:
         raise ValueError("Both strap measurements must cover reset release")
     readings = voltages(plan["limits_v"], record["measured_v"], STRAPS)
-    for pin in STRAPS:
-        low, high = window(plan["limits_v"][pin])
-        if not low <= 0 <= high < Decimal("3.3"):
-            raise ValueError("Expected a declared LOW range for both straps")
     # Restrict automatic recognition to a single plain ESP32-S3 ROM boot.
     # Selection of the manual entry path still requires independent observation.
     log = log_bytes(folder / "rom.log", record["rom_sha256"]).decode("utf-8-sig")
@@ -281,7 +285,7 @@ def check_stage(folder, plan, digest, expected):
     return {**report, "record_sha256": fingerprint, "date": record["date"]}
 
 
-def check(root, board):
+def load_plan(root, board):
     plan, digest = read_capture(local(root / "plan.json"))
     require_text(plan, "fixture")
     if not CUBE_ID.fullmatch(board) or plan.get("cube_id") != board:
@@ -293,6 +297,11 @@ def check(root, board):
         raise ValueError("Expected the Founder application declared in the plan")
     expected = dict(cube_id=board, chip_revision=revision, firmware_image_sha256=data[-SHA256_SIZE:].hex(),
                     firmware_elf_sha256=image["firmware_elf_sha256"], firmware_version=image["firmware_version"])
+    return plan, digest, image, expected
+
+
+def check(root, board):
+    plan, digest, image, expected = load_plan(root, board)
     stages = {}
     for name in STAGES:
         try:
