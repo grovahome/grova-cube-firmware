@@ -5,7 +5,7 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.virtual_sensors={settings_ok:true,capacity:8,revision:0,items:[]};
- let nextVirtualId=1;
+ let nextVirtualId=1,changeRevisionOnSave=false;
  const previews=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
@@ -54,6 +54,12 @@ const {chromium}=require(args['--playwright']||'playwright');
       temperature_source:p.temperature_source,humidity_source:p.humidity_source};
     if(p.cmd==='save_virtual_sensor'||p.cmd==='delete_virtual_sensor'){
      const registry=d.virtual_sensors;
+     // Simulate another client saving between submission and validation.
+     // A background status poll must not reveal this change before the click.
+     if(changeRevisionOnSave&&p.cmd==='save_virtual_sensor'){
+      changeRevisionOnSave=false;
+      ++registry.revision;
+     }
      if(p.expected_revision!==registry.revision)return route.fulfill({status:400,json:{ok:false,message:'Konfiguration geändert'}});
      const index=registry.items.findIndex(item=>item.id===p.id);
      if(p.cmd==='delete_virtual_sensor')registry.items.splice(index,1);
@@ -262,10 +268,11 @@ const {chromium}=require(args['--playwright']||'playwright');
  assert.equal(d.virtual_sensors.items[0].name,'Zone A');
  assert.equal(d.virtual_sensors.items[0].humidity_source,'SHT4x@ch1/0x44');
  await page.getByRole('button',{name:'Zone A bearbeiten'}).click();
- ++d.virtual_sensors.revision;
+ changeRevisionOnSave=true;
  await page.locator('#namedClimateName').fill('Veralteter Entwurf');
  await page.locator('#saveNamedClimateButton').click();
  await idle();
+ assert(!changeRevisionOnSave);
  assert.match(await page.locator('#message').innerText(),/Befehl abgelehnt/);
  await page.locator('#message summary').click();
  assert.match(await page.locator('#message').innerText(),/Controllerantwort.*Konfiguration geändert/s);
