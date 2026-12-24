@@ -1232,7 +1232,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#meterClear').isDisabled());
   await changeLanguage('en');
   assert.match(await meterStatus.innerText(),/Cannot read meter/);
-  await page.evaluate(()=>showOffline());
+  // Keep the mock offline across the language assertions. An automatic
+  // status poll must not reconnect the page between the two translations.
+  offline=true;
+  await refreshFixture();
   await changeLanguage('de');
   assert.match(await meterStatus.innerText(),/nicht erreichbar/);
   assert(await save.isDisabled()&&await start.isDisabled()&&await store.isDisabled());
