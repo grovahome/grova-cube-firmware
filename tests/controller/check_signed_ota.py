@@ -38,13 +38,17 @@ def exercise(directory, args):
     def fixture(capability):
         return application_image(9, identity + capability + bytes(320))
 
-    data = fixture(PUBLISHER_TAG + pin + b"\0")
-    if args.platformio:
-        # Exercise a new public key even when an older build directory exists.
+    def build(public, pin):
+        if not args.platformio:
+            return fixture(PUBLISHER_TAG + pin + b"\0")
+        # A second build in the same environment also checks that changing
+        # only the public key updates the embedded publisher identity.
         subprocess.run([args.platformio, "run", "-e", "grova_founder_s3_signed"], cwd=ROOT,
                        env=dict(os.environ, GROVA_OTA_PUBLISHER_KEY=str(public)), check=True)
-        build = ROOT / os.environ.get("PLATFORMIO_BUILD_DIR", ".pio/build") / "grova_founder_s3_signed"
-        data = (build / "firmware.bin").read_bytes()
+        root = ROOT / os.environ.get("PLATFORMIO_BUILD_DIR", ".pio/build")
+        return (root / "grova_founder_s3_signed" / "firmware.bin").read_bytes()
+
+    data = build(public, pin)
 
     image, detached = directory / "app.bin", directory / "app.sig"
     output = directory / "transfer.bin"
@@ -86,8 +90,30 @@ def exercise(directory, args):
         dest.write_bytes(payload + raw_signature(signed, publisher_bytes(signer.with_suffix(".pub"))))
         rejected.append(dest)
 
+    # Stage two independently signed applications. A receiver must not
+    # switch its trust anchor via OTA, even for an otherwise valid image.
+    other_public = other.with_suffix(".pub")
+    other_pin = publisher_bytes(other_public).hex().encode("ascii")
+    check.assertNotEqual(pin, other_pin)
+    replacement = build(other_public, other_pin)
+    image.write_bytes(replacement)
+    detached.write_bytes(sign(replacement, other))
+    new_output = directory / "replacement-transfer.bin"
+    prepare_transfer(image, detached, other_public, new_output)
+
+    # After separate reprovisioning the old signer must no longer work,
+    # including on a candidate advertising the new public key.
+    retired = directory / "retired-signer.bin"
+    retired.write_bytes(replacement + raw_signature(sign(replacement, key), publisher_bytes(public)))
+    receiver(directory, args, public, output, [*rejected, new_output])
+    receiver(directory, args, other_public, new_output, [output, retired])
+    print(f"Two temporary pins, {len(data)} and {len(replacement)} application bytes. "
+          "Each simulated receiver accepted its own transfer and refused the other.")
+
+
+def receiver(directory, args, public, output, rejected):
     write_publisher_header(public, directory / "ota_publisher.h")
-    binary = directory / "signed-tests.exe"
+    binary = directory / (public.stem + "-signed-tests.exe")
     compiler = [args.compiler] + (["c++"] if args.zig else [])
     sodium = (["-DSODIUM_STATIC", "-I" + str(args.sodium_root / "include"),
                str(args.sodium_root / "lib" / "libsodium.a")] if args.sodium_root else ["-lsodium"])
@@ -99,7 +125,6 @@ def exercise(directory, args):
         "src/modules/wifi_ota.cpp", "src/modules/rest_mode.cpp", "-o", binary, *sodium,
     ], cwd=ROOT, check=True)
     subprocess.run([binary, output, *rejected], check=True)
-    print(f"Signed transfer verified with a temporary key, {len(data)} application bytes")
 
 
 if __name__ == "__main__":
@@ -107,6 +132,6 @@ if __name__ == "__main__":
     parser.add_argument("--compiler", default="g++")
     parser.add_argument("--zig", action="store_true")
     parser.add_argument("--sodium-root", type=Path, help="Use this static libsodium instead of -lsodium")
-    parser.add_argument("--platformio", help="Build a real signed-profile S3 app with the temporary public key")
+    parser.add_argument("--platformio", help="Build one real signed-profile S3 image per temporary pin")
     with build_directory("grova-signed-ota-") as temporary:
         exercise(temporary, parser.parse_args())
