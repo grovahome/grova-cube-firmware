@@ -11,6 +11,7 @@ from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, verify_manifest_
 
 ROOT=Path(__file__).resolve().parents[1]
 ENV='grova_founder_s3'
+SIGNED_ENV='grova_founder_s3_signed'
 TARGET = {"environment": ENV, "chip": "esp32s3", "module": "ESP32-S3-WROOM-1-N16R8"}
 COMPONENT_OFFSETS = {
     "bootloader.bin": 0,
@@ -303,12 +304,12 @@ Verify this directory from the firmware repository with
 """
 
 
-def assemble_package(package, packages):
+def assemble_package(package, packages, *, signed_profile=False):
     source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     source_dirty = bool(subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True).strip())
     build_root = Path(os.environ.get("PLATFORMIO_BUILD_DIR") or ".pio/build").expanduser()
-    build = ROOT / build_root / ENV
+    build = ROOT / build_root / (SIGNED_ENV if signed_profile else ENV)
     for name in COMPONENT_OFFSETS:
         source = (packages / "framework-arduinoespressif32/tools/partitions" / name
                   if name == "boot_app0.bin" else build / name)
@@ -317,6 +318,8 @@ def assemble_package(package, packages):
         shutil.copyfile(source, package / name)
     identity = application_identity(read_ota_image(package / "firmware.bin"))
     elf = build / "firmware.elf"
+    if signed_profile and not elf.is_file():
+        raise ValueError("Signed release staging requires firmware.elf")
     if elf.exists() and (not elf.is_file() or sha(elf) != identity["firmware_elf_sha256"]):
         raise ValueError("Build firmware.elf differs from the ELF fingerprint embedded in firmware.bin")
     factory = package / FACTORY_NAME
@@ -325,7 +328,7 @@ def assemble_package(package, packages):
                "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "16MB", "-o", str(factory)]
     for name, offset in COMPONENT_OFFSETS.items():
         command.extend([hex(offset), str(package / name)])
-    subprocess.run(command, cwd=ROOT, check=True)
+    subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.DEVNULL if signed_profile else None)
     manifest = {
         **TARGET,
         "generated_utc": datetime.now(timezone.utc).isoformat(),
@@ -337,9 +340,13 @@ def assemble_package(package, packages):
         "components": [{"file": name, "offset": hex(offset), "sha256": sha(package / name)}
                        for name, offset in COMPONENT_OFFSETS.items()],
     }
+    if signed_profile:
+        # Both profiles target the same S3 hardware and OTA catalog.
+        manifest["build_profile"] = SIGNED_ENV
     (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     verify_package(package)
-    (package / "README.txt").write_text(PACKAGE_README, encoding="utf-8")
+    if not signed_profile:
+        (package / "README.txt").write_text(PACKAGE_README, encoding="utf-8")
     return manifest["factory_image"]["sha256"]
 
 

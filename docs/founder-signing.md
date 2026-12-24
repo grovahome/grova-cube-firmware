@@ -1,4 +1,4 @@
-# Founder publisher replacement
+# Founder release qualification and publisher replacement
 
 [SEC-004](founder-decisions.md#2-sec-004) · 24 December 2026 · Offline qualification
 
@@ -7,6 +7,144 @@ pins one Ed25519 public key. An installed receiver checks both the application
 signature and the key embedded in the candidate. A correctly signed release
 for a new publisher therefore cannot replace the old pin over OTA. A device
 still running the old profile continues to trust its old key.
+
+## Qualify one release offline
+
+Use the [release tool](../tools/qualify_signed_release.py) on a trusted
+host with Python, PlatformIO and OpenSSH with SSHSIG support. This procedure
+uses **disposable test keys only**. It prepares the same application for
+first flash and OTA. The Python tool takes only a public key. An offline
+signing station creates the three detached signatures. No step contacts a
+device or changes the default Founder build.
+
+### Prepare the authorization separately
+
+On the review and verification hosts, obtain the approved OpenSSH Ed25519
+public key and the current publisher policy through a trusted channel
+outside the release directory. Keep the policy under independent change
+control. The following example authorizes a single beta publisher. Replace
+the placeholder with its 64 lowercase hexadecimal public key digits.
+
+```json
+{
+  "format": "grova-founder-publishers",
+  "version": 1,
+  "channels": {"beta": "<approved raw Ed25519 public key in hex>"},
+  "retired": []
+}
+```
+
+To print the raw pin from an independently trusted public key, run the
+following from the repository root with `PUB` set to its path.
+
+```sh
+python - "$PUB" <<'PY'
+from pathlib import Path
+import sys
+from tools.manifest_signature import publisher_bytes
+print(publisher_bytes(Path(sys.argv[1])).hex())
+PY
+```
+
+An omitted channel is disabled. Assign a distinct test key to `stable` to
+qualify a `vX.Y.Z` release. Development versions use `beta`. The two
+channels therefore need separate test receivers under this policy. To
+retire a publisher, remove its channel assignment, append its pin to
+`retired` and distribute the new policy to every review and verification
+host. Keep previous retirements. The checker rejects reused or retired
+pins. An offline copy cannot detect a stale policy. A policy change alone
+cannot revoke trust on an installed controller.
+
+### Stage the application and first-flash image
+
+Use a fresh build directory and a new request path outside the checkout.
+Set `PUB` and `REQUEST` to absolute paths. Use the same build root for
+PlatformIO and staging.
+
+```sh
+export GROVA_OTA_PUBLISHER_KEY="$PUB"
+PLATFORMIO_BUILD_DIR="$(mktemp -d)" &&
+export PLATFORMIO_BUILD_DIR &&
+pio run -e grova_founder_s3_signed &&
+python tools/qualify_signed_release.py stage "$REQUEST" --publisher-key "$PUB"
+```
+
+Staging checks the signed profile's ELF against its embedded fingerprint,
+the publisher pin, flash layout and OTA size including the signature.
+The output includes the merged first-flash image, its four components,
+`manifest.json` and a single-channel `releases.json` naming `firmware.bin`.
+The original S3 target stays the same. The manifest records the separate
+build profile. Source commit and dirty state describe the checkout at
+packaging time. They cannot establish build provenance.
+
+### Review and sign the approved bytes
+
+Have the reviewer check the source, build record, version, application
+and first-flash digests before approving the exact `manifest_sha256`.
+Send that digest separately as `APPROVED`. Obtain `POLICY` and `PUB` from
+the trusted store. On the offline signing station, set `SIGNING_DIR`
+to a fresh directory in a location controlled by the signer. Review
+exports only the three checked files there, isolated from subsequent
+changes to the request. Run the signing commands only after a successful
+review. `TEST_KEY` selects the disposable signing key on this station.
+
+```sh
+python tools/qualify_signed_release.py review "$REQUEST" --publisher-key "$PUB" \
+  --policy "$POLICY" --expect-manifest-sha256 "$APPROVED" --signing-dir "$SIGNING_DIR" &&
+ssh-keygen -Y sign -f "$TEST_KEY" -n founder-first-flash@grovahome "$SIGNING_DIR/manifest.json" &&
+ssh-keygen -Y sign -f "$TEST_KEY" -n founder-ota@grovahome "$SIGNING_DIR/releases.json" &&
+ssh-keygen -Y sign -f "$TEST_KEY" -n founder-ota-image@grovahome \
+  -O hashalg=sha256 "$SIGNING_DIR/firmware.bin"
+```
+
+### Verify the signed request
+
+Return the three `.sig` files to the original request directory on the
+verification host. Recheck the independently approved digest and the
+current policy there. Supply a
+fresh transfer path. Add `--chip-revision` with an observed S3 revision
+to both review and verification when qualifying for a specific board.
+
+```sh
+python tools/qualify_signed_release.py verify "$REQUEST" --publisher-key "$PUB" \
+  --policy "$POLICY" --expect-manifest-sha256 "$APPROVED" --output "$TRANSFER"
+```
+
+Only `verify` issues a signed transfer. It rechecks the first-flash
+package, regenerates the exact expected OTA catalog, verifies all three
+signatures under their own namespaces and appends the 64-byte signature
+to the standalone application. Keep the JSON receipt with the reviewed
+hashes. Only files covered by those checks qualify. Preserve the original
+standalone image for catalog verification. The merged image is for blank
+boards only. Device preflight, update eligibility and physical acceptance
+remain separate. Destroy disposable keys after the rehearsal.
+
+## Compare a signed boot offline
+
+For an already authorized bench observation on `grova_founder_s3_signed`,
+save the single JSON line from each of the USB commands `status` and
+`security` during the same healthy boot in saved Pause. Record the expected
+Core ID separately. The second command reads the ESP-IDF Secure Boot flag,
+flash encryption flag and encryption mode. It changes no setting.
+
+Use the independent publisher, policy and approval from the review above.
+The [checker](../tools/check_signed_boot.py) verifies the signed request
+again against the reported S3 revision and compares the resulting application
+with the running image, ELF, version, publisher and Core identity.
+
+```sh
+python tools/check_signed_boot.py status.json security.json --board-id "$BOARD" \
+  --request "$REQUEST" --publisher-key "$PUB" --policy "$POLICY" \
+  --expect-manifest-sha256 "$APPROVED"
+```
+
+By default the comparison records disabled protection on a development
+board. Add `--require-protection` for a designated, already protected test
+device. That comparison requires both Secure Boot and release-mode flash
+encryption. A successful match always leaves physical acceptance open.
+These are device reports. They cannot establish a trusted boot chain,
+manufacturing key custody or successful recovery. The signed OTA profile
+does not provision either protection or create a ROM-signed bootloader.
 
 ## Rehearsal with disposable keys
 
@@ -17,6 +155,8 @@ They generate temporary local keys and never contact a board.
 ```sh
 python tests/controller/check_signed_ota.py
 python tests/controller/publisher_rotation_test.py
+python tests/controller/signed_release_test.py
+python tests/controller/signed_boot_test.py
 ```
 
 Add `--platformio pio` to the first command to build the signed S3 target

@@ -5,6 +5,10 @@
 #include <esp_system.h>
 #include "controller/access_console.h"
 #endif
+#ifdef GROVA_SIGNED_OTA
+#include <esp_secure_boot.h>
+#include <esp_flash_encrypt.h>
+#endif
 #include <WiFi.h>
 #include <esp_partition.h>
 #include <esp_spiffs.h>
@@ -82,6 +86,22 @@ static void handle() {
     return;
   }
 #endif
+#ifdef GROVA_SIGNED_OTA
+  // Read-only ESP-IDF queries. The application publisher pin says nothing
+  // about ROM boot policy or storage encryption on this particular board.
+  if (strlen(line) == length && !strcmp(line, "security")) {
+    const auto mode = esp_get_flash_encryption_mode();
+    const char* encryption = mode == ESP_FLASH_ENC_MODE_RELEASE ? "release" :
+                             mode == ESP_FLASH_ENC_MODE_DEVELOPMENT ? "development" :
+                             mode == ESP_FLASH_ENC_MODE_DISABLED ? "disabled" : "unknown";
+    Serial.printf("{\"cube_id\":\"%s\",\"boot_session_id\":\"%s\",\"secure_boot\":%s,"
+                  "\"flash_encryption\":\"%s\",\"encryption_enabled\":%s}\n",
+                  founderApp::deviceId(), founderApp::bootSession(),
+                  esp_secure_boot_enabled() ? "true" : "false", encryption,
+                  esp_flash_encryption_enabled() ? "true" : "false");
+    return;
+  }
+#endif
   if (!strcmp(line, "status")) {
     const String status = founderApp::status();
     Serial.println(status.length() ? status.c_str() : founderApp::StatusMemoryError);
@@ -145,6 +165,9 @@ void loop() {
 #ifdef GROVA_PAIRED_ACCESS
     Serial.println("Paired access: access pause | access pair <1..8> <viewer|operator|admin>"
                    " | access mqtt <1..8> <operator|admin> <public hex> | access revoke <1..8> | access reset CONFIRM");
+#endif
+#ifdef GROVA_SIGNED_OTA
+    Serial.println("Signed OTA qualification: security (read-only boot and flash settings)");
 #endif
     Serial.println("GROVA Founder USB: status | i2c | setup | display "
                    "<rotation 0..3> <offset> | panel <controller> | ota progress on/off | ota select <version|cancel>"
