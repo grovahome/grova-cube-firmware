@@ -7283,6 +7283,7 @@ int main(int argc, char** argv) {
     server.request("/api/v1/diagnostics/memory", HTTP_GET);
     JsonDocument report;
     assert(server.code == 200 && !deserializeJson(report, server.body) && report["version"] == 1);
+    assert(report["https"].isUnbound());
     assert(report["internal_8bit"]["largest_block_bytes"] == 12000 && report["internal_8bit"]["free_bytes"] == 16000);
     assert(report["psram_8bit"]["largest_block_bytes"] == 50000 && report["psram_8bit"]["free_blocks"] == 4);
     founderHistory::begin();
@@ -8820,8 +8821,8 @@ int main(int argc, char** argv) {
     assert(founderApp::signalsStatus(signalsResponse));
     assert(!deserializeJson(signalsSnapshot, signalsResponse));
     bool staleSignalFound = false;
-    for (JsonObjectConst signal :
-         signalsSnapshot["virtual_sensors"]["items"][0]["signals"].as<JsonArrayConst>()) {
+    const auto staleSignals = signalsSnapshot["virtual_sensors"]["items"][0]["signals"].as<JsonArrayConst>();
+    for (JsonObjectConst signal : staleSignals) {
       if (signal["id"] != "climate.co2_difference_ppm") continue;
       assert(signal["quality"] == "STALE" && signal["value"].isNull());
       staleSignalFound = true;
@@ -10060,7 +10061,8 @@ int main(int argc, char** argv) {
       assert(value.isNull() == !available && decision["value"].isNull() == !available);
       if (available) assert(fabsf(decision["value"].as<float>() - value.as<float>()) < 0.001f);
       unsigned signalCount = 0, seriesCount = 0;
-      for (const auto signal : published["signals"].as<JsonArrayConst>()) {
+      const auto publishedSignals = published["signals"].as<JsonArrayConst>();
+      for (const auto signal : publishedSignals) {
         if (signal["id"] != "climate.air_vpd_kpa") continue;
         ++signalCount;
         assert(signal["unit"] == "kPa" && signal["quality"] == item["quality"] &&
@@ -10443,7 +10445,8 @@ int main(int argc, char** argv) {
     assert(state["fan_ports"][0]["automation_status"]["rules"][0]["input_state"].as<std::string>() ==
            "STALE");
     bool recorded = false;
-    for (JsonObjectConst event : state["event_log"]["events"].as<JsonArrayConst>()) {
+    const auto events = state["event_log"]["events"].as<JsonArrayConst>();
+    for (JsonObjectConst event : events) {
       if (event["type"] == "INPUT_LOST" && event["signal"] == "climate.air_vpd_kpa" &&
           event["unit"] == "kPa") {
         recorded = true;
@@ -10961,7 +10964,8 @@ int main(int argc, char** argv) {
       tick(0, 0, primary, "primary", 50);
       auto snapshot = statusJson();
       unsigned changes = 0;
-      for (auto event : snapshot["event_log"]["events"].as<JsonArrayConst>()) {
+      const auto events = snapshot["event_log"]["events"].as<JsonArrayConst>();
+      for (auto event : events) {
         if (event["device"] != "FAN1" || event["type"] != "SOURCE_CHANGED") continue;
         if (event["selection_reason"] == "fallback") {
           assert(event["source"] == reserve && event["primary_quality"] == "STALE");
@@ -11122,9 +11126,10 @@ int main(int argc, char** argv) {
       assert(manualFans[0] == 100 && founderOutputs::applied(1) == 0);
       tick(24);
       auto recovered = statusJson();
+      const auto events = recovered["event_log"]["events"].as<JsonArrayConst>();
       for (const char* device : {"FAN1", "dev1"}) {
         unsigned warnings = 0, endings = 0;
-        for (const auto event : recovered["event_log"]["events"].as<JsonArrayConst>()) {
+        for (const auto event : events) {
           if (event["device"] != device) continue;
           if (event["type"] == "NORMAL_CONFLICT") { ++warnings; assert(event["severity"] == "warning"); }
           if (event["type"] == "NORMAL_CONFLICT_ENDED") { ++endings; assert(event["severity"] == "info"); }
@@ -11202,7 +11207,8 @@ int main(int argc, char** argv) {
       const auto countEvents = [](const char* kind, int percent = -1) {
         auto snapshot = statusJson();
         unsigned count = 0;
-        for (const auto event : snapshot["event_log"]["events"].as<JsonArrayConst>()) {
+        const auto events = snapshot["event_log"]["events"].as<JsonArrayConst>();
+        for (const auto event : events) {
           if (event["device"] == "FAN1" && event["type"] == kind &&
               (percent < 0 || event["percent"] == percent)) ++count;
         }
@@ -11878,7 +11884,8 @@ int main(int argc, char** argv) {
       auto status = diagnostic["automation_status"];
       assert(status["demand_policy"] == "exclusive" && status["reason"] == "NORMAL_CONFLICT");
       assert(status["winning_rule"] == -1 && status["demand_percent"] == 0);
-      for (auto row : status["rules"].as<JsonArray>()) {
+      const auto ruleRows = status["rules"].as<JsonArray>();
+      for (auto row : ruleRows) {
         assert(row["decision"] == "NORMAL_CONFLICT" && row["normal_demand_percent"].as<unsigned>() > 0);
         assert(!row["selected"].as<bool>());
       }
@@ -12148,8 +12155,9 @@ int main(int argc, char** argv) {
     serializeJson(clockDraft, draftBody);
     checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
-    for (const auto timing : {simulated["calendar_preview"].as<JsonObjectConst>(),
-                              simulated["condition"]["calendar_preview"].as<JsonObjectConst>()}) {
+    const JsonObjectConst timings[] = {simulated["calendar_preview"].as<JsonObjectConst>(),
+                                       simulated["condition"]["calendar_preview"].as<JsonObjectConst>()};
+    for (const auto timing : timings) {
       assert(timing["next_epoch_s"] == getEpochSeconds() - getEpochSeconds() % 60 + 60);
       assert(timing["result"] == "TRUE" && timing["inputs"] == "fixed");
     }
@@ -12292,7 +12300,8 @@ int main(int argc, char** argv) {
     assert(logged["event_log"]["volatile"].as<bool>() &&
            logged["event_log"]["capacity"].as<unsigned>() == 64);
     bool named = false;
-    for (JsonObject row : logged["event_log"]["events"].as<JsonArray>()) {
+    const auto loggedEvents = logged["event_log"]["events"].as<JsonArray>();
+    for (JsonObject row : loggedEvents) {
       if (row["device"].as<std::string>() == "FAN1") {
         named = true;
       }
@@ -12366,7 +12375,8 @@ int main(int argc, char** argv) {
         JsonDocument response;
         assert(founderProfile::previewBindings(package, body) == 200 && !deserializeJson(response, body));
         unsigned found = 0;
-        for (JsonObjectConst candidate : response["sensor_roles"]["air"]["candidates"].as<JsonArrayConst>()) {
+        const auto candidates = response["sensor_roles"]["air"]["candidates"].as<JsonArrayConst>();
+        for (JsonObjectConst candidate : candidates) {
           assert(candidate["source"] != "mqtt/humid");
           if (candidate["source"] == "mqtt/room") {
             assert(candidate["quality"] == quality);

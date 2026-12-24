@@ -510,7 +510,8 @@ int previewImport(const String& body, String& output) {
     } else {
       char id[5];
       snprintf(id, sizeof(id), "dev%u", slot + 1);
-      for (JsonObject device : configuration["equipment"].as<JsonArray>()) {
+      const auto equipment = configuration["equipment"].as<JsonArray>();
+      for (JsonObject device : equipment) {
         if (device["id"] == id) {
           row = device;
           break;

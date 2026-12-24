@@ -1252,7 +1252,8 @@ bool buildBackupConfiguration(JsonObject config) {
   if (!storage || !configOk || config.isNull()) return false;
   appendConfiguration(devices, fanPorts, revision, config);
   if (measureJson(config) > founderAutomation::ConfigMaxBytes) return false;
-  for (JsonObject e : config["equipment"].as<JsonArray>()) {
+  const auto equipment = config["equipment"].as<JsonArray>();
+  for (JsonObject e : equipment) {
     if (e["plan"].is<JsonObject>()) {
       e["plan"].as<JsonObject>().remove("since_token");
     }

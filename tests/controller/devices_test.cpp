@@ -373,7 +373,7 @@ int main(int argc, char** argv) {
   constexpr char payload[] = R"({"v":1,"unit":"%","epoch_s":100000,"value":50})";
   assert(inputs.accept(0, payload, sizeof(payload)-1, 100000, nowMs));
   assert(!founderDevices::readSignal(external.quantity, external.source).sampleTimeKnown);
-  const founderDevices::SignalSample localTemperature{21, nowMs, 0, grovaSignal::Quality::Valid};
+  const founderDevices::SignalSample localTemperature{21, uint32_t(nowMs), 0, grovaSignal::Quality::Valid};
   const auto externalHumidity = founderDevices::readInstance(external, nowMs);
   assert(externalHumidity.quality == grovaSignal::Quality::Valid && externalHumidity.value == 50);
   assert(founderVirtualClimate::evaluate(localTemperature, externalHumidity).quality == grovaSignal::Quality::Missing);
