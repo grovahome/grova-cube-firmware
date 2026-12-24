@@ -636,12 +636,117 @@ The following checks have separate acceptance criteria.
 | --- | --- |
 | Power, reset and time | Record corrected supply selection and measured rails, manual recovery with the fitted GPIO46 circuit and RTC retention against an agreed duration and reference clock. |
 | Sensor and bus faults | Document the exact sensor and lane, the supervised intervention, loss and new readings, bus state and elapsed recovery against a predeclared limit. The December stop and retry do not identify the fault. |
-| Protection and reset behavior | Record independent seven-channel levels through reset and OTA and the loaded fan stall response. Independent pump protection needs separate evidence. |
+| Protection and reset behavior | Record independent seven-channel levels through reset and OTA and the [loaded fan stall response](#fan-stall-evidence). Independent pump protection needs separate evidence. |
 | Interrupted update | Correlate sender log, output trace, [saved files](#compare-saved-files-before-a-recovery-boot), recovery slot, firmware identity, configuration and Pause. |
 
 For separate instrumented checks, record board, build, actual fixture,
 instrumentation, uncertainty and limits. Long workload checks remain in
 [Action](MASTER_ROADMAP.md#action-after-development) after 117/117.
+
+### Fan stall evidence
+
+Use an approved, supervised fixture with a representative fan and an
+independent stop. Record the board, firmware, fan, load, wiring, instrument
+bandwidth and planned limits before the run. Keep fingers and tools away
+from moving parts. A controlled tachometer signal interruption checks
+feedback loss. Mechanical stall requires its own independent observation.
+The following commands only read saved files.
+
+#### 1. Check what the controller reported
+
+Use Founder .565 or later. Keep saved Pause and the same boot, assignment
+and protection settings throughout the OLED Output Test. Save three local
+`GET /api/v1/status` responses in distinct uptime seconds. Record the full
+time window of each request and response on the instrument clock.
+
+1. Save `before.json` with the selected fan at zero RPM and all outputs off.
+2. Save `running.json` during the test, with a positive duty and healthy
+   tachometer reading before the planned interruption. The requested
+   percentage must reach the configured check threshold. The applied
+   percentage can still be lower during the ramp.
+3. Save `fault.json` after the fault latches and before acknowledgement.
+   Expect zero target and applied duty, RPM below the configured minimum,
+   `STALL OFF` and only `FAN_FAULT` active. Safety stops always take priority
+   over collecting evidence.
+
+~~~sh
+python tools/check_fan_stall.py before.json running.json fault.json --board-id "$BOARD" --fan FAN1
+~~~
+
+Set `BOARD` to the expected `cube_id`. The [status check](../tools/check_fan_stall.py)
+requires one start, increasing commanded time within the ten-second test,
+unchanged counters on the six other outputs and unchanged timed cutoffs.
+The configured startup delay must be shorter than the test. A native fan
+can be unassigned. An expired test without a latched fault or a fan that
+never reached the required RPM does not demonstrate loss after running.
+A consistent sequence returns JSON and exit 0. Missing or contradictory
+evidence exits with 2.
+
+#### 2. Bound the electrical cutoff
+
+Export UTF-8 CSV with header `time_ms,FAN1` or `time_ms,FAN2`. Supply
+the measured active PWM duty in percent, normalized for fixture polarity.
+Use duty computed over PWM cycles. A single high or low logic reading
+cannot represent duty. Calibrate the OFF and ON thresholds to distinguish
+zero from the first nonzero ramp step. Include the instrument's averaging
+window and timing error in the uncertainty per timestamp. Use fixed-point
+decimals. Include a steady OFF margin before and after the test.
+
+Record the earliest and latest possible loss of tachometer feedback on
+the same timebase independently of the PWM signal. Include the uncertainty
+of that marker in `--loss-ms`. The following example uses synthetic limits.
+
+~~~sh
+python tools/analyze_fan_trace.py fan.csv --fan FAN1 --levels-pct 0.10 0.5 0.05 \
+  --loss-ms 5900 5910 --max-cutoff-ms 3101 --max-gap-ms 12 \
+  --time-uncertainty-ms 1 --min-off-ms 500
+~~~
+
+`--levels-pct` gives the OFF ceiling, ON floor and absolute level error in
+percentage points. The [analyzer](../tools/analyze_fan_trace.py) requires a
+single drive interval bracketing the loss, an adequate final OFF observation
+and sample gaps within the limit after adding twice the timestamp error.
+Uncertain duty near a transition widens its bounds. A confirmed restart
+or confirmed drive before loss and beyond the latest deadline fails.
+A gap, uncertain steady level, incomplete pulse or latency range crossing
+the limit prevents a pass. Inspect `electrical_verdict` and `reason`.
+
+#### 3. Match the files to one run
+
+At capture, retain SHA-256 values for the exact four files, including line
+endings. Save a separate run record like the following. Replace the sample
+identifiers, time windows and digest placeholders with observations. Use
+lowercase hex digests and quoted decimal milliseconds on the CSV clock.
+Include timing and alignment uncertainty in each capture window.
+
+~~~json
+{
+  "cube_id": "grova-core-001122AABBCC",
+  "boot_session_id": "abababababababab",
+  "fan": "FAN1",
+  "loss_ms": ["5900", "5910"],
+  "trace_sha256": "<fan.csv digest>",
+  "before": {"sha256": "<before.json digest>", "capture_ms": ["-10", "10"]},
+  "running": {"sha256": "<running.json digest>", "capture_ms": ["4990", "5010"]},
+  "fault": {"sha256": "<fault.json digest>", "capture_ms": ["9990", "10010"]}
+}
+~~~
+
+Append `--match-run record.json before.json running.json fault.json` to
+the trace command. The [comparison](../tools/fan_stall_evidence.py) checks
+the original bytes, board, boot, channel and loss marker. Capture windows
+must lie inside their respective phases. The three uptimes must fit one
+boot time and both command counter differences must fit one PWM start.
+A late fault capture cannot extend the time available for the startup delay.
+The measured cutoff must also allow for that delay after the idle observation.
+
+For the trace alone use `electrical_verdict`. With a record use
+`combined_verdict`. Exit 0 means `PASS`, 1 means `FAIL` and 2 means
+`INCONCLUSIVE` or invalid evidence. An alignment conflict leaves the
+electrical verdict visible and makes the combined result inconclusive.
+A file or identity mismatch exits with 2 and no JSON. Keep the setup
+notes and original files. Matching data cannot prove probe placement,
+exclude activity between samples or establish rotor stop time.
 
 ### Offline RTC comparison
 

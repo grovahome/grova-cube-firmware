@@ -101,6 +101,12 @@ jobs:
       - name: Test electrical pump pulse and load evidence with simulated traces
         run: python tests/controller/pump_trace_test.py
 
+      - name: Verify fan stall status, measured duty and cross-checks with synthetic captures
+        run: |
+          python tests/controller/fan_stall_test.py
+          python tests/controller/fan_trace_test.py
+          python tests/controller/fan_evidence_test.py
+
       - name: Verify archived sensor loss and recovery comparisons
         run: python tests/controller/sensor_recovery_test.py
 

@@ -1,5 +1,27 @@
 # Software validation
 
+## Fan stall evidence checks
+
+24 December 2026 · All 29 synthetic checks passed offline. The
+[bench procedure](board-bringup.md#fan-stall-evidence) uses Founder .565
+diagnostics and independent timing on the instrument.
+
+| Roadmap item | Checks | Evidence |
+| --- | ---: | --- |
+| DIAG-002 | [10 status tests](../tests/controller/fan_stall_test.py) | Both native ports, assignment, configured stall limits, saved Pause, identity, test reason, fault latch, duty and counter isolation. |
+| CORE-003 | [9 PWM tests](../tests/controller/fan_trace_test.py) | Edge bounds, timestamp and level uncertainty, loss placement, sampling gaps, restart and late drive even when the initial edge is missing. |
+| TEST-004 | [10 comparisons](../tests/controller/fan_evidence_test.py) | File substitution, wrong boot or fan, incompatible capture times, counter rounding, cutoff before the configured delay and conflicting observations. |
+
+The synthetic FAN1 and FAN2 captures each contained one 8,000 ms command.
+The external loss marker spanned 5,900–5,910 ms. The last active sample
+at 8,990 ms and the first inactive sample at 9,000 ms each had 1 ms
+uncertainty. The resulting cutoff latency was 3,079–3,101 ms. Limits of
+3,101, 3,100 and 3,078 ms produced `PASS`, `INCONCLUSIVE` and `FAIL`
+respectively. These numbers illustrate the comparison only.
+
+No board was contacted. The measured response of a loaded fan, wiring,
+actual feedback loss and mechanical behavior still require bench evidence.
+
 ## Founder .565 clock and fan checks
 
 24 December 2026 · Offline checks for CORE-003, DIAG-002, NET-003 and

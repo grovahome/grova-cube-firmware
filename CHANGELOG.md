@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder fan checks · Verify a paused fan test, measure PWM cutoff after
+  tachometer feedback loss and match the trace to the original status files.
+  The tools read local captures only. Firmware remains at .565.
+
 - Founder .565 · Keep fan stall protection active after 49.7 days of
   continuous demand. Show paused output tests and latched stalls on each
   fan. Record the initial RV-3032 time separately from later recovery and
