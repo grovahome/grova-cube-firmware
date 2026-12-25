@@ -18,6 +18,16 @@ async function exercise(browser,width,lang,before=false){
  page.on('pageerror',e=>errors.push(e.message));
  const loc=selector=>page.locator(selector);
  const click=selector=>loc(selector).click();
+ // A background response may legitimately restore fresh values between
+ // browser calls. Expire the sample and inspect the rendered state together.
+ const assertHiddenAfterExpiry=async target=>{
+  const hidden=await target.evaluate(element=>{
+   setupReceivedAt=performance.now()-10000;
+   updateOnboarding();
+   return element.hidden&&!element.checkVisibility({checkVisibilityCSS:true});
+  });
+  assert(hidden,'Expired status must hide '+target);
+ };
  const idle=()=>page.waitForFunction(()=>connected&&!busy&&!statusBusy&&!historyBusy&&!equipmentSaving&&!pendingEquipment);
  const fits=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),lang+' '+width+' overflow');
  const snap=async name=>{
@@ -121,8 +131,7 @@ async function exercise(browser,width,lang,before=false){
   offline=false;await refresh(page);assert(await loc('#virtualClimateValues').isVisible());
   assert.equal(await climate.textContent(),'');
   await page.evaluate(()=>delete navigator.onLine);
-  await page.evaluate(()=>{setupReceivedAt=performance.now()-10000;updateOnboarding();});
-  assert(await loc('#virtualClimateValues').isHidden());
+  await assertHiddenAfterExpiry(loc('#virtualClimateValues'));
  }
  d.devices=[bound];d.signals=signals;bound.signals=signals;d.virtual_climate=initialClimate;await refresh(page);
  await click('#nav-overview');
@@ -267,8 +276,7 @@ async function exercise(browser,width,lang,before=false){
  await refresh(page);assert(await intro.isHidden());
  for(const s of signals)s.valid=true;
  await refresh(page);
- await page.evaluate(()=>{setupReceivedAt=performance.now()-10000;updateOnboarding();});
- assert(await intro.isHidden());await refresh(page);
+ await assertHiddenAfterExpiry(intro);await refresh(page);
  d.fan_ports[0].enabled=true;await refresh(page);assert(await intro.isHidden());
  d.fan_ports[0].enabled=false;await refresh(page);
  await click('#monitorOnly');await page.reload();await idle();
