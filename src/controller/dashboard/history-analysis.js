@@ -367,7 +367,9 @@ async function refreshHistorySummary(){
  view.query=query;
  renderHistoryAnalysis();
  try{
-  const {response,data}=await apiRequest('/api/v1/history/summary?'+query,{cache:'no-store'});
+  const result=await readHistory('summary','/api/v1/history/summary?'+query,()=>serial===historySummaryRequest);
+  if(!result)return;
+  const {response,data}=result;
   if(serial!==historySummaryRequest||!connected)return;
   if(!response.ok||!validAnalysisResponse(data,series,query))throw Error();
   view.data=data;

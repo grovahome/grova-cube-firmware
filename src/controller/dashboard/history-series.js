@@ -124,6 +124,44 @@ function validLiveHistory(h,identified=false,single=false){
  }
  return true;
 }
+// The Core retains one history response at a time. Only keep the newest
+// waiting read for each of live, summary, aggregate and download. Status
+// and control never pass through this queue.
+const historyReads=new Map();
+let historyReading=false;
+function readHistory(kind,url,selected=()=>true){
+ const session=historySession,visibility=statusVisibilityEpoch;
+ const current=()=>session===historySession&&visibility===statusVisibilityEpoch&&connected&&!document.hidden&&
+  ['overview','history'].includes(currentView)&&selected();
+ return new Promise((resolve,reject)=>{
+  historyReads.get(kind)?.resolve(null);
+  historyReads.set(kind,{url,current,resolve,reject});
+  if(!historyReading)drainHistoryReads();
+ });
+}
+async function drainHistoryReads(){
+ historyReading=true;
+ while(historyReads.size){
+  const [kind,{url,current,resolve,reject}]=historyReads.entries().next().value;
+  historyReads.delete(kind);
+  try{
+   if(!current()){resolve(null);continue;}
+   let result=await apiRequest(url,{cache:'no-store'});
+   // Another client can hold the Core's slot. Retry only its explicit
+   // one-second busy response and only while this selection is current.
+   if(result.response.status===503&&result.data?.error==='HISTORY_BUSY'&&
+      result.response.headers.get('Retry-After')==='1'&&current()){
+    await new Promise(done=>setTimeout(done,1000));
+    if(!current()){resolve(null);continue;}
+    result=await apiRequest(url,{cache:'no-store'});
+   }
+   resolve(current()?result:null);
+  }catch(error){
+   if(current())reject(error);else resolve(null);
+  }
+ }
+ historyReading=false;
+}
 async function refreshHistory(){
  if(document.hidden||!['overview','history'].includes(currentView))return;
  if(!connected){chartStatusText('offline');return;}
@@ -132,7 +170,9 @@ async function refreshHistory(){
  historyBusy=true;
  const session=historySession,visibility=statusVisibilityEpoch;
  try{
-  const {response,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});
+  const result=await readHistory('live','/api/v1/history');
+  if(!result)return;
+  const {response,data:h}=result;
   if(session!==historySession||visibility!==statusVisibilityEpoch||!connected)return;
   if(!response.ok||!validLiveHistory(h))throw Error('Verlauf momentan nicht verfügbar.');
   historyData=h;historyReceivedAt=new Date();historyFetchedAt=performance.now();

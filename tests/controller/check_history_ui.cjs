@@ -29,9 +29,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.addInitScript(()=>{
    const schedule=window.setInterval.bind(window);
-   window.setInterval=(callback,delay,...args)=>schedule(delay===30000
-    ? (...values)=>{if(!window.testHoldHistoryPoll)callback(...values);}
-    : callback,delay,...args);
+   // Drive the actual history poll at known points. A wall-clock tick can
+   // clear an analysis result mid-assertion or replace the rollover fixture.
+   window.setInterval=(callback,delay,...args)=>{
+    if(delay!==30000)return schedule(callback,delay,...args);
+    window.testPollHistory=()=>callback(...args);
+   };
   });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request(),url=new URL(req.url());
@@ -188,6 +191,27 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').count(),1);
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
+  // Only an explicit busy read may retry, once, after the Core's delay.
+  const busyHistory={status:503,headers:{'Retry-After':'1'},json:{error:'HISTORY_BUSY'}};
+  const livePattern='**/api/v1/history',busyAt=[];
+  await page.route(livePattern,route=>{
+   busyAt.push(performance.now());
+   if(busyAt.length===5)return route.fulfill({...busyHistory,json:{error:'unavailable'}});
+   if(busyAt.length===6)return route.fulfill({...busyHistory,headers:{}});
+   return busyAt.length===2?route.fallback():route.fulfill(busyHistory);
+  });
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(busyAt.length,2);
+  assert(busyAt[1]-busyAt[0]>=990);
+  assert(await page.evaluate(()=>historyFetchedAt!==null));
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(busyAt.length,4);
+  assert(await page.evaluate(()=>historyFetchedAt===null&&historyData.samples.length===3));
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(busyAt.length,5,'A different 503 must not retry');
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(busyAt.length,6,'A missing retry delay must not trigger a request');
+  await page.unroute(livePattern);
   await page.click('#nav-history');
   const range=value=>page.locator('#trendPeriods [data-range="'+value+'"]').click();
   await page.locator('#historyTools > summary').click();
@@ -198,6 +222,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   await recipe.locator('summary').click();
   await page.waitForFunction(()=>el('historyRecipeInput').value.length>0);
   assert.equal(JSON.parse(await recipeInput.inputValue()).schema,1);
+  const postPattern='**/api/v1/history/recipe';
+  let postAttempts=0;
+  await page.route(postPattern,route=>{++postAttempts;return route.fulfill(busyHistory);});
+  await page.evaluate(()=>calculateHistoryRecipe());
+  assert.equal(postAttempts,1,'A POST must never retry');
+  assert.equal(await page.evaluate(()=>recipeReport.error),'recipeFailed');
+  await page.unroute(postPattern);
   await recipe.getByRole('button').click();
   await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('2 von 3'));
   assert.match(await recipe.getByRole('status').innerText(),/Letzter Messpunkt: unbekannt.*Minimum: 0/);
@@ -619,9 +650,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(fs.readFileSync(await liveDownload.path(),'utf8'),
    'uptime_ms,epoch_s,value:SHT4x@ch0/0x44|climate.temperature_c [C],value:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
    '0,,24,30\r\n30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
-  // A real 30-second poll can replace the rollover fixture between exports.
-  // Drain it and keep explicit refreshes and request-count assertions active.
-  await page.evaluate(()=>{window.testHoldHistoryPoll=true;});
   await page.waitForFunction(()=>!historyBusy);
   await page.evaluate(()=>{historyData.samples[0].uptime_ms=0xffffffff;});
   await page.locator('#trendRange').selectOption('1');
@@ -703,7 +731,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(historyRequests,readsBeforeTranslation);
   assert.deepEqual(await page.evaluate(()=>[historyReceivedAt.getTime(),historyFetchedAt,historyPointUptime]),fetched);
   await page.evaluate(()=>refreshHistory());
-  await page.evaluate(()=>{window.testHoldHistoryPoll=false;});
   assert.equal(await point.inputValue(),'1');
   await page.locator('#trendPointDetails summary').click();
   const comparisonLines=await page.evaluate(()=>{
@@ -975,6 +1002,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
   await range('daily');
   await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 5 Minuten');
+  await page.waitForFunction(()=>!historyReading);
   let weeklyStarted,releaseWeekly;
   const startedWeekly=new Promise(resolve=>weeklyStarted=resolve);
   const holdWeekly=new Promise(resolve=>releaseWeekly=resolve);
@@ -986,12 +1014,26 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   await range('weekly');
   await startedWeekly;
+  const priorReads=[periodReads,historyRequests];
+  // While a weekly series is blocked, keep just the latest selected tier
+  // plus the ordinary live refresh. Status polling bypasses this queue.
+  await page.evaluate(()=>{
+   for(const value of ['monthly','daily','monthly','daily']){
+    el('trendRange').value=value;
+    changeTrendRange();
+   }
+   window.testPollHistory();
+  });
   await range('monthly');
-  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
+  await refreshStatus();
+  assert.deepEqual([periodReads,historyRequests],priorReads);
+  assert.equal(await page.evaluate(()=>historyReads.size),2);
   const finishedWeekly=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/history/weekly');
   releaseWeekly();
   await finishedWeekly;
-  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+  await page.waitForFunction(()=>!historyReading&&el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
+  assert.equal(periodReads,priorReads[0]+4,'Held weekly read, monthly catalog and two monthly series');
+  assert.equal(historyRequests,priorReads[1]+1);
   assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
   await page.unroute(deferredPattern);
   let catalogStarted,releaseCatalog,weeklySeriesReads=0;

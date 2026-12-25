@@ -84,14 +84,16 @@ async function loadTrendAggregate(reloadCatalog=true){
  const serial=++trendAggregateRequest,path=bucketHistoryPath(tier);
  clearPeriodHistory('loading');
  const visibility=statusVisibilityEpoch;
- const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected&&!document.hidden&&visibility===statusVisibilityEpoch;
+ const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected&&!document.hidden&&
+  visibility===statusVisibilityEpoch&&['overview','history'].includes(currentView);
  let failure='missingTier';
  trendAggregateBusy=true;trendAggregateAt=performance.now();
  chartStatusText('loadingTier');
  try{
   if(reloadCatalog||!trendAggregateCatalog){
-   const {response,data}=await apiRequest(path,{cache:'no-store'});
-   if(!current())return;
+   const result=await readHistory('aggregate',path,current);
+   if(!result||!current())return;
+   const {response,data}=result;
    if(!response.ok||data.available===false||!Array.isArray(data.series))throw Error('Zeitraum nicht verfügbar.');
    trendAggregateCatalog=data.series;
    renderTrendSeries(trendAggregateCatalog);
@@ -108,8 +110,9 @@ async function loadTrendAggregate(reloadCatalog=true){
   for(const series of choices){
    const query=new URLSearchParams({source:series.source,signal:series.signal});
    try{
-    const {response,data}=await apiRequest(path+'?'+query,{cache:'no-store'});
-    if(!current())return;
+    const result=await readHistory('aggregate',path+'?'+query,current);
+    if(!result||!current())return;
+    const {response,data}=result;
     if(!response.ok||!validBucketReport(data,series,tier))throw Error();
     reports.push({series,data});
    }catch(error){
@@ -206,11 +209,13 @@ function liveHistoryWindow(filter=0){
 function trendWindowData(filter=0){
  return trendHistoryTier()?(trendAggregate||{samples:[],series:[]}):liveHistoryWindow(filter);
 }
+let historyDownloadRequest=0;
 async function downloadLiveHistoryJson(single=false){
  if(!historyData?.samples.length||!historyData.series.length)return;
  const key=el('trendSeries').value,identified=el('trendIncludeIdentity').checked;
  const sensor=single&&historyData.series.find(s=>s.kind==='sensor'&&seriesKey(s)===key);
  if(single&&(!sensor||trendHistoryTier()))return;
+ const serial=++historyDownloadRequest;
  let snapshot=historyData;
  if(single||identified){
   const session=historySession,cube=state?.cube_id,boot=state?.boot_session_id;
@@ -218,7 +223,11 @@ async function downloadLiveHistoryJson(single=false){
    if(!connected||!cube||!boot)throw Error();
    const query=new URLSearchParams({identity:'1'});
    if(single){query.set('sample_ages','1');query.set('source',sensor.source);query.set('signal',sensor.signal);}
-   const {response,data}=await apiRequest('/api/v1/history?'+query,{cache:'no-store'});
+   const result=await readHistory('download','/api/v1/history?'+query,
+    ()=>serial===historyDownloadRequest&&!trendHistoryTier()&&identified===el('trendIncludeIdentity').checked&&
+     (!single||key===el('trendSeries').value));
+   if(!result)return;
+   const {response,data}=result;
    if(session!==historySession||!connected||cube!==state?.cube_id||boot!==state?.boot_session_id)return;
    if(!response.ok||!validLiveHistory(data,true,single)||
       data.capture.cube_id!==cube||data.capture.boot_session_id!==boot)throw Error();
