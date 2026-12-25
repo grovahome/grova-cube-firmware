@@ -355,6 +355,12 @@ setup-interface access checks still apply. From `.211`, an incomplete
 Pause save sets `pause_save_failed:true` and, if no firmware boot fault
 takes precedence, reports `PAUSE_SAVE_FAILED`. The running controller
 stays paused. The dashboard offers a new Pause request to retry the save.
+From .573, a failed Pause save returns `ok:false` and `SETTINGS_STORAGE`
+for a global stop, an explicit Pause, a scheduled or automatic device
+stop and zero demand on a controlled fan. The message distinguishes
+unconfirmed storage from a successful second attempt by `stop_all`.
+The original error is retained in both cases. Read fresh status before
+retrying or releasing operation.
 From .572, release stays blocked in this session until Pause succeeds,
 including after a transient failure to save either fan's stopped mode.
 From `.214`, the same flag also marks a malformed operation-intent record

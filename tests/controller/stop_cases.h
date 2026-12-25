@@ -31,5 +31,34 @@ static void checkStopContract(const std::string& scenario) {
     std::cout << "Complete stop target and reusable command ID passed (" << scenario << ")\n";
     return;
   }
-  assert(false);
+  constexpr char Pause[] = R"({"cmd":"set_rest_mode","enabled":true})";
+  constexpr char Fan[] = R"({"cmd":"set_fan_manual","fan":1,"percent":0})";
+  constexpr char All[] = R"({"cmd":"stop_all"})";
+  const bool retry = scenario == "retry";
+  const bool global = retry || scenario == "all";
+  const auto generation = founderApp::operationGeneration();
+  if (retry) {
+    // The second stop succeeds after the first commit acknowledgement was lost.
+    testNvs::failCommitKey = "vgrow-rest/enabled";
+    testNvs::afterWrite = [](const std::string& key) {
+      if (key == "founder-app/operation") testNvs::failCommitKey.clear();
+    };
+  } else {
+    testNvs::failKey = "founder-app/operation";
+  }
+  const char* command = global ? All : scenario == "device" ? Device : scenario == "fan" ? Fan : Pause;
+  assert(!founderApp::command(command, response, false));
+  testNvs::afterWrite = {};
+  testNvs::failKey.clear();
+  assert(restMode_isEnabled() && founderOutputs::applied(0) == 0 && manualFans[0] == 0);
+  assert(founderApp::operationGeneration() == generation + (global ? 2 : 1));
+  assert(statusJson()["pause_save_failed"] == !retry);
+  JsonDocument reply;
+  assert(!deserializeJson(reply, response) && reply["ok"] == false);
+  assert(reply["error"] == "SETTINGS_STORAGE");
+  const auto message = reply["message"].as<std::string>();
+  assert(message.find("Outputs off") != std::string::npos);
+  assert(message.find(retry ? "saved on retry" : "storage unconfirmed") != std::string::npos);
+  assert(run(Pause));
+  std::cout << "Pause storage failure response and physical stop passed (" << scenario << ")\n";
 }

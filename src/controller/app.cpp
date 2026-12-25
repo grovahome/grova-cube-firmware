@@ -1573,10 +1573,19 @@ static bool applyActionsCommand(JsonObjectConst j, String& response, uint32_t co
   return result(response, true, "Manual actions applied");
 }
 
+static bool pauseCommand(String& response, bool retry = false) {
+  if (setRest(true)) return result(response, true, "Outputs off. Pause saved");
+  // Only stop_all retries. Preserve the first failure in its receipt even
+  // if the second write has already cleared the status warning.
+  const bool recovered = retry && setRest(true);
+  return result(response, false, recovered ? "Outputs off. Pause saved on retry. Check status"
+                                          : "Outputs off. Pause storage unconfirmed. Retry Pause",
+                "SETTINGS_STORAGE");
+}
+
 static bool operateDeviceCommand(JsonObjectConst j, String& response, const char* cmd, uint32_t commandEpoch, bool remote) {
   if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {
-    bool paused = setRest(true);
-    return result(response, paused, "Automatic operation paused; all outputs off");
+    return pauseCommand(response);
   }
   founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
   String message;
@@ -1817,8 +1826,8 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (fan >= 1 && fan <= 2 && percent >= 0 && percent <= 100 &&
         (percent == 0 || (allSettingsReady() && founderEquipment::fanEnabled(fan)))) {
       if (founderEquipment::fanControlled(fan)) {
-        return result(response, percent == 0 && setRest(true),
-                      "Fan is scheduled or automatic; pause or edit configuration");
+        if (!percent) return pauseCommand(response);
+        return result(response, false, "Fan is scheduled or automatic; pause or edit configuration");
       }
       ok = founderEquipment::setFanManual(fan, percent);
       if (!ok) {
@@ -2037,10 +2046,9 @@ static bool admitCommand(JsonObjectConst j, String& response, bool remote,
       (wifiOTA_requiresSetup() || wifiOTA_isTesting() || founderOutputs::inhibited())) {
     return result(response, false, "Setup or OTA interlock active", "CONTROL_INTERLOCK");
   }
-  if (restCommand || stopAllRequested) {
-    const bool ok = setRest(pauseRequested);
-    // Keep the original error visible even if a second stop persists Pause.
-    if (stopAllRequested && !ok) setRest(true);
+  if (pauseRequested) return pauseCommand(response, stopAllRequested);
+  if (releaseRequested) {
+    const bool ok = setRest(false);
     return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
   }
   if (actionsRequested) return applyActionsCommand(j, response, commandEpoch, expiry);
