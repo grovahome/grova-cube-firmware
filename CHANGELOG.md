@@ -6,6 +6,13 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .571 · Preserve Arduino String length when growing large
+  responses. Yield to the control loop when sending history to slow
+  clients. Serialize dashboard history reads and retry a busy GET once.
+  Validate bench recordings consistently and retain all HTTP route
+  counters, including PID preview and sensor descriptors.
+  [Software checks](docs/software-validation.md#founder-571-history-delivery-and-bench-records)
+
 - Founder .570 · Split dashboard sources while preserving both HTTP
   representations. Separate command admission and dispatch. Centralize
   decoding for all five Run formats and Pause. Reduce the live history

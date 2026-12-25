@@ -32,10 +32,26 @@ python tests/controller/run_tests.py --save-app-harness .cache/history-app
 
 Each workload warms up once and then sends 21 requests for 64 series of
 120 samples. The test checks response bytes and the largest string reserve.
-Host timing varies with CPU load. The stop test injects 200 ms during
-rendering and 250 ms during transmission. It checks the queued stop and
-the independent timer for 100 ms and 300 ms pump pulses. Measure real
-timing, heap and output behavior separately on the supervised bench.
+Host timing varies with CPU load. The stop test injects a 200 ms render
+delay and keeps a socket blocked. The next request must stop continuous
+loads before the 250 ms idle deadline. A separate case verifies timer
+cutoff without an intervening stop. Partial writes, two blocked clients,
+clock wrap and retry are covered. A simulated 5760-byte TCP window
+refills once per 5 ms. A separate peer accepting a byte every 100 ms
+must release its slot after one second. Measure real timing, heap and
+output behavior separately on the supervised bench.
+
+After building the standard application, check growth with the real
+Arduino String implementation from the build directory.
+
+```sh
+python tests/controller/check_wstring_growth.py --generated .pio/build/grova_founder_s3/grova_generated/FounderWString.cpp
+```
+
+On the pinned SDK the separate `--stock` reproducer exits with status 1.
+The unmodified allocator restores a truncated length after a successful
+reallocation at 65536 bytes. The Founder build adapts only a generated
+source copy. Source changes require reviewing the pinned version.
 
 ### Offline checks and local test commands
 
@@ -217,9 +233,13 @@ snapshot route to require an observed response and zero new send failures.
 From Founder `.235`, include shared layouts in a workload with
 `--snapshot-route dashboard_layout` and qualify the corresponding
 `snapshot/dashboard_layout` counters.
+The optional `--snapshot-route sensor_descriptors` measures the sensor
+download without keeping its serial numbers. For memory diagnostics,
+use `--snapshot-route memory_blocks`.
 From Founder `.230`, use the same check for `preview/ROUTE`. Preview
 routes are `automation_saved`, `automation_draft`, `profile_bindings`,
-`profile_import` and `climate_score`. Exercise the selected preview
+`profile_import`, `climate_score`, `restore`, `sensor_redundancy`,
+`history_recipe` and `pid`. Exercise the selected preview
 separately during the capture. The recorder
 qualifies the resulting controller counters. The client-side metrics
 apply to status, history and snapshot reads recorded by the tool.

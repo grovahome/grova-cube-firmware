@@ -172,10 +172,17 @@ can only include timings already recorded when the response was built.
   dispatch. The [HTTP ordering rule](api.md#current-founder-esp32-s3-api)
   cancels earlier partially read activations across that transition.
 * An ordinary HTTP reply shares 250 ms of socket retries across header
-  and body. A short write closes the connection. Two dashboard transfers
-  use separate slots and take turns. A third gets 503. An interrupted
+  and body. An incomplete write closes the connection. Two dashboard
+  transfers use separate slots and take turns. A third gets 503. An interrupted
   acknowledgement can follow an applied command. Check state before
   retrying, especially for pumps.
+* History GETs keep a single rendered response. The sender attempts up to
+  four nonblocking writes of at most 16 KiB per turn, checks a 2 ms slice
+  before each step and yields on backpressure. The sender checks for
+  250 ms of inactivity and an overall limit of one second across turns.
+  Rendering still runs synchronously. The TLS session
+  stays with its socket through the close alert. A second history read
+  receives a busy response without allocating another large buffer.
 * Broker lookup and connection work run outside the control loop.
   Connected MQTT input reads at most 512 bytes per pass. Incomplete
   packets expire after one second. Ordinary session writes share 100 ms
@@ -902,11 +909,11 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .570
+The [separate lab profile](founder-access.md#paired-lab-profile) in .571
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots
-share a total limit of two TLS sessions with long dashboard transfers.
+share a total limit of two TLS sessions with dashboard and history transfers.
 Each handshake runs in a separate FreeRTOS task with its own deadline.
 MQTT requires a TLS broker and a signed
 command bound to a specific Core, boot, slot and sequence number.

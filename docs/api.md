@@ -1518,6 +1518,14 @@ the elapsed time before the next check. A timed-out writer discards the
 partial body and returns HTTP 503 with `{"error":"HISTORY_BUSY"}`.
 The socket send budget is independent. Retry on a later poll or request
 one series. The controller does not clear history on either error.
+
+From .571 all history GETs share a single response buffer. If another
+history transfer is in progress, the server replies with HTTP 503,
+`{"error":"HISTORY_BUSY"}` and `Retry-After: 1` before rendering. A client
+that cannot accept this busy response immediately may see a disconnect.
+The dashboard serializes its history reads and retries a busy GET once
+when the server supplies that one-second delay and the selection is
+still current. Status polling and control requests run independently.
 The `unavailable_count` for each route includes these 503 responses.
 
 Per-series responses include a `summary` for the most recent completed 6 hours
@@ -2867,23 +2875,24 @@ saturates at the unsigned 32-bit maximum.
 
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
-`daily`, `weekly`, `monthly` and `summary`. A route is omitted until it
+`daily`, `weekly`, `monthly`, `summary` and `sensor_series`. A route is omitted until it
 has responded. Each row provides `last_status`, `last_bytes`,
 `last_build_us`, `last_send_us`, `max_bytes`, `max_build_us` and
-`max_send_us`. `response_count` counts completed server send calls and
+`max_send_us`. `response_count` counts finished send attempts and
 `unavailable_count` counts those with HTTP 503. They accumulate since boot
 and saturate at the unsigned 32-bit maximum.
 
 Build time covers validation and JSON generation after extraction of request
-parameters. Send time covers the synchronous HTTP send call, which includes
-HTTP header formatting and socket writes and can include waiting. It measures
-time on the controller through return from the call. Body bytes describe the
-JSON passed to the HTTP server. Request parsing and any network time after the
-send call are outside these counters.
+parameters. From .571 history send time includes formatting the header,
+writing to the socket, time between loop passes and the HTTPS close alert
+when applicable. The row updates on completion, failure or timeout. Body
+bytes describe the intended JSON. Request parsing and later network
+delivery are outside these counters.
 
 `preview_http_timing` uses the same fields for `automation_saved`
 (automation GET), `automation_draft` (automation POST), `profile_bindings`,
-`profile_import` and `climate_score`. Each row first appears after a request reaches its
+`profile_import`, `climate_score`, `restore`, `sensor_redundancy`, `history_recipe`
+and `pid`. Each row first appears after a request reaches its
 preview builder. Setup-network, media-type, body-size, body-framing and
 slot-syntax rejections occur before measurement. A declared body above
 12 KiB for automation draft or profile bindings, or above 14 KiB for
@@ -2892,8 +2901,8 @@ the HTTP server. The reported status and bytes include
 builder errors and the complete HTTP 503 fallback body.
 
 `snapshot_http_timing` uses the same fields for `events`, `signals`,
-`equipment_configuration` and `virtual_sensor_configuration`. From
-Founder `.235` it also includes `dashboard_layout`. The
+`equipment_configuration`, `virtual_sensor_configuration`, `dashboard_layout`,
+`memory_blocks` and `sensor_descriptors`. The
 setup-network rejection for the virtual-sensor download occurs before
 measurement. HTTP 503 replies count the complete fallback body.
 The soak recorder retains these per-route measurements and reports
@@ -2972,12 +2981,16 @@ boot, including after a later successful reply. Its `reason` is `deadline`,
 `socket_error`, `zero_write` or `no_socket`. Its `requested_bytes` and
 `accepted_bytes` describe the individual header or body write at the local
 socket. Founder .287 also reports the write phase (`header` or `body`). The System view displays the reason and byte counts and includes them in its local download. The bench recorder separately measures bytes received by the client.
-From `.229`, the history and snapshot groups also report
-`send_failure_count` per observed route. Those reads use the same
-250 ms header-and-body send budget. The HTTP status and bytes in
-timing rows still describe the intended response.
-From `.230`, saved automation and read-only POST previews use the
-same send budget and report the same per-route failure counter.
+From `.229`, history and snapshot groups also report
+`send_failure_count` per observed route. Snapshots retain a 250 ms
+header-and-body send budget. From .571 history GETs yield when the
+socket is blocked. The sender stops after 250 ms without a successful
+write or after 1000 ms in total, whichever comes first. Both deadlines
+are checked on the next sender pass. This allows a large history to
+span multiple TCP windows. The HTTP status and bytes in timing rows
+still describe the intended response.
+From `.230`, saved automation and read-only POST previews use a 250 ms
+send budget and report the same per-route failure counter.
 An offline report can qualify preview send failures and controller response
 peaks from the status samples while a separate client exercises the route.
 [Report options](../tests/README.md#hardware-free-checks)

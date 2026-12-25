@@ -1,5 +1,75 @@
 # Software validation
 
+## Founder .571 history delivery and bench records
+
+25 December 2026 · Native tests, Chromium, loopback servers and S3
+builds. No board was flashed. The last documented hardware version
+remains .562. The [acceptance record](founder-acceptance.md) remains
+at 115 developed and 42 finally validated out of 117. SEC-004 and
+TEST-004 still block the long workloads.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137652 | 2374608 |
+| `grova_founder_s3_access` | 136320 | 2475024 |
+| `grova_founder_s3_signed` | 137840 | 2488752 for each of two temporary pins |
+
+### Arduino String growth
+
+The pinned Arduino 2.0.17 implementation narrowed the saved length to
+16 bits during buffer growth. Reallocating a 65536-byte string on the host
+left a reported length of zero. The [Founder build](../tools/founder_wstring.py)
+checks the original source digest and preserves the length in a generated
+copy. The [regression](../tests/controller/check_wstring_growth.py) uses
+the SDK implementation. It checked content, length and termination at six
+sizes from 65535 to 325670 bytes after explicit reservation, automatic
+growth and a failed reservation. All three link maps used the generated
+object. The installed framework and legacy build are unchanged.
+
+### Stop during a blocked history send
+
+The [native test](../tests/controller/history_latency_cases.h) injected
+200 ms of rendering work and a blocked socket. With .570 the command
+waited 450 ms. With .571 the next loop pass served it after 200 simulated
+ms. The 100 ms pulse ended on its timer. The stop cut a 300 ms pulse
+short at 200 ms. In a separate run without a stop, the 300 ms pulse
+ended on its timer during the blocked transfer.
+
+| Simulated peer | Observed result |
+| --- | --- |
+| 5760 bytes accepted per 5 ms | 325767 wire bytes delivered in 280 ms |
+| No further writes after a partial body | Slot released after 250 ms idle across clock wrap |
+| One byte accepted every 100 ms | Slot released at 1000 ms and reused |
+| A second history GET while the first was pending | HTTP 503 with a one-second retry hint |
+| Interrupted header and body writes | Resumed bytes matched the uninterrupted response |
+
+The simulation tests cooperative scheduling. JSON rendering still runs
+synchronously, and a request can wait for a free input slot. Measure the
+actual stop latency, peak heap use and throughput with concurrent HTTPS
+and MQTT clients on the [supervised bench](founder-bench-qualification.md).
+
+### Other regression checks
+
+The compiled page was 690353 bytes and the gzip representation was
+196338 bytes. Six Chromium suites covered dashboard transport, normal
+operation, accessibility, history controls, desktop and mobile history
+views. They covered one retry on explicit busy, changing the selected
+period during a pending request and 91 formatted templates in both
+languages. The paired build passed the HTTPS loopback and mobile tests
+with role checks, TLS close retries and two simultaneous clients.
+The image verifier rejected the private lab image. Signed receivers
+accepted their own temporary publisher and rejected 12 and 9 unsafe
+transfers respectively. Sixteen aborted OTA transfers retained zero
+allocations.
+
+The native controller suite, 25 lifecycle scenarios and 23 Wi-Fi scenarios
+passed. Python discovery passed 808 tests including the local MQTT broker.
+The final 220-test subset included two additional tests for route coverage
+and descriptor privacy. The recorder now retains counters for all six
+history, nine preview and seven snapshot routes. Replay rejects invalid
+identity values and non-finite JSON numbers. Two legacy example reports
+remained unchanged.
+
 ## Founder .570 dashboard and command processing
 
 25 December 2026 · Host tests, loopback services and ESP32-S3 builds.

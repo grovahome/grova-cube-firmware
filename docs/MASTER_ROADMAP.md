@@ -2,6 +2,33 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .571 · 25. Dezember 2026 · Große Antworten und Messprotokolle
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Stand auf den Boards bleibt .562.
+
+- **Große Antworten** · Das eingebundene Arduino-Framework verkürzte die
+  gespeicherte Textlänge beim Vergrößern von Puffern ab 65.536 Byte.
+  Der Founder-Build korrigiert eine geprüfte Kopie der Quelldatei.
+  Der Test läuft mit der tatsächlichen Arduino-Implementierung.
+- **Gesamtstopp** · Der Verlaufsversand gibt die Steuerung bei einem vollen
+  Socket zurück. Der Gesamtstopp wurde im selben simulierten Lastfall
+  nach 200 statt 450 ms bearbeitet. Die JSON-Erstellung lief weiterhin
+  200 ms. Auf dem Board bleiben Reaktionszeit, Pulsdauer und freier
+  Speicher unter gleichzeitiger Last zu messen.
+- **Bedienung** · Das Dashboard ruft Verläufe nacheinander ab. Es wiederholt
+  einen wegen Belegung abgewiesenen Abruf einmal, wenn die Auswahl noch
+  aktuell ist. Statusabfragen und Steuerbefehle laufen unabhängig davon.
+- **Prüfprotokolle** · Aufzeichnung und Auswertung prüfen ungültige
+  Kennungen und Zahlen nach denselben Regeln. Die Messwerte der
+  PID-Vorschau und der optionale Abruf der Sensorbeschreibungen sind
+  erfasst. Ein Test vergleicht die Namen mit der Firmware.
+- **Weiter offen** · SEC-004 erfordert die Freigabe der Produktionsschlüssel
+  und den Wiederherstellungsversuch. Für TEST-004 fehlen die physischen
+  Nachweise. Die Langzeitläufe bleiben gesperrt.
+
+[Softwareprüfungen für .571](software-validation.md#founder-571-history-delivery-and-bench-records)
+
 ### Founder .570 · 25. Dezember 2026 · Dashboard, Befehle und Verlauf
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
