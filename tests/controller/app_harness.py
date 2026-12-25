@@ -19,6 +19,7 @@ def app_command(root, temp, binary, compiler="g++", zig=False, paired=False):
         '-Iinclude', f'-I.pio/libdeps/{target}/ArduinoJson/src', 'tests/controller/app_test.cpp',
         '-Itests/host/wifi_include', 'src/controller/app.cpp', 'src/controller/sensor_redundancy.cpp',
         'src/controller/virtual_sensors.cpp', 'src/controller/equipment.cpp',
+        'src/controller/equipment_config.cpp', 'src/controller/equipment_journal.cpp',
         'src/controller/automation.cpp', 'src/controller/event_log.cpp', 'src/controller/history.cpp',
         'src/controller/web.cpp', 'src/modules/wifi_web.cpp', 'src/controller/profile_bindings.cpp',
         'src/controller/outputs.cpp', 'src/controller/timed_digital.cpp', 'src/modules/rest_mode.cpp',
