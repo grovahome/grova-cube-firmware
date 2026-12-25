@@ -47,6 +47,14 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
       assert(false);
     }
     assert(auth.empty() || response.find(auth) == std::string::npos);
+    if (path == "GET /api/v1/history" && expected == 200) {
+      const auto split = response.find("\r\n\r\n");
+      assert(split != std::string::npos);
+      const auto payload = response.substr(split + 4);
+      assert(std::stoul(server.responseHeaders.at("Content-Length").c_str()) == payload.size());
+      JsonDocument live;
+      assert(!deserializeJson(live, payload) && live["samples"].is<JsonArrayConst>());
+    }
     if (path == "GET /" && expected == 200) {
       const auto bodyStart = response.find("\r\n\r\n") + 4;
       assert(bodyStart > 3 && response.size() > bodyStart + 16384);
@@ -100,7 +108,12 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
     return -1;
   };
   transfer("GET /", view, "", 200);
+  testSocket::blockNextAlert = true;
+  transfer("GET /api/v1/history", view, "", 200);
+  assert(!testSocket::blockNextAlert);
   testSocket::onSend = nullptr;
+  transfer("GET /api/v1/history", view, "", 200);
+  assert(statusJson()["history_http_timing"]["live"]["response_count"] == 2);
   const auto delivered = founderWeb::dashboardTiming().completed;
   testSocket::blockNextAlert = true;
   transfer("GET /", view, "", 200);

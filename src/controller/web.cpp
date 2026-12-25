@@ -31,6 +31,7 @@ namespace founderWeb {
 namespace {
 DashboardTiming dashboard;
 InputTiming input;
+constexpr char HistoryBusy[] = R"({"error":"HISTORY_BUSY"})";
 void recordReadStep(int64_t started) {
   const auto elapsed = esp_timer_get_time() - started;
   if (elapsed > input.maxStepUs) input.maxStepUs = elapsed > UINT32_MAX ? UINT32_MAX : uint32_t(elapsed);
@@ -78,8 +79,8 @@ class FounderWebServer final : public WebServer {
     for (auto& pending : requests) {
 #ifdef GROVA_PAIRED_ACCESS
       // The pinned SDK allocates TLS record buffers in internal RAM.
-      // Requests and dashboard transfers share the same two-session limit.
-      if (input.active + dashboard.active >= RequestSlots) break;
+      // All requests and transfers share the same two-session limit.
+      if (input.active + dashboard.active + historyActive() >= RequestSlots) break;
 #endif
       if (pending.active || !pending.frame) continue;
       pending.client = _server.available();
@@ -162,7 +163,7 @@ class FounderWebServer final : public WebServer {
       if (status && pending.client.fd() >= 0) pending.tls.close();
       pending.tls = {};
 #endif
-      // A dashboard transfer may still own a copy of this client.
+      // A dashboard or history transfer may still own a copy of this client.
       pending.client = {};
       pending.frame->clear();
       pending.active = false;
@@ -266,23 +267,12 @@ class FounderWebServer final : public WebServer {
       founderHttp::protectPage(*this);
       sendHeader("Vary", "Accept-Encoding");
       if (gzip) sendHeader("Content-Encoding", "gzip");
-      page.length = gzip ? sizeof(DashboardGzip) - 1 : sizeof(DashboardPage) - 1;
-      _prepareHeader(page.header, 200, "text/html; charset=utf-8", page.length);
-      if (page.header.length() < 4 ||
-          memcmp(page.header.c_str() + page.header.length() - 4, "\r\n\r\n", 4)) {
+      const char* data = gzip ? DashboardGzip : DashboardPage;
+      const size_t size = gzip ? sizeof(DashboardGzip) - 1 : sizeof(DashboardPage) - 1;
+      if (!startTransfer(page, 200, "text/html; charset=utf-8", data, size)) {
         increment(dashboard.errors);
-        _currentClient.stop();
         return;
       }
-      // WebServer releases its WiFiClient after dispatch. Retain the shared
-      // socket handle and only a pointer to the immutable flash body.
-      page.client = _currentClient;
-#ifdef GROVA_PAIRED_ACCESS
-      page.tls = std::move(*activeTls);
-#endif
-      page.body = gzip ? DashboardGzip : DashboardPage;
-      page.offset = 0;
-      page.started = millis();
       ++dashboard.active;
       return;
     }
@@ -299,12 +289,83 @@ class FounderWebServer final : public WebServer {
       nextPage = (nextPage + 1) % PageSlots;
       if (page.body) {
         const auto startUs = esp_timer_get_time();
-        page.advance();
+        const auto result = page.step(PageBudgetMs);
+        if (Transfer::finished(result)) {
+          --dashboard.active;
+          if (result == Step::Expired) increment(dashboard.timeouts);
+          else if (result == Step::Complete) increment(dashboard.completed);
+          else increment(dashboard.errors);
+          const uint32_t elapsed = uint32_t(millis()) - page.started;
+          if (elapsed > dashboard.maxElapsedMs) dashboard.maxElapsedMs = elapsed;
+          page.release();
+        }
         const auto step = esp_timer_get_time() - startUs;
         if (step > dashboard.maxStepUs)
           dashboard.maxStepUs = step > UINT32_MAX ? UINT32_MAX : uint32_t(step);
         return;
       }
+    }
+  }
+
+  bool historyActive() const { return history.transfer.body != nullptr; }
+
+  template<class Build>
+  void startHistory(founderApp::HistoryRoute route, Build build) {
+    if (historyActive()) {
+      // One retained JSON buffer for all tiers. Never build a second large
+      // response while the first client is still draining its snapshot.
+      sendHeader("Retry-After", "1");
+      const auto started = uint32_t(esp_timer_get_time());
+      // A congested second reader must not block control either.
+      failOnBackpressure = true;
+      const bool sent = sendBoundedJson(503, {}, HistoryBusy);
+      failOnBackpressure = false;
+      founderApp::recordHistoryHttp(route, {503, sizeof(HistoryBusy) - 1, 0, uint32_t(esp_timer_get_time()) - started, !sent});
+      return;
+    }
+    history.route = route;
+    const auto started = uint32_t(esp_timer_get_time());
+    const auto status = unsigned(build(history.output));
+    history.sendStart = esp_timer_get_time();
+    const char* fallback = nullptr;
+    if (status == 503) {
+      if (!history.output.length() || history.output == founderHistory::HistoryMemoryError)
+        fallback = founderHistory::HistoryMemoryError;
+      else if (history.output == HistoryBusy) fallback = HistoryBusy;
+    }
+    // Replacing a partial JSON document with a short error retains the
+    // original allocation in Arduino String. Free it before a stalled send.
+    if (fallback) history.output = static_cast<const char*>(nullptr);
+    const char* data = fallback ? fallback : history.output.c_str();
+    const size_t bytes = fallback ? strlen(fallback) : history.output.length();
+    history.sample = {status, uint32_t(bytes), history.sendStart - started, 0, false};
+    if (!data || !bytes || !startTransfer(history.transfer, status, "application/json", data, bytes)) {
+      finishHistory(false);
+      return;
+    }
+    history.lastProgress = history.transfer.started;
+    advanceHistory();
+  }
+
+  void advanceHistory() {
+    if (!historyActive()) return;
+    // Bound each turn even on a writable socket. Backpressure always yields
+    // immediately. A 5760-byte TCP window can take more than 250 ms to
+    // drain a full history. Limit both idle time and total buffer lifetime.
+    const auto started = uint32_t(esp_timer_get_time());
+    for (unsigned i = 0; i < 4 && uint32_t(esp_timer_get_time()) - started < 2000; ++i) {
+      founderOutputTest::loop();
+      if (uint32_t(millis()) - history.lastProgress >= SendBudgetMs) {
+        finishHistory(false);
+        return;
+      }
+      const auto result = history.transfer.step(HistoryBudgetMs);
+      if (result == Step::Wait) return;
+      if (Transfer::finished(result)) {
+        finishHistory(result == Step::Complete);
+        return;
+      }
+      history.lastProgress = millis();
     }
   }
 
@@ -333,6 +394,7 @@ class FounderWebServer final : public WebServer {
       if (sent > 0) {
         written += size_t(sent);
       } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        if (failOnBackpressure) { reason = "busy"; break; }
         delay(1);
       } else {
         reason = sent == 0 ? "zero_write" : "socket_error";
@@ -495,8 +557,9 @@ class FounderWebServer final : public WebServer {
 #endif
   static constexpr unsigned PageSlots = 2;
   static constexpr uint32_t PageBudgetMs = 5000;
-  static constexpr size_t PageChunk = 16 * 1024;
-  struct PageTransfer {
+  static constexpr size_t TransferChunk = 16 * 1024;
+  enum class Step { Progress, Wait, Complete, Expired, Failed };
+  struct Transfer {
 #ifdef GROVA_PAIRED_ACCESS
     founderHttps::Session tls;
 #endif
@@ -506,59 +569,92 @@ class FounderWebServer final : public WebServer {
     size_t offset = 0, length = 0;
     uint32_t started = 0;
 
-    void advance() {
+    static bool finished(Step result) { return result != Step::Progress && result != Step::Wait; }
+
+    Step step(uint32_t budgetMs) {
+      if (uint32_t(millis()) - started >= budgetMs) return Step::Expired;
       const int socket = client.fd();
+      if (socket < 0) return Step::Failed;
       const size_t total = header.length() + length;
-      const bool expired = uint32_t(millis()) - started >= PageBudgetMs;
-      if (socket >= 0 && !expired && offset < total) {
+      if (offset < total) {
         const bool inHeader = offset < header.length();
         const char* data = inHeader ? header.c_str() + offset : body + (offset - header.length());
         const size_t remaining = (inHeader ? header.length() : total) - offset;
+        const size_t count = remaining < TransferChunk ? remaining : TransferChunk;
 #ifdef GROVA_PAIRED_ACCESS
-        const auto sent = tls.write(data, remaining < PageChunk ? remaining : PageChunk);
+        const auto sent = tls.write(data, count);
 #else
-        const auto sent = lwip_send(socket, data, remaining < PageChunk ? remaining : PageChunk, MSG_DONTWAIT);
+        const auto sent = lwip_send(socket, data, count, MSG_DONTWAIT);
 #endif
-        if (sent > 0) {
-          offset += size_t(sent);
-#ifdef GROVA_PAIRED_ACCESS
-          // The TLS close notification gets its own nonblocking turn.
-          return;
-#else
-          if (offset < total) return;
+        if (sent < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return Step::Wait;
+        if (sent <= 0) return Step::Failed;
+        offset += size_t(sent);
+#ifndef GROVA_PAIRED_ACCESS
+        if (offset == total) return Step::Complete;
 #endif
-        } else if (sent < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
-          return;
-        }
+        return Step::Progress;
       }
-      bool complete = offset == total;
 #ifdef GROVA_PAIRED_ACCESS
-      if (complete && socket >= 0 && !expired) {
-        const auto result = tls.close();
-        if (result == founderHttps::Session::Close::Pending) return;
-        complete = result == founderHttps::Session::Close::Complete;
-      } else {
-        complete = false;
-      }
+      const auto result = tls.close();
+      if (result == founderHttps::Session::Close::Pending) return Step::Wait;
+      if (result != founderHttps::Session::Close::Complete) return Step::Failed;
+#endif
+      return Step::Complete;
+    }
+
+    void release() {
+#ifdef GROVA_PAIRED_ACCESS
       tls = {};
 #endif
       client.stop();
-      --dashboard.active;
-      if (expired) increment(dashboard.timeouts);
-      else if (complete) increment(dashboard.completed);
-      else increment(dashboard.errors);
-      const uint32_t elapsed = uint32_t(millis()) - started;
-      if (elapsed > dashboard.maxElapsedMs) dashboard.maxElapsedMs = elapsed;
       body = nullptr;
       header = "";
     }
   };
-  PageTransfer pages[PageSlots];
+  Transfer pages[PageSlots];
   unsigned nextPage = 0;
+  static constexpr uint32_t HistoryBudgetMs = 1000;
+  struct HistoryTransfer {
+    Transfer transfer;
+    String output;
+    founderApp::HistoryRoute route;
+    founderApp::HttpResponseSample sample;
+    uint32_t sendStart, lastProgress;
+  } history{};
+
+  bool startTransfer(Transfer& transfer, unsigned status, const char* type, const char* data, size_t length) {
+    transfer.started = millis();
+    _prepareHeader(transfer.header, status, type, length);
+    if (transfer.header.length() < 4 ||
+        memcmp(transfer.header.c_str() + transfer.header.length() - 4, "\r\n\r\n", 4)) {
+      _currentClient.stop();
+      transfer.header = "";
+      return false;
+    }
+    // Keep data and the shared socket handle stable until completion,
+    // including retries of the exact same TLS buffer after WANT_WRITE.
+    transfer.client = _currentClient;
+#ifdef GROVA_PAIRED_ACCESS
+    transfer.tls = std::move(*activeTls);
+#endif
+    transfer.body = data;
+    transfer.length = length;
+    transfer.offset = 0;
+    return true;
+  }
+
+  void finishHistory(bool complete) {
+    history.sample.sendUs = uint32_t(esp_timer_get_time()) - history.sendStart;
+    history.sample.sendFailed = !complete;
+    founderApp::recordHistoryHttp(history.route, history.sample);
+    if (historyActive()) history.transfer.release();
+    history.output = static_cast<const char*>(nullptr);
+  }
 
   static constexpr uint32_t SendBudgetMs = 250;
   uint32_t boundedSendStarted = 0;
   bool boundedSendActive = false;
+  bool failOnBackpressure = false;
   bool headerSent = false;
   founderApp::HttpWriteFailure failure{};
 };
@@ -701,7 +797,7 @@ template<class Build>
 static void sendHistory(HistoryRoute route, Build build) {
   if (rejectSetupInterface()) return;
   server.sendHeader("Cache-Control", "no-store");
-  founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError));
+  server.startHistory(route, build);
 }
 
 static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {
@@ -1120,6 +1216,7 @@ void loop() {
   if (!httpsEnabled) return;
 #endif
   server.advanceOtaWatch();
+  server.advanceHistory();
   server.advanceRequest();
   server.advanceDashboard();
 }

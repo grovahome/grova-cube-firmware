@@ -1900,6 +1900,27 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   std::cout << "Snapshot HTTP timing passed: four independent routes, wrap, preflight and failure\n";
 }
 
+// History has its own nonblocking sender. Read the actual wire bytes instead
+// of the WebServer mock's synchronous send() capture.
+static void finishHistoryRead(WebServer& server) {
+  const auto& wire = testSocket::sent;
+  const size_t split = wire.find("\r\n\r\n");
+  assert(split != std::string::npos);
+  assert(wire.find("Content-Type: application/json\r\n") < split);
+  const size_t bytes = std::stoul(server.responseHeaders.at("Content-Length").c_str());
+  const size_t end = split + 4 + bytes;
+  for (unsigned pass = 0; wire.size() < end && pass < 100; ++pass) founderWeb::loop();
+  assert(wire.size() == end && bytes);
+  server.body = wire.c_str() + split + 4;
+  assert(server.body.length() == bytes);
+}
+
+static void readJsonRoute(WebServer& server, const char* path) {
+  testSocket::sent.clear();
+  server.request(path, HTTP_GET);
+  if (!server.body.length()) finishHistoryRead(server);
+}
+
 static void checkHistoryHttpTiming() {
   founderWeb::begin();
   assert(testWeb::started);
@@ -1927,15 +1948,16 @@ static void checkHistoryHttpTiming() {
   for (unsigned i = 0; i < 5; ++i) {
     testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
     testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
-    testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+    testSocket::onSend = [](size_t size) { simulatedTimerOffsetUs += 350; return int(size); };
     const auto started = esp_timer_get_time();
-    server.request(routes[i], HTTP_GET);
+    readJsonRoute(server, routes[i]);
     const auto build = esp_timer_get_time() - started - 1600;
     const auto bytes = server.body.length();
     assert(build > 0 && server.code == 200 && bytes);
     assert(server.responseHeaders.at("Cache-Control") == "no-store");
     testString::afterConcat = nullptr;
-    testWeb::afterHeader = testWeb::afterSend = nullptr;
+    testWeb::afterHeader = nullptr;
+    testSocket::onSend = nullptr;
 
     server.request("/api/v1/status", HTTP_GET);
     assert(server.code == 200 && !deserializeJson(report, server.body));
@@ -1951,12 +1973,12 @@ static void checkHistoryHttpTiming() {
   }
 
   testString::reserveLimit = 64;
-  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
-  server.request("/api/v1/history", HTTP_GET);
-  assert(server.code == 503 && server.usedSendP && server.body == R"({"error":"HISTORY_MEMORY"})");
+  testSocket::onSend = [](size_t size) { simulatedTimerOffsetUs += 50; return int(size); };
+  readJsonRoute(server, "/api/v1/history");
+  assert(server.code == 503 && server.body == R"({"error":"HISTORY_MEMORY"})");
   const auto errorBytes = server.body.length();
   testString::reserveLimit = testString::NoLimit;
-  testWeb::afterSend = nullptr;
+  testSocket::onSend = nullptr;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !deserializeJson(report, server.body));
   const auto live = report["history_http_timing"]["live"];
@@ -1969,15 +1991,15 @@ static void checkHistoryHttpTiming() {
   assert(report["history_http_timing"].size() == 5);
   for (const auto* path : {"/api/v1/history", "/api/v1/history/summary"}) {
     testString::appendLimit = 64;
-    server.request(path, HTTP_GET);
+    readJsonRoute(server, path);
     testString::appendLimit = testString::NoLimit;
-    assert(server.code == 503 && server.usedSendP && server.body == R"({"error":"HISTORY_MEMORY"})");
-    server.request(path, HTTP_GET);
-    assert(server.code == 200 && !server.usedSendP && !deserializeJson(report, server.body));
+    assert(server.code == 503 && server.body == R"({"error":"HISTORY_MEMORY"})");
+    readJsonRoute(server, path);
+    assert(server.code == 200 && !deserializeJson(report, server.body));
   }
   assert(report["capture"].isUnbound());
   server.arguments["identity"] = "1";
-  server.request("/api/v1/history/summary", HTTP_GET);
+  readJsonRoute(server, "/api/v1/history/summary");
   assert(server.code == 200 && !deserializeJson(report, server.body));
   assert(report["capture"]["cube_id"] == founderApp::deviceId());
   assert(report["capture"]["boot_session_id"] == founderApp::bootSession());
@@ -4467,7 +4489,7 @@ int main(int argc, char** argv) {
     auto& server = *testWeb::started;
     server.arguments = {{"source", "SHT4x@ch1/0x44"}, {"signal", "climate.temperature_c"}, {"identity", "1"}, {"sample_ages", "1"}};
     auto selected = [&]() {
-      server.request("/api/v1/history", HTTP_GET);
+      readJsonRoute(server, "/api/v1/history");
       JsonDocument body;
       assert(!deserializeJson(body, server.body));
       return body;
@@ -6219,7 +6241,7 @@ int main(int argc, char** argv) {
       server.arguments = {{"source", source}, {"signal", "climate.temperature_c"}};
       if (port == 5) server.arguments["sample_ages"] = "1";
       if (port == 6) server.arguments.clear();  // Full catalog.
-      server.request(routes[port], HTTP_GET);
+      readJsonRoute(server, routes[port]);
       assert(server.code == 200);
       const auto reference = server.body;
       // The microsecond counter rolls over 50 ms into the first build.
@@ -6233,7 +6255,7 @@ int main(int argc, char** argv) {
         delay(1);
         if (!founderOutputTest::running() && observed == UINT32_MAX) observed = nowMs;
       };
-      server.request(routes[port], HTTP_GET);
+      readJsonRoute(server, routes[port]);
       testString::afterConcat = nullptr;
       std::cout << "History render port " << port << " build " << nowMs - (deadline - 50)
                 << " ms, observed stop lag " << observed - deadline << " ms\n";
@@ -6247,7 +6269,7 @@ int main(int argc, char** argv) {
       } else {
         assert(server.code == 503 && server.body == R"({"error":"HISTORY_BUSY"})");
       }
-      server.request(routes[port], HTTP_GET);
+      readJsonRoute(server, routes[port]);
       assert(server.code == 200 && server.body == reference.c_str());
     }
     const auto status = statusJson();
@@ -6667,7 +6689,21 @@ int main(int argc, char** argv) {
         return -1;
       };
       server.request(item.path, item.method);
-      assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
+      const bool history = !strcmp(item.group, "history_http_timing");
+      if (history) {
+        assert(uint32_t(nowMs) - started == 245 && testSocket::attempts == 1);
+        nowMs += 4;
+        founderWeb::loop();  // A short body write and EAGAIN.
+        assert(testSocket::attempts == 3 && uint32_t(nowMs) - started == 249);
+        nowMs += 249;
+        founderWeb::loop();  // Still within the idle budget after the short write.
+        assert(testSocket::attempts == 4);
+        nowMs += 1;
+        founderWeb::loop();  // Idle expiry across the wrap, no further writes.
+        assert(testSocket::attempts == 4);
+      } else {
+        assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
+      }
       auto status = statusJson();
       assert(status[item.group][item.route]["send_failure_count"] == 1);
       assert(status[item.group][item.route]["unavailable_count"] == 0);
@@ -6675,6 +6711,7 @@ int main(int argc, char** argv) {
       testSocket::onSend = nullptr;
       testSocket::sent.clear();
       server.request(item.path, item.method);
+      if (history) finishHistoryRead(server);
       const auto headerEnd = testSocket::sent.find("\r\n\r\n");
       assert(server.code == 200 && !server.client().stopped && headerEnd != std::string::npos);
       assert(testSocket::sent.substr(headerEnd + 4) == server.body.c_str());
@@ -7193,7 +7230,7 @@ int main(int argc, char** argv) {
     checkSnapshotHttpTiming(server);
     for (bool identified : {false, true}) {
       server.arguments["identity"] = identified ? "1" : "0";
-      server.request("/api/v1/history", HTTP_GET);
+      readJsonRoute(server, "/api/v1/history");
       JsonDocument history;
       assert(server.code == 200 && !deserializeJson(history, server.body));
       if (identified) {
@@ -7687,7 +7724,7 @@ int main(int argc, char** argv) {
     nowMs += 30000;
     founderHistory::loop();
     server.arguments = {{"source", "mqtt/room"}, {"signal", "climate.humidity_pct"}, {"sample_ages", "1"}};
-    server.request("/api/v1/history", HTTP_GET);
+    readJsonRoute(server, "/api/v1/history");
     assert(server.code == 200 && !deserializeJson(sample, server.body));
     auto series = sample["series"][0];
     assert(series["source"] == "mqtt/room" && series["values"].size() == 2);
@@ -8591,7 +8628,7 @@ int main(int argc, char** argv) {
     assert(server.code == 200 && !deserializeJson(status, server.body));
     assert(status["wifi_direct"] == true && status["wifi_connected"] == false &&
            status["ip"] == "192.168.4.1");
-    server.request("/api/v1/history", HTTP_GET);
+    readJsonRoute(server, "/api/v1/history");
     assert(server.code == 200);
     server.requestHeaders["Content-Type"] = "application/json";
     server.setRequestBody(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63})");
@@ -9005,7 +9042,7 @@ int main(int argc, char** argv) {
     founderWeb::begin();
     const auto getSnapshot = [](const char* route) {
       auto& server = *testWeb::started;
-      server.request(route, HTTP_GET);
+      readJsonRoute(server, route);
       JsonDocument document;
       assert(server.code == 200 && !deserializeJson(document, server.body));
       return document;
@@ -10549,7 +10586,7 @@ int main(int argc, char** argv) {
       for (const char* path : {"/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
                                "/api/v1/dashboard/layout", "/api/v1/history", "/api/v1/events",
                                "/api/v1/signals", "/api/v1/profiles/catalog"}) {
-        server.request(path, HTTP_GET);
+        readJsonRoute(server, path);
         JsonDocument exported;
         assert(server.code == 200 && !deserializeJson(exported, server.body));
         assert(!strstr(server.body.c_str(), marker.c_str()));
@@ -10804,7 +10841,7 @@ int main(int argc, char** argv) {
           assert(sample["quality"] == (available ? "OK" : "STALE"));
           assert(available ? sample["value"] == value : sample["value"].isNull());
           assert(sample["sampled_at_ms"] == (source == bound ? founderDevices::secondClimateSample : nowMs));
-          server.request("/api/v1/history", HTTP_GET);
+          readJsonRoute(server, "/api/v1/history");
           JsonDocument history;
           assert(server.code == 200 && !deserializeJson(history, server.body));
           auto series = history["series"][0];
