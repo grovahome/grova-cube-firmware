@@ -310,18 +310,23 @@ def assemble_package(package, packages, *, signed_profile=False):
         ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True).strip())
     build_root = Path(os.environ.get("PLATFORMIO_BUILD_DIR") or ".pio/build").expanduser()
     build = ROOT / build_root / (SIGNED_ENV if signed_profile else ENV)
-    for name in COMPONENT_OFFSETS:
-        source = (packages / "framework-arduinoespressif32/tools/partitions" / name
-                  if name == "boot_app0.bin" else build / name)
+    sources = {name: build / name for name in COMPONENT_OFFSETS}
+    sources["boot_app0.bin"] = packages / "framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+    for source in sources.values():
         if not source.is_file():
             raise ValueError(f"Missing build component: {source}")
-        shutil.copyfile(source, package / name)
-    identity = application_identity(read_ota_image(package / "firmware.bin"))
+    # Check before staging a possible private lab build. Write only the bytes
+    # that passed the check, even if the source file changes during packaging.
+    application = read_ota_image(sources.pop("firmware.bin"))
+    identity = application_identity(application)
     elf = build / "firmware.elf"
     if signed_profile and not elf.is_file():
         raise ValueError("Signed release staging requires firmware.elf")
     if elf.exists() and (not elf.is_file() or sha(elf) != identity["firmware_elf_sha256"]):
         raise ValueError("Build firmware.elf differs from the ELF fingerprint embedded in firmware.bin")
+    (package / "firmware.bin").write_bytes(application)
+    for name, source in sources.items():
+        shutil.copyfile(source, package / name)
     factory = package / FACTORY_NAME
     # The ROM bootloader header uses DIO even with QIO application flash.
     command = [sys.executable, str(packages / "tool-esptoolpy/esptool.py"), "--chip", "esp32s3", "merge_bin",

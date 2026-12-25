@@ -365,6 +365,24 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local USB"):
             application_identity(data)
 
+    def test_private_usb_payload_rejected_even_with_development_or_missing_version(self):
+        from package_firmware import application_identity
+        # Synthetic text only. The scanner looks for a complete device PEM block.
+        begin = b"-----BEGIN EC PRIVATE KEY-----"
+        end = b"-----END EC PRIVATE KEY-----"
+        development = b"\x1eGROVA-FOUNDER-S3:founder-dev.test\0GROVA-PLAN:3\0"
+        for tag in (development, b""):
+            with self.subTest(tag=tag):
+                data = ota_image(identity=tag + b"\n".join((begin, b"Zml4dHVyZQ==", end)))
+                self.image.write_bytes(data)
+                with self.assertRaisesRegex(ValueError, "local USB"):
+                    verify_ota_image(self.image)
+                with self.assertRaisesRegex(ValueError, "local USB"):
+                    application_identity(data)
+        # Standalone strings used by a PEM parser do not identify a private image.
+        report = application_identity(ota_image(identity=development + begin + b"\0" + end))
+        self.assertEqual(report["firmware_version"], "founder-dev.test")
+
     def test_application_option_checks_embedded_version_and_elf(self):
         self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"))
         result, output, error = self.run_check(STATUS, "--application", str(self.image))

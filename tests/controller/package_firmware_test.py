@@ -252,6 +252,26 @@ class PackageFirmwareTest(unittest.TestCase):
                             package_firmware.assemble_package(stage, packages)
                         selected_elf.unlink()  # Component-only builds remain supported.
 
+    def test_private_application_never_enters_package_staging(self):
+        vendor = self.package / "framework-arduinoespressif32/tools/partitions"
+        vendor.mkdir(parents=True)
+        shutil.copyfile(self.package / "boot_app0.bin", vendor / "boot_app0.bin")
+        stage = self.package / "staged"
+        stage.mkdir()
+        for name in (package_firmware.ENV, package_firmware.SIGNED_ENV):
+            build = self.package / name
+            build.mkdir()
+            for part in ("bootloader.bin", "partitions.bin"):
+                shutil.copyfile(self.package / part, build / part)
+            private = application_image(9, FOUNDER_VERSION_PREFIX + b"access-lab.test\0")
+            (build / "firmware.bin").write_bytes(private)
+            with (self.subTest(profile=name),
+                  patch.dict(package_firmware.os.environ, {"PLATFORMIO_BUILD_DIR": str(self.package)}),
+                  patch.object(package_firmware.subprocess, "check_output", return_value="")):
+                with self.assertRaisesRegex(ValueError, "local USB"):
+                    package_firmware.assemble_package(stage, self.package, signed_profile=name == package_firmware.SIGNED_ENV)
+                self.assertEqual(list(stage.iterdir()), [])
+
     def test_rejected_staging_preserves_the_existing_package(self):
         marker = b"existing package"
         path = self.package / "manifest.json"

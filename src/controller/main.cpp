@@ -1,3 +1,4 @@
+#include "controller/build_profile.h"
 #include <Arduino.h>
 
 #include "controller/app.h"

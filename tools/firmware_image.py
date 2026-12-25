@@ -32,6 +32,9 @@ SHA256_SIZE = hashlib.sha256().digest_size
 FOUNDER_VERSION_PREFIX = b"\x1eGROVA-FOUNDER-S3:"
 PLAN_LEDGER_TAG = b"GROVA-PLAN:3\x00"
 PUBLISHER_TAG = b"GROVA-OTA:1:"
+# The paired profile embeds the exact TraditionalOpenSSL PEM from founder_https.
+# A TLS library can contain the delimiters by themselves, without any key.
+DEVICE_KEY_PEM = re.compile(rb"-----BEGIN EC PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END EC PRIVATE KEY-----")
 OTA_SIGNATURE_BYTES = 64
 FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
 
@@ -272,6 +275,9 @@ def verify_ota_image_data(data, filename, *, chip_revision=None):
     if chip_revision is not None:
         check_image_revision(bounds, chip_revision)
         report["checked_chip_revision"] = chip_revision
+    # Independent of the version tag, including older images without a tag.
+    if DEVICE_KEY_PEM.search(data):
+        raise ValueError("Image contains a private device key and is restricted to local USB provisioning")
     embedded = bytes(first)
     marker = embedded.find(FOUNDER_VERSION_PREFIX, APP_DESCRIPTOR_SIZE)
     if marker != -1:

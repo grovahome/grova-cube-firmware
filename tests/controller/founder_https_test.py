@@ -4,6 +4,7 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+import shutil
 import ssl
 import subprocess
 import sys
@@ -42,6 +43,36 @@ def handshake(folder, hostname, ca):
         if caller.cipher() and peer.cipher() and caller.version() and peer.version():
             return caller.getpeercert(binary_form=True)
     raise AssertionError("TLS handshake did not finish")
+
+
+@unittest.skipUnless(shutil.which("g++"), "Profile checks require the native C++ compiler")
+class FounderBuildProfileTest(unittest.TestCase):
+    def compile_profile(self, target, *flags, reported=None, version=None, expect_ok=False):
+        paired = target == "grova_founder_s3_access"
+        reported = reported or (target if paired else "grova_founder_s3")
+        version = version or ("access-lab.test" if paired else "founder-dev.test")
+        command = ["g++", "-std=gnu++11", "-fsyntax-only", "-x", "c++", "-Isrc",
+                   f'-DGROVA_PLATFORMIO_TARGET="{target}"', f'-DGROVA_BUILD_ENV="{reported}"',
+                   f'-DGROVA_FIRMWARE_VERSION="{version}"', "-DGROVA_FOUNDER_APP=1", *flags, "-"]
+        result = subprocess.run(command, cwd=ROOT, input='#include "controller/build_profile.h"\n',
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode == 0, expect_ok, result.stderr or str(command))
+
+    def test_only_matching_target_and_features_compile(self):
+        standard, signed, paired = "grova_founder_s3", "grova_founder_s3_signed", "grova_founder_s3_access"
+        ota, access = "-DGROVA_SIGNED_OTA=1", "-DGROVA_PAIRED_ACCESS=1"
+        for target in (standard, signed, paired):
+            for flags, expected in (((), standard), ((ota,), signed), ((access,), paired), ((ota, access), None)):
+                with self.subTest(target=target, flags=flags):
+                    self.compile_profile(target, *flags, expect_ok=target == expected)
+        self.compile_profile(paired, access, version="founder-dev.test")
+        self.compile_profile(paired, access, reported=standard)
+        self.compile_profile(standard, version="access-lab.test")
+        self.compile_profile(signed, ota, reported=paired)
+        self.compile_profile(signed, "-DGROVA_SIGNED_OTA=0")
+        self.compile_profile(paired, "-DGROVA_PAIRED_ACCESS=0")
+        self.compile_profile(standard, "-DGROVA_FOUNDER_BRINGUP=1")
+        self.compile_profile(standard, "-UGROVA_FOUNDER_APP")
 
 
 class FounderHttpsTest(unittest.TestCase):
