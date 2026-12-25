@@ -6,6 +6,13 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .572 · Retain a separate restart block if neither Pause record
+  can be confirmed after a stop or a rejected release. Stop outputs before
+  retrying storage. Invalidate older HTTP releases on fan policy repair.
+  Separate bench recording from offline reporting and reject HTTP peaks
+  contradicted by the latest measurement.
+  [Software checks](docs/software-validation.md#founder-572-pause-recovery-and-bench-checks)
+
 - Founder .571 · Preserve Arduino String length when growing large
   responses. Yield to the control loop when sending history to slow
   clients. Serialize dashboard history reads and retry a busy GET once.

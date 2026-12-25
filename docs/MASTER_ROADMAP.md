@@ -2,6 +2,29 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .572 · 25. Dezember 2026 · Pause nach Speicherfehlern
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardstand bleibt .562.
+
+- **Neustart** · Kann die Steuerung nach einem Stopp oder einer
+  abgewiesenen Freigabe keinen der beiden Pauseneinträge bestätigen,
+  versucht sie eine zusätzliche Sperre zu speichern. In sechs simulierten
+  Neustartfällen blieb der geplante Lichtausgang bei 0 Prozent. Bei
+  vollständigem Schreibausfall ist die Pause nur bis zum Neustart sicher.
+- **Reparatur** · Nach einer Lüfterreparatur verwirft der Controller
+  ältere, noch unvollständige Freigabeanfragen. Bei lesbaren Einträgen
+  kann eine Gerätereparatur die fehlgeschlagene Pause erneut speichern.
+  Die Pläne lassen sich erst anschließend separat starten.
+- **Dauertests** · Aufzeichnung und Offline-Auswertung sind getrennt.
+  Widersprüchliche HTTP-Höchstwerte reichen für eine Freigabe des
+  Messprotokolls nicht mehr aus.
+- **Offen** · Für SEC-004 fehlen Produktionsschlüssel und der praktische
+  Wiederherstellungsversuch. TEST-004 erfordert Prüfungen am realen Aufbau.
+  Die Langzeitläufe bleiben gesperrt.
+
+[Softwareprüfungen für .572](software-validation.md#founder-572-pause-recovery-and-bench-checks)
+
 ### Founder .571 · 25. Dezember 2026 · Große Antworten und Messprotokolle
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

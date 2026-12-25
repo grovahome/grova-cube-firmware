@@ -1,5 +1,90 @@
 # Software validation
 
+## Founder .572 pause recovery and bench checks
+
+25 December 2026 · Native fault injection, loopback services, Chromium
+and ESP32-S3 builds. No board was flashed. The last documented hardware
+version is .562. [Physical acceptance](founder-acceptance.md) is unchanged.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137652 | 2374640 |
+| `grova_founder_s3_access` | 136320 | 2475056 |
+| `grova_founder_s3_signed` | 137840 | 2488784 for each of two temporary pins |
+
+Each signed receiver accepted its own transfer and rejected the other
+publisher. The image checker rejected the private HTTPS application
+for distribution. The disposable device keys and access build were
+removed after the test. These results confer no production approval.
+
+### Reboot with a scheduled load
+
+The [recovery test](../tests/controller/pause_recovery_cases.h) starts
+a light at 08:10 inside its 08:00–09:00 schedule. Each case leaves the
+stored Rest byte at zero and the 40-byte Run record in place. A fresh
+process loads the resulting storage image with the faults removed.
+
+| Fault injected before power-up | .571 light | .572 light |
+| --- | ---: | ---: |
+| Pause, both primary writes rejected | 100% | 0% |
+| Global stop, both primary writes rejected | 100% | 0% |
+| Global stop, first recovery marker lost as well | 100% | 0% |
+| Release byte landed, readback failed and Run could not be revoked | 100% | 0% |
+| Release byte landed, acknowledgement failed and Run could not be revoked | 100% | 0% |
+| Release requested while running, both primary writes rejected | 100% | 0% |
+
+On .572 the independent block prevented automatic operation in all six
+cases. Attempts to release during the block or after an unsuccessful
+clear failed. An ordinary configuration save could not clear the
+inherited block after that failure and left all stored bytes intact.
+A verified Pause kept the output at zero. Only a separate
+release restored the scheduled 100%. The same checks ran with production
+fan modules and simulated I/O. A separate write hook observed the light
+already off when the fallback Pause byte was written.
+
+The tests also checked rejection of an older HTTP release after a fan
+policy repair, explicit Pause after a fan stop save failed and a paused
+equipment repair after storage recovered. Combining that retry with a
+plan start left the existing configuration untouched.
+
+The marker uses the same storage partition as the two primary records.
+If no write succeeds, only the running session is guaranteed to remain
+paused. The simulation does not establish physical cutoff timing or
+power-loss behavior of flash. Keep loads isolated through recovery.
+See [schedule recovery](api.md#schedule-recovery-after-a-storage-fault).
+
+### Bench records and test organization
+
+The [recorder](../tools/record_soak.py) delegates measurement checks to
+[soak_metrics](../tools/soak_metrics.py) and offline summaries to
+[soak_report](../tools/soak_report.py). Tests reproduced three false
+passes of `--max-http-peak` for status, history and snapshot responses.
+A last value above its reported maximum now invalidates that sample.
+A malformed timing record cannot establish an initial zero count.
+The comparison of 583 previous report fixtures produced byte-identical
+JSON. The command-line help was unchanged.
+
+The native tests for HTTP, journals, OTA and Pause now live in seven
+separate headers. With unchanged .571 firmware, 1241 calls per variant
+returned matching exit codes and output after excluding volatile host
+timings and temporary path names. All 387 compared files were identical.
+The comparison isolates the test split from the subsequent safety changes.
+
+### Regression results
+
+The native controller suite passed with the compiled standard application,
+including the OTA callbacks and Home Assistant discovery. All 810 Python
+tests, 25 lifecycle cases and 23 Wi-Fi setup cases passed. The paired
+HTTPS tests covered two concurrent sessions and mobile control permissions.
+
+All 19 browser suites passed across multiple invocations. In the first
+run, the desktop setup check observed fresh climate values after forcing
+expiry. A controlled status poll between the two browser calls reproduced
+the change. The test now checks the hidden property and rendered
+visibility in the same browser turn as expiry. The repeat passed in
+English and German at 320, 390 and 1440 pixels. The shipped dashboard
+was unchanged.
+
 ## Founder .571 history delivery and bench records
 
 25 December 2026 · Native tests, Chromium, loopback servers and S3

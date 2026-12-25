@@ -7,6 +7,14 @@ liegen aus diesem Arbeitsschritt keine neuen Hardwareergebnisse vor.
 
 ## Ausgänge beim Reset
 
+Für .572 prüfen [sechs simulierte Neustarts](software-validation.md#founder-572-pause-recovery-and-bench-checks)
+den Fall, dass eine frühere Freigabe nach einem Speicherfehler noch
+lesbar ist. Bei `pause_save_failed: true` die Lasten getrennt halten
+und die [Speicherdiagnose](founder-settings.md#release-and-recovery)
+abschließen. Der folgende Messablauf setzt eine bestätigte Pause voraus.
+Ein Versuch mit absichtlich gestörter Speicherung gehört in einen
+separaten Prüfaufbau mit unabhängigem Stopp.
+
 **Prüffrage** · Bleiben alle sieben Ausgänge eines pausierten Controllers
 von der Aufnahme vor dem Reset bis zur Aufnahme nach dem Neustart aus?
 
@@ -322,7 +330,7 @@ wertet keine Langzeitaufzeichnungen aus. `READY` mit Exit 0 zeigt
 nur den erreichten Entwicklungsstand. Der konkrete Aufbau und die
 Freigabe der Messungen bleiben gesondert zu prüfen.
 
-Für .571 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
+Für .572 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
 als offenen Entwicklungspunkten. Alle drei Läufe der
 [Action-Phase](MASTER_ROADMAP.md#action-after-development) bleiben offen.
 Der [separat akzeptierte 24-Stunden-Lauf](MASTER_ROADMAP.md#board-2-workload-qualification)
