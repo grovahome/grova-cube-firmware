@@ -30,6 +30,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci_pr_run.py
 
+  controller-sanitizers:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install native controller test dependencies
+        run: |
+          python -m pip install platformio==6.1.19 jsonschema==4.25.1
+          pio pkg install -e grova_founder_s3 --no-save --library bblanchon/ArduinoJson@7.4.2
+      - name: Check controller behavior with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: python tests/controller/check_sanitizers.py
+
   event-webhook:
     needs: push-coverage
     if: "!cancelled() && !needs.push-coverage.outputs.pr_run"

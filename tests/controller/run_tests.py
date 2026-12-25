@@ -2,7 +2,7 @@
 from itertools import permutations
 from pathlib import Path
 import argparse,gzip,shutil,subprocess,sys
-from app_harness import app_command, check_pause_recovery
+from app_harness import app_command, check_stop_scenarios
 from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path)
 p.add_argument('--ota-application', type=Path, action='append', default=[],
@@ -202,11 +202,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
-    for scenario in ('local', 'remote', 'pause', 'all', 'device', 'fan', 'retry'):
-        subprocess.run([api_binary, '--stop-contract', scenario], cwd=root, check=True)
-    check_pause_recovery(root, api_binary, Path(temp))
-    for fault in ('repair', 'fan'):
-        subprocess.run([str(api_binary), '--pause-recovery', fault], cwd=root, check=True)
+    check_stop_scenarios(root, api_binary, Path(temp))
     for mode in ('--pump-startup-wrap', '--http-memory-recovery', '--http-ota-watch', '--http-wifi', '--http-service-test', '--http-stop-order', '--dashboard-cutoff', '--control-send-budget', '--http-rejection-budget', '--status-send-budget'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)

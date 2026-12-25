@@ -92,6 +92,15 @@ moment the fallback Pause byte is written. The [offline
 Python suite](../docs/software-validation.md#offline-controller-python-tests)
 lists its dependencies separately.
 
+Run `python tests/controller/check_sanitizers.py` on Linux with G++,
+its ASan and UBSan runtimes, Python with jsonschema and the project
+ArduinoJson headers. To install just those headers in a fresh checkout,
+use `pio pkg install -e grova_founder_s3 --no-save --library bblanchon/ArduinoJson@7.4.2`.
+The separate CI job instruments the native controller and its adapters.
+It exercises stop requests, storage recovery, equipment plans, journal
+readback and history delivery with simulated I/O. Any sanitizer report
+fails the run. The firmware build flags stay unchanged.
+
 For [paired HTTPS](../docs/founder-https.md), build the separate
 `grova_founder_s3_access` target with disposable credentials. On Linux
 install `libsodium-dev libmbedtls-dev libssl-dev libnss3-tools zlib1g-dev`

@@ -38,3 +38,11 @@ def check_pause_recovery(root, binary, directory):
         snapshot = directory / f'pause-{fault}.bin'
         subprocess.run([binary, '--pause-recovery', fault, snapshot], cwd=root, check=True)
         subprocess.run([binary, '--pause-recovery', 'reboot', snapshot], cwd=root, check=True)
+
+
+def check_stop_scenarios(root, binary, directory):
+    for scenario in ('local', 'remote', 'pause', 'all', 'device', 'fan', 'retry'):
+        subprocess.run([binary, '--stop-contract', scenario], cwd=root, check=True)
+    check_pause_recovery(root, binary, directory)
+    for fault in ('repair', 'fan'):
+        subprocess.run([binary, '--pause-recovery', fault], cwd=root, check=True)
