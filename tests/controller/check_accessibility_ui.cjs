@@ -5,6 +5,33 @@ const args = {};
 for (let index = 2; index < process.argv.length; index += 2) args[process.argv[index]] = process.argv[index + 1];
 const {chromium} = require(args['--playwright'] || 'playwright');
 
+// Pass a different marker for each field through the dashboard's real formatter.
+// Comparing with replaceAll also checks repeated fields and translated word order.
+async function checkUiFormat(page, language) {
+  const {count, failures} = await page.evaluate(lang => {
+    const failures = [];
+    let count = 0;
+    for (const [key, pair] of Object.entries(uiCaptions)) {
+      const template = pair[lang === 'en' ? 1 : 0];
+      const fields = template.match(/\{\w+\}/g);
+      if (!fields) continue;
+      const values = Object.create(null);
+      let expected = template;
+      for (const field of fields) {
+        const name = field.slice(1, -1);
+        values[name] = '<' + name + '>';
+        expected = expected.replaceAll(field, values[name]);
+      }
+      if (uiFormat(key, values) !== expected) failures.push(key);
+      count++;
+    }
+    return {count, failures};
+  }, language);
+  assert(count > 0, 'No UI templates checked for ' + language);
+  assert.deepEqual(failures, [], 'Formatting failures in ' + language + ' for ' + failures.join(', '));
+  return count;
+}
+
 // Measure rendered text over solid CSS background layers. Image-backed controls are
 // covered separately by the layout tests. Disabled controls are not actionable.
 async function checkTextContrast(page, view, theme) {
@@ -128,11 +155,13 @@ async function checkTextContrast(page, view, theme) {
         scheduleResumeBlockerLabels,chartCaptions,periodCaptions,eventChartCaptions,deviceCaptions};
       const failures=[];
       const fields=text=>(text.match(/\{\w+\}/g)||[]).sort().join(',');
+      // A malformed token in both languages would otherwise compare equal.
+      const validLabel=text=>typeof text==='string'&&text.trim()&&!/[{}]/.test(text.replace(/\{\w+\}/g,''));
       let count=0;
       for(const [name,entries] of Object.entries(pairs)){
         for(const [key,labels] of Object.entries(entries)){
           count++;
-          if(!Array.isArray(labels)||labels.length!==2||labels.some(value=>typeof value!=='string'||!value.trim())||
+          if(!Array.isArray(labels)||labels.length!==2||!labels.every(validLabel)||
              fields(labels[0])!==fields(labels[1]))failures.push(name+'.'+key);
         }
       }
@@ -146,6 +175,7 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(catalogs.missing,'Unknown');
     assert.equal(catalogs.inherited,'Unknown');
     assert.equal(catalogs.fallback,'Deutsch');
+    const templates = await checkUiFormat(page, 'en');
     console.log(`Language coverage: ${catalogs.count} bilingual entries in 11 catalogs with matching placeholders`);
     assert.deepEqual(await choices(), Array(5).fill('en'));
     assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'), 'page');
@@ -176,6 +206,8 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(await page.locator('html').getAttribute('lang'),'de');
     assert.equal(await page.locator('#connectorSelect option[value="FAN2"]').textContent(),'PWM-Lüfter 2');
     assert.equal(await page.evaluate(()=>uiText('constructor')),'Unbekannt');
+    assert.equal(await checkUiFormat(page, 'de'), templates);
+    console.log('UI formatter passed for ' + templates + ' templates in both languages');
     assert.deepEqual(await choices(), Array(5).fill('de'));
     assert.equal(await nav.getByRole('button', {name:'Übersicht'}).count(), 1);
     await page.evaluate(() => {
