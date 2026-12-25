@@ -122,7 +122,12 @@ double ledcSetup(int, double f, int) {
   return failOutputInit ? 0 : f;
 }
 void ledcAttachPin(int, int) {}
-void ledcWrite(int, int) { ++outputDriverWrites; }
+static int driverPwm[4]{};
+void ledcWrite(int channel, int value) {
+  assert(channel >= 0 && channel < 4);
+  driverPwm[channel] = value;
+  ++outputDriverWrites;
+}
 void neopixelWrite(int, int, int, int) {}
 extern const char GROVA_BUILD_DATE[] = "test", GROVA_BUILD_TIME[] = "test";
 bool wifiOTA_requiresSetup() {
@@ -407,91 +412,19 @@ void appendStatus(JsonObject j, bool includeBrokerDetails) {
 }
 }  // namespace founderNetwork
 static FanCommandUsage testFanUsage[2]{};
-FanCommandUsage fanHw_commandUsage(int fan) {
-  return testFanUsage[fan - 1];
-}
-int getFanPercent() {
-  return 0;
-}
-int getFan2Percent() {
-  return 0;
-}
-int getFanTargetPercent() {
-  return 0;
-}
-int getFan2TargetPercent() {
-  return 0;
-}
-int getFanRPM() {
-  return 0;
-}
-int getFan2RPM() {
-  return 0;
-}
-bool fan_hasTachoFault() {
-  return false;
-}
 static bool simulatedFanFault = false;
-bool fan_getTachoFault(int fan) {
-  return fan == 1 && simulatedFanFault;
-}
-const char* fan_getModeName(int) {
-  return "REST";
-}
-const char* fan_getReasonName(int) {
-  return "REST";
-}
-void fan_preinit() {}
 static bool fanUnderTest = false;
-bool fan_startTest(int, int) {
-  fanUnderTest = true;
-  return true;
-}
-bool fan_setTestLevel(int) { return fanUnderTest; }
-bool fan_testing() { return fanUnderTest; }
-void fan_stopTest() { fanUnderTest = false; }
-void fan_forceOff() { fanUnderTest = false; ++outputDriverWrites; }
 static bool policyHealthy[] = {true, true};
 static bool failPolicyRepair = false;
-bool fanPolicy_channelReady(int fan) {
-  return (fan == 1 || fan == 2) && policyHealthy[fan - 1];
-}
-bool fanPolicy_settingsReady() { return policyHealthy[0] && policyHealthy[1]; }
-bool fanPolicy_reset(int fan) {
-  if (failPolicyRepair || (fan != 1 && fan != 2)) return false;
-  return policyHealthy[fan - 1] = true;
-}
 static int manualFans[2] = {};
 static unsigned positiveFanWrites = 0;
 static bool failFanSave = false;
-bool fan_setDemand(int fan, int percent) {
-  ++outputDriverWrites;
-  if (percent > 0) ++positiveFanWrites;
-  manualFans[fan - 1] = percent;
-  return true;
-}
-bool fan_setManual(int fan, int percent, bool) {
-  ++outputDriverWrites;
-  if (percent > 0) ++positiveFanWrites;
-  manualFans[fan - 1] = percent;
-  return !failFanSave;
-}
-bool fan_setAuto(int, bool) {
-  ++outputDriverWrites;
-  return true;
-}
-bool fanPolicy_applyJson(const String&, String&) {
-  return false;
-}
-int fanPolicy_extractFan(const String&) {
-  return 1;
-}
-bool fan_applyPolicyConfig(int) {
-  return true;
-}
-bool fanControl_appendJson(String& j) {
-  return j.concat("\"fan_control\":{}");
-}
+#ifdef GROVA_TEST_REAL_FANS
+void attachInterrupt(int, void (*)(), int) {}
+bool sensors_hasFault() { return false; }
+#else
+#include "app_fan_stubs.h"
+#endif
 extern float getTargetTemp();
 extern float getTargetHum();
 static bool run(const char* body, bool remote = false) {
@@ -1049,6 +982,7 @@ static void capturePumpReservations(const char* prefix, const char* ledger, Star
 
 static const char* rebootConfig =
     R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[{"id":"dev1","name":"Pumpe neu","profile":"pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000},{"id":"dev2","name":"Licht neu","profile":"light_0_10v","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}],"fan_ports":[{"enabled":true,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})";
+#include "operation_stop_cases.h"
 namespace founderDevices {
 static uint32_t secondCo2Sample = UINT32_MAX;
 static bool isSecondCo2(SignalRef ref) {
@@ -3034,6 +2968,9 @@ int main(int argc, char** argv) {
     testNvs::missKeyOnce = "founder-app/operation";
   }
   founderApp::settingsBegin();
+#ifdef GROVA_TEST_REAL_FANS
+  fan_begin();
+#endif
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
@@ -3385,35 +3322,8 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (!strcmp(mode, "--event-readback") || !strcmp(mode, "--budget-readback")) {
-    const bool event = !strcmp(mode, "--event-readback");
-    JsonDocument config;
-    assert(!deserializeJson(config, rebootConfig));
-    config["equipment"][0]["max_daily_runtime_ms"] = 1000;
-    String body;
-    serializeJson(config, body);
-    assert(run(body.c_str()) && founderApp::setRest(false));
-    nowMs = 600000;
-    const auto pin = founder::OUTPUTS[1].pin;
-    const auto before = highWrites[pin];
-    const auto key = event ? (argc == 3 ? "founder-devices/events-used" : "founder-devices/events")
-                           : "founder-devices/pump-budget";
-    testNvs::afterWrite = [&](const std::string& written) {
-      if (written != key) return;
-      if (event) testNvs::data.at(written).back() ^= 1;
-      else testNvs::failReadKey = written;
-    };
-    const char* pulse = R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"readback"})";
-    assert(!run(pulse));
-    testNvs::afterWrite = {};
-    testNvs::failReadKey.clear();
-    assert(testNvs::data.count(key));
-    if (event) assert(!founderEquipment::settingsReady());
-    else assert(founderEquipment::pumpBudgetRepairNeeded());
-    const auto failed = statusJson();
-    const auto record = failed["pump_records"][event ? "manual_events" : "pump_budget"];
-    assert(!record.isUnbound() && record.isNull());
-    assert(!run(pulse));
-    assert(highWrites[pin] == before && founderOutputs::applied(1) == 0);
+    const bool transient = argc == 3 && !strcmp(argv[2], "transient");
+    checkPulseReadback(!strcmp(mode, "--event-readback"), argc == 3 && !transient, transient);
     return 0;
   }
   if (eventJournal || !strcmp(mode, "--event-journal-save")) {
@@ -5483,6 +5393,19 @@ int main(int argc, char** argv) {
     assert(founderOutputs::applied(3) == 40);
     checkBootRequired(R"({"cmd":"set_fan_manual","cmd_id":"pwm","fan":1,"percent":30})");
     assert(manualFans[0] == 30);
+    command["cmd_id"] = "fan-revision";
+    command["percent"] = 45;
+    const auto revision = founderEquipment::localRevision();
+    command["expected_revision"] = revision + 1U;
+    assert(!submit() && manualFans[0] == 30);
+    command["expected_revision"] = nullptr;
+    assert(!submit() && manualFans[0] == 30);
+    command["expected_revision"] = revision;
+    assert(submit() && manualFans[0] == 45);
+    command["cmd_id"] = "fan-zero";
+    command["percent"] = 0;
+    command["expected_revision"] = revision + 1U;
+    assert(submit() && manualFans[0] == 0);
     checkBootRequired(R"({"cmd":"run_device","cmd_id":"pulse","id":"dev1","runtime_ms":100,"event_id":"boot-test"})");
     assert(founderOutputs::applied(1) == 100);
     assert(run(R"({"cmd":"stop_device","cmd_id":"device-stop","id":"dev1","expires_at_s":1800000010})", true));
@@ -14121,6 +14044,13 @@ int main(int argc, char** argv) {
       assert(statusJson()["equipment"][1]["last_run"]["state"].as<std::string>() == "STARTED");
       return 0;
     }
+#ifdef GROVA_TEST_REAL_FANS
+    if (!strcmp(mode, "--plan-stop-order")) {
+      assert(argc == 4);
+      checkStopBeforeWrite(config, !strcmp(argv[2], "stop-all"), !strcmp(argv[3], "reject"));
+      return 0;
+    }
+#endif
     if (!strcmp(argv[1], "--plan-history-stop")) {
       minuteOfDay = 450;
       assert(run(config));

@@ -2402,6 +2402,8 @@ void stopAll() {
     fan_setDemand(n + 1, 0);
   }
   // Physical OFF precedes history writes, which may take time or fail.
+  // Clearing demand alone would leave the last PWM until the next fan loop.
+  fan_forceOff();
   for (unsigned i = 0; i < Count; ++i) {
     if (devices[i].profile) {
       drive(i, 0);

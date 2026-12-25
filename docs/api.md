@@ -328,6 +328,12 @@ the control was created. MQTT clients should include the revision with
 their required boot session. Use `stop_device` for a revision-independent
 stop.
 
+From .569, the same revision check applies to positive `set_fan_manual`
+requests. The dashboard clears an old fan setting when the boot or
+assignment changes and sends both identifiers with a positive value.
+Zero demand remains independent of the assignment revision. The dashboard
+omits both identifiers for that stop. Any supplied boot ID must still match.
+
 The optional [LED-001 profile](equipment.md#manual-led-control) on .556
 requires both `boot_session_id` and `expected_revision` for local
 `set_device` with integer `percent` from 0 to 100. Zero cancels any ramp.

@@ -726,7 +726,6 @@ bool setRest(bool enabled) {
     founderOutputs::interlock(true, wifiOTA_requiresSetup());
     founderOutputs::stopAll();
     founderEquipment::stopAll();
-    fan_forceOff();
     restSaved = restMode_setEnabled(true, true);
     intentSaved = saveOperationIntent(true);
     if (restSaved && intentSaved) intentSaved = storeRecoveryBlock(false);
@@ -753,10 +752,7 @@ bool setRest(bool enabled) {
   const bool success = intentSaved && restSaved && first && second;
   if (!success) restMode_setEnabled(true, false);
   founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
-  if (enabled || !success) {
-    founderEquipment::stopAll();
-    fan_forceOff();
-  }
+  if (!enabled && !success) founderEquipment::stopAll();
   intentActive = success && !enabled;
   founderPhases::operating(intentActive);
   if (enabled) pauseSaveFailed = !success;
@@ -765,6 +761,14 @@ bool setRest(bool enabled) {
     pauseSaveFailed = false;
   }
   return success;
+}
+// A shared journal failure invalidates the operating release immediately.
+// A per-pump budget fault is isolated by the equipment layer.
+static bool pauseOnEquipmentFault() {
+  if (!intentActive || founderEquipment::settingsReady()) return false;
+  setRest(true);
+  resumeFailed = true;
+  return true;
 }
 static const char* scheduleResumeBlocker(const founderClock::CalendarTime& calendar) {
   if (founderOutputTest::running()) return "OUTPUT_TEST";
@@ -788,12 +792,7 @@ void loop() {
   }
   founderVirtualSensors::loop();
   founderEquipment::loop(calendar);
-  if (intentActive && restMode_isEnabled() && !founderEquipment::settingsReady()) {
-    // A failed journal or baseline write can also prevent saving Rest.
-    // Revoke the independent release before returning from this control pass.
-    setRest(true);
-    resumeFailed = true;
-  }
+  pauseOnEquipmentFault();
   founderEquipment::recordEvents(calendar);
   founderPhases::operating(intentActive && !restMode_isEnabled() && !founderOutputs::inhibited());
   founderHistory::loop();
@@ -1546,6 +1545,99 @@ static bool usableCommandId(const char* id) {
   return nonblank;
 }
 
+static bool configureEquipmentCommand(JsonObjectConst j, String& response) {
+  String message;
+  if (!j["start_plans"].isUnbound() && !j["start_plans"].is<bool>()) {
+    return result(response, false, "Invalid plan start flag", "COMMAND_VALIDATION");
+  }
+  if (!j["pause_before_save"].isUnbound() && !j["pause_before_save"].is<bool>()) {
+    return result(response, false, "Invalid pause flag", "COMMAND_VALIDATION");
+  }
+  const bool pauseBeforeSave = j["pause_before_save"] | false;
+  if (pauseBeforeSave) {
+    if (j["start_plans"] | false) {
+      return result(response, false, "A paused save cannot start plans", "COMMAND_VALIDATION");
+    }
+    if (!j["expected_revision"].is<uint32_t>()) {
+      return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
+    }
+  } else if (!applicationSettingsReady() || !restMode_settingsReady()) {
+    // A temporary read failure can hide a valid Run until the next restart.
+    return result(response, false, "Persist Pause before repairing equipment", "PAUSE_REQUIRED");
+  }
+  // Repair can recreate a released revision or inherit an unpinned legacy Run.
+  // Close both gates first, including a failed attempt to persist Pause at boot.
+  if (pauseBeforeSave || (restMode_isEnabled() && (intentActive || pauseSaveFailed))) {
+    if (!founderEquipment::configure(j, message, true)) {
+      return result(response, false, message.c_str());
+    }
+    if (!setRest(true)) {
+      return result(response, false, "Could not persist Pause; configuration unchanged", "SETTINGS_STORAGE");
+    }
+  }
+  bool ok = founderEquipment::configure(j, message);
+  if (ok && (j["start_plans"] | false) && founderEquipment::hasPlans()) {
+    ok = setRest(false);
+    message = ok ? "Devices and automation saved; operation enabled"
+                 : "Saved, but operation remains paused; check storage and interlocks";
+  }
+  return result(response, ok, message.c_str());
+}
+
+static bool applyActionsCommand(JsonObjectConst j, String& response, uint32_t commandEpoch, uint32_t expiry) {
+  if (!allSettingsReady() || bootAcceptanceBlocksOperation() || pauseSaveFailed ||
+      founderOutputTest::running() || restMode_isEnabled()) {
+    return result(response, false, "Manual actions are blocked", "CONTROL_INTERLOCK");
+  }
+  String message;
+  const auto applied = founderEquipment::applyActions(j["actions"].as<JsonArrayConst>(), message, commandEpoch, expiry);
+  if (applied == founderEquipment::ActionResult::Rejected)
+    return result(response, false, message.c_str(), "ACTION_INVALID");
+  if (applied == founderEquipment::ActionResult::Failed) {
+    const bool saved = setRest(true);
+    return result(response, false, saved ? "Action failed during execution. Paused. Check state before retrying"
+                                        : "Action failed during execution. Pause storage unconfirmed. Check state",
+                  saved ? "ACTION_FAILED" : "SETTINGS_STORAGE");
+  }
+  return result(response, true, "Manual actions applied");
+}
+
+static bool operateDeviceCommand(JsonObjectConst j, String& response, const char* cmd, uint32_t commandEpoch, bool remote) {
+  if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {
+    bool paused = setRest(true);
+    return result(response, paused, "Automatic operation paused; all outputs off");
+  }
+  founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
+  String message;
+  const bool ok = founderEquipment::operate(j, message, commandEpoch, remote);
+  if (pauseOnEquipmentFault()) {
+    return result(response, false, pauseNeedsSave() ? "Equipment storage fault. Pause storage unconfirmed"
+                                                    : "Equipment storage fault. Operation paused",
+                  "SETTINGS_STORAGE");
+  }
+  return result(response, ok, message.c_str());
+}
+
+static bool setManualTimeCommand(JsonObjectConst j, String& response) {
+  if (!restMode_isEnabled()) return result(response, false, "Pause operation before setting the clock", "PAUSE_REQUIRED");
+  const JsonVariantConst rtcField = j["write_rtc"];
+  if (!rtcField.isUnbound() && !rtcField.is<bool>()) {
+    return result(response, false, "Invalid hardware clock option", "COMMAND_VALIDATION");
+  }
+  const bool writeRtc = rtcField.as<bool>();
+  const uint32_t stamp = j["epoch_s"].as<uint32_t>();
+  const bool allowed = j["epoch_s"].is<uint32_t>() && founderClock::canSetManualEpoch(stamp, writeRtc);
+  // Setting the clock may clear WAIT_TIME in this same control pass.
+  if (allowed && !pausedForMaintenance() && !setRest(true))
+    return result(response, false, "Could not persist Pause before setting the clock", "SETTINGS_STORAGE");
+  if (!allowed || !founderClock::setManualEpoch(stamp, writeRtc)) {
+    if (writeRtc) return result(response, false, "Hardware clock write unavailable or failed", "CLOCK_UNAVAILABLE");
+    return result(response, false, "Manual time unavailable or outside the supported range", "CLOCK_UNAVAILABLE");
+  }
+  if (writeRtc) return result(response, true, "Hardware clock verified; operation remains paused");
+  return result(response, true, "Manual time set; operation remains paused");
+}
+
 static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,
                            bool operationChanged
 #ifdef GROVA_PAIRED_ACCESS
@@ -1628,10 +1720,11 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
   const JsonVariantConst bootField = j["boot_session_id"];
   // Device setpoints depend on the configured output type. For an unbound stop, use stop_device.
   // RTC configuration can change the clock available to automation.
+  const bool positiveFan = !strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0;
   const bool requiresBoot = actionsRequested || (remote &&
       (releaseRequested ||
        !strcmp(cmd, "run_device") || !strcmp(cmd, "set_device") ||
-       (!strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0) ||
+       positiveFan ||
        !strcmp(cmd, "set_rtc_config")));
   if (bootField.isUnbound() && requiresBoot) {
     return result(response, false, "Command requires current boot_session_id; refresh status", "BOOT_SESSION_REQUIRED");
@@ -1674,9 +1767,9 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
       return result(response, false, "Review both registries on this boot before restoring", "RESTORE_CONTEXT");
   }
   const bool assignedDemand = timedOutput || !strcmp(cmd, "set_device");
-  if ((releaseRequested || assignedDemand) && !expectedRevision.isUnbound() &&
+  if ((releaseRequested || assignedDemand || positiveFan) && !expectedRevision.isUnbound() &&
       (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {
-    return result(response, false, assignedDemand ? "Equipment configuration changed; review the assignment again"
+    return result(response, false, (assignedDemand || positiveFan) ? "Equipment configuration changed; review the assignment again"
                                                   : "Equipment configuration changed; review operation release again",
                   "EQUIPMENT_REVISION");
   }
@@ -1712,20 +1805,10 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     return result(response, false, "Setup or OTA interlock active", "CONTROL_INTERLOCK");
   }
   bool ok = false;
-  if (restCommand) {
+  if (restCommand || stopAllRequested) {
     ok = setRest(pauseRequested);
-  } else if (stopAllRequested) {
-    bool paused = setRest(true);
-    founderEquipment::stopAll();
-    founderOutputs::stopAll();
-    fan_forceOff();
-    bool first = fan_setManual(1, 0, true);
-    bool second = fan_setManual(2, 0, true);
-    fan_forceOff();
-    ok = paused && first && second;
-    if (!ok) {
-      setRest(true);
-    }
+    // Keep the original error visible even if a second stop persists Pause.
+    if (stopAllRequested && !ok) setRest(true);
   } else if (!strcmp(cmd, "set_dashboard_layout") && !remote) {
     if (const auto* error = founderDashboard::save(prefs, settingsReady, j["layout"], j["expected_layout_revision"])) {
       return result(response, false, error->message, error->code);
@@ -1847,68 +1930,12 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
     return result(response, restored,
                   restored ? "Backup restored; operation remains paused" : message.c_str());
   } else if (!strcmp(cmd, "configure_equipment") && !remote) {
-    String message;
-    if (!j["start_plans"].isUnbound() && !j["start_plans"].is<bool>()) {
-      return result(response, false, "Invalid plan start flag", "COMMAND_VALIDATION");
-    }
-    if (!j["pause_before_save"].isUnbound() && !j["pause_before_save"].is<bool>()) {
-      return result(response, false, "Invalid pause flag", "COMMAND_VALIDATION");
-    }
-    const bool pauseBeforeSave = j["pause_before_save"] | false;
-    if (pauseBeforeSave) {
-      if (j["start_plans"] | false) {
-        return result(response, false, "A paused save cannot start plans", "COMMAND_VALIDATION");
-      }
-      if (!j["expected_revision"].is<uint32_t>()) {
-        return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
-      }
-    } else if (!applicationSettingsReady() || !restMode_settingsReady()) {
-      // A temporary read failure can hide a valid Run until the next restart.
-      return result(response, false, "Persist Pause before repairing equipment", "PAUSE_REQUIRED");
-    }
-    // Repair can recreate a released revision or inherit an unpinned legacy Run.
-    // Close both gates first, including a failed attempt to persist Pause at boot.
-    if (pauseBeforeSave || (restMode_isEnabled() && (intentActive || pauseSaveFailed))) {
-      if (!founderEquipment::configure(j.as<JsonObjectConst>(), message, true)) {
-        return result(response, false, message.c_str());
-      }
-      if (!setRest(true)) {
-        return result(response, false, "Could not persist Pause; configuration unchanged", "SETTINGS_STORAGE");
-      }
-    }
-    ok = founderEquipment::configure(j.as<JsonObjectConst>(), message);
-    if (ok && (j["start_plans"] | false) && founderEquipment::hasPlans()) {
-      ok = setRest(false);
-      message = ok ? "Devices and automation saved; operation enabled"
-                   : "Saved, but operation remains paused; check storage and interlocks";
-    }
-    return result(response, ok, message.c_str());
+    return configureEquipmentCommand(j.as<JsonObjectConst>(), response);
   } else if (actionsRequested) {
-    if (!allSettingsReady() || bootAcceptanceBlocksOperation() || pauseSaveFailed ||
-        founderOutputTest::running() || restMode_isEnabled()) {
-      return result(response, false, "Manual actions are blocked", "CONTROL_INTERLOCK");
-    }
-    String message;
-    const auto applied = founderEquipment::applyActions(j["actions"].as<JsonArrayConst>(), message, commandEpoch, expiry);
-    if (applied == founderEquipment::ActionResult::Rejected)
-      return result(response, false, message.c_str(), "ACTION_INVALID");
-    if (applied == founderEquipment::ActionResult::Failed) {
-      const bool saved = setRest(true);
-      return result(response, false, saved ? "Action failed during execution. Paused. Check state before retrying"
-                                          : "Action failed during execution. Pause storage unconfirmed. Check state",
-                    saved ? "ACTION_FAILED" : "SETTINGS_STORAGE");
-    }
-    return result(response, true, "Manual actions applied");
+    return applyActionsCommand(j.as<JsonObjectConst>(), response, commandEpoch, expiry);
   } else if (!strcmp(cmd, "set_device") || !strcmp(cmd, "run_device") ||
              !strcmp(cmd, "stop_device")) {
-    if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {
-      bool paused = setRest(true);
-      return result(response, paused, "Automatic operation paused; all outputs off");
-    }
-    founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
-    String message;
-    ok = founderEquipment::operate(j.as<JsonObjectConst>(), message, commandEpoch, remote);
-    return result(response, ok, message.c_str());
+    return operateDeviceCommand(j.as<JsonObjectConst>(), response, cmd, commandEpoch, remote);
   } else if (!strcmp(cmd, "test_output") && !remote && j["output"].is<const char*>()) {
     founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
     if (j["state"].is<bool>()) {
@@ -2035,23 +2062,7 @@ static bool executeCommand(const String& body, String& response, bool remote, Co
       return result(response, false, "Could not persist Pause or timezone", "TIMEZONE_STORAGE");
     return result(response, true, "Schedule timezone saved; review schedules before release");
   } else if (!strcmp(cmd, "set_manual_time") && !remote) {
-    if (!restMode_isEnabled()) return result(response, false, "Pause operation before setting the clock", "PAUSE_REQUIRED");
-    const JsonVariantConst rtcField = j["write_rtc"];
-    if (!rtcField.isUnbound() && !rtcField.is<bool>()) {
-      return result(response, false, "Invalid hardware clock option", "COMMAND_VALIDATION");
-    }
-    const bool writeRtc = rtcField.as<bool>();
-    const uint32_t stamp = j["epoch_s"].as<uint32_t>();
-    const bool allowed = j["epoch_s"].is<uint32_t>() && founderClock::canSetManualEpoch(stamp, writeRtc);
-    // Setting the clock may clear WAIT_TIME in this same control pass.
-    if (allowed && !pausedForMaintenance() && !setRest(true))
-      return result(response, false, "Could not persist Pause before setting the clock", "SETTINGS_STORAGE");
-    if (!allowed || !founderClock::setManualEpoch(stamp, writeRtc)) {
-      if (writeRtc) return result(response, false, "Hardware clock write unavailable or failed", "CLOCK_UNAVAILABLE");
-      return result(response, false, "Manual time unavailable or outside the supported range", "CLOCK_UNAVAILABLE");
-    }
-    if (writeRtc) return result(response, true, "Hardware clock verified; operation remains paused");
-    return result(response, true, "Manual time set; operation remains paused");
+    return setManualTimeCommand(j.as<JsonObjectConst>(), response);
   } else if (!strcmp(cmd, "set_rtc_config") && j["enabled"].is<bool>()) {
     // Restoring clock storage must not reactivate an earlier schedule release.
     if (!time_settingsReady() && !setRest(true))
