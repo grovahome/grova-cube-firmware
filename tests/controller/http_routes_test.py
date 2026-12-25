@@ -2,6 +2,7 @@
 
 from collections import Counter
 from pathlib import Path
+import json
 import re
 import sys
 import unittest
@@ -10,7 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from embed_dashboard import read_dashboard
-from record_soak import HISTORY_PATHS, SNAPSHOT_PATHS, STATUS_PATH
+from record_soak import (HISTORY_PATHS, HISTORY_ROUTES, LOOP_STAGES, PREVIEW_ROUTES,
+                         SNAPSHOT_PATHS, SNAPSHOT_ROUTES, STATUS_PATH)
 
 ROUTE_SOURCES = ("src/controller/web.cpp", "src/modules/wifi_web.cpp")
 PATH = r"/[a-zA-Z0-9_./~-]*"
@@ -198,6 +200,18 @@ class FounderHttpRoutesTest(unittest.TestCase):
         documented = documented_routes((ROOT / "docs/api.md").read_text(encoding="utf-8"))
         differences = route_differences(registered, documented)
         self.assertFalse(differences, "\n" + "\n".join(differences))
+
+    def test_soak_recorder_tracks_every_firmware_timing_name(self):
+        source = (ROOT / "src/controller/app.cpp").read_text(encoding="utf-8")
+        for table, expected in (("HistoryRouteNames", HISTORY_ROUTES), ("PreviewRouteNames", PREVIEW_ROUTES),
+                                ("SnapshotRouteNames", SNAPSHOT_ROUTES), ("LoopStageNames", LOOP_STAGES)):
+            with self.subTest(table=table):
+                match = re.search(rf"\b{table}\s*\[\s*\]\s*=\s*\{{([^}}]*)\}}\s*;", source)
+                self.assertIsNotNone(match, table)
+                # These arrays contain literal wire names in firmware enum order.
+                names = json.loads("[" + match[1].strip().removesuffix(",") + "]")
+                self.assertEqual(len(names), len(set(names)))
+                self.assertEqual(tuple(names), expected)
 
     def test_bench_request_paths_are_documented_founder_gets(self):
         documented = set(documented_routes((ROOT / "docs/api.md").read_text(encoding="utf-8")))

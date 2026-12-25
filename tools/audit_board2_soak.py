@@ -8,8 +8,9 @@ import subprocess
 import sys
 
 from firmware_image import verify_ota_image
-from record_soak import (GapWindow, UINT32_MAX, parse_controller_json, parse_timestamp, same_controller_boot,
-                         status_failure_delta, status_write_failure, uint32_fields, wall_elapsed, workload_send_counts)
+from record_soak import GapWindow, status_failure_delta, status_write_failure, workload_send_counts
+from soak_schema import (UINT32_MAX, parse_controller_json, parse_timestamp, same_controller_boot,
+                         uint32_fields, wall_elapsed)
 
 
 # The archived 30 s comparison predates planned gaps and equipment digest pins.

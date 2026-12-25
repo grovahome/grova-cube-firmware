@@ -6,10 +6,10 @@ import math
 from pathlib import Path
 
 from bench_identity import check_usage_totals
-from firmware_image import valid_elf_fingerprint
-from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS, FOUNDER_OUTPUT_IDS,
+from record_soak import bench_fixture_checks, summarize, workload_gap_checks
+from soak_schema import (FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS, FOUNDER_OUTPUT_IDS,
                          INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
-                         UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks)
+                         valid_boot_session, valid_label, valid_elf_fingerprint, valid_uint32)
 
 DIGITAL_PORTS = FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS
 
@@ -17,12 +17,12 @@ DIGITAL_PORTS = FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS
 def require_identity(report):
     for key in ("cube_id", "firmware"):
         value = report.get(key)
-        if not isinstance(value, str) or not value.strip() or value.strip() != value:
+        if not valid_label(value):
             raise ValueError(f"Missing or invalid {key} in capture")
     boot, revision, slot = (report.get(key) for key in ("boot_session_id", "equipment_revision", "running_slot"))
-    if not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot):
+    if not valid_boot_session(boot):
         raise ValueError("Both captures need a boot session")
-    if type(revision) is not int or not 0 <= revision <= UINT32_MAX:
+    if not valid_uint32(revision):
         raise ValueError("Both captures need an equipment revision")
     if not valid_elf_fingerprint(report.get("firmware_elf_sha256")):
         raise ValueError("Both captures need a nonzero ELF fingerprint")

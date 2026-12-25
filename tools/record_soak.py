@@ -18,31 +18,21 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+# Keep the recorder's public imports available to existing bench tools.
+from soak_schema import (
+    BOOT_SESSION_HEX, EQUIPMENT_EXPORT_MAX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
+    FOUNDER_EQUIPMENT_IDS, FOUNDER_EQUIPMENT_SLOTS, FOUNDER_OUTPUT_IDS, FOUNDER_PROFILE,
+    FOUNDER_PWM_PORTS, FOUNDER_RULES_PER_SLOT, HISTORY_PATHS, HISTORY_ROUTES, INVENTORY_MINIMUMS,
+    INVENTORY_OPTIONS, MEMORY_CHANGE_FIELDS, MEMORY_FLOORS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
+    PREVIEW_ROUTES, SAMPLE_MINIMUMS, SHA256_HEX, SNAPSHOT_PATHS, SNAPSHOT_ROUTES, STATUS_MAX_BODY, STATUS_PATH,
+    UINT32_MAX, IdentityContinuity, all_output_duties_zero, command_usage, equipment_inventory,
+    exact_zero_readings, output_ports, parse_controller_json, parse_timestamp,
+    replay_identity_requirements, reported_analog_setpoints, reported_output_duties, reported_output_usage,
+    reports_all_outputs_off, same_controller_boot, uint32_fields, unique_bench_fields,
+    valid_boot_session, valid_label, valid_elf_fingerprint, valid_uint32, wall_elapsed,
+)
 
-STATUS_PATH = "/api/v1/status"
 LOOP_STAGES = ("wifi_ota", "sensors", "clock", "display_input", "web", "serial", "mqtt", "control")
-OTA_SLOTS = ("ota_0", "ota_1")
-SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
-BOOT_SESSION_HEX = re.compile(r"[0-9a-f]{16}")
-HISTORY_PATHS = {
-    "live": "/api/v1/history",
-    "daily": "/api/v1/history/daily",
-    "weekly": "/api/v1/history/weekly",
-    "monthly": "/api/v1/history/monthly",
-    "summary": "/api/v1/history/summary",
-    "sensor_series": "/api/v1/history",
-}
-HISTORY_ROUTES = tuple(HISTORY_PATHS)
-PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy", "history_recipe")
-SNAPSHOT_PATHS = {
-    "events": "/api/v1/events",
-    "signals": "/api/v1/signals",
-    "equipment_configuration": "/api/v1/configuration",
-    "virtual_sensor_configuration": "/api/v1/virtual-sensors/configuration",
-    "dashboard_layout": "/api/v1/dashboard/layout",
-    "memory_blocks": "/api/v1/diagnostics/memory",
-}
-SNAPSHOT_ROUTES = tuple(SNAPSHOT_PATHS)
 HTTP_WORKLOAD_ROUTES = ("status", *(f"history/{route}" for route in HISTORY_ROUTES),
                         *(f"snapshot/{route}" for route in SNAPSHOT_ROUTES))
 HTTP_PREVIEW_ROUTES = tuple(f"preview/{route}" for route in PREVIEW_ROUTES)
@@ -88,49 +78,10 @@ MQTT_TRANSPORT_COUNT_FIELDS = ("transport_write_failures",)
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 I2C_SCAN_COUNTERS = ("completed_count", "scope_failure_count", "transport_failure_count")
 I2C_MUX_STATES = ("unknown", "absent", "isolation_required", "available")
-UINT32_MAX = (1 << 32) - 1
 WORKLOAD_MIN_INTERVAL_S = 5
 SUMMARY_WINDOW_MINUTES = 15
 WORKLOAD_MAX_BODY = 1024 * 1024
-FOUNDER_PROFILE = "grova_founder_s3"
-EQUIPMENT_EXPORT_MAX = 16 * 1024
-STATUS_MAX_BODY = 1024 * 1024
 HTTP_BODY_DEADLINE_S = 10
-FOUNDER_ANALOG_OUTPUT_IDS = frozenset(("0_10V_OUT_1", "0_10V_OUT_2"))
-FOUNDER_AUX_OUTPUT_IDS = FOUNDER_ANALOG_OUTPUT_IDS | {"OUT12_1", "OUT5_1", "OUT12_2"}
-FOUNDER_OUTPUT_IDS = FOUNDER_AUX_OUTPUT_IDS | {"FAN1", "FAN2"}
-FOUNDER_EQUIPMENT_IDS = frozenset(f"dev{slot}" for slot in range(1, 6))
-FOUNDER_PWM_PORTS = 2
-FOUNDER_EQUIPMENT_SLOTS = len(FOUNDER_EQUIPMENT_IDS) + FOUNDER_PWM_PORTS
-FOUNDER_RULES_PER_SLOT = 6
-MEMORY_FLOORS = {
-    "heap_low_water": "heap_low_water_min_bytes",
-    "largest_heap_block": "largest_free_block_min_bytes",
-    "loop_stack_low_water": "loop_stack_low_water_min_bytes",
-    "psram_low_water": "psram_low_water_min_bytes",
-    "largest_psram_block": "largest_free_psram_block_min_bytes",
-}
-MEMORY_SAMPLE_MINIMUMS = {
-    "free_heap": "free_heap_min_bytes",
-    "minimum_free_heap": "heap_low_water_min_bytes",
-    "minimum_free_loop_stack": "loop_stack_low_water_min_bytes",
-    "largest_free_heap_block": "largest_free_block_min_bytes",
-    "free_psram": "free_psram_min_bytes",
-    "minimum_free_psram": "psram_low_water_min_bytes",
-    "largest_free_psram_block": "largest_free_psram_block_min_bytes",
-}
-MEMORY_CHANGE_FIELDS = ("free_heap", "largest_free_heap_block", "free_psram", "largest_free_psram_block")
-INVENTORY_MINIMUMS = {
-    "valid_sensor_count": "valid_sensors_min",
-    "configured_equipment_count": "configured_equipment_min",
-    "automatic_rule_count": "automatic_rules_min",
-}
-INVENTORY_OPTIONS = {
-    "min_valid_sensors": "valid_sensor_count",
-    "min_configured_equipment": "configured_equipment_count",
-    "min_automatic_rules": "automatic_rule_count",
-}
-SAMPLE_MINIMUMS = {**MEMORY_SAMPLE_MINIMUMS, **INVENTORY_MINIMUMS}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -173,29 +124,6 @@ def bounded_chunks(response, max_bytes, started):
         yield chunk
     if advertised_size is not None and size != advertised_size:
         raise ResponseBodyError("body_length", advertised_bytes=advertised_size, received_bytes=size)
-
-
-def unique_bench_fields(pairs):
-    fields = {}
-    for key, value in pairs:
-        if key in fields:
-            raise ValueError("Duplicate field in bench JSON")
-        fields[key] = value
-    return fields
-
-
-def parse_controller_json(text):
-    def finite_number(text):
-        value = float(text)
-        if not math.isfinite(value):
-            raise ValueError("Non-finite number in bench JSON")
-        return value
-
-    try:
-        return json.loads(text, object_pairs_hook=unique_bench_fields,
-                          parse_float=finite_number, parse_constant=finite_number)
-    except RecursionError as error:
-        raise ValueError("Bench data exceeds JSON nesting limit") from error
 
 
 def decode_status_body(wire):
@@ -323,7 +251,7 @@ def history_storage(value):
 def sensor_series_evidence(raw, fixture):
     cube, boot, source, signal = fixture
     data = parse_controller_json(raw.decode("utf-8"))
-    if (not isinstance(cube, str) or not cube or not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or
+    if (not valid_label(cube) or not valid_boot_session(boot) or
             not isinstance(data, dict) or data.get("capture") != {"cube_id": cube, "boot_session_id": boot}):
         raise ValueError("sensor_series_identity")
     rows, samples = data.get("series"), data.get("samples")
@@ -403,14 +331,6 @@ def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False, se
         return {"status": status, "error": type(error).__name__, **transport_evidence(error)}
 
 
-def uint32_fields(row, fields):
-    if not isinstance(row, dict):
-        return {}
-    values = {field: row.get(field) for field in fields}
-    return {field: value for field, value in values.items()
-            if type(value) is int and 0 <= value <= UINT32_MAX}
-
-
 DASHBOARD_COUNTS = ("completed", "timeouts", "errors", "busy")
 DASHBOARD_FIELDS = DASHBOARD_COUNTS + ("active", "max_elapsed_ms", "max_step_us")
 
@@ -482,16 +402,6 @@ def compare_short_body(counts, before, after, advertised, received):
     exclusive = (old and new and new["response_count"] < UINT32_MAX and new["response_count"] - old["response_count"] == 2)
     group = counts["exclusive" if exclusive else "shared_or_unknown"]
     group["equal" if detail["accepted_bytes"] == received else "different"] += 1
-
-
-def same_controller_boot(before, after):
-    if before is None:
-        return False
-    boot = after.get("boot_session_id")
-    cube = after.get("cube_id")
-    return (isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot) is not None and
-            before.get("boot_session_id") == boot and isinstance(cube, str) and bool(cube) and
-            before.get("cube_id") == cube)
 
 
 def status_failure_delta(before, after):
@@ -773,7 +683,7 @@ class PairedStatusTiming:
         boot = row.get("boot_session_id")
         eligible = (row["type"] == "sample" and row.get("content_encoding") == expected and
                     type(latency) is int and latency >= 0 and type(elapsed) in (int, float) and
-                    0 <= elapsed < math.inf and isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot))
+                    0 <= elapsed < math.inf and valid_boot_session(boot))
         if expected == "identity":
             self.first = (elapsed, latency, boot) if eligible else None
             return
@@ -827,21 +737,6 @@ class GapWindow:
         return round(bounds[1] - bounds[0], 2) if bounds is not None else None
 
 
-def parse_timestamp(value):
-    if not isinstance(value, str):
-        return None
-    try:
-        timestamp = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return timestamp if timestamp.tzinfo is not None else None
-
-
-def wall_elapsed(row, started):
-    timestamp = parse_timestamp(row.get("at"))
-    return (timestamp - started).total_seconds() if timestamp is not None and started is not None else None
-
-
 @contextmanager
 def recording_output(path, started):
     with path.open("x", encoding="utf-8", buffering=1) as output:
@@ -849,7 +744,8 @@ def recording_output(path, started):
 
         def record(**fields):
             nonlocal last_type
-            output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
+            row = {"at": datetime.now(timezone.utc).isoformat(), **fields}
+            output.write(json.dumps(row, allow_nan=False) + "\n")
             last_type = fields["type"]
 
         try:
@@ -892,10 +788,12 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
                     partial_tail = True
                     return
                 try:
-                    record = json.loads(line, object_pairs_hook=unique_bench_fields)
+                    record = parse_controller_json(line)
                     if not isinstance(record, dict):
                         raise ValueError("Expected a record object")
-                except (ValueError, RecursionError) as error:
+                    if not isinstance(record.get("type"), str):
+                        raise ValueError("Expected a record type")
+                except ValueError as error:
                     raise ValueError(f"Recording line {number}: {error}") from error
                 yield record
 
@@ -910,71 +808,6 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
         if report["terminal_record"] and partial_tail:
             raise ValueError("Unexpected partial record after terminal record")
         return report
-
-
-class IdentityContinuity:
-    """Bind capture and replay to the same first sample, independently of explicit pins."""
-
-    REASONS = {
-        "cube_id": "controller_state_changed",
-        "equipment_revision": "equipment_revision_changed",
-        "firmware_elf_sha256": "firmware_build_changed",
-        "boot_session_id": "boot_session_changed",
-        "running_slot": "ota_slot_changed",
-    }
-
-    def __init__(self):
-        self.baseline = None
-        self.changed = set()
-        self.missing = set()
-        self.failure_reason = None
-
-    def observe(self, sample):
-        if self.baseline is None:
-            self.baseline = {field: sample.get(field) for field in self.REASONS}
-        for field, initial in self.baseline.items():
-            value = sample.get(field)
-            if value is None:
-                self.missing.add(field)
-            # A legacy field absent throughout limits the evidence. Appearing
-            # or disappearing mid-recording is a change, as is 0 becoming False.
-            if type(value) is not type(initial) or value != initial:
-                self.changed.add(field)
-                if self.failure_reason is None:
-                    self.failure_reason = self.REASONS[field]
-
-    def summary(self):
-        missing = self.missing if self.baseline is not None else self.REASONS
-        return {"failure_reason": self.failure_reason, "changed_fields": sorted(self.changed),
-                "missing_fields": sorted(missing), "limited_evidence": bool(missing)}
-
-
-def replay_identity_requirements(start, expected_identity):
-    requirements = dict(expected_identity or {})
-    for field, header in (("cube_id", "expected_cube_id"), ("boot_session_id", "expected_boot_session_id"),
-                          ("running_slot", "expected_slot"), ("equipment_revision", "expected_equipment_revision"),
-                          ("firmware_elf_sha256", "expected_elf_sha256")):
-        pin = start.get(header)
-        if pin is None:
-            continue
-        if field == "equipment_revision":
-            valid = type(pin) is int and 0 <= pin <= UINT32_MAX
-        else:
-            valid = isinstance(pin, str) and bool(pin) and pin == pin.strip()
-            if valid and field in ("boot_session_id", "firmware_elf_sha256"):
-                pin = pin.lower()
-                pattern = BOOT_SESSION_HEX if field == "boot_session_id" else SHA256_HEX
-                valid = pattern.fullmatch(pin) is not None
-            if field == "running_slot":
-                valid = pin in OTA_SLOTS
-        if not valid:
-            raise ValueError(f"Invalid recorded identity in {header}")
-        if field in requirements:
-            expected = requirements[field]
-            if type(expected) is not type(pin) or expected != pin:
-                raise ValueError(f"Recording and replay identity requirements disagree for {field}")
-        requirements[field] = pin
-    return requirements
 
 
 def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False, window_end_s=None):
@@ -1326,7 +1159,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             for port, window in output_usage.items():
                 window.record(command_usage(usage.get(port)))
         uptime, boot = row.get("uptime_s"), row.get("boot_session_id")
-        if type(uptime) is int and uptime >= 0 and isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot):
+        if type(uptime) is int and uptime >= 0 and valid_boot_session(boot):
             if first_uptime is None:
                 first_uptime, uptime_boot = uptime, boot
             elif boot != uptime_boot or uptime < last_uptime:
@@ -1559,7 +1392,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     widest_wall_window = None
     if not has_coverage_end or coverage_wall_end is not None:
         widest_wall_window = wall_gaps.bounds(coverage_wall_end, minimum_samples=2)
-    healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities or continuity.changed)
+    healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities or continuity.failure_reason)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
     status_poll_slots = None
@@ -1781,104 +1614,6 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             "routes_without_success": missing_snapshots,
         },
     }
-
-
-def output_ports(status):
-    try:
-        auxiliary = status["outputs"]
-        if (not isinstance(auxiliary, list) or len(auxiliary) != len(FOUNDER_AUX_OUTPUT_IDS) or
-                {output["id"] for output in auxiliary} != FOUNDER_AUX_OUTPUT_IDS):
-            return None
-        ports = {output["id"]: output for output in auxiliary}
-        ports.update(FAN1=status["fan1"], FAN2=status["fan2"])
-        return ports
-    except (KeyError, TypeError):
-        return None
-
-
-def reported_output_duties(status):
-    ports = output_ports(status)
-    if ports is None:
-        return None
-    try:
-        return {port: row["percent" if port in FOUNDER_AUX_OUTPUT_IDS else "current_pct"]
-                for port, row in ports.items()}
-    except (KeyError, TypeError):
-        return None
-
-
-def command_usage(row):
-    if not isinstance(row, dict):
-        return None
-    on_ms, starts = row.get("on_ms"), row.get("starts")
-    if type(on_ms) is not int or not 0 <= on_ms < 2**64 or type(starts) is not int or not 0 <= starts <= UINT32_MAX:
-        return None
-    return {"on_ms": on_ms, "starts": starts}
-
-
-def reported_output_usage(status):
-    ports = output_ports(status) or {}
-    return {port: usage for port, row in ports.items()
-            if isinstance(row, dict) and (usage := command_usage(row.get("commanded_usage_since_boot"))) is not None}
-
-
-def reported_analog_setpoints(status):
-    outputs = status.get("outputs")
-    if not isinstance(outputs, list):
-        return None
-    setpoints = {}
-    for output in outputs:
-        if not isinstance(output, dict) or not isinstance(output.get("id"), str):
-            return None
-        port = output["id"]
-        if port in FOUNDER_ANALOG_OUTPUT_IDS:
-            value = output.get("voltage_setpoint")
-            if port in setpoints or type(value) not in (int, float) or not 0 <= value <= 10:
-                return None
-            setpoints[port] = value
-    return setpoints if setpoints.keys() == FOUNDER_ANALOG_OUTPUT_IDS else None
-
-
-def exact_zero_readings(readings, ids):
-    return (isinstance(readings, dict) and readings.keys() == ids and
-            all(type(value) in (int, float) and value == 0 for value in readings.values()))
-
-
-def all_output_duties_zero(duties):
-    return exact_zero_readings(duties, FOUNDER_OUTPUT_IDS)
-
-
-def reports_all_outputs_off(status):
-    return all_output_duties_zero(reported_output_duties(status))
-
-
-def equipment_inventory(status):
-    rows = status.get("equipment")
-    fans = status.get("fan_ports")
-    if (status.get("equipment_settings_ok") is not True or not isinstance(rows, list) or
-            not isinstance(fans, list) or len(fans) != FOUNDER_PWM_PORTS or
-            any(not isinstance(fan, dict) or type(fan.get("enabled")) is not bool for fan in fans)):
-        return None, None
-    ids = set()
-    for row in rows:
-        slot = row.get("id") if isinstance(row, dict) else None
-        if not isinstance(slot, str) or slot not in FOUNDER_EQUIPMENT_IDS or slot in ids:
-            return None, None
-        ids.add(slot)
-    configured = rows + [fan for fan in fans if fan["enabled"]]
-    rule_count = 0
-    for row in configured:
-        mode = row.get("mode")
-        if mode not in ("automatic", "manual", "scheduled"):
-            return len(configured), None
-        if mode == "automatic":
-            automation = row.get("automation")
-            rules = automation.get("rules") if isinstance(automation, dict) else None
-            if (not isinstance(rules, list) or len(rules) > FOUNDER_RULES_PER_SLOT or
-                    any(not isinstance(rule, dict) for rule in rules)):
-                return len(configured), None
-            rule_count += len(rules)
-    return len(configured), rule_count
 
 
 def check_memory_floors(report, floors):
@@ -2131,17 +1866,17 @@ def main():
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
     args = parser.parse_args()
-    if args.cube_id is not None and (not args.cube_id or args.cube_id != args.cube_id.strip()):
+    if args.cube_id is not None and not valid_label(args.cube_id):
         parser.error("--cube-id requires a non-empty controller ID")
     if args.expect_elf_sha256 is not None:
-        if not SHA256_HEX.fullmatch(args.expect_elf_sha256):
-            parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
+        if not valid_elf_fingerprint(args.expect_elf_sha256):
+            parser.error("--expect-elf-sha256 must be a nonzero fingerprint of 64 hexadecimal digits")
         args.expect_elf_sha256 = args.expect_elf_sha256.lower()
     if args.expect_boot_session is not None:
         args.expect_boot_session = args.expect_boot_session.lower()
-        if not BOOT_SESSION_HEX.fullmatch(args.expect_boot_session):
+        if not valid_boot_session(args.expect_boot_session):
             parser.error("--expect-boot-session must be 16 hexadecimal digits")
-    if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
+    if args.expect_equipment_revision is not None and not valid_uint32(args.expect_equipment_revision):
         parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
     if args.expect_equipment_sha256 is not None:
         if not SHA256_HEX.fullmatch(args.expect_equipment_sha256):
@@ -2329,8 +2064,8 @@ def main():
             evidence = report["alternating_status"]
             passed = bool(evidence and evidence["order_and_measurements_complete"] and
                           all(side["samples"] > 0 for side in evidence["modes"].values()) and
-                          isinstance(report["boot_session_id"], str) and BOOT_SESSION_HEX.fullmatch(report["boot_session_id"]) and
-                          isinstance(report["firmware_elf_sha256"], str) and SHA256_HEX.fullmatch(report["firmware_elf_sha256"]) and
+                          valid_boot_session(report["boot_session_id"]) and
+                          valid_elf_fingerprint(report["firmware_elf_sha256"]) and
                           report["controller_uptime"]["samples_with_evidence"] == report["samples"] and
                           (report["controller_uptime"]["advance_s"] or 0) > 0 and
                           not report["changed_fixture_fields"] and not report["uptime_discontinuities"])
@@ -2742,7 +2477,7 @@ def main():
                 status, status_bytes, decoded_bytes, encode_evidence = read_status(get, url, deflate, http_status)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status.get("cube_id")
-                if not isinstance(identity, str) or not identity or identity != identity.strip():
+                if not valid_label(identity):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_controller_identity")
                     return 2
                 duties = reported_output_duties(status)
@@ -2758,18 +2493,20 @@ def main():
                            analog_setpoints_v=analog_setpoints)
                     return 2
                 equipment_revision = status.get("equipment_revision")
-                if type(equipment_revision) is not int or not 0 <= equipment_revision <= UINT32_MAX:
+                if not valid_uint32(equipment_revision):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="equipment_revision_unavailable")
                     return 2
                 elf_sha256 = status.get("firmware_elf_sha256")
                 if "firmware_elf_sha256" in status:
-                    if not isinstance(elf_sha256, str) or not SHA256_HEX.fullmatch(elf_sha256):
+                    if not valid_elf_fingerprint(elf_sha256):
                         record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_firmware_build")
                         return 2
                     elf_sha256 = elf_sha256.lower()
                 ota = status.get("firmware_ota")
-                slot = ota.get("running_slot") if isinstance(ota, dict) else None
-                running_slot = slot if slot in OTA_SLOTS else None
+                running_slot = ota.get("running_slot") if isinstance(ota, dict) else None
+                if running_slot is not None and running_slot not in OTA_SLOTS:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_ota_slot")
+                    return 2
                 for observed, expected, reason in (
                     (equipment_revision, args.expect_equipment_revision, "equipment_revision_mismatch"),
                     (elf_sha256, args.expect_elf_sha256, "firmware_build_mismatch"),
@@ -2780,8 +2517,7 @@ def main():
                                expected=expected, observed=observed)
                         return 2
                 boot_session_id = status.get("boot_session_id")
-                if "boot_session_id" in status and (not isinstance(boot_session_id, str) or
-                        not BOOT_SESSION_HEX.fullmatch(boot_session_id)):
+                if "boot_session_id" in status and not valid_boot_session(boot_session_id):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_boot_session")
                     return 2
                 if args.expect_boot_session is not None and boot_session_id != args.expect_boot_session:

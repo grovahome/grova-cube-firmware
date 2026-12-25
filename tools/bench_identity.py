@@ -2,7 +2,7 @@
 
 from firmware_image import (SHA256_SIZE, read_ota_image, running_image_evidence,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image_data)
-from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, STATUS_MAX_BODY, UINT32_MAX, parse_controller_json
+from soak_schema import BOOT_SESSION_HEX, FOUNDER_PROFILE, STATUS_MAX_BODY, UINT32_MAX, parse_controller_json
 
 
 def read_status(path):

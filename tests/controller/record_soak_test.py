@@ -424,6 +424,49 @@ class RecordSoakTest(unittest.TestCase):
                     interim = record_soak.summarize_rows(replay[0], replay[1:-1], interim=True)
                     self.assertEqual(interim["interim_status_checks_passed"], not reason)
 
+    def test_unpinned_invalid_identities_fail_capture_and_replay_even_when_constant(self):
+        base = dict(PAUSED_STATUS, uptime_s=20, firmware_elf_sha256=ELF_SHA256, boot_session_id="ab" * 8,
+                    firmware_ota={"running_slot": "ota_0"})
+        with tempfile.TemporaryDirectory() as directory:
+            result, _, rows = self.record_statuses(Path(directory) / "valid", [base, dict(base, uptime_s=21)])
+            self.assertEqual(result, 0)
+            for index, (field, value, reason) in enumerate((
+                ("cube_id", " ", "invalid_controller_identity"),
+                ("equipment_revision", False, "equipment_revision_unavailable"),
+                ("equipment_revision", 2**32, "equipment_revision_unavailable"),
+                ("firmware_elf_sha256", "0" * 64, "invalid_firmware_build"),
+                ("boot_session_id", "invalid", "invalid_boot_session"),
+                ("running_slot", "other", "invalid_ota_slot"),
+            )):
+                with self.subTest(field=field, value=value):
+                    change = {"firmware_ota": {field: value}} if field == "running_slot" else {field: value}
+                    bad = {**base, **change}
+                    result, requests, live = self.record_statuses(Path(directory) / str(index), [bad, bad])
+                    self.assertEqual((result, requests, live[-1]["reason"]), (2, 1, reason))
+                    samples = [{**sample, field: value} for sample in rows[1:-1]]
+                    replay = record_soak.summarize_rows(rows[0], [*samples, rows[-1]])
+                    self.assertFalse(replay["status_checks_passed"])
+                    evidence = replay["identity_continuity"]
+                    self.assertEqual(evidence["failure_reason"], reason)
+                    self.assertEqual(evidence["invalid_fields"], [field])
+                    self.assertEqual(evidence["changed_fields"], [])
+                    self.assertTrue(evidence["limited_evidence"])
+                    interim = record_soak.summarize_rows(rows[0], samples, interim=True)
+                    self.assertFalse(interim["interim_status_checks_passed"])
+
+    def test_zero_elf_pin_rejected_before_capture_or_replay(self):
+        for mode in (["--report", "unused"], ["http://grova.test", "--output", "unused", "--version", "test"]):
+            args = ["record_soak.py", *mode, "--expect-elf-sha256", "0" * 64]
+            with (self.subTest(mode=mode), patch.object(sys, "argv", args), patch.object(record_soak, "build_opener") as opener,
+                  patch.object(record_soak, "summarize") as replay, redirect_stderr(io.StringIO()) as stderr):
+                with self.assertRaises(SystemExit):
+                    record_soak.main()
+                self.assertIn("--expect-elf-sha256 must be a nonzero fingerprint", stderr.getvalue())
+                opener.assert_not_called()
+                replay.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "Invalid recorded identity"):
+            record_soak.replay_identity_requirements({"expected_elf_sha256": "0" * 64}, {})
+
     def test_offline_identity_pins_require_matching_evidence_in_every_sample(self):
         identity = {"cube_id": "test-controller", "firmware_elf_sha256": "ab" * 32,
                     "running_slot": "ota_0", "equipment_revision": 0, "boot_session_id": "ab" * 8}
@@ -753,6 +796,49 @@ class RecordSoakTest(unittest.TestCase):
         self.assertTrue(report["status_checks_passed"])
         self.assertFalse(report["workload_checks_passed"])
 
+    def test_descriptor_download_and_external_pid_preview_retain_counters_without_sensor_serials(self):
+        initial = dict(PAUSED_STATUS, uptime_s=100, http_route_counts_omit_zero=True)
+        body = b'{"sensors":[{"serial":"private-device-id"}]}'
+        timing = {"last_status": 200, "response_count": 1, "unavailable_count": 0,
+                  **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10)}
+        preview = "preview/pid"
+        snapshot = "snapshot/sensor_descriptors"
+        with tempfile.TemporaryDirectory() as directory:
+            for index, failed in enumerate((None, preview, snapshot)):
+                with self.subTest(failed=failed):
+                    last = dict(initial, uptime_s=105,
+                                preview_http_timing={"pid": dict(timing, send_failure_count=int(failed == preview))},
+                                snapshot_http_timing={
+                                    "sensor_descriptors": dict(timing, send_failure_count=int(failed == snapshot))})
+                    path = Path(directory) / f"routes-{index}.jsonl"
+                    result, requests, rows = self.record_responses(path, [
+                        status_response(initial), mock_response(body), status_response(last)
+                    ], 5, 5, ["--snapshot-route", "sensor_descriptors"])
+                    self.assertEqual(result, 0)
+                    self.assertEqual([request.args[0] for request in requests], [
+                        "http://grova.test/api/v1/status", "http://grova.test/api/v1/sensors/descriptors",
+                        "http://grova.test/api/v1/status",
+                    ])
+                    self.assertNotIn("private-device-id", path.read_text(encoding="utf-8"))
+                    self.assertIn("pid", rows[1]["untouched_http_routes"]["preview"])
+                    self.assertIn("sensor_descriptors", rows[1]["untouched_http_routes"]["snapshot"])
+                    args = ["record_soak.py", "--report", str(path),
+                            "--require-no-route-send-failures", preview, "--require-no-route-send-failures", snapshot,
+                            "--max-http-peak", preview, "build_us", "10",
+                            "--max-http-peak", snapshot, "read_bytes", str(len(body))]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(record_soak.main(), int(failed is not None))
+                    report = json.loads(output.getvalue())
+                    checks = report["route_http_send_failure_checks"]
+                    for route in (preview, snapshot):
+                        self.assertEqual(checks[route]["responses_observed"], 1)
+                        self.assertEqual(checks[route]["new_failures"], int(failed == route))
+                        self.assertIs(checks[route]["passed"], failed != route)
+                    self.assertIsNone(checks[preview]["read_observed"])
+                    self.assertTrue(checks[snapshot]["read_observed"])
+                    self.assertEqual(report["preview_http_peaks_since_boot"]["pid"]["max_build_us"], 10)
+                    self.assertEqual(report["snapshot_http_peaks_since_boot"]["sensor_descriptors"]["max_send_us"], 10)
+
     def test_report_with_limits_requires_a_successful_read_of_each_selected_route(self):
         options = ("--history-route", "live", "--snapshot-route", "events")
         status = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 500}
@@ -1059,7 +1145,7 @@ class RecordSoakTest(unittest.TestCase):
         cases = (
             ({}, None),
             ({"elapsed_s": True}, "invalid_terminal_duration"),
-            ({"elapsed_s": float("inf")}, "invalid_terminal_duration"),
+            ({"elapsed_s": "5"}, "invalid_terminal_duration"),
             ({"samples": 2}, "terminal_counter_mismatch"),
             ({"failures": False}, "terminal_counter_mismatch"),
             ({"failures": 1}, "terminal_counter_mismatch"),
@@ -1079,11 +1165,33 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["completion_failure"], failure)
                     self.assertEqual(report["recorded_duration_check"]["passed"], failure is None)
 
+    def test_nonfinite_values_rejected_in_live_and_recorded_json(self):
+        start = '{"type":"start","firmware":"test","duration_s":5,"interval_s":5}\n'
+        sample = '{"type":"sample","healthy":true,"elapsed_s":0,"extra":{"nested":%s}}\n'
+        finish = '{"type":"finished","elapsed_s":%s}\n'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nonfinite.jsonl"
+            for token in ("NaN", "Infinity", "-Infinity", "1e999"):
+                with self.subTest(token=token), self.assertRaisesRegex(ValueError, "Non-finite"):
+                    record_soak.parse_controller_json(sample % token)
+                for line, text in ((2, start + sample % token + finish % 5),
+                                   (3, start + sample % 1 + finish % token)):
+                    path.write_text(text, encoding="utf-8")
+                    for interim in (False, True):
+                        with self.subTest(token=token, line=line, interim=interim), self.assertRaisesRegex(
+                                ValueError, f"Recording line {line}: Non-finite"):
+                            record_soak.summarize(path, interim=interim)
+        # Programmatic callers bypassing the JSON reader still get a failed duration check.
+        report = record_soak.summarize_rows(json.loads(start), [json.loads(sample % 1),
+                                            {"type": "finished", "elapsed_s": float("inf")}])
+        self.assertEqual(report["completion_failure"], "invalid_terminal_duration")
+        self.assertFalse(report["status_checks_passed"])
+
     def test_report_rejects_ambiguous_and_non_object_complete_records(self):
         start = '{"type":"start","duration_s":5,"interval_s":5}\n'
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "samples.jsonl"
-            for line in ('{"type":"aborted","type":"finished"}', '[]', 'null'):
+            for line in ('{"type":"aborted","type":"finished"}', '[]', 'null', '{}', '{"type":[]}'):
                 path.write_text(start + line + "\n", encoding="utf-8")
                 for interim in (True, False):
                     with self.subTest(line=line, interim=interim):
@@ -3066,6 +3174,9 @@ class RecordSoakTest(unittest.TestCase):
             summary = record_soak.summarize(path)
 
         self.assertTrue(summary["status_checks_passed"])
+        self.assertTrue(summary["workload_checks_passed"])
+        self.assertNotIn("preview/pid", summary["route_http_send_failure_counts"])
+        self.assertNotIn("snapshot/sensor_descriptors", summary["route_http_send_failure_counts"])
         evidence = summary["identity_continuity"]
         self.assertTrue(evidence["limited_evidence"])
         self.assertEqual(evidence["missing_fields"],
