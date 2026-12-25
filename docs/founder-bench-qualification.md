@@ -322,7 +322,7 @@ wertet keine Langzeitaufzeichnungen aus. `READY` mit Exit 0 zeigt
 nur den erreichten Entwicklungsstand. Der konkrete Aufbau und die
 Freigabe der Messungen bleiben gesondert zu prüfen.
 
-Für .569 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
+Für .570 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
 als offenen Entwicklungspunkten. Alle drei Läufe der
 [Action-Phase](MASTER_ROADMAP.md#action-after-development) bleiben offen.
 Der [separat akzeptierte 24-Stunden-Lauf](MASTER_ROADMAP.md#board-2-workload-qualification)

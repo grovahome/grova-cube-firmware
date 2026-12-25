@@ -34,7 +34,11 @@ image. `grova_core_v1` remains a separate build for reference, not a target for
 the new PCB. Platform 6.13.0 / Arduino 2.x supports the shared LEDC fan driver;
 Arduino 3 migration is not required for initial S3 operation.
 
-Both S3 targets use 16 MB QIO flash and 8 MB Octal PSRAM. Check actual reported
+The [three application profiles](founder-production.md) share the same
+board. The compiler checks each profile's access and OTA flags against the
+selected target. The diagnostic build stays separate.
+
+The S3 targets use 16 MB QIO flash and 8 MB Octal PSRAM. Check actual reported
 memory on the PCB; a successful compile does not verify the fitted module.
 The integrated target deliberately excludes old `main.cpp`, grow phases,
 light/pump drivers, local runs, legacy web UI and legacy MQTT device discovery.
@@ -898,7 +902,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .569
+The [separate lab profile](founder-access.md#paired-lab-profile) in .570
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots
@@ -910,6 +914,21 @@ Updates stay on USB in this profile. The separate [publisher rotation
 exercise](founder-signing.md) uses the signed OTA build.
 
 ## API and MQTT
+
+In [app.cpp](../src/controller/app.cpp), `executeCommand` parses the
+request. In the paired profile it checks the role before and after
+expanding a saved setting into a command. `admitCommand` checks the
+command ID, boot session, timing and replay rules before `dispatchCommand`
+selects the handler. Individual handlers enforce their device or setting
+constraints.
+
+The [operation record](../src/controller/operation_intent.h) stores each
+32-bit word with its bitwise inverse. Pause and the oldest Run both use
+eight bytes. Successive Run formats add the local equipment revision,
+equipment fingerprint, timezone index and virtual sensor registry
+fingerprint in eight-byte steps.
+The decoder preserves which fields were present. New writes use an
+eight-byte Pause or the complete 40-byte Run.
 
 The Founder provisioning interface serves the setup page and WLAN API.
 Operational routes are available on the normal LAN and on the protected

@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .570 · Split dashboard sources while preserving both HTTP
+  representations. Separate command admission and dispatch. Centralize
+  decoding for all five Run formats and Pause. Reduce the live history
+  reservation for typical samples and test delayed stop requests.
+  Check [profile boundaries](docs/founder-production.md) at build time
+  and reject applications containing the lab device key before staging.
+  [Software checks](docs/software-validation.md#founder-570-dashboard-and-command-processing)
+
 - Founder .569 · Stop fan PWM before writing interrupted runs and persist
   Pause after a shared equipment journal fault. Validate LTR390 reads and
   recover from a lost UV mode. Confirm the submitted equipment state in

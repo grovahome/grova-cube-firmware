@@ -2,6 +2,32 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .570 · 25. Dezember 2026 · Dashboard, Befehle und Verlauf
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Stand auf den Boards bleibt .562.
+
+- **Dashboard** · Die 35 Quelldateien werden beim Build in der Reihenfolge
+  von [index.json](../src/controller/dashboard/index.json) zusammengesetzt.
+  HTML und gzip stimmen bytegenau mit .569 überein.
+- **Steuerung** · Der Core prüft Befehle vor der Ausführung. Ein gemeinsamer
+  Decoder liest Pause und alle fünf bisherigen Freigabeformate aus dem NVS.
+  Die gespeicherten Daten benötigen keine Umstellung.
+- **Verlauf** · Bei 64 Reihen mit je 120 typischen Werten sank die größte
+  Speicheranforderung für den Antworttext von 110.208 auf 87.168 Byte.
+  In der Simulation wartete ein Gesamtstopp während einer blockierten
+  HTTP-Antwort 450 ms. Die beiden getesteten Pumpenimpulse endeten jeweils
+  fristgerecht. Die Verzögerung ist auf dem Board unter Last zu messen.
+- **Buildprofile** · Der Build weist widersprüchliche Einstellungen ab.
+  Vor dem Kopieren erkennt die Paketierung den privaten Geräteschlüssel
+  im bekannten PEM-Format. Die [Voraussetzungen für die Produktion](founder-production.md)
+  bleiben offen.
+- **Weiter offen** · SEC-004 benötigt freigegebene Produktionsschlüssel
+  und eine erprobte Wiederherstellung. TEST-004 benötigt Messungen am
+  Prüfstand. Die Langzeitläufe sind weiterhin gesperrt.
+
+[Softwareprüfungen für .570](software-validation.md#founder-570-dashboard-and-command-processing)
+
 ### Founder .569 · 25. Dezember 2026 · Abschaltung und Wiederanlauf
 
 **115/117 entwickelt · 42/117 final validiert.** Die Softwareprüfung
@@ -2427,7 +2453,7 @@ matched the live capture values. A seven-day hardware run remains open.
 
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| UI-001 | P1 | Hardware validated | The [.562 overview](founder-562.md) puts the next action and device states below readings, with memory and logged warnings under Details. It links to source history. Exact age and port are available in Sensors. It keeps cards for previously seen invalid signals, labels cached readings on disconnect, and links to the matching recorded series. Cards show a five-minute change and chart when recent history is continuous. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers phone, tablet and desktop widths. The series links passed a live ESP32 browser check. In a separate [iPhone check](founder-562.md#manuelle-abnahme-durch-kai), Kai found a reading on the overview. Shared layout storage is tracked under UI-002. | SENS-001, UI-012 | page.h responsive cards and shared trend metadata | Two cards per row when readable; status and age visible at phone width | phone/tablet/desktop, stale/offline | Board 1 .310 overview tested on the owner’s iPhone on 8 December. [Scope and browser regression](core-ui-abnahme.md#nachtrag-zur-mobilen-übersicht) |
+| UI-001 | P1 | Hardware validated | The [.562 overview](founder-562.md) puts the next action and device states below readings, with memory and logged warnings under Details. It links to source history. Exact age and port are available in Sensors. It keeps cards for previously seen invalid signals, labels cached readings on disconnect, and links to the matching recorded series. Cards show a five-minute change and chart when recent history is continuous. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers phone, tablet and desktop widths. The series links passed a live ESP32 browser check. In a separate [iPhone check](founder-562.md#manuelle-abnahme-durch-kai), Kai found a reading on the overview. Shared layout storage is tracked under UI-002. | SENS-001, UI-012 | dashboard/overview.js responsive cards and shared trend metadata | Two cards per row when readable; status and age visible at phone width | phone/tablet/desktop, stale/offline | Board 1 .310 overview tested on the owner’s iPhone on 8 December. [Scope and browser regression](core-ui-abnahme.md#nachtrag-zur-mobilen-übersicht) |
 | UI-002 | P2 | Hardware validated | Measurement cards can be shown, hidden and reordered with controller-specific browser preferences and mobile-friendly buttons. Cards can use the default width or span the full row and can follow the automatic source or a specific physical sensor. Named virtual quantities and exact physical sources can be added independently, including multiple sources of the same quantity. The Sensors view can toggle those cards directly and the card picker supports search. A versioned controller record supports explicit save and load across browsers, with revision checks and local preferences retained. [Validation](software-validation.md#founder-shared-dashboard-layout) [Board 1 memory and read latency](board-bringup.md#dashboard-load-on-board-1-on-18-december) passed with an empty versioned layout. Controller writes were tested on the host. | UI-003, CFG-001 | bounded versioned layout store with accessible reorder controls | Persist layout; missing widget graceful; mobile reorder works without drag | reload, migration, mobile reorder | Controller memory/latency |
 | UI-003 | P2 | Hardware validated | [Eight widgets](software-validation.md#founder-453-overview-widgets) share the existing status, event log, history and reviewed profile draft. Layout and schema 2 presets preserve independent operation and warning banners. A boot change invalidates draft data. [Eight-widget load](board-bringup.md#dashboard-load-on-board-1-on-18-december) passed against the live Board 1 API with a local warning and two-zone draft. | SENS-001, VS-008 | common widget descriptors for metrics, trends, schedule, profiles, alerts, resources and zones | Validated widgets consume shared data; no duplicate computation | renderer, unknown widget, profile preset | Performance at maximum widget count |
 | UI-004 | P1 | Software tested · H | The sensor page shows exact locations, readings, age, quality and history links. It retains configured sources and their dependencies during a disconnect. The named sensor editor lists dependent sensors and exact affected rule quantities before removal. [Browser acceptance](software-validation.md#founder-sensor-dependency-acceptance) covers same-address ports, missing sensors and blocked deletion. [.551](software-validation.md#founder-551-indirect-sensor-rules) traces rules on named sensors to each affected physical reading. [MQTT settings](software-validation.md#founder-553-mqtt-input-dependencies) show affected rules and fixed climate sources. [.555](software-validation.md#founder-555-climate-inputs-on-sensor-cards) shows leaf, dew point and pressure inputs on the sensor card. Calibration is tracked under SENS-004. | SENS-001, SENS-004, VS-003 | sensor UI over instance resolver and reverse dependencies | Per-source age/status and affected rule references visible before deletion | same-address ports, missing sensor, impact preview | Real hot-plug/status check |

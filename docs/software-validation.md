@@ -1,5 +1,68 @@
 # Software validation
 
+## Founder .570 dashboard and command processing
+
+25 December 2026 · Host tests, loopback services and ESP32-S3 builds.
+The last documented board version remains .562. The [acceptance record](founder-acceptance.md)
+still has 115 of 117 developed and 42 finally validated. The workload
+check returned `BLOCKED` for SEC-004 and TEST-004. No soak was started.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137532 | 2370624 |
+| `grova_founder_s3_access` | 136184 | 2471152 |
+| `grova_founder_s3_signed` | 137720 | 2484784 for each of two temporary pins |
+
+### Dashboard and persistence
+
+The 35 [dashboard fragments](../src/controller/dashboard/index.json)
+produced the exact .569 response bytes in both forms. The HTML was 688267
+bytes and gzip was 195694 bytes. Both were present in the standard image.
+Six Chromium suites covered transport, roles, dashboard operation, history,
+the device wizard and backup. The paired HTTPS test also passed mobile
+Chromium, two simultaneous connections, slot reuse and offline recovery.
+
+The native controller suite passed. The [record tests](../tests/controller/operation_intent_test.cpp)
+checked Pause and all five Run layouts, including individual bit flips
+and timezone bounds. At the application boundary, 41 invalid record
+lengths and 40 single-byte mutations held Pause. The integration test
+with the production fan driver confirmed that fan PWM stopped before
+the journal write. The host suite passed 25 lifecycle and 23 Wi-Fi cases.
+The Python run passed 802 tests including the local MQTT broker checks.
+
+### Live history and stop timing
+
+The [load test](../tests/controller/history_latency_cases.h) exercised
+the HTTP parser, history renderer and sender with 64 series of 120 samples.
+The JSON matched the previous renderer byte for byte in both cases.
+
+| Input | Response bytes | Largest reserve before | Largest reserve after |
+| --- | ---: | ---: | ---: |
+| Typical values | 65714 | 110208 | 87168 |
+| Wide numbers | 325670 | 336327 | 332518 |
+
+These are individual string reservation requests. Actual peak heap usage
+on a board remains unmeasured. With builds finished, six alternating runs
+per renderer each timed 21 warm requests. The median of the per-run
+medians changed from 3.079 to 2.405 ms for typical samples and from
+9.518 to 9.581 ms for wide numbers. Runs during concurrent compilation
+varied considerably. These host measurements cannot predict S3 timing.
+
+A simulated 200 ms render delay followed by 250 ms of blocked writes
+kept a queued global stop waiting for 450 ms. Independent timer cutoffs
+ended the 100 ms and 300 ms pump pulses on time in the simulation.
+Check the stop delay for continuous loads and the actual pulse widths
+on the [supervised bench](founder-bench-qualification.md).
+
+### Build profile checks
+
+The image verifier rejected the actual paired application because it
+contained the private EC key. Synthetic images with a development tag or no tag
+were also rejected by the OTA and packaging checks. The [three profiles](founder-production.md) remain separate.
+Each simulated signed receiver accepted its own image and rejected the
+other pin. The two runs rejected 12 and 9 unsafe transfers respectively.
+The OTA cleanup test retained zero allocations after 16 aborted transfers.
+
 ## Founder .569 control and recovery
 
 25 December 2026 · Local builds, simulated hardware and loopback network tests.
