@@ -3,13 +3,10 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
 const [directory, revision, executablePath] = process.argv.slice(2);
-assert.match(revision, /^[a-f0-9]{7,40}$/);
 const read = file => fs.readFileSync(path.join(directory, file));
-const source = execFileSync('git', ['show', revision + ':src/controller/page.h'], {encoding: 'utf8'});
-const html = require('./dashboard_source.cjs').dashboardFromHeader(source);
+const html = require('./dashboard_source.cjs').dashboardAtRevision(revision);
 assert(read('page.html').equals(Buffer.from(html)), 'Dashboard differs from repository revision');
 const samples = ['before.json', 'after.json'].map(file => JSON.parse(read(file)));
 const identity = ['cube_id', 'boot_session_id', 'firmware_version', 'firmware_elf_sha256', 'reset_reason'];

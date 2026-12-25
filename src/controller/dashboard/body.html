@@ -1,0 +1,543 @@
+</style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
+<header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span><section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section></header>
+<p class="notice" role="status" id="accessNotice" hidden></p>
+<section class="card" role="alert" id="coreChange" hidden>
+<h2>Anderer Core unter dieser Adresse</h2>
+<p>Die Gerätekennung hat sich geändert. Steuerbefehle sind in diesem Fenster gesperrt. Prüfe die Adresse und die Kennung am Gerät. Beim Neuladen gehen offene Entwürfe verloren.</p>
+<p class="sub" id="changedCoreIds"></p><button type="button" onclick="location.reload()">Seite neu laden</button></section>
+<div class="app-layout">
+<nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Übersicht</button><button id="nav-manage" onclick="showView('manage')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 10h5m2 4h4"/></svg>Geräte</button><button id="nav-sensors" onclick="showView('sensors')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2s-7 8-7 13a7 7 0 0 0 14 0c0-5-7-13-7-13z"/></svg>Sensoren</button><button id="nav-history" onclick="showView('history')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v17h18M6 15l4-6 4 3 6-8"/></svg>Verlauf</button><button id="nav-settings" onclick="showView('settings')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m5 0h1 M10 4h5v6h-5z M15 14h5v6h-5z"/></svg>System</button></nav>
+<div class="app-content" id="appContent" tabindex="-1" role="region" aria-label="Inhalt">
+
+
+<dialog id="resumeDialog" aria-labelledby="resumeTitle" aria-describedby="resumeDescription resumeDevices"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>
+<section id="warningPanel" aria-label="Warnungen" hidden>
+<p id="warningUnknown" role="status" hidden></p>
+<div id="warningProtection" hidden><h2></h2><div role="alert"></div>
+<button type="button" onclick="openWarningSystem()"></button></div>
+<details id="warningDetails" hidden>
+<summary><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3 1.5 21h21Z M12 9v5 M12 17v.2"/></svg><span id="warningCount" aria-live="polite"></span></summary>
+<p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div>
+</details></section>
+<section id="wizardReceipt" class="card" hidden aria-labelledby="receiptTitle">
+<h2 id="receiptTitle" role="status"></h2>
+<div class="actions">
+<button class="primary" id="receiptOverview" type="button" onclick="closeOnboarding()" data-ui="onboardingOverview"></button>
+<button type="button" data-add-device onclick="startWizard()" data-ui="wAnother"></button>
+</div></section>
+<section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
+<h2 id="onboardingTitle" tabindex="-1">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
+<div class="actions">
+<button type="button" id="onboardingDevice" class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button>
+<button type="button" id="onboardingMonitor" data-ui="monitorOnly" onclick="useAsMonitor()" hidden></button>
+<button type="button" id="onboardingProfile" onclick="openOnboardingSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
+<button type="button" id="onboardingTime" onclick="openOnboardingSetting('manualClock')" hidden>Uhrzeit einstellen</button>
+<button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
+<button id="onboardingOverview" type="button" onclick="closeOnboarding()">Zur Übersicht</button>
+</div></section>
+<section id="view-overview" aria-label="Übersicht">
+<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()" data-ui="editLayout"></button></div>
+<section class="card" id="setupIntro" hidden aria-labelledby="setupStart">
+<p id="setupNoSensors" data-ui="setupNoSensors"></p>
+<button type="button" id="setupSensors" onclick="showView('sensors')"><strong></strong><span></span></button>
+<div class="actions"><fieldset data-admin><button type="button" id="setupStart" class="primary" data-ui="onboardingTitle" onclick="openOnboarding()"></button></fieldset>
+<button type="button" id="monitorOnly" data-ui="monitorOnly" onclick="useAsMonitor()"></button></div>
+</section>
+<div class="overview-stack">
+<p class="sub" id="signalConnectionNotice" role="status" hidden data-ui="signalConnectionNotice"></p>
+<section class="overview-stack" data-layout-widget="widget.metrics" aria-labelledby="metricsHeading">
+<div class="live-heading"><h3 id="metricsHeading" data-ui="metricsHeading"></h3><small id="trendPeriod" hidden data-ui="trendPeriod"></small></div><div class="grid" id="signals"></div>
+<button id="moreSignals" hidden aria-expanded="false" onclick="toggleMoreSignals()">Weitere Messwerte anzeigen</button>
+</section>
+<section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
+
+<section id="deviceState" aria-label="Gerätezustände"><div class="heading"><h3 data-ui="manage">Geräte</h3><button data-device-caption="viewAll" onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p data-device-caption="repairInfo">Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button data-device-caption="repair" id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p data-device-caption="empty" class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><fieldset id="deviceControls"><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></fieldset></section>
+<section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
+<h3 id="virtualClimateHeading" data-ui="virtualClimateHeading"></h3>
+<small id="climateNote" data-ui="climateNote"></small><span id="climateQuality"></span>
+<button type="button" id="climateHelp" hidden></button><div id="virtualClimateValues"></div>
+<details id="climateInputSettings">
+<summary data-ui="climateInputs"></summary><p class="sub" id="virtualClimateSource"></p><p class="sub" data-ui="climateExplanation"></p><fieldset data-admin>
+<div id="climateSourceControls">
+<label><span data-ui="climateTemp"></span><select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
+<label><span data-ui="climateHumidity"></span><select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
+<div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled data-ui="saveClimateSources"></button>
+<button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled data-ui="resetClimateSources"></button></div>
+</div></fieldset>
+</details>
+</section>
+<details id="overviewDetails" class="card" hidden>
+<summary data-ui="overviewDetails"></summary>
+<section data-layout-widget="widget.resources" aria-labelledby="resourceHeading">
+<h3 id="resourceHeading" data-ui="resourceHeading"></h3><div id="overviewResources"></div></section>
+<section data-layout-widget="widget.alerts" aria-labelledby="alertHeading" hidden>
+<h3 id="alertHeading" data-ui="alertHeading"></h3><small data-ui="pastEvent"></small><p id="overviewAlert" class="sub" data-widget-content></p></section>
+</details>
+<section class="card" data-layout-widget="widget.profiles" aria-labelledby="profileWidgetHeading" hidden>
+<h3 id="profileWidgetHeading" data-ui="profileWidgetHeading"></h3><p id="overviewProfile" class="sub" data-widget-content></p></section>
+<section class="card" data-layout-widget="widget.zones" aria-labelledby="zoneWidgetHeading" hidden>
+<h3 id="zoneWidgetHeading" data-ui="zoneWidgetHeading"></h3><ul id="overviewZones" data-widget-content></ul></section>
+</div></section>
+<dialog id="dashboardSettings" aria-labelledby="editorTitle">
+<div class="heading"><h2 id="editorTitle" data-ui="editLayout"></h2><button onclick="el('dashboardSettings').close()" data-ui="layoutDone"></button></div><p class="sub" data-ui="layoutInfo"></p>
+<fieldset><legend data-ui="layoutWidgets"></legend><div id="dashboardWidgetChoices" class="actions"></div></fieldset>
+<label><span data-ui="layoutSearch"></span><input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
+<p class="sub" id="dashboardCardSearchEmpty" role="status" hidden data-ui="dashboardCardSearchEmpty"></p>
+<div id="dashboardCardChoices"></div>
+<button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled data-ui="resetDashboardCards"></button>
+<div class="actions">
+<button type="button" onclick="if(saveDashboardCards())layoutNote('localSaved')" data-ui="saveHere"></button>
+<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled data-ui="loadSharedDashboard"></button>
+<fieldset data-admin>
+<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled data-ui="saveSharedDashboard"></button>
+<button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled data-ui="resetSharedDashboard"></button>
+</fieldset>
+</div>
+<p class="sub" id="dashboardLayoutStatus" role="status"></p>
+</dialog>
+<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2 id="historyHeading">Verlauf</h2></div><section id="trendHistory">
+<div id="trendPeriods" role="group" aria-labelledby="historyHeading">
+<button type="button" data-range="60" aria-pressed="true">1 h</button>
+<button type="button" data-range="daily" aria-pressed="false">24 h</button>
+<button type="button" data-range="weekly" aria-pressed="false" data-chart-en="7 days">7 Tage</button>
+<button type="button" data-range="monthly" aria-pressed="false" data-chart-en="30 days">30 Tage</button>
+</div>
+<div class="card" id="historyPlot">
+<label><span data-chart-en="Series">Messreihe</span><select id="trendSeries" onchange="changeTrendSeries()"></select></label>
+<p id="trendSource" class="sub" hidden></p>
+<p id="trendStatus" class="sub" role="status"></p>
+<div id="trendStats" hidden>
+<div><small id="latestCaption"></small><strong id="trendLatest"></strong></div>
+<div><small>Min</small><strong id="trendMin"></strong></div>
+<div><small>Max</small><strong id="trendMax"></strong></div>
+</div>
+<p id="trendResolution" class="sub"></p>
+<canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas>
+<p id="trendBand" class="sub" hidden></p>
+<div id="compareTrack" hidden><p class="sub"></p><canvas role="img"></canvas></div>
+<div id="outputTrack" hidden><p class="sub"></p><canvas role="img"></canvas></div>
+<div id="trendTools">
+<button type="button" id="compareButton" aria-controls="comparePicker" aria-expanded="false" data-chart-en="+ Compare">+ Vergleich</button>
+<button type="button" id="outputButton" aria-controls="outputPicker" aria-expanded="false" data-chart-en="+ Show output">+ Ausgang einblenden</button>
+</div>
+<div id="comparePicker" hidden><label><span data-chart-en="Comparison series">Vergleichsreihe</span><select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label></div>
+<div id="outputPicker" hidden><label><span data-chart-en="Commanded output">Ausgangsansteuerung</span>
+<select id="trendOutput" onchange="changeTrendSeries(true)"></select></label>
+<small data-chart-en="Recorded commands only. Short pulses may be missed.">Nur erfasste Stellwerte. Kurze Impulse können fehlen.</small></div>
+</div>
+<details id="eventHistory" class="card" ontoggle="if(state)renderEvents(state);drawHistory()"><summary data-event-en="Events">Ereignisse</summary><p class="sub" data-event-en="The last 64 events since this restart. The log is held in RAM and starts again after every restart.">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><div id="trendEvents"><h3>Ereignisse im Diagramm</h3><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></div>
+<p id="eventMeta" class="sub" role="status"></p><button data-event-en="Download log" id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
+
+<label><span data-event-en="Category">Bereich</span><select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option data-event-en="All categories" value="all">Alle Bereiche</option><option data-event-en="System" value="system">System</option><option data-event-en="Configuration" value="configuration">Konfiguration</option><option data-event-en="Operation" value="operation">Betrieb</option><option data-event-en="Automation" value="automation">Automatik</option></select></label>
+<label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> <span data-event-en="Warnings only">Nur Warnungen</span></label><div id="eventList"></div></details>
+
+<details id="trendDetails" class="card" ontoggle="drawHistory()"><summary data-chart-en="Details &amp; CSV">Details &amp; CSV</summary>
+<p id="trendInfo" class="sub"></p><p id="trendSummary" class="sub"></p>
+<label id="trendZoom"><span data-chart-en="Shorter range">Kürzerer Zeitraum</span><select id="trendRange" onchange="changeTrendRange()"><option value="60" data-chart-en="Last hour">Letzte Stunde</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="15" data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="1" data-chart-en="Last minute">Letzte Minute</option><option hidden value="daily" data-chart-en="Up to 24 hours">Bis zu 24 Stunden</option><option hidden value="weekly" data-chart-en="Up to 7 days">Bis zu 7 Tage</option><option hidden value="monthly" data-chart-en="Up to 30 days">Bis zu 30 Tage</option></select></label><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label><span data-chart-en="Reading">Messpunkt</span><input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity"><span data-chart-en="Include controller and boot IDs in JSON">Controller- und Neustartkennung ins JSON aufnehmen</span></label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled data-chart-en="Live history JSON">Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled data-chart-en="Sensor series with reading ages as JSON">Sensorreihe mit Messalter als JSON</button></div>
+<div id="liveTableWrap" class="history-scroll"><table id="liveTable"><caption></caption><thead></thead><tbody></tbody></table></div>
+<div id="dailyHistory" hidden><p class="sub" id="dailyHistoryStatus" role="status"></p>
+<p class="sub" id="bucketSummary" role="status"></p>
+<p class="sub" id="calendarYesterday" role="status"></p>
+<p class="sub" id="calendarComparison" role="status"></p>
+<p class="sub" id="calendarWeek" role="status"></p>
+<p class="sub" id="calendarMonth" role="status"></p>
+<button type="button" id="historyCsv" data-period-en="Download series as CSV" hidden>Messreihe als CSV herunterladen</button>
+<div class="history-scroll"><table id="dailyHistoryTable" hidden>
+<caption id="dailyHistoryCaption"></caption><thead><tr><th data-period-en="Time">Zeit</th><th data-period-en="Mean">Mittel</th><th>Min</th><th>Max</th><th data-period-en="Valid">Gültig</th></tr></thead>
+<tbody id="dailyBuckets"></tbody></table></div></div>
+</details>
+<details class="card" id="historyTools"><summary data-chart-en="Analysis">Analyse</summary>
+<label id="trendFilterLabel"><span data-chart-en="Smooth readings">Messreihe glätten</span><select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0" data-chart-en="Off">Aus</option><option value="3" data-chart-en="Median of 3 readings">Median aus 3 Messpunkten</option><option value="5" data-chart-en="Median of 5 readings">Median aus 5 Messpunkten</option></select></label><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary data-chart-en="Readings before and after an output change">Messwerte vor und nach einer Ausgangsänderung</summary>
+<label><span data-chart-en="Output">Ausgang</span><select id="actuationComparisonPort" onchange="renderActuationComparison()"></select></label>
+<p class="sub" data-chart-en="The two minutes before and after the latest change of at least ten percentage points in the selected chart range.">Je zwei Minuten vor und nach der letzten Änderung um mindestens zehn Prozentpunkte im gewählten Diagrammzeitraum.</p>
+<p id="actuationComparisonResult" role="status"></p></details><details id="trendAnalysis"><summary data-chart-en="Analysis and target range">Auswertung und Zielbereich</summary><label><span data-chart-en="Analysis period">Auswertungszeitraum</span><select id="trendWindow" onchange="refreshHistorySummary()">
+<option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option><option value="15" data-chart-en="Last 15 minutes" selected>Letzte 15 Minuten</option>
+<option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option><option value="60" data-chart-en="Last hour">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
+<form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
+<fieldset><legend><span data-chart-en="Time in target range">Zeit im Zielbereich</span> <span id="trendTargetUnit"></span></legend>
+<p class="sub" data-chart-en="Custom limits take priority and are saved in this browser.">Eigene Grenzen werden in diesem Browser gespeichert und haben Vorrang.</p>
+<p id="trendTargetSource" class="sub" role="status" hidden></p>
+<div class="grid"><label><span data-chart-en="Lower limit">Untergrenze</span><input type="number" id="trendTargetLower" step="any"></label>
+<label><span data-chart-en="Upper limit">Obergrenze</span><input type="number" id="trendTargetUpper" step="any"></label></div>
+<button type="submit" data-chart-en="Check target range">Zielbereich auswerten</button> <button type="button" data-chart-en="Remove custom range" id="clearTrendTarget" onclick="clearHistoryTarget()" disabled>Analysebereich entfernen</button><p id="trendTargetError" class="sub" role="alert"></p>
+<p id="trendTargetSummary" class="sub" role="status"></p></fieldset></form></details>
+<details id="trendSpikes" hidden><summary data-chart-en="Isolated outliers">Auffällige Einzelwerte</summary>
+<form onsubmit="event.preventDefault();applyHistorySpikeDelta()">
+<label><span data-chart-en="Minimum deviation">Mindestabweichung</span> <span id="trendSpikeUnit"></span><input id="trendSpikeDelta" type="number" step="any"></label>
+<button type="submit" data-chart-en="Check for outliers">Einzelwerte prüfen</button>
+<p id="trendSpikeResult" class="sub" role="status"></p></form>
+<div id="spikeReview" hidden><p id="spikeReviewText"></p><button type="button" data-chart-en="Mark as read" onclick="acknowledgeSpikeReview()">Hinweis als gelesen markieren</button></div></details>
+<form id="lightThresholdForm" hidden onsubmit="event.preventDefault();applyLightThreshold()">
+<fieldset><legend data-chart-en="Time above and below a light threshold">Zeit nach Helligkeit</legend>
+<label><span data-chart-en="Light threshold (lx)">Lichtschwelle (lx)</span><input type="number" id="lightThreshold" min="0" step="any"></label>
+<button type="submit" data-chart-en="Check light threshold">Lichtschwelle auswerten</button>
+<p id="lightThresholdResult" class="sub" role="status"></p></fieldset></form>
+<form id="photonCalibrationForm" hidden onsubmit="event.preventDefault();savePhotonCalibration(false)">
+<fieldset><legend data-chart-en="Reference reading for this light source">Referenzmessung für diese Lichtquelle</legend>
+<label><span data-chart-en="Illuminance at the sensor (lx)">Beleuchtungsstärke am Sensor (lx)</span><input id="photonLux" type="number" step="any" required></label>
+<label><span data-chart-en="PPFD measured at the same time (µmol/m²/s)">Gleichzeitig gemessene PPFD (µmol/m²/s)</span><input id="photonPpfd" type="number" step="any" required></label>
+<button type="submit" data-chart-en="Save reference in this browser">Referenz im Browser speichern</button>
+<button type="button" data-chart-en="Remove reference" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
+<p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
+<fieldset data-admin>
+<details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary data-chart-en="Custom measurement">Eigene Messgröße</summary>
+<form onsubmit="event.preventDefault();calculateHistoryRecipe()">
+<label><span data-chart-en="Expression (JSON)">Rechenvorschrift (JSON)</span><textarea id="historyRecipeInput" rows="7" required spellcheck="false" oninput="clearHistoryRecipe()"></textarea></label>
+<button type="submit" data-chart-en="Evaluate history">Verlauf auswerten</button>
+<p id="historyRecipeResult" role="status"></p>
+</form></details>
+<details id="pidPreview" ontoggle="syncPidPreview()"><summary data-chart-en="PID preview">PID-Vorschau</summary>
+<p data-chart-en="This simulation uses recorded readings. It does not switch any outputs or predict how the equipment will respond.">Simulation mit den aufgezeichneten Messwerten. Kein Ausgang wird geschaltet. Wie die Anlage reagieren würde, lässt sich daraus nicht ableiten.</p>
+<p id="pidSource" class="sub"></p>
+<form id="pidForm" oninput="clearPidPreview()" onsubmit="event.preventDefault();calculatePidPreview()">
+<label><span data-chart-en="Effect of higher output">Wirkung bei mehr Leistung</span><select name="direction"><option value="raise" data-chart-en="Reading rises">Messwert steigt</option><option value="lower" data-chart-en="Reading falls">Messwert sinkt</option></select></label>
+<label><span data-chart-en="PID setpoint in the unit of the series">PID-Sollwert in der Einheit der Messreihe</span><input name="target" type="number" min="-1000000" max="1000000" step="any" required></label>
+<label><span data-chart-en="Proportional gain Kp">Proportionalanteil Kp</span><input name="kp" type="number" min="0" max="10000" value="2" step="any" required></label>
+<label><span data-chart-en="Integral gain Ki per second">Integralanteil Ki pro Sekunde</span><input name="ki" type="number" min="0" max="10000" value="0.1" step="any" required></label>
+<label><span data-chart-en="Derivative gain Kd in seconds">Differentialanteil Kd in Sekunden</span><input name="kd" type="number" min="0" max="10000" value="0" step="any" required></label>
+<label><span data-chart-en="Derivative filter time (s)">Filterzeit für D (s)</span><input name="filter_s" type="number" min="0" max="600" value="10" step="any" required></label>
+<label><span data-chart-en="Minimum output (%)">Kleinster Stellwert (%)</span><input name="min_percent" type="number" min="0" max="100" value="0" step="any" required></label>
+<label><span data-chart-en="Maximum output (%)">Größter Stellwert (%)</span><input name="max_percent" type="number" min="0" max="100" value="100" step="any" required></label>
+<label><span data-chart-en="Initial output per segment (%)">Startwert je Abschnitt (%)</span><input name="initial_percent" type="number" min="0" max="100" value="30" step="any" required></label>
+<label><span data-chart-en="Maximum change (percentage points per second)">Maximale Änderung (Prozentpunkte je Sekunde)</span><input name="rate_pct_s" type="number" min="0" max="100" value="1" step="any" required></label>
+<button type="submit" id="pidSubmit" disabled data-chart-en="Simulate PID">PID simulieren</button>
+<p id="pidResult" role="status"></p>
+<details id="pidSamples" hidden><summary data-chart-en="Simulated outputs">Simulierte Stellgrößen</summary><ol></ol></details>
+</form></details>
+<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary data-chart-en="Climate score">Klimabewertung</summary>
+<form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
+<label><span data-chart-en="Evaluation period">Bewertungszeitraum</span><select id="climateScoreWindow">
+<option value="1" data-chart-en="Last minute">Letzte Minute</option><option value="5" data-chart-en="Last 5 minutes">Letzte 5 Minuten</option>
+<option value="15" selected data-chart-en="Last 15 minutes">Letzte 15 Minuten</option><option value="30" data-chart-en="Last 30 minutes">Letzte 30 Minuten</option>
+<option value="60" data-chart-en="Last hour">Letzte Stunde</option></select></label>
+<div id="climateScoreInputs"></div>
+<button type="button" id="climateScoreAdd" onclick="addClimateScoreComponent(true)" disabled data-chart-en="Add measurement">Messgröße hinzufügen</button>
+<button type="submit" id="climateScoreSubmit" disabled data-chart-en="Calculate climate score">Klimabewertung berechnen</button>
+<p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
+</form></details>
+</fieldset>
+</details>
+</section>
+<details class="card" id="usageMeters" hidden><summary data-period-en="Estimate consumption">Verbrauch schätzen</summary>
+<p class="sub" data-period-en="For loads with a fixed rate while on. Estimates use switching commands. The alert does not switch off the load. Save in Pause and resume counting after a restart. Unsaved time is lost on restart.">Für Lasten mit festem Verbrauch je Einschaltzeit. Die Schätzung beruht auf Schaltbefehlen.
+Der Hinweis schaltet nichts ab. In Pause speichern und nach einem Neustart die Zählung erneut starten.
+Ungespeicherte Zeit geht beim Neustart verloren.</p>
+<label><span data-period-en="Switched output">Schaltausgang</span><select id="meterOutput" onchange="gateUsageMeters()"></select></label>
+<p id="meterStatus" role="status"></p>
+<div id="meterSetup">
+<label><span data-period-en="Estimate">Schätzung</span><select id="meterUnit" onchange="changeMeterUnit()">
+<option value="Wh" data-period-en="Energy in Wh">Stromverbrauch in Wh</option><option value="mL" data-period-en="Volume in mL">Fördermenge in ml</option></select></label>
+<label><span id="meterRateLabel">Leistung in W</span><input id="meterRate" inputmode="decimal" maxlength="11" oninput="gateUsageMeters()"></label>
+<label><span id="meterLimitLabel">Hinweis ab Wh</span><input id="meterLimit" inputmode="decimal" maxlength="11" oninput="gateUsageMeters()"></label>
+</div>
+<fieldset data-admin>
+<button type="button" id="meterStart" onclick="meterCommand('start')" disabled data-period-en="Start counting now">Ab jetzt zählen</button>
+<button type="button" id="meterResume" onclick="meterCommand('resume')" disabled data-period-en="Resume counting now">Ab jetzt weiterzählen</button>
+<button type="button" id="meterSave" onclick="meterCommand('save')" disabled data-period-en="Save meter reading">Zählerstand speichern</button>
+<button type="button" id="meterClear" onclick="meterCommand('clear')" disabled data-period-en="Remove meter">Zähler entfernen</button>
+</fieldset>
+</details>
+</section>
+<section id="view-manage" aria-label="Geräte" hidden>
+<fieldset data-admin>
+<div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
+<div id="deviceLinks" class="device-links"></div>
+<div id="bulkPanel" class="actions"><button id="bulkEquipment" data-ui="editPorts" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
+<details id="portMap"><summary data-ui="showMap">Anschlussplan anzeigen</summary><section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3 data-ui="portMap">Anschlussplan</h3><p class="sub" data-ui="caseView">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle" data-ui="caseTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc" data-ui="caseDescription">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
+<rect x="50" y="50" width="900" height="900" rx="48" fill="#718367"/><rect x="63" y="63" width="874" height="874" rx="36" fill="#d9ccb0"/>
+<path d="M88 405 Q80 405 80 415 V515 Q80 540 100 540 V845 Q100 860 125 870 V905 Q125 915 140 915 H420 Q430 915 430 900 V595 Q430 580 465 580 V445 Q465 430 450 430 H160 Q155 430 155 415 V405Z" fill="#17231e"/>
+
+<g class="connector" data-connector="OUT12_1" role="button" tabindex="0" aria-label="12 V · 1" aria-pressed="false"><title>12 V · 1</title><rect class="hit" x="125" y="55" width="96" height="157" rx="9"/><rect x="133" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="143" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="173" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="173" y="200" text-anchor="middle">12 V · 1</text><circle class="occupied" cx="206" cy="74" r="7"/></g>
+<g class="connector" data-connector="OUT12_2" role="button" tabindex="0" aria-label="12 V · 2" aria-pressed="false"><title>12 V · 2</title><rect class="hit" x="257" y="55" width="96" height="157" rx="9"/><rect x="265" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="275" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="305" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="305" y="200" text-anchor="middle">12 V · 2</text><circle class="occupied" cx="338" cy="74" r="7"/></g>
+<g class="connector" data-connector="OUT5_1" role="button" tabindex="0" aria-label="5 V" aria-pressed="false"><title>5 V</title><rect class="hit" x="389" y="55" width="96" height="157" rx="9"/><rect x="397" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="407" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="437" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="437" y="200" text-anchor="middle">5 V</text><circle class="occupied" cx="470" cy="74" r="7"/></g>
+<g class="connector" data-connector="0_10V_OUT_1" role="button" tabindex="0" aria-label="0–10 V · 1" aria-pressed="false"><title>0–10 V · 1</title><rect class="hit" x="521" y="55" width="96" height="157" rx="9"/><rect x="529" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="539" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="569" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="569" y="200" text-anchor="middle">0–10 V · 1</text><circle class="occupied" cx="602" cy="74" r="7"/></g>
+<g class="connector" data-connector="0_10V_OUT_2" role="button" tabindex="0" aria-label="0–10 V · 2" aria-pressed="false"><title>0–10 V · 2</title><rect class="hit" x="653" y="55" width="96" height="157" rx="9"/><rect x="661" y="68" width="80" height="116" rx="5" fill="#414944"/><rect x="671" y="62" width="23" height="88" rx="5" fill="#b2834b"/><rect x="701" y="62" width="23" height="88" rx="5" fill="#b2834b"/><text x="701" y="200" text-anchor="middle">0–10 V · 2</text><circle class="occupied" cx="734" cy="74" r="7"/></g>
+<g class="connector" data-connector="display" role="button" tabindex="0" aria-label="Display einstellen" aria-pressed="false"><rect class="hit screen" x="322" y="227" width="304" height="176" rx="10"/><text x="474" y="300" text-anchor="middle" class="screen-label">GROVA</text><text x="474" y="328" text-anchor="middle" class="screen-small">CORE</text></g>
+<g class="connector" data-connector="encoder" role="button" tabindex="0" aria-label="Drehgeber – Hardwarebedienung" aria-pressed="false"><circle class="hit" cx="812" cy="313" r="96"/><circle cx="812" cy="313" r="73" fill="#414944"/><path d="M812 248 V265" stroke="#a7b49e" stroke-width="5"/><text x="812" y="427" text-anchor="middle" data-ui="encoder">Drehgeber</text></g>
+<g class="connector" data-connector="FAN1" role="button" tabindex="0" aria-label="PWM-Lüfter 1" aria-pressed="false"><rect class="hit" x="582" y="445" width="111" height="65" rx="6"/><rect x="590" y="453" width="95" height="25" fill="#9ca495"/><circle cx="603" cy="475" r="4" fill="#d8be7d"/><circle cx="626" cy="475" r="4" fill="#d8be7d"/><circle cx="649" cy="475" r="4" fill="#d8be7d"/><circle cx="672" cy="475" r="4" fill="#d8be7d"/><text x="638" y="500" text-anchor="middle">FAN 1</text><circle class="occupied" cx="680" cy="456" r="6"/></g>
+<g class="connector" data-connector="FAN2" role="button" tabindex="0" aria-label="PWM-Lüfter 2" aria-pressed="false"><rect class="hit" x="582" y="520" width="111" height="65" rx="6"/><rect x="590" y="528" width="95" height="25" fill="#9ca495"/><circle cx="603" cy="550" r="4" fill="#d8be7d"/><circle cx="626" cy="550" r="4" fill="#d8be7d"/><circle cx="649" cy="550" r="4" fill="#d8be7d"/><circle cx="672" cy="550" r="4" fill="#d8be7d"/><text x="638" y="575" text-anchor="middle">FAN 2</text><circle class="occupied" cx="680" cy="531" r="6"/></g>
+<g class="connector future" data-connector="onewire" role="button" tabindex="0" aria-label="1W – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="195" y="445" width="50" height="85" rx="5"/><rect x="203" y="453" width="34" height="51" fill="#657164"/><text x="220.0" y="520" text-anchor="middle">1W</text></g>
+<g class="connector future" data-connector="safety" role="button" tabindex="0" aria-label="SAFE – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="255" y="445" width="50" height="85" rx="5"/><rect x="263" y="453" width="34" height="51" fill="#657164"/><text x="280.0" y="520" text-anchor="middle">SAFE</text></g>
+<g class="connector future" data-connector="water" role="button" tabindex="0" aria-label="H₂O – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="315" y="445" width="50" height="85" rx="5"/><rect x="323" y="453" width="34" height="51" fill="#657164"/><text x="340.0" y="520" text-anchor="middle">H₂O</text></g>
+<g class="connector future" data-connector="adc1" role="button" tabindex="0" aria-label="ADC1 – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="195" y="545" width="50" height="80" rx="5"/><rect x="203" y="553" width="34" height="46" fill="#657164"/><text x="220.0" y="615" text-anchor="middle">ADC1</text></g>
+<g class="connector future" data-connector="adc2" role="button" tabindex="0" aria-label="ADC2 – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="255" y="545" width="50" height="80" rx="5"/><rect x="263" y="553" width="34" height="46" fill="#657164"/><text x="280.0" y="615" text-anchor="middle">ADC2</text></g>
+<g class="connector future" data-connector="uart" role="button" tabindex="0" aria-label="UART – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="410" y="445" width="48" height="130" rx="5"/><rect x="418" y="453" width="32" height="96" fill="#657164"/><text x="434.0" y="565" text-anchor="middle">UART</text></g>
+<g class="connector future" data-connector="rs485" role="button" tabindex="0" aria-label="RS485 – noch nicht verfügbar" aria-pressed="false"><rect class="hit" x="83" y="445" width="63" height="67" rx="5"/><rect x="91" y="453" width="47" height="33" fill="#657164"/><text x="114.5" y="502" text-anchor="middle">RS485</text></g>
+<g class="connector" data-connector="sensors" role="button" tabindex="0" aria-label="Sensoren – acht I²C-Ports" aria-pressed="false"><rect class="hit" x="144" y="645" width="280" height="248" rx="10"/>
+<rect x="156" y="660" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="181" cy="676" r="3" fill="#414e44"/><circle cx="181" cy="696" r="3" fill="#414e44"/><circle cx="181" cy="716" r="3" fill="#414e44"/><circle cx="181" cy="736" r="3" fill="#414e44"/>
+<rect x="220" y="660" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="245" cy="676" r="3" fill="#414e44"/><circle cx="245" cy="696" r="3" fill="#414e44"/><circle cx="245" cy="716" r="3" fill="#414e44"/><circle cx="245" cy="736" r="3" fill="#414e44"/>
+<rect x="284" y="660" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="309" cy="676" r="3" fill="#414e44"/><circle cx="309" cy="696" r="3" fill="#414e44"/><circle cx="309" cy="716" r="3" fill="#414e44"/><circle cx="309" cy="736" r="3" fill="#414e44"/>
+<rect x="348" y="660" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="373" cy="676" r="3" fill="#414e44"/><circle cx="373" cy="696" r="3" fill="#414e44"/><circle cx="373" cy="716" r="3" fill="#414e44"/><circle cx="373" cy="736" r="3" fill="#414e44"/>
+<rect x="156" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="181" cy="786" r="3" fill="#414e44"/><circle cx="181" cy="806" r="3" fill="#414e44"/><circle cx="181" cy="826" r="3" fill="#414e44"/><circle cx="181" cy="846" r="3" fill="#414e44"/>
+<rect x="220" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="245" cy="786" r="3" fill="#414e44"/><circle cx="245" cy="806" r="3" fill="#414e44"/><circle cx="245" cy="826" r="3" fill="#414e44"/><circle cx="245" cy="846" r="3" fill="#414e44"/>
+<rect x="284" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="309" cy="786" r="3" fill="#414e44"/><circle cx="309" cy="806" r="3" fill="#414e44"/><circle cx="309" cy="826" r="3" fill="#414e44"/><circle cx="309" cy="846" r="3" fill="#414e44"/>
+<rect x="348" y="770" width="50" height="95" rx="4" fill="#a7afa1"/><circle cx="373" cy="786" r="3" fill="#414e44"/><circle cx="373" cy="806" r="3" fill="#414e44"/><circle cx="373" cy="826" r="3" fill="#414e44"/><circle cx="373" cy="846" r="3" fill="#414e44"/>
+<text x="284" y="915" text-anchor="middle" class="sensor-label" data-ui="sensorMap">SENSOREN · I²C</text></g>
+<circle cx="703" cy="666" r="15" fill="#5b6656"/><circle cx="760" cy="666" r="8" fill="#414944"/><circle cx="794" cy="666" r="8" fill="#414944"/><circle cx="828" cy="666" r="8" fill="#414944"/>
+<circle cx="106" cy="895" r="17" fill="#718367"/><circle cx="501" cy="895" r="17" fill="#718367"/>
+<text x="744" y="822" class="case-wordmark" text-anchor="middle">GROVA</text><text x="744" y="850" text-anchor="middle">CORE · DC022B</text></svg>
+<div><div id="mapPorts" class="map-ports" role="group" aria-label="Anschlüsse und Belegung"></div><p id="mapInfo" class="sub map-note" role="status"></p></div></div></section>
+</details>
+<section class="card" id="assignmentCard" hidden>
+<div id="wizardHeader" class="heading" hidden><div><h2 id="wizardTitle">Gerät hinzufügen</h2><p id="wizardCaption" class="sub"></p></div></div>
+<div id="wizardProgress" class="wizard-bar" aria-hidden="true" hidden></div>
+<div id="wizardPorts" class="wizard-ports" hidden></div>
+<p id="wizardIdentityHint" class="sub"></p>
+<div id="bulkSelect" hidden><label><span data-ui="editGoto">Gehe zu Anschluss</span><select id="connectorSelect" onchange="selectConnector(this.value)"><option value="all" data-ui="editAll">Alle Anschlüsse</option></select></label></div>
+<p class="notice" id="assignmentHelp"></p>
+<details id="assignment" open><summary data-ui="editHeading">Belegung bearbeiten</summary><div id="equipmentEditor"></div><div class="actions" id="bulkSave"><button id="saveEquipment" class="primary" onclick="saveEquipment()" disabled data-ui="editSave">Pausiert speichern</button><button id="discardEquipment" onclick="buildEquipmentEditor(state)" data-ui="editDiscard">Entwurf verwerfen / neu laden</button></div><p class="sub" data-ui="editAnalog">0–10 V liefert das Steuersignal. Das Gerät wird separat versorgt.</p></details>
+<div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
+<div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()" data-ui="editCancel">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)" data-ui="editBack">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden data-ui="editRemove">Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
+</section></fieldset></section>
+<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<fieldset data-admin>
+<details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
+<form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
+<label><span data-ui="redSignal">Messgröße</span><select id="redundancySignal" onchange="refreshRedundancySources()">
+<option value="climate.temperature_c" data-ui="redTemp">Temperatur (°C)</option><option value="climate.humidity_pct" data-ui="redHumidity">Luftfeuchte (%)</option>
+<option value="climate.co2_ppm" data-ui="redCO2">CO₂ (ppm)</option><option value="climate.pressure_hpa" data-ui="redPressure">Luftdruck (hPa)</option>
+<option value="light.lux" data-ui="redLux">Beleuchtungsstärke (lx)</option><option value="light.uv_index" data-ui="redUv">UV-Index</option></select></label>
+<datalist id="redundancySources"></datalist>
+<label><span data-ui="redPrimary">Hauptquelle</span><input id="redundancyPrimary" list="redundancySources" maxlength="39" required></label>
+<label><span data-ui="redFallback">Ersatzquelle</span><input id="redundancyFallback" list="redundancySources" maxlength="39" required></label>
+<label><span data-ui="redQuorum">Mindestens gültige Quellen</span><select id="redundancyQuorum"><option>1</option><option>2</option></select></label>
+<label><span data-ui="redMaxSpread">Maximale Abweichung in der gewählten Einheit</span><input id="redundancySpread" type="number" min="0" step="any" required></label>
+<button type="submit" data-ui="redCheck">Quellenauswahl prüfen</button><p role="status" id="redundancyResult"></p></form>
+<button id="rememberRedundancy" disabled onclick="rememberRedundancy()" data-ui="redRemember">Auswahl für diesen Core im Browser speichern</button>
+<button id="forgetRedundancy" disabled onclick="forgetRedundancy()" data-ui="redForget">Gespeicherte Auswahl löschen</button>
+<p id="redundancyStorage" role="status"></p>
+<p id="redundancyIdentity" role="status"></p>
+<ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
+<details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary data-ui="sensorReference">Sensor mit Referenzmessung vergleichen</summary>
+<div id="sensorReplacements" role="status"></div>
+<form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
+<label><span data-ui="refPair">Sensor und Messgröße</span><select id="sensorReferenceChannel"></select></label>
+<label><span data-ui="refEnter">Gleichzeitiger Referenzwert in der gewählten Einheit</span><input id="sensorReferenceValue" type="number" step="any" required></label>
+<button type="submit" id="compareSensorReference" disabled data-ui="refCheck">Abweichung prüfen</button>
+<button type="button" onclick="loadSensorReferences()" data-ui="refRefresh">Sensorliste aktualisieren</button>
+<button type="button" id="rememberSensorReference" onclick="storeSensorReference()" disabled data-ui="refRemember">Referenz in diesem Browser merken</button>
+<button type="button" id="readCorrectedSensor" onclick="previewCorrectedSensor()" disabled data-ui="refTest">Wert mit gemerktem Offset prüfen</button>
+<button type="button" id="forgetSensorReference" onclick="removeSensorReference()" disabled data-ui="refForget">Gemerkte Referenz entfernen</button>
+<button type="button" id="exportSensorReference" onclick="downloadSelectedReference()" disabled data-ui="refDownload">Referenzdatei herunterladen</button>
+<label><span data-ui="refUpload">Referenzdatei für diesen Sensor prüfen</span><input type="file" id="importSensorReference" accept=".json,application/json" onchange="previewReferenceFile(this.files[0]);this.value=''" disabled></label>
+<p id="sensorReferenceResult" role="status"></p></form>
+<section id="displayOffsets" hidden aria-labelledby="offsetHeading">
+<h3 id="offsetHeading" data-ui="refOffsets">Anzeigekorrekturen auf dem Core</h3>
+<p class="sub" data-ui="refHelp">Nur hier für Temperatur und Feuchte. Regeln, Verlauf und MQTT behalten die Rohwerte. Der Core speichert bis zu acht Korrekturen. Änderungen erfordern Pause.</p>
+<button type="button" id="saveSensorOffset" onclick="saveSensorOffset()" disabled data-ui="refSaveOffset">Gemerkten Offset auf dem Core speichern</button>
+<button type="button" id="reloadOffsets" onclick="loadSensorReferences()" data-ui="refReload">Messwerte aktualisieren</button>
+<p class="sub" id="offsetStatus" role="status"></p><ul id="offsetList"></ul>
+<button type="button" id="resetSensorOffsets" onclick="changeSensorOffset(null)" hidden data-ui="refReset">Unbestätigte Korrekturen zurücksetzen</button>
+</section></details>
+<section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
+<div class="heading"><h3 id="namedClimateHeading" data-ui="virtualHeading">Virtuelle Klimasensoren</h3>
+<button type="button" id="addNamedClimate" data-ui="addSensor" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
+<p class="sub" id="namedClimateStatus"></p>
+<div class="stack" id="namedClimateList"></div>
+<form id="namedClimateForm" hidden onsubmit="event.preventDefault();saveNamedClimate(false)">
+<h4 id="namedClimateEditorTitle">Virtueller Klimasensor</h4>
+<p class="sub" id="namedClimateRuleHint" hidden></p>
+<label><span data-ui="vName">Name</span><input id="namedClimateName" maxlength="39" required></label>
+<label><span data-ui="vTemp">Temperatur</span><select id="namedClimateTemperature" required></select></label>
+<label><span data-ui="vHumidity">Luftfeuchtigkeit</span><select id="namedClimateHumidity" required></select></label>
+<label><input type="checkbox" id="namedMarginEnabled" onchange="updateNamedMarginInputs()"><span data-ui="vMargin">Taupunktabstand berechnen</span></label>
+<fieldset id="namedMarginInputs" hidden>
+<label><span data-ui="vSurface">Temperatur am Messpunkt</span><select id="namedMarginSurface" required></select></label>
+<label><span data-ui="vDew">Taupunkt von</span><select id="namedMarginDewPoint" required></select></label>
+</fieldset>
+<label><span data-ui="vCompare">Mit welchem Klimasensor vergleichen?</span><select id="namedComparisonReference" aria-describedby="namedComparisonHelp" onchange="updateNamedDryingInputs()"></select></label>
+<p class="sub" id="namedComparisonHelp" data-ui="vHelp">GROVA zieht die Temperatur und relative Luftfeuchtigkeit der Referenz von den Werten dieses Sensors ab.</p>
+<fieldset id="namedDryingFields" hidden disabled>
+<legend><span data-ui="vDrying">Trocknungspotenzial beim Lüften</span></legend>
+<label><span data-ui="vPressure">Luftdruck für den Feuchtevergleich</span><select id="namedDryingMode" onchange="updateNamedDryingInputs()">
+<option value="" data-ui="vOff">Aus</option><option value="standard" data-ui="vStandard">Standarddruck (Schätzung)</option>
+<option value="measured" data-ui="vMeasured">Gemessener Luftdruck</option>
+</select></label>
+<label id="namedDryingLocalField" hidden><span data-ui="vLocal">Luftdruck am Messort</span><select id="namedDryingLocal" required disabled></select></label>
+<label id="namedDryingReferenceField" hidden><span data-ui="vRefPressure">Luftdruck an der Referenz</span><select id="namedDryingReference" required disabled></select></label>
+<p class="sub" data-ui="vOutside">Wähle die Außenluft als Referenz. Positive Werte bedeuten, dass sie weniger Wasser pro kg trockener Luft enthält.</p>
+</fieldset>
+<label><input type="checkbox" id="namedCo2Enabled" aria-describedby="namedCo2Availability" onchange="updateNamedCo2Inputs()"><span data-ui="vCompareCO2">CO₂ vergleichen</span></label>
+<p class="sub" id="namedCo2Availability" hidden data-ui="vTwo">Für den Vergleich müssen zwei CO₂-Sensoren erkannt sein.</p>
+<fieldset id="namedCo2Inputs" hidden disabled>
+<legend><span data-ui="vCO2">CO₂-Vergleich</span></legend>
+<label><span data-ui="vCO2Local">CO₂ am Messort</span><select id="namedCo2Source" onchange="updateNamedCo2Inputs()" required></select></label>
+<label><span data-ui="vCO2Ref">CO₂ an der Referenz</span><select id="namedCo2Reference" onchange="updateNamedCo2Inputs()" required></select></label>
+<p class="sub" data-ui="vCO2Help">Messort minus Referenz. Wähle zwei verschiedene CO₂-Sensoren.</p>
+</fieldset>
+<label><span data-ui="vLeaf">Blatt-VPD
+</span><select id="namedLeafMode" onchange="updateNamedLeafInputs()">
+<option value="" data-ui="vOff">Aus</option><option value="measured" data-ui="vLeafMeasured">Blatttemperatur gemessen</option>
+<option value="estimated" data-ui="vLeafEstimated">Blatttemperatur geschätzt</option>
+</select></label>
+<label id="namedLeafSourceField" hidden><span data-ui="vLeafSensor">Temperatur am Blatt</span><select id="namedLeafSource" required></select></label>
+<label id="namedLeafAirField" hidden><span data-ui="vLeafAir">Dampfdruck für Blatt-VPD</span><select id="namedLeafAir"></select></label>
+<label id="namedLeafOffsetField" hidden><span data-ui="vLeafOffset">Abweichung zur Lufttemperatur in K</span><input type="number" id="namedLeafOffset" min="-100" max="100" step="any" required></label>
+<p id="namedClimateStaleHint" role="status" hidden data-ui="vStale"></p>
+<p id="namedClimatePauseHint" role="status" hidden data-ui="vPause">Speichere die Pause erneut, bevor du virtuelle Sensoren speicherst oder entfernst.</p>
+<div class="actions"><button id="saveNamedClimateButton" class="primary" data-ui="vSave">Speichern</button>
+<button type="button" id="removeNamedClimate" onclick="saveNamedClimate(true)" hidden data-ui="vRemove">Entfernen</button>
+<button type="button" onclick="closeNamedClimate()" data-ui="vCancel">Abbrechen</button></div>
+</form>
+</section></fieldset></section>
+<section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2>
+<label id="uiLanguageBar"><span id="uiLanguageLabel">Sprache / Language</span>
+<select id="uiLanguage" onchange="setUiLanguage(this.value,true)" aria-describedby="uiLanguageScope">
+<option value="" disabled>Je Bereich</option>
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
+<p id="uiLanguageScope" class="sub"></p><div class="settings stack">
+<fieldset data-admin>
+<div><button type="button" id="systemSetup" data-ui="onboardingTitle" onclick="openOnboarding()" disabled></button>
+<small id="setupNote" data-ui="setupPause" hidden></small></div>
+<section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
+<section class="card"><h3 data-ui="timeLabel">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
+<details class="card" id="historyRetention" hidden><summary data-period-en="History retention on the Core">Speicherdauer auf dem Core</summary>
+<p class="sub" data-period-en="Only the limit is saved. Readings stay in memory until restart. Rules retain access to the last hour.">Messwerte bleiben nur bis zum Neustart im Arbeitsspeicher. Gespeichert wird die Obergrenze. Die letzte Stunde bleibt für Regeln verfügbar.</p>
+<label><span data-period-en="Keep history">Verläufe aufbewahren</span><select id="retentionLimit" onchange="gateHistoryRetention()">
+<option value="live" data-period-en="Last hour only">Nur die letzte Stunde</option>
+<option value="daily" data-period-en="Up to 24 hours">Bis zu 24 Stunden</option>
+<option value="weekly" data-period-en="Up to 7 days">Bis zu 7 Tage</option>
+<option value="monthly" data-period-en="Up to 30 days">Bis zu 30 Tage</option>
+</select></label>
+<p class="sub" id="retentionStatus" role="status"></p>
+<button type="button" id="saveRetention" onclick="saveHistoryRetention()" disabled data-period-en="Save limit in Pause">Obergrenze in Pause speichern</button>
+</details>
+</fieldset>
+<details class="card" id="historyLanguages"><summary data-ui="historyLanguages">Sprache für Verlauf und Ereignisse</summary>
+<label><span data-period-en="Language for chart and period history">Sprache für Diagramm und Zeitraumverlauf</span>
+<select id="periodLanguage" onchange="setPeriodLanguage(this.value,true)">
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option>
+</select></label>
+<label><span data-event-en="Language for events, warnings and output safety">Sprache für Ereignisse, Warnungen und Ausgangssicherheit</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+</details>
+<fieldset data-admin>
+<h3 data-ui="advancedSettings"></h3>
+<details class="card" id="settingReview"><summary data-ui="oneSetting">Einzelne Systemeinstellung wiederherstellen</summary>
+<p class="sub" data-ui="stepHelp">Für die nächste Einstellungsdatei aus dem geprüften Wiederherstellungsplan. Geräte, Messquellen und Layout haben eigene Importe.</p>
+<label><span data-ui="stepFile">Einstellungsdatei aus dem Plan</span><input type="file" accept=".json,application/json" id="settingFile" onchange="previewSetting(this.files[0])"></label>
+<p id="settingReviewText" role="status" class="sub"></p>
+<button type="button" id="applySetting" onclick="applyReviewedSetting()" disabled data-ui="stepApply">Einstellung in Pause übernehmen</button>
+</details>
+<section class="card"><h3 data-ui="appProfile">Anwendungsprofil prüfen</h3>
+<p class="sub" data-ui="chooseProfile">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
+<label><span data-ui="profileFile">Profildatei</span><input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
+<details><summary data-ui="profileLibrary">Profilbibliothek auf dem Core</summary>
+<button type="button" id="loadProfileCatalog" onclick="loadProfileCatalog()" data-ui="catLoad">Profilbibliothek laden</button>
+<div id="profileCatalogChoices" hidden>
+<label><span data-ui="catChoose">Profil</span><select id="profileCatalogEntry"></select></label>
+<button type="button" onclick="previewCatalogEntry()" data-ui="catCheck">Ausgewähltes Profil prüfen</button>
+</div><p id="profileCatalogStatus" class="sub" role="status"></p></details>
+<p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
+<div id="applicationProfileBindings" hidden></div>
+<details id="phaseClock" hidden>
+<summary data-ui="phaseHeading">Phasenzeit auf dem Core</summary>
+<p id="phaseCurrent" role="status"></p>
+<p class="sub" data-ui="phaseHelp">Nur die freigegebene Betriebszeit zählt. Vor einem Neustart in Pause speichern.
+Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
+<button type="button" id="phaseArm" onclick="phaseCommand('arm')" disabled data-ui="phaseArm">Zeitmessung für die nächste Freigabe aktivieren</button>
+<button type="button" id="phaseSave" onclick="phaseCommand('save')" disabled data-ui="phaseSave">Stand speichern</button>
+<button type="button" id="phaseNext" onclick="phaseCommand('next')" disabled data-ui="phaseNext">Nächste Phase</button>
+<button type="button" id="phaseClear" onclick="phaseCommand('clear')" disabled data-ui="phaseClear">Phasenplan entfernen</button>
+</details></section>
+<section class="card"><h3 data-ui="backups">Sicherungen</h3><details>
+<summary data-ui="backupLayout">Layout-Sicherung</summary>
+<button type="button" onclick="exportDashboardLayout()" data-ui="layoutDownload">Layout herunterladen</button>
+<label><span data-ui="layoutFile">Layoutdatei</span><input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
+<p class="sub" id="dashboardBackupStatus" role="status"></p>
+<button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled data-ui="layoutCheck">Layout auf dem Core prüfen</button>
+<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled data-ui="layoutApply">Layout im Browser übernehmen</button>
+</details></section>
+<section class="card"><h3 data-ui="equipmentBackup">Geräte und Regeln sichern</h3><p class="sub" data-ui="equipmentContents">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()" data-ui="downloadConfig">Konfiguration herunterladen</button><label><span data-ui="chooseBackup">Sicherung auswählen</span><input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary data-ui="savedDevices">Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice" data-ui="restoreWarning">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled data-ui="checkBackup">Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled data-ui="restoreBackup">Ausgewählte Sicherung wiederherstellen</button></section>
+<details class="card" id="resetPanel"><summary data-ui="resetSettings">Einstellungen zurücksetzen</summary>
+<p class="sub" data-ui="resetHelp">Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.</p>
+<fieldset id="resetFields" style="min-width:0;margin:0;padding:0;border:0">
+<label><span data-ui="resetPick">Bereich auswählen</span><select id="resetScope" onchange="selectResetScope()">
+<option value="" data-ui="resetChoose">Bitte auswählen</option><option value="equipment" data-ui="resetDevices">Geräte, Zeitpläne und Regeln</option>
+<option value="sensors" data-ui="resetNamed">Benannte Klimasensoren</option><option value="targets" data-ui="resetClimate">Klimazielwerte</option>
+<option value="layout" data-ui="resetLayout">Gespeichertes Core-Layout</option></select></label>
+<div data-reset="equipment" hidden>
+<p class="sub" id="equipmentResetHint" data-ui="resetDeviceHint">Entfernt alle Geräte, Zeitpläne und zugehörigen Regeln. Beide Lüfteranschlüsse werden deaktiviert. Pumpenjournale und Tageskonten, Sensoren, Lüftergrenzen und Netzwerk bleiben erhalten. Sichere bei Bedarf zuerst die Konfiguration. Speichere oder verwirf offene Entwürfe und pausiere den Betrieb.</p>
+<button type="button" id="resetEquipment" onclick="resetEquipment()" aria-describedby="equipmentResetHint" disabled data-ui="resetDeviceButton">Gerätebelegung zurücksetzen</button>
+</div><div data-reset="sensors" hidden>
+<p class="sub" id="resetVirtualHint" data-ui="resetNamedHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
+<button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled data-ui="resetNamedButton">Benannte Klimasensoren zurücksetzen</button>
+<p class="sub" data-ui="resetNamedRisk">Das Löschen betrifft auch unbestätigte Änderungen. Physische Sensoren bleiben verfügbar.</p>
+</div><div data-reset="targets" hidden>
+<p id="targetResetHint" class="sub" data-ui="resetTargetHint">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
+<button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled data-ui="resetTargetButton">Klimazielwerte zurücksetzen</button>
+</div><div data-reset="layout" hidden>
+<p class="sub" id="sharedResetHint" data-ui="resetSharedHint">Stellt die Standardansicht auf dem Core wieder her. Das Layout in diesem Browser bleibt erhalten. Der Betrieb läuft unverändert weiter.</p>
+<button type="button" id="resetSystemDashboard" onclick="syncDashboardLayout('reset',el('resetLayoutStatus'))" aria-describedby="sharedResetHint" disabled data-ui="resetSharedButton">Core-Layout zurücksetzen</button>
+<p id="resetLayoutStatus" role="status" class="sub"></p>
+</div></fieldset></details>
+<details class="card" id="virtualBackupPanel" hidden>
+<summary data-ui="backupClimate">Virtuelle Klimasensoren sichern</summary>
+<p class="sub" data-ui="sensorRestoreHelp">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
+<button type="button" id="downloadVirtualBackup" onclick="exportVirtualSensors()" disabled data-ui="downloadNamed">Klimasensoren herunterladen</button>
+<label><span data-ui="chooseNamed">Sicherung der Klimasensoren</span><input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
+<p id="virtualBackupStatus" class="sub" role="status">Noch keine Sicherung ausgewählt.</p>
+<button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled data-ui="checkNamed">Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled data-ui="restoreNamed">Klimasensoren wiederherstellen</button>
+<p class="sub" id="virtualWriteHint" role="status" hidden data-ui="namedWriteHint">Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.</p>
+</details>
+</fieldset>
+<section class="card"><h3>Display</h3><p id="displayStatus" class="sub"></p>
+<details id="panelGuide" ontoggle="renderPanelGuide()"><summary>Menü am Display · OLED menu</summary>
+<label>Sprache der Anleitung · Guide language<select id="panelGuideLocale" onchange="renderPanelGuide(true)"><option value="de">Deutsch</option><option value="en">English</option></select></label>
+<div id="panelGuideBody"><p id="panelLocale"></p><p id="panelSteps"></p>
+<details><summary id="panelWordsTitle"></summary><ul id="panelWords"></ul></details></div>
+</details>
+<fieldset data-admin>
+<details><summary data-ui="displaySetup">Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
+<label>Controller<select id="displayController" onchange="updateDisplayOffset(true)">
+<option value="ssd1317" data-offset="80" data-max="95">SSD1317</option>
+<option value="ssd1306" data-offset="0" data-max="63">SSD1306</option>
+<option value="ssd1312" data-offset="0" data-max="63">SSD1312 · GME64128-02</option>
+<option value="sh1107" data-offset="96" data-max="127">SH1107 · GME64128-02</option>
+</select></label>
+<label><span data-ui="displayOrientation">Ausrichtung</span><select id="displayRotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+<label><span data-ui="displayOffset">Zeilenoffset</span><input id="displayOffset" type="number" min="0" max="95" value="80" required></label>
+<button id="saveDisplay" type="submit" disabled data-ui="displaySave">Display speichern</button></form></details></fieldset>
+</section>
+<section class="card"><details><summary data-ui="advanced">Erweitert</summary><fieldset data-admin>
+<details><summary data-ui="brokerSetup">MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label><span data-ui="brokerUser">Benutzer</span><input id="mqttUser" maxlength="64" autocomplete="username"></label><label><span data-ui="brokerPass">Passwort</span><input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> <span data-ui="brokerTls">TLS mit privater CA</span></label><label id="mqttCaField" hidden><span data-ui="brokerPem">Öffentliches CA-Zertifikat (PEM)</span><textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small data-ui="brokerReuse">Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()" data-ui="brokerSave">MQTT speichern</button><p class="sub" data-ui="brokerHelp">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
+
+<details id="otaWatchPanel" hidden><summary>OTA-Übertragung beobachten</summary>
+<p class="sub">Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.</p>
+<button type="button" id="otaWatch" disabled onclick="toggleOtaWatch()">Anzeige starten</button>
+<progress id="otaBytes" hidden max="1" value="0" aria-label="Übertragene Firmware"></progress>
+<p id="otaWatchStatus" role="status"></p></details>
+<details id="otaHostnamePanel" hidden><summary></summary>
+<form onsubmit="event.preventDefault();saveOtaHostname()"><label><span id="otaPrefixLabel"></span><input id="otaPrefix" maxlength="24" pattern="[a-z0-9]([a-z0-9\-]{0,22}[a-z0-9])?" aria-describedby="otaPrefixHelp"></label>
+<p class="sub" id="otaPrefixHelp"></p>
+<p id="otaPrefixFault" role="status" hidden></p>
+<button type="submit" id="saveOtaPrefix" disabled></button></form></details>
+<details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary data-ui="bindings">Externe MQTT-Messwerte</summary>
+<ul id="mqttInputList"></ul>
+<form onsubmit="event.preventDefault();saveMqttInput()">
+<label><span data-ui="bindingId">Eingangskennung</span><input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" required></label>
+<label><span data-ui="bindingSignal">Messgröße</span><select id="mqttInputSignal">
+<option value="climate.temperature_c" data-ui="bindingTemp">Temperatur (°C)</option><option value="climate.humidity_pct" data-ui="bindingHumidity">Luftfeuchtigkeit (%)</option>
+<option value="climate.pressure_hpa" data-ui="bindingPressure">Luftdruck (hPa)</option><option value="climate.co2_ppm">CO₂ (ppm)</option>
+<option value="light.lux" data-ui="bindingLux">Beleuchtungsstärke (lx)</option></select></label>
+<button type="submit" data-ui="bindingAdd">Eingang hinzufügen</button></form>
+<button type="button" id="downloadMqttInputs" disabled onclick="downloadMqttInputs()" data-ui="bindingBackup">Zuweisungen sichern</button>
+<label><span data-ui="bindingFile">Zuweisungen aus Sicherung prüfen</span><input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
+<p id="mqttInputRestoreReview" role="status"></p>
+<button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()" data-ui="bindingApply">Geprüfte Zuweisungen in Pause übernehmen</button></details>
+</fieldset>
+<details><summary id="diagnosticsTitle"></summary>
+<div id="bootLanguageBar">
+<label><span id="bootLanguageLabel"></span>
+<select id="bootLanguage" onchange="setBootLanguage(this.value,true)">
+<option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+<p class="sub" id="bootUnavailable"></p></div>
+<div id="system" tabindex="-1"></div>
+<fieldset data-admin>
+<div id="fanPolicyRepair" class="notice" hidden><p id="fanRepairNote"></p>
+<button type="button" id="repairFanPolicy1" onclick="repairFanPolicy(1)" hidden disabled></button>
+<button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled></button></div></fieldset>
+<button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled></button><fieldset data-admin>
+<details id="outputTests"><summary></summary><p class="notice"></p><div id="outputs"></div></details></fieldset>
+<details><summary id="rawSensorsTitle"></summary><pre id="devices"></pre></details></details></details></section></div></section>
+<div id="message" role="status" aria-live="polite"></div>
+<script>

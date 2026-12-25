@@ -1,32 +1,48 @@
-"""Precompress the exact UTF-8 dashboard served by Founder for clients offering gzip."""
+"""Assemble the Founder dashboard and emit both HTTP representations for flash."""
 
 import argparse
 import gzip
 from io import BytesIO
+import json
 from pathlib import Path
+import re
 
-ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD = Path(__file__).resolve().parents[1] / "src/controller/dashboard"
+
+
+def read_dashboard(directory=DASHBOARD):
+    """Join fragments verbatim, normalizing checkout line endings to LF."""
+    names = json.loads((directory / "index.json").read_text(encoding="utf-8"))
+    if not isinstance(names, list) or not names or not all(
+        isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]*\.(?:html|css|js)", name) for name in names
+    ):
+        raise ValueError("Expected an ordered list of dashboard filenames")
+    available = {path.name for path in directory.iterdir() if path.suffix in {".html", ".css", ".js"}}
+    if len(names) != len(set(names)) or set(names) != available:
+        raise ValueError("Dashboard index must list every HTML, CSS and JS file exactly once")
+    page = "".join((directory / name).read_text(encoding="utf-8") for name in names)
+    if ')HTML"' in page or "\0" in page:
+        raise ValueError("Dashboard contains a C++ raw string delimiter or NUL byte")
+    return page
+
+
+def write_if_changed(path, content):
+    data = content.encode("utf-8")
+    if not path.exists() or path.read_bytes() != data:
+        path.write_bytes(data)
 
 
 def generate(destination):
-    # C++ normalizes source line endings to LF before parsing the raw string literal.
-    source = (ROOT / "src/controller/page.h").read_text(encoding="utf-8")
-    prefix = 'static const char FOUNDER_PAGE[] PROGMEM = R"HTML('
-    suffix = ')HTML";'
-    if source.count(prefix) != 1 or source.count(suffix) != 1 or not source.rstrip().endswith(suffix):
-        raise ValueError("Expected one complete Founder dashboard raw string")
-    page = source.split(prefix, 1)[1].rsplit(suffix, 1)[0].encode("utf-8")
+    page = read_dashboard()
     buffer = BytesIO()
     with gzip.GzipFile(fileobj=buffer, mode="wb", filename="", mtime=0, compresslevel=9) as archive:
-        archive.write(page)
+        archive.write(page.encode("utf-8"))
     packed = buffer.getvalue()
     lines = ['"' + ''.join(f'\\x{byte:02x}' for byte in packed[i:i+32]) + '"'
              for i in range(0, len(packed), 32)]
-    header = destination / "grova_dashboard_gzip.inc"
-    content = "\n".join(lines) + "\n"
     destination.mkdir(parents=True, exist_ok=True)
-    if not header.exists() or header.read_text(encoding="ascii") != content:
-        header.write_text(content, encoding="ascii", newline="\n")
+    write_if_changed(destination / "grova_dashboard.inc", f'R"HTML({page})HTML"\n')
+    write_if_changed(destination / "grova_dashboard_gzip.inc", "\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

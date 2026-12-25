@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+from embed_dashboard import read_dashboard
 from record_soak import HISTORY_PATHS, SNAPSHOT_PATHS, STATUS_PATH
 
 ROUTE_SOURCES = ("src/controller/web.cpp", "src/modules/wifi_web.cpp")
@@ -114,7 +115,7 @@ class FutureCommandPermissionsTest(unittest.TestCase):
         self.assertEqual(set(self.permissions), dispatch_literals(self.app, COMMAND_COMPARE))
 
     def test_dashboard_operator_commands_match_matrix(self):
-        page = (ROOT / "src/controller/page.h").read_text(encoding="utf-8")
+        page = read_dashboard()
         commands = re.search(r"const\s+operatorCommands\s*=\s*\[([^]]*)\]", page)
         self.assertIsNotNone(commands)
         expected = [name for name, (role, _) in self.permissions.items() if role == "Operator"]

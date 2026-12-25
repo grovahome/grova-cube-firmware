@@ -1,0 +1,285 @@
+function renderReadingCards(d){
+ const cards=el('signals');
+ const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ let focusTarget;
+ cards.replaceChildren();
+ const positions=new Map((dashboardCardOrder.length?dashboardCardOrder:['climate.temperature_c','climate.humidity_pct','climate.co2_ppm','light.lux']).map((id,index)=>[id,index]));
+ const virtualSignals=(d.virtual_sensors?.items||[]).flatMap(item=>
+  (item.signals||[]).map(reading=>({...reading,source:item.source,quantity:reading.id,
+   id:seriesKey({source:item.source,signal:reading.id}),exact:true,valid:reading.quality==='OK',
+   label:item.name+' · '+uiSignal(reading.id)})));
+ const physicalSignals=d.devices.flatMap(device=>(device.source?device.signals||[]:[]).map(reading=>({
+  ...reading,source:device.source,quantity:reading.id,id:seriesKey({source:device.source,signal:reading.id}),exact:true,
+  label:physicalCardLabel(reading.id,device.source)
+ })));
+ const detectedKeys=new Set(physicalSignals.map(signal=>signal.id));
+ for(const key of visibleSourceCards){
+  if(detectedKeys.has(key)||key.startsWith('virtual/'))continue;
+  const [source,quantity]=key.split('|');
+  if(!source||!quantity)continue;
+  physicalSignals.push({id:key,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
+ }
+ const signals=[...d.signals,...physicalSignals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+ for(const alias of signals){
+  if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
+  const pinned=dashboardCardSources.get(alias.id);
+  const device=pinned&&d.devices.find(candidate=>candidate.source===pinned);
+  const sample=device?.signals?.find(reading=>reading.id===alias.id);
+  const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
+  const valid=signal.quality!=='STALE'&&signal.valid&&Number.isFinite(signal.value);
+  if(valid||signal.quality==='STALE'||pinned||alias.exact||dashboardCardOrder.includes(signal.id)||physicalSignals.some(item=>item.quantity===alias.id))seenOverviewSignals.add(signal.id);
+  if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
+  const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
+  box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||uiSignal(signal.id);value.className='metric';
+  value.textContent=valid?signal.value.toLocaleString(eventLanguages[uiLanguage].locale,{maximumFractionDigits:1}):'—';
+  if(valid){const unit=document.createElement('small');unit.textContent=' '+uiUnit(signal.unit);value.append(unit);}
+  box.append(title,value);
+  if(!valid){
+   const note=document.createElement('small');note.className='metric-age';
+   note.textContent=signal.quality==='STALE'?uiText('stale'):uiText('missing');
+   box.append(note);
+  }
+  if(signal.source){
+   const bound=signal.id==='climate.humidity_pct'?d.virtual_climate?.humidity_source:
+    signal.id==='climate.temperature_c'?d.virtual_climate?.temperature_source:null;
+   if(bound&&bound!==signal.source){
+    const origin=document.createElement('small');
+    origin.className='metric-age';origin.textContent=sensorName(signal.source);box.append(origin);
+   }
+   const key=seriesKey({source:signal.source,signal:signal.quantity||signal.id});
+   const link=document.createElement('a');
+   link.href='#trendSeries';link.textContent=uiText('history');
+   link.setAttribute('aria-label',uiText('history')+': '+title.textContent);
+   link.dataset.series=key;
+   link.hidden=!historyData?.series.some(s=>seriesKey(s)===key);
+   link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+   box.append(link);
+   const trend=document.createElement('small');
+   trend.className='metric-age metric-trend';trend.dataset.trend=key;trend.hidden=true;
+   if(valid){
+    const target=document.createElement('small');
+    target.className='metric-age';target.dataset.target=key;
+    target.dataset.value=signal.value;target.dataset.unit=signal.unit;
+    target.hidden=true;
+    box.append(target);
+    if(!hiddenOverviewSignals.has('widget.metrics')&&!hiddenOverviewSignals.has('widget.trends')){
+     const caption=document.createElement('span'),curve=document.createElement('canvas');
+     curve.width=144;curve.height=22;
+     curve.setAttribute('aria-hidden','true');
+     trend.append(caption,curve);
+     box.append(trend);
+    }
+   }
+   if(!link.hidden&&key===focusedSeries)focusTarget=link;
+  }
+  cards.append(box);
+ }
+ updateCardTrends();
+ el('moreSignals').hidden=cards.childElementCount<=4;
+ updateCardTargets();
+ focusTarget?.focus({preventScroll:true});
+ renderDashboardChoices(signals,d.devices);
+ if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||virtualSignals.length)?
+  uiText('noCards'):
+  uiText('noReadings');
+}
+function sensorQuality(key){
+ const labels=eventLanguages[uiLanguage].quality;
+ return Object.hasOwn(labels,key)?labels[key]:uiText('invalidValue');
+}
+function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
+function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
+function renderSensorLanguage(){
+ for(const id of ['sensorReference','sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList','namedClimateForm'])el(id).lang=uiLanguage;
+ if(referenceSnapshot){renderSensorReplacements();renderSensorOffsets();gateSensorReferences();}
+ el('redundancyChanges').setAttribute('aria-label',uiText('redChangeList'));
+ if(state){
+  renderSensorList(state);
+  if(namedClimateDraft)el('namedClimateEditorTitle').textContent=uiText(namedClimateDraft.id?'vEdit':'vNew');
+  renderNamedClimate(state.virtual_sensors);
+  gateNamedClimate();
+ }
+ if(!el('sensorConnectionNotice').hidden)el('sensorConnectionNotice').textContent=sensorOfflineText();
+}
+function renderSensors(d){
+ renderReadingCards(d);
+ renderSensorList(d);
+}
+// Trace the inputs of the selected result only. Other signals on the same
+// named sensor can use entirely different physical probes.
+function namedRuleInputs(item,signal,byId){
+ const temperature=air=>[air?.temperature_source,'climate.temperature_c'];
+ const humidity=air=>[air?.humidity_source,'climate.humidity_pct'];
+ const pair=air=>[temperature(air),humidity(air)];
+ const reference=byId.get(item.comparison_reference_id);
+ const leaf=item.leaf_vpd,margin=item.margin,co2=item.co2_comparison,drying=item.drying_potential;
+ switch(signal){
+  case 'climate.dew_point_margin_k':
+   return margin?[[margin.surface_temperature_source,'climate.temperature_c'],...pair(byId.get(margin.dew_point_source_id))]:[];
+  case 'climate.leaf_vpd_kpa':case 'climate.leaf_vpd_estimated_kpa':{
+   if(!leaf||leafSignal(leaf)!==signal)return [];
+   const air=leaf.vapor_pressure_source_id?byId.get(leaf.vapor_pressure_source_id):item;
+   return [temperature(leafModeOf(leaf)==='measured'?leaf:item),...pair(air)];
+  }
+  case 'climate.temperature_difference_k':return reference?[temperature(item),temperature(reference)]:[];
+  case 'climate.humidity_difference_pp':return reference?[humidity(item),humidity(reference)]:[];
+  case 'climate.co2_difference_ppm':
+   return co2?[[co2.source,'climate.co2_ppm'],[co2.reference_source,'climate.co2_ppm']]:[];
+  case 'climate.drying_potential_g_kg':case 'climate.drying_potential_estimated_g_kg':{
+   if(!drying||!reference)return [];
+   const inputs=[...pair(item),...pair(reference)];
+   if(signal==='climate.drying_potential_estimated_g_kg')return drying.pressure_mode==='standard'?inputs:[];
+   return drying.pressure_mode==='measured'?[...inputs,[drying.pressure_source,'climate.pressure_hpa'],
+    [drying.reference_pressure_source,'climate.pressure_hpa']]:[];
+  }
+  default:return namedRuleQuantities.includes(signal)?pair(item):[];
+ }
+}
+function sensorUses(d){
+ const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map(),indirectRules=new Map();
+ const named=d.virtual_sensors?.items||[];
+ const byId=new Map(named.map(item=>[item.id,item]));
+ const bySource=new Map(named.filter(item=>item.source).map(item=>[item.source,item]));
+ const addUse=(map,source,signal,name)=>{
+  if(!source)return;
+  const key=seriesKey({source,signal});
+  if(!map.has(key))map.set(key,new Set());
+  map.get(key).add(name);
+ };
+ for(const device of [...d.equipment,...(d.fan_ports||[]).filter(fan=>fan.enabled)]){
+  if(device.mode!=='automatic')continue;
+  for(const [index,rule] of (device.automation?.rules||[]).entries()){
+   const item=bySource.get(rule.source);
+   if(item){
+    const label=device.name+' · '+uiText('vRule')+' '+(index+1)+' ('+item.name+' · '+uiSignal(rule.signal)+')';
+    for(const [source,id] of namedRuleInputs(item,rule.signal,byId))addUse(indirectRules,source,id,label);
+    continue;
+   }
+   const quantities=rule.signal===airVpdQuantity?
+    ['climate.temperature_c','climate.humidity_pct']:[rule.signal];
+   for(const quantity of quantities){
+    addUse(directRules,rule.source,quantity,device.name);
+    for(const reserve of rule.source_policy?.sources.slice(1)||[])addUse(reserveRules,reserve,quantity,device.name);
+   }
+  }
+ }
+ for(const item of named){
+  const inputs=[
+   [item.temperature_source,'climate.temperature_c'],
+   [item.humidity_source,'climate.humidity_pct'],
+   [item.margin?.surface_temperature_source,'climate.temperature_c'],
+   [item.leaf_vpd?.temperature_source,'climate.temperature_c'],
+   [item.co2_comparison?.source,'climate.co2_ppm'],
+   [item.co2_comparison?.reference_source,'climate.co2_ppm'],
+   [item.drying_potential?.pressure_source,'climate.pressure_hpa'],
+   [item.drying_potential?.reference_pressure_source,'climate.pressure_hpa']
+  ];
+  for(const [source,quantity] of inputs)addUse(virtualInputs,source,quantity,item.name);
+ }
+ if(d.virtual_climate?.input_mode==='fixed'){
+  addUse(virtualInputs,d.virtual_climate.temperature_source,'climate.temperature_c',uiText('bindingFixed'));
+  addUse(virtualInputs,d.virtual_climate.humidity_source,'climate.humidity_pct',uiText('bindingFixed'));
+ }
+ return [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]];
+}
+function renderSensorList(d){
+ const usesByType=sensorUses(d);
+ const list=el('sensorList');
+ const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
+ const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
+ let sensorFocusTarget;
+ list.replaceChildren();
+ const presentSources=new Set();
+ for(const sensor of d.devices){
+  if(!sensor.source)continue;
+  presentSources.add(sensor.source);
+  rememberedPhysicalSensors.delete(sensor.source);
+  const {source,type,channel,address}=sensor;
+  const signals=(sensor.signals||[]).map(({id,unit})=>({id,unit}));
+  rememberedPhysicalSensors.set(source,{source,type,channel,address,signals});
+ }
+ while(rememberedPhysicalSensors.size>96){
+  rememberedPhysicalSensors.delete(rememberedPhysicalSensors.keys().next().value);
+ }
+ const missing=new Map([...rememberedPhysicalSensors].filter(([source])=>!presentSources.has(source)));
+ for(const key of new Set(usesByType.flatMap(([,map])=>[...map.keys()]))){
+  const [source,id]=key.split('|');
+  if(presentSources.has(source))continue;
+  let sensor=missing.get(source);
+  if(!sensor){
+   const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])\/0x([0-9A-F]{2})$/.exec(source);
+   if(!match)continue;
+   sensor={source,type:match[1],channel:match[2]==='root0'?-1:Number(match[2][2]),address:parseInt(match[3],16),signals:[]};
+   missing.set(source,sensor);
+  }
+  if(!sensor.signals.some(signal=>signal.id===id)){
+   missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
+  }
+ }
+ if(!d.devices.length&&!missing.size)list.textContent=uiText('noneDetected');
+ for(const sensor of [...d.devices,...missing.values()]){
+  const absent=!!sensor.source&&!presentSources.has(sensor.source);
+  const box=document.createElement('article');
+  box.dataset.sensorSource=sensor.source||'';
+  box.tabIndex=-1;
+  if(sensor.source&&sensor.source===focusedSource)sensorFocusTarget=box;
+  const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):
+   sensor.binding_required?'sensorBindingHeld':sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
+  const quantities=[...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];
+  row(box,quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
+  if(!absent&&sensor.binding_required){
+   const review=document.createElement('button');
+   review.type='button';
+   review.textContent=uiText('sensorBindingReview');
+   review.onclick=()=>{
+    const panel=el('sensorReference');
+    if(panel.open)loadSensorReferences();else panel.open=true;
+    panel.scrollIntoView({block:'start'});
+   };
+   box.append(review);
+  }
+  const location=document.createElement('p');
+  location.className='sub';
+  location.textContent=(quantities.length?sensor.type+' · ':'')+(sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
+  box.append(location);
+  for(const reading of sensor.signals||[]){
+   const valid=!absent&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
+   const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
+   const value=absent?uiText('missing'):valid?uiMeasure(reading.value,reading.unit)+age
+    :reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
+   const title=uiSignal(reading.id);
+   const group=document.createElement('div');
+   group.className='sensor-measurement';
+   const measurement=row(group,title,value);
+   measurement.classList.add('sensor-reading');
+   box.append(group);
+   if(sensor.source){
+    const key=seriesKey({source:sensor.source,signal:reading.id});
+    for(const [label,uses] of usesByType){
+     const names=uses.get(key);
+     if(!names)continue;
+     const note=document.createElement('p');
+     note.className='sub sensor-uses';
+     note.textContent=uiText(label)+' · '+[...names].join(', ');
+     group.append(note);
+    }
+    const link=document.createElement('a');
+    link.href='#trendSeries';
+    link.textContent=uiText('history');
+    link.setAttribute('aria-label',uiText('history')+': '+title);
+    link.dataset.series=key;
+    link.hidden=!historyData?.series.some(series=>seriesKey(series)===key);
+    link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+    measurement.lastElementChild.append(link);
+    if(!link.hidden&&key===focusedSensorSeries)sensorFocusTarget=link;
+    if(!absent||visibleSourceCards.has(key)){
+     const toggle=dashboardCardToggle(group,key,title);
+     if(key===focusedSensorCard)sensorFocusTarget=toggle;
+    }
+   }
+  }
+  list.append(box);
+ }
+ sensorFocusTarget?.focus({preventScroll:true});
+}

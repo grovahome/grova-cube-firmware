@@ -1,9 +1,16 @@
 """Check the shared panel captions and syntax-check the embedded Founder page."""
 from pathlib import Path
-import json, re, subprocess, tempfile, argparse
+import json, re, subprocess, tempfile, argparse, sys
 p=argparse.ArgumentParser();p.add_argument('--node',default='node');a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
-html=(root/'src/controller/page.h').read_text(encoding='utf-8')
+sys.path.insert(0, str(root / 'tools'))
+from embed_dashboard import read_dashboard
+
+html = read_dashboard()
+browser_html = subprocess.check_output(
+    [a.node, '-e', "process.stdout.write(require('./tests/controller/dashboard_source.cjs').loadDashboard())"], cwd=root)
+assert browser_html == html.encode('utf-8'), 'Browser fixtures differ from the firmware dashboard'
+
 scripts=re.findall(r'<script>(.*?)</script>',html,re.S)
 assert scripts, 'No embedded JavaScript found'
 catalog = (root/'src/controller/panel_labels.h').read_text(encoding='utf-8')

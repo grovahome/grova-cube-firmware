@@ -1,0 +1,325 @@
+
+const setupTasks={
+ pump:{title:'edPump',profiles:['pump']},
+ light:{title:'edLight',profiles:['light_switch','light_0_10v','light_pwm_12v']},
+ fan:{title:'edFan',profiles:['fan_switch','fan_0_10v','fan_pwm']},
+ valve:{title:'edValve',profiles:['valve_pulse']}
+};
+const setupControls={
+ light_switch:'wSwitched',fan_switch:'wSwitched',light_0_10v:'wAnalog',fan_0_10v:'wAnalog',
+ fan_pwm:'wPwmControl',light_pwm_12v:'edLedPwm'
+};
+function supportsProfile(profile,port){
+ return profile.connection==='led_pwm_12v'?
+  port.kind==='dc_switch'&&port.supply_voltage===12&&port.led_pwm_12v===true:profile.connection===port.kind;
+}
+function setupProfile(id){
+ return state.device_catalog.find(p=>p.id===id);
+}
+function supportedTasks(task){
+ return setupTasks[task].profiles.filter(id=>id==='fan_pwm'?state.fan_ports?.length===2:
+  setupProfile(id)&&orderedPorts(state).some(port=>supportsProfile(setupProfile(id),port)));
+}
+function compatiblePorts(){
+ const {profile,voltage}=wizard;
+ if(profile==='fan_pwm')return ['FAN1','FAN2'];
+ const p=setupProfile(profile);
+ return orderedPorts(state).filter(c=>p&&supportsProfile(p,c)&&
+  (p.connection!=='dc_switch'||c.supply_voltage===voltage)).map(c=>c.id);
+}
+function matchingPorts(){
+ const free=new Set(availablePorts());
+ return compatiblePorts().filter(id=>free.has(id)&&(wizard.profile==='fan_pwm'
+  ?state.fan_ports[Number(id.at(-1))-1]?.enabled===false
+  :state.outputs.some(o=>o.id===id&&o.ready===true&&o.assigned===false)));
+}
+function portChoiceSignature(ports){
+ return JSON.stringify(ports.length?ports:compatiblePorts().map(id=>{
+  const owner=portDevice(id);
+  return [id,owner?.name,owner?.power_output];
+ }));
+}
+function wizardQuestions(){
+ const {task,profile}=wizard;
+ const steps=['task'];
+ if(!task)return steps;
+ if(task==='light'||task==='fan')steps.push('control');
+ if(setupProfile(profile)?.connection==='dc_switch')steps.push('voltage');
+ return [...steps,'port'];
+}
+function answerWizard(answer){
+ if(!wizard||!connected||equipmentConflict(state))return;
+ const {step}=wizard;
+ if(answer==='unknown'){
+  uiNote('wizardError',step==='voltage'?'wCheckVoltage':'wCheckControl');
+  return;
+ }
+ if(step==='task'){
+  wizard.task=answer;
+  wizard.profile=['pump','valve'].includes(answer)?setupTasks[answer].profiles[0]:null;
+  wizard.voltage=null;
+ }else if(step==='control'){
+  wizard.profile=answer;
+  wizard.voltage=null;
+ }else if(step==='voltage')wizard.voltage=Number(answer);
+ const steps=wizardQuestions();
+ wizard.step=steps[steps.indexOf(step)+1];
+ renderWizard();
+}
+function renderWizardChoices(choices){
+ const {step,task}=wizard;
+ const option=(value,key)=>{
+  const b=button(choices,'',()=>answerWizard(value));
+  b.type='button';b.dataset.answer=value;
+  editorCaption(b,key);
+ };
+ if(step==='task'){
+  for(const [id,item] of Object.entries(setupTasks))if(supportedTasks(id).length)option(id,item.title);
+ }else if(step==='control'){
+  for(const profile of supportedTasks(task))option(profile,setupControls[profile]);
+  option('unknown','wUnknown');
+ }else if(step==='voltage'){
+  option('5','w5V');option('12','w12V');option('unknown','wUnknown');
+ }else{
+  const ports=matchingPorts();
+  choices.dataset.available=portChoiceSignature(ports);
+  for(const port of ports){
+   const c=state.output_capabilities.find(c=>c.id===port);
+   addPortLink(choices,port,'','',false,()=>chooseWizardPort(port));
+   const link=choices.lastElementChild;
+   translatedNote(link.querySelector('strong'),()=>mapPortName(port));
+   uiNote(link.querySelector('small'),!c?'wFanPort':c.kind==='dc_switch'?'wSupply':'wSignal',{v:c?.supply_voltage});
+  }
+  editorCaption(el('wizardBack'),ports.length?'editBack':'wChange');
+  if(!ports.length){
+   uiNote(choices,'wNoMatch');
+   for(const id of compatiblePorts()){
+    const owner=portDevice(id),reason=document.createElement('p');
+    translatedNote(reason,()=>uiFormat(!owner?.name?'wUnavailable':owner.power_output===id?'wPowerUsed':'wUsed',
+     {port:mapPortName(id),name:owner?.name}));
+    choices.append(reason);
+   }
+   return;
+  }
+  const note=document.createElement('p');note.className='sub';
+  choices.append(editorCaption(note,'wElectrical'));
+ }
+}
+const wizardLabels={task:'wTask',control:'wControlType',voltage:'wVoltage',port:'wPort',identity:'wIdentity',mode:'wMode',details:'wDetails',review:'wReview'};
+function wizardNotice(){
+ const node=el('wizardPauseNotice');
+ if(node&&wizard?.step==='review')editorCaption(node,confirmedPause(state)?'wPause':'wWillPause');
+}
+function wizardSteps(){
+ const id=wizard.id;
+ const questions=wizard.entry==='choose'?wizardQuestions():[];
+ if(!id)return questions;
+ const start=wizard.entry==='quick'?[]:[...questions,'identity'];
+ const mode=el('port_'+id+'_mode')?.value;
+ const needsDetails=mode!=='manual'||!el('port_'+id+'_role').parentElement.hidden;
+ return [...start,'mode',...(needsDetails?['details']:[]),'review'];
+}
+function openBulk(){
+ if(!state||equipmentSaving||pendingEquipment||wizard)return;
+ bulkOpen=!bulkOpen;
+ editorCaption(el('bulkEquipment'),bulkOpen?'editClose':'editPorts');
+ el('bulkSelect').hidden=!bulkOpen;
+ el('assignmentCard').hidden=!bulkOpen;
+ if(bulkOpen)selectConnector('all');
+}
+function startWizard(id){
+ if(!canConfigure)return;
+ if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving)return;
+ const existing=id&&portDevice(id);
+ if(coreChanged||!state.equipment_settings_ok||id&&!existing&&!availablePorts().includes(id))return;
+ if(wizard||equipmentDirty){if(!confirm(uiText('discard')))return;}
+ if(wizard)closeWizard();
+ if(bulkOpen)openBulk();
+ buildEquipmentEditor(state);
+ showView('manage');
+ wizard={id:null,step:id?'port':'task',entry:id?'direct':'choose',editing:!!existing,removing:false};
+ if(id)chooseWizardPort(id);
+ else {equipmentDirty=true;renderWizard();}
+}
+function chooseWizardPort(id){
+ if(!wizard||!connected||equipmentConflict(state)||(!wizard.editing&&!availablePorts().includes(id)))return;
+ if(wizard.entry==='choose'&&!matchingPorts().includes(id))return;
+ if(wizard.id!==id){
+  if(wizard.id)el('port_'+wizard.id+'_active').checked=false;
+  wizard.id=id;
+  const toggle=el('port_'+id+'_active');
+  if(!toggle.checked){toggle.checked=true;toggle.onchange();}
+  if(wizard.entry==='choose'&&wizard.profile!=='fan_pwm'){
+   const profile=el('port_'+id+'_profile');
+   profile.value=wizard.profile;
+   profile.onchange();
+   profile.disabled=true;
+  }
+ }
+ if(wizard.entry==='direct'&&!wizard.editing&&/^FAN[12]$/.test(id))wizard.entry='quick';
+ wizard.step=wizard.entry==='quick'?'mode':'identity';
+ equipmentDirty=true;
+ renderWizard();
+}
+function closeWizard(){
+ wizard=null;delete document.body.dataset.choosingDevice;delete document.body.dataset.wizardStep;delete document.body.dataset.wizardQuick;
+ for(const id of ['wizardHeader','wizardProgress','wizardPorts','wizardReview','wizardActions','assignmentCard'])el(id).hidden=true;
+ el('wizardError').textContent='';el('wizardIdentityHint').textContent='';
+ el('wizardReview').replaceChildren();el('wizardPorts').replaceChildren();
+}
+function cancelWizard(focus=true){
+ if(!wizard||pendingEquipment||equipmentSaving)return;
+ closeWizard();buildEquipmentEditor(state);
+ if(focus)el('view-manage').querySelector('[data-add-device]:enabled, .device-links button')?.focus();
+}
+function renderWizard(){
+ const {id,step,editing,removing}=wizard,steps=wizardSteps();
+ const position=steps.indexOf(step)+1;
+ document.body.dataset.wizardStep=step;document.body.dataset.wizardQuick=String(wizard.entry==='quick');
+ if(step==='details'){
+  for(const limits of el('port_'+id+'_fields').querySelectorAll('.rule-limits:not([data-wizard-ready])')){
+   limits.open=false;limits.dataset.wizardReady='1';
+  }
+ }
+ selectConnector(id||'all');
+ for(const key of ['assignmentCard','wizardHeader','wizardProgress','wizardActions'])el(key).hidden=false;
+ el('assignment').open=true;
+ const choosing=!id;
+ document.body.toggleAttribute('data-choosing-device',choosing);
+ const question=step==='voltage'&&wizard.task==='pump'?'wPumpVoltage':wizardLabels[step];
+ editorCaption(el('wizardTitle'),choosing?question:removing?'editRemove':editing?'wEdit':'wAdd');
+ const task=wizard.task,voltage=wizard.voltage;
+ translatedNote('wizardCaption',()=> (choosing?(task?uiText(setupTasks[task].title):uiText('wAdd'))+
+  (step==='port'&&voltage?' · '+voltage+' V':''):(step==='review'?'':mapPortName(id)+' · ')+uiText(wizardLabels[step]))+
+  (position>0?' · '+uiFormat(choosing||steps.length===1?'wStep':'wSteps',{n:position,total:steps.length}):''));
+ const progress=el('wizardProgress');progress.hidden=choosing;progress.replaceChildren();
+ for(let i=0;i<steps.length;i++){const bar=document.createElement('span');if(i<position)bar.className='done';progress.append(bar);}
+ const choices=el('wizardPorts');choices.hidden=!choosing;choices.replaceChildren();
+ editorCaption(el('wizardBack'),'editBack');
+ if(choosing)renderWizardChoices(choices);
+ const existing=id?portDevice(id):null;
+ translatedNote('wizardIdentityHint',()=>existing?.power_output?
+  uiFormat('wExisting',{port:mapPortName(existing.power_output)}):id?.startsWith('0_10V')?uiText('editAnalog'):'');
+ el('wizardBack').hidden=position<=1||removing;
+ el('wizardNext').hidden=choosing;
+ editorCaption(el('wizardNext'),step==='review'?'editSave':'wNext');
+ el('wizardRemove').hidden=!editing||step!=='identity';
+ el('wizardReview').hidden=step!=='review';
+ el('wizardError').textContent='';
+ gateControls();
+ const card=el('assignmentCard');
+ card.scrollIntoView({block:'nearest'});
+ const focus=choosing?choices.querySelector('button')||el('wizardBack'):step==='review'?el('wizardNext'):
+  [...card.querySelectorAll('input,select,button')].find(node=>node!==el('wizardNext')&&!node.disabled&&node.getClientRects().length&&node.closest('.port'));
+ focus?.focus({preventScroll:true});
+}
+function describeWizard(payload){
+ const id=wizard.id,review=el('wizardReview'),isFan=/^FAN[12]$/.test(id);
+ review.replaceChildren();
+ wizard.applyCondition=null;
+ const p=document.createElement('p');p.className='notice';
+ p.id='wizardPauseNotice';review.append(p);wizardNotice();
+ if(wizard.removing){
+  const removed=document.createElement('p');
+  translatedNote(removed,()=>uiFormat('wRemoved',{name:portDevice(id)?.name||mapPortName(id)}));
+  review.append(removed,p);return;
+ }
+ const device=isFan?payload.fan_ports[Number(id.slice(-1))-1]:payload.equipment.find(e=>e.output===id);
+ const profile=isFan?{connection:'pwm',label:'PWM-Lüfter'}:state.device_catalog.find(p=>p.id===device.profile);
+ const list=document.createElement('dl');
+ function field(key,value,index){
+  const term=document.createElement('dt'),description=document.createElement('dd');
+  translatedNote(term,()=>uiText(key)+(index===undefined?'':' '+(index+1)));
+  translatedNote(description,value);
+  list.append(term,description);
+ }
+ field('vName',()=>device.name);
+ field('wPortName',()=>mapPortName(id));
+ field('wType',()=>isFan?uiText('wFan'):deviceProfileLabel(device.profile));
+ field('edMode',()=>uiText(device.mode==='automatic'?'edAutomatic':device.plan.enabled?'wSchedule':'edManual'));
+ if(device.plan.enabled){
+  field('wSchedule',()=>planText(device,profile));
+  if(profile.timed)field('schedCatch',()=>{
+   const minutes=device.plan.catch_up_minutes;
+   return minutes>1?uiFormat('schedDelay',{minutes}):uiText(minutes?'schedOne':'schedSkip');
+  });
+ }else if(device.mode==='automatic'){
+  for(const [index,rule] of device.automation.rules.entries()){
+   field('wRule',()=>describeRule(rule,device,profile,index),index);
+  }
+  field('wDemand',()=>policySummary(device.automation));
+  field('wMissing',()=>profile.timed?uiText('wNoPulse'):deviceNumber(device.automation.fallback_percent)+' %');
+  if(!profile.timed)field('wClock',()=>uiText(device.continue_on_clock_loss?'wContinue':'wStop'));
+ }
+ if(profile.timed){
+  field('wMax',()=>deviceNumber(device.max_runtime_ms/1000)+' s');
+  if(device.max_daily_runtime_ms)field('wDaily',()=>deviceNumber(device.max_daily_runtime_ms/1000)+' s');
+ }
+ review.prepend(list);
+ if(!wizard.editing){
+  const note=document.createElement('p');note.className='sub';
+  review.append(editorCaption(note,'wElectrical'));
+ }
+ if(device.mode==='automatic'){
+  const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
+  wizard.applyCondition=automationPreviewPanel(review,slot,device,profile,payload);
+ }
+}
+function advanceWizard(delta){
+ if(!wizard||busy||pendingEquipment||equipmentSaving||(delta>0&&el('wizardNext').disabled))return;
+ const steps=wizardSteps(),index=steps.indexOf(wizard.step);
+ if(delta<0){
+  wizard.step=steps[index-1];
+  if(wizard.step==='port'&&wizard.id){
+   wizard.id=null;
+   buildEquipmentEditor(state);
+   markEquipmentDirty();
+  }
+  renderWizard();return;
+ }
+ if(wizard.step==='review'){saveEquipment();return;}
+ const id='port_'+wizard.id;
+ if(wizard.step==='identity'||(wizard.step==='mode'&&wizard.entry==='quick')){
+  const name=el(id+'_name').value,profile=el(id+'_profile');
+  if((profile&&!profile.value)||!name.trim()||new TextEncoder().encode(name).length>39){
+   uiNote('wizardError','wInvalid');return;
+  }
+ }
+ if(wizard.step==='mode'&&!el(id+'_mode').value){uiNote('wizardError','wPickMode');return;}
+ const next=steps[index+1];
+ let payload;
+ if(next==='review'){
+  try{payload=equipmentPayload();}
+  catch(e){showEditorError('wizardError',e);return;}
+ }
+ wizard.step=next;
+ renderWizard();
+ if(payload)describeWizard(payload);
+}
+function removeWizardDevice(){
+ if(!wizard?.editing||pendingEquipment||equipmentSaving)return;
+ wizard.removing=true;
+ const toggle=el('port_'+wizard.id+'_active');
+ toggle.checked=false;toggle.onchange();
+ wizard.step='review';renderWizard();
+ try{describeWizard(equipmentPayload());}
+ catch(e){showEditorError('wizardError',e);el('wizardNext').disabled=true;}
+}
+
+function eventId(){const a=new Uint32Array(4);crypto.getRandomValues(a);return Array.from(a,v=>v.toString(16).padStart(8,'0')).join('');}
+function nextPlanAction(d,e,p){
+ if(!d.time_synced||!d.epoch_s)return deviceText('clockWait');
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:d.schedule_timezone||'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(d.epoch_s*1000)).filter(v=>v.type!=='literal').map(v=>[v.type,Number(v.value)]));
+ const minute=parts.hour*60+parts.minute,slots=[...(e.plan.slots||[])],changes=[];
+ if(e.plan.interval){const i=e.plan.interval;for(let start=i.anchor_minute;start<1440;start+=i.every_minutes)slots.push(p.timed?{start_minute:start,runtime_ms:i.runtime_ms}:{start_minute:start,end_minute:(start+i.duration_minutes)%1440,percent:i.percent});}
+ if(p.timed){for(const slot of slots)changes.push({minute:slot.start_minute,label:deviceText('pulse')+' · '+deviceNumber(slot.runtime_ms/1000)+' s'});}
+ else{
+  const at=m=>{for(const slot of slots){if(slot.start_minute<slot.end_minute?m>=slot.start_minute&&m<slot.end_minute:m>=slot.start_minute||m<slot.end_minute)return slot.percent;}return 0;};
+  for(const boundary of new Set(slots.flatMap(slot=>[slot.start_minute,slot.end_minute%1440]))){const value=at(boundary);if(value!==at((boundary+1439)%1440))changes.push({minute:boundary,label:value?(p.connection==='0_10v'?value+' %':deviceText('on')):deviceText('off')});}
+ }
+ for(const c of changes)c.delta=(c.minute-minute+1440)%1440||1440;
+ changes.sort((a,b)=>a.delta-b.delta);
+ if(!changes.length)return deviceText(slots.length?'continuousOn':'continuousOff');
+ const next=changes[0],day=next.minute>minute&&next.delta<1440?'today':'tomorrow';
+ return deviceText('next')+deviceText(day)+' '+timeText(next.minute)+' · '+next.label;
+}

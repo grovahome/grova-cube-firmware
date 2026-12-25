@@ -1,5 +1,6 @@
 #include "controller/web.h"
 
+#include <Arduino.h>
 #include <WebServer.h>
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
@@ -21,7 +22,6 @@
 #include "controller/http_request.h"
 #include "controller/https.h"
 #include "controller/json_response.h"
-#include "controller/page.h"
 #include "controller/profile_bindings.h"
 #include "controller/virtual_sensors.h"
 #include "modules/request_origin.h"
@@ -38,6 +38,9 @@ void recordReadStep(int64_t started) {
 void increment(uint32_t& value) {
   if (value != UINT32_MAX) ++value;
 }
+const char DashboardPage[] PROGMEM =
+#include "grova_dashboard.inc"
+;
 const char DashboardGzip[] PROGMEM =
 #include "grova_dashboard_gzip.inc"
 ;
@@ -263,7 +266,7 @@ class FounderWebServer final : public WebServer {
       founderHttp::protectPage(*this);
       sendHeader("Vary", "Accept-Encoding");
       if (gzip) sendHeader("Content-Encoding", "gzip");
-      page.length = gzip ? sizeof(DashboardGzip) - 1 : sizeof(FOUNDER_PAGE) - 1;
+      page.length = gzip ? sizeof(DashboardGzip) - 1 : sizeof(DashboardPage) - 1;
       _prepareHeader(page.header, 200, "text/html; charset=utf-8", page.length);
       if (page.header.length() < 4 ||
           memcmp(page.header.c_str() + page.header.length() - 4, "\r\n\r\n", 4)) {
@@ -277,7 +280,7 @@ class FounderWebServer final : public WebServer {
 #ifdef GROVA_PAIRED_ACCESS
       page.tls = std::move(*activeTls);
 #endif
-      page.body = gzip ? DashboardGzip : FOUNDER_PAGE;
+      page.body = gzip ? DashboardGzip : DashboardPage;
       page.offset = 0;
       page.started = millis();
       ++dashboard.active;

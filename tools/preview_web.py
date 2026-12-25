@@ -1,18 +1,18 @@
 """Create a clearly marked, hardware-free preview; always starts with an empty board."""
 from pathlib import Path
-import argparse,json,re
+import argparse,json
+from embed_dashboard import read_dashboard
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--blank-status',type=Path,required=True)
 p.add_argument('--example-status',type=Path)
 p.add_argument('--output',type=Path,required=True)
 a=p.parse_args()
-root=Path(__file__).resolve().parents[1]
 blank=json.loads(a.blank_status.read_text(encoding='utf-8'))
 assert not blank['equipment'] and not any(f['enabled'] for f in blank['fan_ports'])
 assert blank['rest_mode']['enabled'] and all(o['percent']==0 for o in blank['outputs'])
 snapshots={'blank':blank}
 if a.example_status:snapshots['example']=json.loads(a.example_status.read_text(encoding='utf-8'))
-html=re.search(r'R"HTML\(([\s\S]*)\)HTML"',(root/'src/controller/page.h').read_text(encoding='utf-8'))[1]
+html=read_dashboard()
 mock=r'''<script>
 const previewSnapshots=__DATA__;let previewState=structuredClone(previewSnapshots.blank);
 window.fetch=async(url,opts)=>{
