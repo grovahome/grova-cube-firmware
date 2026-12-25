@@ -167,6 +167,33 @@ Prüfsumme für sämtliche Versuche. Bei einem neuen Plan ein eigenes
 Archiv anlegen. Ein ausgefüllter Plan allein ergibt beim Abgleich
 `INCOMPLETE` mit neun fehlenden Versuchen.
 
+### Fehlende Angaben und Originaldateien anzeigen
+
+Schon direkt nach `init` lässt sich für alle neun Versuche eine
+[Bestandsaufnahme](../tools/bench_checklist.py) erstellen.
+
+```sh
+python tools/check_founder_bench.py "$ARCHIV" --board-id "$BOARD" --checklist
+```
+
+Die Prüfung liest Plan und Firmware und kontrolliert die Board-ID. Sie
+ändert keine Dateien. Für die Versuchsordner prüft sie Dateityp und
+Größe. Messwerte und Protokollinhalte wertet erst der nächste Schritt aus.
+
+| Feld | Was noch zu erledigen ist |
+| --- | --- |
+| `missing_plan_fields` | Fehlende Angaben ergänzen. Ein Paar oder eine Dreierliste erscheint gemeinsam unter dem Feldnamen, etwa `power.limits_v.H2_1`. |
+| `plan_errors` | Den jeweils ersten Fehler pro Abschnitt prüfen. Das betrifft auch vollständig ausgefüllte, aber widersprüchliche Grenzwerte. |
+| `missing_files` | Die genannten Originale aus dem jeweiligen Versuch beilegen. Die Vorlagen unter `worksheets/` zählen nicht. |
+| `invalid_paths` | Leere Dateien, Verknüpfungen und falsche Datei- oder Ordnertypen prüfen. |
+
+Nach Wahl einer SHT4x- oder SCD41-Quelle kommen die beiden zugehörigen
+Deskriptordateien hinzu. Bei offenen Punkten erscheint `INCOMPLETE`
+mit Exit 2. `FILES_PRESENT` mit Exit 0 bedeutet, dass die Planabschnitte
+formal gültig und die erwarteten Dateien vorhanden sind. Auch dann kann
+die inhaltliche Prüfung scheitern. Die Checkliste vergibt kein
+`evidence_verdict`. Die Hardwareabnahme bleibt `OPEN`.
+
 ### Beobachtungen auswerten
 
 ```sh
@@ -191,7 +218,8 @@ python tools/check_founder_bench.py "$ARCHIV" --board-id "$BOARD" \
   --expect-plan-sha256 "$PLAN_SHA256"
 ```
 
-Diese optionale Prüfung erkennt auch einen neu gespeicherten Plan, wenn
+Diese Option funktioniert auch mit `--checklist`. Sie erkennt einen
+neu gespeicherten Plan selbst dann, wenn
 alle Protokolle schon auf die neue Prüfsumme verweisen. Bei Abweichung
 endet die Prüfung vor dem Lesen der Messungen mit Exit 2. Ohne die Option
 bleibt der Abgleich zwischen Plan und jedem einzelnen Protokoll aktiv.
@@ -405,6 +433,14 @@ zu Exit 2 ohne JSON. Die Auswertung kann die Angaben des Prüfprotokolls
 und den tatsächlichen Zeitpunkt der Freigabe nicht selbst bestätigen.
 
 ## Offline geprüfte Fälle
+
+Ein leeres Testarchiv mit dem Standard-Build .573 und einer simulierten
+Board-ID ergab 50 offene Planfelder und 36 fehlende Originaldateien.
+Alle zwölf vorhandenen Dateien blieben bytegleich. Im vollständigen
+[synthetischen Archiv](../tests/controller/founder_bench_test.py) mit
+zwei SHT4x-Versuchen stimmte die Liste mit allen 40 Originaldateien
+überein. Ein unlesbares, aber nicht leeres Backup ergab weiterhin
+`FILES_PRESENT` und scheiterte bei der inhaltlichen Auswertung.
 
 Die [neun Reset-Tests](../tests/controller/reset_trace_test.py) prüfen
 synthetische Aufnahmen. Beispielhaft ergaben 41 Messpunkte mit 100 ms

@@ -177,6 +177,7 @@ class BenchTest(unittest.TestCase):
                  candidate_sha256=candidate["application_sha256"])
 
     def test_complete_recomputed_dossier_keeps_hardware_open(self):
+        required = bench.checklist(self.root, BOARD)["missing_files"]
         self.power()
         self.manual()
         self.rtc()
@@ -186,6 +187,13 @@ class BenchTest(unittest.TestCase):
         self.fan("FAN1")
         self.fan("FAN2")
         self.ota()
+        # Compare the initial inventory against the independent full fixture
+        # so a required original cannot silently disappear from the checklist.
+        self.assertCountEqual(required, (p.relative_to(self.root).as_posix() for p in self.root.glob("*/*")))
+        inventory = self.cli(0, "--checklist", "--expect-plan-sha256", self.digest)
+        self.assertEqual(inventory["checklist_status"], "FILES_PRESENT")
+        self.assertNotIn("evidence_verdict", inventory)
+        self.assertEqual(inventory["physical_acceptance"], "OPEN")
         report = self.cli(0)
         self.assertEqual(report["evidence_verdict"], "READY_FOR_REVIEW")
         self.assertEqual(report["physical_acceptance"], "OPEN")
@@ -195,6 +203,56 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(self.cli(2)["evidence_verdict"], "INCONCLUSIVE")
         self.power("0")
         self.assertEqual(self.cli(1)["evidence_verdict"], "FAIL")
+        # A nonempty file is sufficient only for the inventory.
+        (self.root / "ota" / "backup.zip").write_bytes(b"unfinished")
+        self.assertEqual(bench.checklist(self.root, BOARD)["checklist_status"], "FILES_PRESENT")
+        self.assertIsNone(self.cli(2))
+
+    def test_checklist_keeps_independent_gaps_visible_without_writing(self):
+        self.plan["bus"] = dict(self.plan["bus"], source="AHT20@ch0/0x38")
+        self.plan["rtc"]["min_duration_ms"] = 0
+        self.plan["power"]["limits_v"]["U10_EN"][0] = None
+        self.digest = save(self.root / "plan.json", self.plan)
+        (self.root / "sensor").mkdir()
+        (self.root / "sensor" / "lost.json").touch()
+        (self.root / "sensor" / "after.json").mkdir()
+        (self.root / "FAN1").write_text("wrong path type")
+        before = sorted(self.root.rglob("*"))
+        report = self.cli(2, "--checklist")
+        self.assertEqual(report["checklist_status"], "INCOMPLETE")
+        self.assertEqual(set(report["plan_errors"]), {"rtc", "power"})
+        self.assertEqual(report["missing_plan_fields"], ["power.limits_v.U10_EN"])
+        self.assertEqual(set(report["invalid_paths"]), {"sensor/lost.json", "sensor/after.json", "FAN1"})
+        self.assertIn("sensor/before-descriptors.json", report["missing_files"])
+        self.assertNotIn("bus/before-descriptors.json", report["missing_files"])
+        self.assertIn("bus/lost.json", report["missing_files"])
+        self.assertIn("manual/rom.log", report["missing_files"])
+        self.assertIn("ota/candidate.bin", report["missing_files"])
+        self.assertIn("FAN2/trace.csv", report["missing_files"])
+        self.assertIsNone(self.cli(2, "--checklist", "--expect-plan-sha256", "0"*64))
+        self.assertEqual(sorted(self.root.rglob("*")), before)
+
+    def test_checklist_tracks_descriptor_requirements_as_source_is_selected(self):
+        for source, required in ((None, False), ("SCD41@root0/0x62", True), ("BME280@ch1/0x76", False)):
+            self.plan["sensor"]["source"] = source
+            save(self.root / "plan.json", self.plan)
+            report = bench.checklist(self.root, BOARD)
+            with self.subTest(source=source):
+                self.assertEqual("sensor.source" in report["missing_plan_fields"], source is None)
+                for capture in ("before", "after"):
+                    self.assertEqual(f"sensor/{capture}-descriptors.json" in report["missing_files"], required)
+
+    def test_checklist_does_not_follow_linked_stages_or_files(self):
+        self.power()
+        try:
+            (self.root / "manual").symlink_to(self.root / "power", target_is_directory=True)
+            (self.root / "rtc").mkdir()
+            (self.root / "rtc" / "before.json").symlink_to(self.root / "power" / "record.json")
+        except (NotImplementedError, OSError) as error:
+            self.skipTest(f"Local symlinks unavailable: {error}")
+        report = bench.checklist(self.root, BOARD)
+        self.assertEqual(set(report["invalid_paths"]), {"manual", "rtc/before.json"})
+        self.assertNotIn("power/record.json", report["missing_files"])
 
     def test_missing_and_power_boundaries(self):
         self.power("3.21")

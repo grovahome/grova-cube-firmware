@@ -2,6 +2,16 @@
 
 ## Übergabe für den nächsten Chat
 
+### TEST-004 · 25. Dezember 2026 · Werkbank vor und nach dem Versuch
+
+Die [Checkliste](founder-bench-qualification.md#fehlende-angaben-und-originaldateien-anzeigen)
+zeigt fehlende Planangaben und Originaldateien für alle neun Versuche.
+Vorbereitung und Auswertung verwenden dieselben Planregeln. Mit
+`--expect-plan-sha256` lässt sich die separat aufbewahrte Prüfsumme
+auch dann vergleichen, wenn Plan und Arbeitsblätter gemeinsam geändert
+wurden. Es liegen keine neuen Hardwaremessungen vor. Firmware .573,
+Boardstand .562 und Freigabestand bleiben unverändert.
+
 ### Founder .573 · 25. Dezember 2026 · Stoppbefehle und Pausendiagnose
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

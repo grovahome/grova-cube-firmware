@@ -106,6 +106,26 @@ class PrepareTest(unittest.TestCase):
         self.assertTrue(all(entry["verdict"] == "MISSING" for entry in result["stages"].values()))
         self.assertEqual(report["plan_sha256"], result["plan_sha256"])
 
+    def test_checklist_of_untouched_draft_never_counts_blank_sheets_as_evidence(self):
+        self.draft()
+        report = bench.checklist(self.archive, BOARD)
+        self.assertEqual(report["checklist_status"], "INCOMPLETE")
+        self.assertEqual(set(report["plan_errors"]), {"fixture", *bench.STAGES})
+        self.assertIn("fixture", report["missing_plan_fields"])
+        self.assertIn("reset.channels.OUT5_1", report["missing_plan_fields"])
+        self.assertIn("ota.slot", report["missing_plan_fields"])
+        for stage in bench.STAGES:
+            self.assertIn(stage + "/record.json", report["missing_files"])
+        self.assertFalse(report["invalid_paths"])
+        self.assertNotIn("evidence_verdict", report)
+        with self.assertRaisesRegex(ValueError, "fixture"):
+            bench.check(self.archive, BOARD)
+        with self.assertRaisesRegex(ValueError, "board"):
+            bench.checklist(self.archive, "grova-core-112233445566")
+        (self.archive / "firmware.bin").write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            bench.checklist(self.archive, BOARD)
+
     def test_partial_preflight_and_real_record_format(self):
         plan = self.completed()
         plan["rtc"]["min_duration_ms"] = None

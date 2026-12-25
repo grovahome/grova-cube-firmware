@@ -13,6 +13,10 @@ RAILS = {"H2_1", "H2_2", "H2_3", "U10_VIN", "U10_EN", "3V3"}
 STRAPS = {"GPIO0", "GPIO46"}
 
 
+def needs_descriptors(source):
+    return isinstance(source, str) and source.startswith(("SHT4x@", "SCD41@"))
+
+
 def require_text(row, *fields):
     for key in fields:
         if not isinstance(row.get(key), str) or not row[key].strip():

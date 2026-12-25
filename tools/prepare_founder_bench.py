@@ -27,7 +27,10 @@ INSTRUCTIONS = """# Arbeitsblätter für die Founder-Werkbank
    vier Felder aus dem Abschnitt reset des Plans unverändert übernehmen.
    Bei SHT4x und SCD41 beide Deskriptoren samt Prüfsummen erfassen.
 4. Originaldateien nach docs/founder-bench-qualification.md ablegen.
-   Mit check_founder_bench.py auswerten. Die Hardwareabnahme bleibt offen.
+   check_founder_bench.py mit --checklist zeigt fehlende Dateien und
+   offene Planfelder. Für die Auswertung --checklist weglassen und mit
+   --expect-plan-sha256 die separat gesicherte Prüfsumme angeben.
+   Die Hardwareabnahme bleibt offen.
 """
 
 

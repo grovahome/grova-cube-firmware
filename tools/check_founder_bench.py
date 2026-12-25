@@ -16,7 +16,8 @@ import analyze_off_trace
 import check_reset_trace
 import check_rtc_retention
 import check_sensor_recovery
-from bench_plan import RAILS, STRAPS, TRACE_FIELDS, check_stage_plan, require_text, voltage_bands
+from bench_checklist import inventory
+from bench_plan import RAILS, STRAPS, TRACE_FIELDS, check_stage_plan, needs_descriptors, require_text, voltage_bands
 from compare_actuation_history import CUBE_ID
 from configuration_backup import read_receipt, read_verified_backup
 from fan_stall_evidence import match_run, read_capture, window
@@ -141,7 +142,7 @@ def interruption(folder, plan, record):
     limit, recovery_limit = plan["max_loss_to_sample_ms"], plan["max_reconnect_to_sample_ms"]
     samples = snapshots(folder, record, ("before", "lost", "after"))
     descriptors = None
-    if plan["source"].startswith(("SHT4x@", "SCD41@")):
+    if needs_descriptors(plan["source"]):
         descriptors = snapshots(folder, record, ("before", "after"), descriptors=True)
     # Request the full valid interval so a limit crossing is distinct from missing evidence.
     report = check_sensor_recovery.compare(*samples, record["cube_id"], plan["source"], plan["signal"],
@@ -250,11 +251,12 @@ def check_stage(folder, plan, digest, expected):
     return {**report, "record_sha256": fingerprint, "date": record["date"]}
 
 
-def load_plan(root, board, *, expected_plan_sha256=None):
+def load_plan(root, board, *, expected_plan_sha256=None, allow_draft=False):
     plan, digest = read_capture(local(root / "plan.json"))
     if expected_plan_sha256 is not None and digest != expected_plan_sha256:
         raise ValueError("plan.json does not match the independently recorded SHA-256")
-    require_text(plan, "fixture")
+    if not allow_draft:
+        require_text(plan, "fixture")
     if not CUBE_ID.fullmatch(board) or plan.get("cube_id") != board:
         raise ValueError("Select the commissioned Founder board")
     data = read_ota_image(local(root / "firmware.bin"))
@@ -265,6 +267,14 @@ def load_plan(root, board, *, expected_plan_sha256=None):
     expected = dict(cube_id=board, chip_revision=revision, firmware_image_sha256=data[-SHA256_SIZE:].hex(),
                     firmware_elf_sha256=image["firmware_elf_sha256"], firmware_version=image["firmware_version"])
     return plan, digest, image, expected
+
+
+def checklist(root, board, *, expected_plan_sha256=None):
+    plan, digest, image, expected = load_plan(root, board, expected_plan_sha256=expected_plan_sha256,
+                                              allow_draft=True)
+    return {**expected, "application_sha256": image["application_sha256"], "plan_sha256": digest,
+            "scope": "local_founder_bench_checklist", "physical_acceptance": "OPEN",
+            **inventory(root, plan, STAGES)}
 
 
 def check(root, board, *, expected_plan_sha256=None):
@@ -304,12 +314,17 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("--board-id", required=True)
     parser.add_argument("--expect-plan-sha256", help="Require the exact plan digest saved at preflight")
+    parser.add_argument("--checklist", action="store_true",
+                        help="List unfinished plan fields and missing files only. Do not grade evidence.")
     args = parser.parse_args()
     try:
-        report = check(args.folder, args.board_id, expected_plan_sha256=args.expect_plan_sha256)
+        evaluate = checklist if args.checklist else check
+        report = evaluate(args.folder, args.board_id, expected_plan_sha256=args.expect_plan_sha256)
     except ARCHIVE_ERRORS as error:
         parser.exit(2, f"Invalid bench archive: {error}\n")
     print(json.dumps(report, indent=2))
+    if args.checklist:
+        return 0 if report["checklist_status"] == "FILES_PRESENT" else 2
     return {"READY_FOR_REVIEW": 0, "FAIL": 1}.get(report["evidence_verdict"], 2)
 
 
