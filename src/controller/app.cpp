@@ -1927,6 +1927,11 @@ static bool admitCommand(JsonObjectConst j, String& response, bool remote,
   const bool rawOutput = !strcmp(cmd, "test_output");
   const bool timedOutput = !strcmp(cmd, "run_device");
   const bool assignedDemand = timedOutput || !strcmp(cmd, "set_device");
+  // A scheduled device stop pauses every output. Validate the complete
+  // JSON value before matching a plan or consuming the command ID.
+  if (!strcmp(cmd, "stop_device") && !founderEquipment::validDeviceId(j["id"])) {
+    return result(response, false, "Invalid stop target", "COMMAND_VALIDATION");
+  }
   if ((rawOutput || assignedDemand) &&
       !singleDemand(j, rawOutput, timedOutput)) {
     return result(response, false, "Specify one output target and one demand", "COMMAND_VALIDATION");

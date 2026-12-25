@@ -1831,6 +1831,10 @@ static bool startManualPulse(unsigned i, unsigned runtime, const char* event, St
   return ok;
 }
 
+bool validDeviceId(JsonVariantConst id) {
+  return slot(completeText(id)) >= 0;
+}
+
 bool validPulseFields(JsonObjectConst request) {
   return request["runtime_ms"].is<unsigned>() && request["runtime_ms"].as<unsigned>() > 0 &&
          cleanText(completeText(request["event_id"]), sizeof(Action::id) - 1);

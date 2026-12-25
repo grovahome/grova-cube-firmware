@@ -202,6 +202,8 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
+    for scenario in ('local', 'remote'):
+        subprocess.run([api_binary, '--stop-contract', scenario], cwd=root, check=True)
     check_pause_recovery(root, api_binary, Path(temp))
     for fault in ('repair', 'fan'):
         subprocess.run([str(api_binary), '--pause-recovery', fault], cwd=root, check=True)

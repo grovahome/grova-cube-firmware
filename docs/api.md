@@ -306,6 +306,11 @@ dispatches whose operation later fails an interlock or storage check.
 If all slots hold live IDs, the next command in the group is rejected.
 A backward clock step cannot reopen a deadline after its slot has expired.
 Explicit MQTT stops still use the ordinary identity and deadline checks.
+From .573, `stop_device` requires a complete device ID from `dev1` to
+`dev5`. Invalid IDs, including text containing a decoded NUL, return
+`COMMAND_VALIDATION` before duplicate tracking or a change to any output.
+The corrected stop may reuse the command ID.
+
 From .486 a [mixed output request](equipment.md#output-protection) is rejected
 with `COMMAND_VALIDATION` before command ID, pulse event or budget
 reservation. A timed request with an additional OFF field cannot start

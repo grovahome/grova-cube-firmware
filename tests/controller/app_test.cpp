@@ -1392,6 +1392,7 @@ static std::string controlPost(const std::string& body) {
 #include "ota_cases.h"
 #include "pause_cases.h"
 #include "pause_recovery_cases.h"
+#include "stop_cases.h"
 
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
@@ -1864,6 +1865,10 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--stop-contract") && argc == 3) {
+    checkStopContract(argv[2]);
+    return 0;
+  }
   if (!strcmp(mode, "--pause-recovery")) return checkPauseRecovery(argc, argv);
 #ifdef GROVA_PAIRED_ACCESS
 #ifdef __linux__
