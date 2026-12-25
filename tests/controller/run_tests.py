@@ -15,6 +15,12 @@ sys.path.insert(0, str(root / 'tests'))
 from host_build import build_directory
 
 with build_directory('grova-founder-tests-') as temp:
+    intent_binary = Path(temp) / 'operation_intent_tests.exe'
+    subprocess.run([a.compiler] + (['c++'] if a.zig else []) + [
+        '-std=c++11', '-Wall', '-Wextra', '-Isrc', 'tests/controller/operation_intent_test.cpp',
+        '-o', str(intent_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(intent_binary)], cwd=root, check=True)
     http_binary = Path(temp) / "http_request_tests.exe"
     subprocess.run([a.compiler] + (["c++"] if a.zig else []) + [
         "-std=c++17", "-Wall", "-Wextra", "-Isrc", "tests/controller/http_request_test.cpp",
