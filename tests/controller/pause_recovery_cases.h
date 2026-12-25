@@ -23,6 +23,12 @@ static int checkPauseRecovery(int argc, char** argv) {
     testNvs::failKey = Block;
     assert(!run(Pause) && !run(Release));
     testNvs::failKey.clear();
+    // A failed clear must not turn a block inherited from startup into
+    // permission for an ordinary equipment save to clear it.
+    const auto unchanged = testNvs::data;
+    String response;
+    assert(!founderApp::command(R"({"cmd":"configure_equipment","equipment":[]})", response, false));
+    assert(strstr(response.c_str(), "PAUSE_REQUIRED") && testNvs::data == unchanged);
     assert(run(Pause) && !statusJson()["pause_save_failed"].as<bool>());
     founderApp::loop();
     assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);

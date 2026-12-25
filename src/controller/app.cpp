@@ -222,7 +222,9 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
   }
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
-static bool operationIntentValid = true, recoveryBlocked = false;
+static bool operationIntentValid = true;
+enum class RecoveryBlock : uint8_t { Clear, ThisBoot, Inherited };
+static RecoveryBlock recoveryBlock = RecoveryBlock::Clear;
 static bool pauseSaveFailed = false, bootRequiresPause = false;
 
 // One retained word avoids flash writes on every start. The tag also
@@ -262,11 +264,11 @@ static void noteControlPass() {
 }
 
 static bool pauseNeedsSave() {
-  return pauseSaveFailed || recoveryBlocked || !operationIntentValid || !restMode_settingsReady();
+  return pauseSaveFailed || recoveryBlock != RecoveryBlock::Clear || !operationIntentValid || !restMode_settingsReady();
 }
 
 static bool applicationSettingsReady() {
-  return settingsReady && operationIntentValid && !recoveryBlocked;
+  return settingsReady && operationIntentValid && recoveryBlock == RecoveryBlock::Clear;
 }
 
 static bool pausedForMaintenance() {
@@ -406,7 +408,7 @@ static bool loadRecoveryBlock() {
 static bool storeRecoveryBlock(bool blocked) {
   // RAM also stays blocked after an unconfirmed write. Retry the marker
   // on the next failed stop, even if this session is already interlocked.
-  if (!blocked && !recoveryBlocked) return true;
+  if (!blocked && recoveryBlock == RecoveryBlock::Clear) return true;
   const uint32_t flag = blocked ? 1U : 0U;
   const uint32_t value[] = {flag, ~flag};
   uint8_t saved[sizeof(value)];
@@ -415,7 +417,8 @@ static bool storeRecoveryBlock(bool blocked) {
           founderStorage::StorageWrite::Confirmed;
   // An unconfirmed write can still be visible on reboot. Force an explicit
   // verified clear before accepting a release in this session.
-  recoveryBlocked = blocked || !confirmed;
+  if (!blocked && confirmed) recoveryBlock = RecoveryBlock::Clear;
+  else if (recoveryBlock == RecoveryBlock::Clear) recoveryBlock = RecoveryBlock::ThisBoot;
   return confirmed;
 }
 
@@ -642,7 +645,7 @@ void settingsBegin() {
   founderPhases::begin(prefs, settingsReady);
   founderUsage::begin(prefs, settingsReady);
   founderOffsets::begin(prefs, settingsReady);
-  recoveryBlocked = loadRecoveryBlock();
+  recoveryBlock = loadRecoveryBlock() ? RecoveryBlock::Inherited : RecoveryBlock::Clear;
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   climateInputsOk = loadClimateSetting("climate-inputs", climateInputs, climateInputsValid);
   loadOperationIntent();
@@ -1528,7 +1531,7 @@ static bool configureEquipmentCommand(JsonObjectConst j, String& response) {
       return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
     }
   } else if (!settingsReady || !operationIntentValid || !restMode_settingsReady() ||
-             (recoveryBlocked && !retryPause) || (retryPause && startPlans)) {
+             recoveryBlock == RecoveryBlock::Inherited || (retryPause && startPlans)) {
     // A failed stop with readable gates can be retried by a paused save.
     // Unreadable records or a block from a prior boot need explicit Pause.
     return result(response, false, "Persist Pause before repairing equipment", "PAUSE_REQUIRED");
