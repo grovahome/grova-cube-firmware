@@ -404,7 +404,9 @@ static bool loadRecoveryBlock() {
          value[0] != 0 || value[1] != UINT32_MAX;
 }
 static bool storeRecoveryBlock(bool blocked) {
-  if (blocked == recoveryBlocked) return true;
+  // RAM also stays blocked after an unconfirmed write. Retry the marker
+  // on the next failed stop, even if this session is already interlocked.
+  if (!blocked && !recoveryBlocked) return true;
   const uint32_t flag = blocked ? 1U : 0U;
   const uint32_t value[] = {flag, ~flag};
   uint8_t saved[sizeof(value)];
@@ -660,62 +662,69 @@ bool prepareOtaTransfer() {
 }
 
 bool canResume() {
-  return !founderOutputTest::running() && !bootAcceptanceBlocksOperation() && !wifiOTA_requiresSetup() &&
-         !wifiOTA_isTesting() && !founderOutputs::inhibited() && allSettingsReady() && founderOutputs::ready();
+  return !pauseSaveFailed && !founderOutputTest::running() && !bootAcceptanceBlocksOperation() &&
+         !wifiOTA_requiresSetup() && !wifiOTA_isTesting() && !founderOutputs::inhibited() &&
+         allSettingsReady() && founderOutputs::ready();
+}
+
+static void stopOperation() {
+  founderPhases::operating(false);
+  resumePlans = intentActive = false;
+  restMode_setEnabled(true, false);
+  founderOutputTest::stop();
+  founderOutputs::stopTest();
+  founderOutputs::interlock(true, wifiOTA_requiresSetup());
+  founderEquipment::stopAll();
+}
+
+static bool pauseAndSave() {
+  // Even a repeated Pause or an unconfirmed write fences older HTTP input.
+  ++operationChanges;
+  stopOperation();
+  const bool restSaved = restMode_setEnabled(true, true);
+  const bool intentSaved = saveOperationIntent(true);
+  // Either Pause record prevents a reboot into Run. If neither was
+  // confirmed, try the independent marker before returning the failure.
+  if (!restSaved && !intentSaved) storeRecoveryBlock(true);
+  return restSaved && intentSaved && storeRecoveryBlock(false);
+}
+
+static bool clearFanModes() {
+  const bool first = fan_setManual(1, 0, true);
+  const bool second = fan_setManual(2, 0, true);
+  return first && second;
 }
 
 bool setRest(bool enabled) {
-  if (enabled) founderPhases::operating(false);
-  resumePlans = false;
-  if (!enabled && !canResume()) {
-    return false;
-  }
-  // Even a repeated Pause or an unconfirmed write fences older HTTP input.
-  ++operationChanges;
-  bool restSaved = true;
-  bool intentSaved = false;
   if (enabled) {
-    intentActive = false;
-    restMode_setEnabled(true, false);
-    founderOutputTest::stop();
-    founderOutputs::interlock(true, wifiOTA_requiresSetup());
-    founderOutputs::stopAll();
-    founderEquipment::stopAll();
-    restSaved = restMode_setEnabled(true, true);
-    intentSaved = saveOperationIntent(true);
-    if (restSaved && intentSaved) intentSaved = storeRecoveryBlock(false);
-    else if (founderOutputs::inhibited() && !restSaved && !intentSaved) {
-      // An OTA latch ends at reset. Try to retain it if both Pause records failed.
+    const bool saved = pauseAndSave();
+    const bool fansSaved = clearFanModes();
+    pauseSaveFailed = !saved || !fansSaved;
+    if (!pauseSaveFailed) resumeFailed = false;
+    return !pauseSaveFailed;
+  }
+  resumePlans = false;
+  if (!canResume()) return false;
+  ++operationChanges;
+  // Close the Rest gate before replacing a Pause intent with a new release.
+  if (restMode_isEnabled() && !intentActive && !restMode_setEnabled(true, true)) return false;
+  const bool intentSaved = clearFanModes() && saveOperationIntent(false);
+  if (!intentSaved || !restMode_setEnabled(false, true)) {
+    stopOperation();
+    // A rejected Rest release is safe if the byte still reads Pause.
+    // If the intent failed first, we must explicitly close the Rest gate.
+    const bool restPaused = intentSaved ? restMode_settingsReady() : restMode_setEnabled(true, true);
+    if (!restPaused && !saveOperationIntent(true)) {
+      pauseSaveFailed = true;
       storeRecoveryBlock(true);
     }
-  } else if (restMode_isEnabled() && !intentActive && !restMode_setEnabled(true, true)) {
-    // A Pause can survive with only one valid record. Close the Rest gate
-    // before replacing a Pause intent with a new release.
     return false;
   }
-  const bool first = fan_setManual(1, 0, true);
-  const bool second = fan_setManual(2, 0, true);
-  if (!enabled) {
-    intentSaved = first && second && saveOperationIntent(false);
-    restSaved = restMode_setEnabled(!intentSaved, true);
-    if (intentSaved && !restSaved && !restMode_settingsReady()) {
-      // A failed write acknowledgement or readback can leave the release byte in flash.
-      // Revoke the independent intent so a later boot cannot rely on that byte.
-      if (!saveOperationIntent(true)) pauseSaveFailed = true;
-    }
-  }
-  const bool success = intentSaved && restSaved && first && second;
-  if (!success) restMode_setEnabled(true, false);
-  founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
-  if (!enabled && !success) founderEquipment::stopAll();
-  intentActive = success && !enabled;
-  founderPhases::operating(intentActive);
-  if (enabled) pauseSaveFailed = !success;
-  if (success) {
-    resumeFailed = false;
-    pauseSaveFailed = false;
-  }
-  return success;
+  founderOutputs::interlock(false, wifiOTA_requiresSetup());
+  intentActive = true;
+  founderPhases::operating(true);
+  resumeFailed = false;
+  return true;
 }
 // A shared journal failure invalidates the operating release immediately.
 // A per-pump budget fault is isolated by the equipment layer.
@@ -1509,20 +1518,24 @@ static bool configureEquipmentCommand(JsonObjectConst j, String& response) {
     return result(response, false, "Invalid pause flag", "COMMAND_VALIDATION");
   }
   const bool pauseBeforeSave = j["pause_before_save"] | false;
+  const bool startPlans = j["start_plans"] | false;
+  const bool retryPause = restMode_isEnabled() && pauseSaveFailed;
   if (pauseBeforeSave) {
-    if (j["start_plans"] | false) {
+    if (startPlans) {
       return result(response, false, "A paused save cannot start plans", "COMMAND_VALIDATION");
     }
     if (!j["expected_revision"].is<uint32_t>()) {
       return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
     }
-  } else if (!applicationSettingsReady() || !restMode_settingsReady()) {
-    // A temporary read failure can hide a valid Run until the next restart.
+  } else if (!settingsReady || !operationIntentValid || !restMode_settingsReady() ||
+             (recoveryBlocked && !retryPause) || (retryPause && startPlans)) {
+    // A failed stop with readable gates can be retried by a paused save.
+    // Unreadable records or a block from a prior boot need explicit Pause.
     return result(response, false, "Persist Pause before repairing equipment", "PAUSE_REQUIRED");
   }
   // Repair can recreate a released revision or inherit an unpinned legacy Run.
   // Close both gates first, including a failed attempt to persist Pause at boot.
-  if (pauseBeforeSave || (restMode_isEnabled() && (intentActive || pauseSaveFailed))) {
+  if (pauseBeforeSave || retryPause || (restMode_isEnabled() && intentActive)) {
     if (!founderEquipment::configure(j, message, true)) {
       return result(response, false, message.c_str());
     }
@@ -1531,7 +1544,7 @@ static bool configureEquipmentCommand(JsonObjectConst j, String& response) {
     }
   }
   bool ok = founderEquipment::configure(j, message);
-  if (ok && (j["start_plans"] | false) && founderEquipment::hasPlans()) {
+  if (ok && startPlans && founderEquipment::hasPlans()) {
     ok = setRest(false);
     message = ok ? "Devices and automation saved; operation enabled"
                  : "Saved, but operation remains paused; check storage and interlocks";
@@ -1837,12 +1850,8 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (!j["fan"].is<unsigned>() || fan < 1 || fan > FAN_CHANNEL_COUNT || bootField.isUnbound() ||
         !restMode_isEnabled() || founderOutputTest::running() || fanPolicy_channelReady(fan))
       return result(response, false, "Check Pause, boot and affected fan", "FAN_POLICY_REPAIR");
-    // setRest also persists fan modes, which requires a healthy channel.
-    // Revoke both release records independently before repairing that channel.
-    intentActive = resumePlans = false;
-    const bool restSaved = restMode_setEnabled(true, true);
-    const bool intentSaved = saveOperationIntent(true);
-    pauseSaveFailed = !restSaved || !intentSaved || !storeRecoveryBlock(false);
+    // Revoke the release without trying to save the damaged fan policy.
+    pauseSaveFailed = !pauseAndSave();
     if (pauseSaveFailed || !fanPolicy_reset(fan))
       return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
     fan_applyPolicyConfig(fan);

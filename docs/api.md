@@ -350,6 +350,8 @@ setup-interface access checks still apply. From `.211`, an incomplete
 Pause save sets `pause_save_failed:true` and, if no firmware boot fault
 takes precedence, reports `PAUSE_SAVE_FAILED`. The running controller
 stays paused. The dashboard offers a new Pause request to retry the save.
+From .572, release stays blocked in this session until Pause succeeds,
+including after a transient failure to save either fan's stopped mode.
 From `.214`, the same flag also marks a malformed operation-intent record
 at boot. The application settings check fails until Pause successfully
 rewrites that record. This repair keeps the controller paused. Release
@@ -940,6 +942,10 @@ changing assignments. If that fails, it returns `SETTINGS_STORAGE` and
 leaves the assignment unchanged. Saving a repaired configuration with
 `start_plans` omitted or false leaves schedules paused even if it exactly
 matches the former release. An explicit release is still required.
+From .572 a failed Pause with readable records can be retried by a
+paused equipment save in the same session. A simultaneous plan start
+is rejected before writing. A recovery block found at startup requires
+a separate Pause or a reviewed `pause_before_save` request.
 
 From Founder .391, if the operation record or Rest byte could not be
 read at boot, an ordinary equipment save returns `PAUSE_REQUIRED` and
@@ -2277,7 +2283,9 @@ Pause, after stopping any output test. It saves Pause before repairing the
 selected channel. From Founder .413, failure of either Pause write still
 allows the other to revoke automatic release. The command reports the
 failure and leaves the fan policy unchanged. Review the defaults after
-successful repair before explicitly releasing operation.
+successful repair before explicitly releasing operation. From .572, saving
+Pause for this repair also invalidates older in-flight HTTP release
+requests. They receive `CONTROL_CHANGED` and must be submitted anew.
 
 The System view lists failed checks. The central settings warning names
 the failed checks when available and opens the System diagnostics.
@@ -2766,7 +2774,12 @@ record available to revoke.
 
 When both records are unreadable, `founder-app/resume-block` can retain
 the lock across a later boot without overwriting either unreadable record.
-A short, unreadable or inconsistent block also prevents release.
+From .572 the controller also tries this block when neither Pause write
+can be confirmed during a stop or fan repair, or when a rejected release
+could still leave both stored records authorizing Run. A failed
+`stop_all` retries Pause once, including an unconfirmed block write, and
+returns the original failure. A short, unreadable or inconsistent block
+also prevents release.
 `pause_save_failed` and `settings_checks.application` indicate that
 verified Pause is required. Save Pause or use Stop, check the settings
 and release separately. Firmware through .437 cannot enforce this block.

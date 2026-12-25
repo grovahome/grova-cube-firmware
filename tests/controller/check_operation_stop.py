@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from app_harness import app_command
+from app_harness import app_command, check_pause_recovery
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -23,6 +23,7 @@ def scenarios(binary):
     for args in [('--event-readback',), ('--event-readback', 'marker'),
                  ('--event-readback', 'transient'), ('--budget-readback',)]:
         subprocess.run([binary, *args], cwd=ROOT, check=True)
+    check_pause_recovery(ROOT, binary, binary.parent)
     print('Real fan PWM stopped before journal writes and manual event faults revoked release')
 
 

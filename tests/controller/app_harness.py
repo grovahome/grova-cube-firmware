@@ -28,3 +28,12 @@ def app_command(root, temp, binary, compiler="g++", zig=False, paired=False):
         api_command += ['-DGROVA_PAIRED_ACCESS=1', 'src/controller/access.cpp', 'src/controller/https.cpp',
                         '-lsodium', '-lmbedtls', '-lmbedx509', '-lmbedcrypto', '-lssl', '-lcrypto', '-lz']
     return api_command + ['-o', str(binary)]
+
+
+def check_pause_recovery(root, binary, directory):
+    """Restart from each NVS snapshot in a fresh process with storage available."""
+    subprocess.run([binary, '--pause-recovery', 'active-stop'], cwd=root, check=True)
+    for fault in ('pause', 'stop', 'retry', 'release-read', 'release-commit', 'active-release'):
+        snapshot = directory / f'pause-{fault}.bin'
+        subprocess.run([binary, '--pause-recovery', fault, snapshot], cwd=root, check=True)
+        subprocess.run([binary, '--pause-recovery', 'reboot', snapshot], cwd=root, check=True)

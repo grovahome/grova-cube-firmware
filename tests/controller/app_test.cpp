@@ -1391,6 +1391,7 @@ static std::string controlPost(const std::string& body) {
 #include "journal_cases.h"
 #include "ota_cases.h"
 #include "pause_cases.h"
+#include "pause_recovery_cases.h"
 
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
@@ -1849,6 +1850,7 @@ int main(int argc, char** argv) {
     policyHealthy[1] = !(missingStores & 16);
     wifiStorageOk = !(missingStores & 32);
   }
+  if (!strcmp(mode, "--pause-recovery") && argc == 4 && !strcmp(argv[2], "reboot")) loadNvs(argv[3]);
   founderApp::bootSafetyBegin(brownoutRead ? "BROWNOUT" : watchdogStorage ? "TASK_WATCHDOG" : "POWER_ON");
   if (missingStores & 2) testNvs::failReadKey = "founder-app/operation";
   if (bothProbes || brownoutBoth) {
@@ -1862,6 +1864,7 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--pause-recovery")) return checkPauseRecovery(argc, argv);
 #ifdef GROVA_PAIRED_ACCESS
 #ifdef __linux__
   if (!strcmp(mode, "--paired-browser")) return runPairedBrowser();
@@ -10975,6 +10978,8 @@ int main(int argc, char** argv) {
         assert(testNvs::data == before);
       }
       if (repairWriteFault) {
+        const auto before = testNvs::data;
+        assert(!run(config) && testNvs::data == before);  // Cannot retry Pause and start in one save.
         const auto damaged = testNvs::data.at("founder-devices/configuration");
         testNvs::failKey = "vgrow-rest/enabled";
         assert(!run(request.c_str()));

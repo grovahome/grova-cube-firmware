@@ -83,7 +83,12 @@ python tests/controller/http_routes_test.py
 
 The stop check links the application with the production fan modules
 and observes every simulated PWM and output before the first NVS write.
-It also restarts after a temporary journal read failure. The [offline
+It also restarts after a temporary journal read failure. Both this check
+and the standard controller suite run `--pause-recovery`. They save six
+NVS snapshots with an old release still present, load each in a fresh
+process and require a verified Pause followed by explicit release before
+a scheduled light can turn on. A separate case checks the output at the
+moment the fallback Pause byte is written. The [offline
 Python suite](../docs/software-validation.md#offline-controller-python-tests)
 lists its dependencies separately.
 
@@ -132,6 +137,8 @@ Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
 status checks. It sends no requests to a controller.
 Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
+The recorder uses `soak_metrics.py` for field checks and observation
+windows and `soak_report.py` for offline summaries and acceptance limits.
 Supply one recording per report. An open log can be inspected during the
 run, and duration acceptance requires the completed log.
 Use `python tools/compare_soak.py BEFORE.jsonl AFTER.jsonl` to compare
@@ -216,6 +223,9 @@ HTTP response peak. Routes are `status`, `history/ROUTE`,
 `send_us` and `bytes`.
 Repeat the option for different route and metric pairs. Each check needs
 counter evidence in every status sample and an observed counter increase.
+A last value above its reported maximum invalidates the measurement.
+Only a route explicitly marked as untouched with no timing record can
+establish an initial zero count.
 History and snapshot checks also require a successful recorded read of
 the selected route. These limits include peaks reached before recording.
 Use `read_ms` with the same option to cap client-observed request time
