@@ -623,7 +623,16 @@ const {chromium}=require(args['--playwright']||'playwright');
   await setEditorLanguage('de');
   assert.equal(packets.length,beforeEditor);
   await refreshFixture();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Pumpe A');
-  await page.locator('#saveEquipment').click();await idle();assert.equal(d.equipment[0].voltage,5);assert.equal(d.equipment[0].max_runtime_ms,1500);assert.equal(await page.locator('#saveEquipment').isDisabled(),false);
+  const savedRevision=d.equipment_revision+1;
+  await page.locator('#saveEquipment').click();
+  // A poll started before the acknowledgement cannot confirm the save.
+  // Wait for the new revision to be read back, even if the network is idle.
+  await page.waitForFunction(revision=>!busy&&!equipmentSaving&&!pendingEquipment&&
+   state?.equipment_revision===revision,savedRevision,{timeout:10000});
+  assert.deepEqual(packets.slice(beforeEditor).map(p=>p.cmd),['configure_equipment']);
+  assert.equal(d.equipment[0].voltage,5);
+  assert.equal(d.equipment[0].max_runtime_ms,1500);
+  assert.equal(await page.locator('#saveEquipment').isDisabled(),false);
   // Another client changes the saved configuration while this browser has a draft.
   await page.locator('#port_OUT5_1_name').fill('Mein Entwurf');d.equipment_revision++;d.equipment[0].name='Extern';await refreshFixture();
   assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Mein Entwurf');assert.equal(await page.locator('#saveEquipment').isDisabled(),true);
