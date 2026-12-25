@@ -32,7 +32,7 @@ function ring(start) {
 }
 
 (async () => {
-  const html = fs.readFileSync('src/controller/page.h', 'utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const html = require('./dashboard_source.cjs').loadDashboard();
   const status = JSON.parse(fs.readFileSync(args['--blank'], 'utf8'));
   const browser = await chromium.launch({headless: true, executablePath: args['--browser']});
   try {

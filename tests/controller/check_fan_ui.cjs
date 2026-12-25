@@ -8,7 +8,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  delete d.fan2.commanded_usage_since_boot;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+ const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
@@ -90,7 +90,25 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#fanvalue1').inputValue(),'47');
   await language('de');
   assert.equal(packets.length,manualPackets);
-  await page.locator('#rest').click();await page.locator('#confirmResume').click();await idle();await page.locator('#fanvalue1').fill('47');await page.locator('#fanCard1').getByRole('button',{name:'Übernehmen',exact:true}).click();await idle();assert(packets.some(p=>p.cmd==='set_fan_manual'&&p.fan===1&&p.percent===47));
+  await page.locator('#rest').click();await page.locator('#confirmResume').click();await idle();await page.locator('#fanvalue1').fill('47');await page.locator('#fanCard1').getByRole('button',{name:'Übernehmen',exact:true}).click();await idle();assert.deepEqual(packets.at(-1),{cmd:'set_fan_manual',fan:1,percent:47,
+   boot_session_id:d.boot_session_id,expected_revision:d.equipment_revision});
+  for(const field of ['boot_session_id','equipment_revision']){
+   const count=packets.length;
+   await page.locator('#fanvalue1').fill('80');
+   const oldApply=await fanCard.locator('[data-energize]').elementHandle();
+   if(field==='boot_session_id')d.boot_session_id='0000000000000999';
+   else d.equipment_revision++;
+   d.fan1.target_pct=0;
+   await refreshFixture();
+   assert.equal(await page.locator('#fanvalue1').inputValue(),'0');
+   await oldApply.evaluate(b=>b.click());await idle();
+   assert.equal(packets.length,count);
+   await oldApply.dispose();
+  }
+  await overview();
+  await fanCard.getByRole('button',{name:'Stopp',exact:true}).click();
+  await idle();
+  assert.deepEqual(packets.at(-1),{cmd:'set_fan_manual',fan:1,percent:0});
   await manage('FAN1');await page.locator('#port_FAN1_mode').selectOption('automatic');await page.locator('#port_FAN1_sensor_add').click();assert.equal(await page.locator('#port_FAN1_plan_enabled').isVisible(),false);await save();await overview();assert.equal(await page.locator('#fanvalue1').count(),0);
   await page.click('#fanCard1 .saved-rules summary');
   assert((await page.locator('#fanCard1').innerText()).includes('Ziel 24'));

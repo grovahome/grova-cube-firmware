@@ -23,7 +23,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   {source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
   {source:namedSource,signal:'climate.wet_bulb_estimated_c',kind:'sensor',unit:'C',values:[13.7,null,14.5]});
  history.series.push({source:'VEML7700@ch2/0x10',signal:'light.lux',kind:'sensor',unit:'lx',values:[120,240,null]});
- const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+ const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});

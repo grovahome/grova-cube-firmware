@@ -12,7 +12,7 @@ const key=sensor+'|climate.temperature_c';
 async function exercise(browser,width,lang,before=false){
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
  const de=lang==='de',writes=[],errors=[];
- const html=fs.readFileSync(before?args['--before']:'src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+ const html = require('./dashboard_source.cjs').loadDashboard(before ? args['--before'] : undefined);
  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600,isMobile:width<600});
  page.setDefaultTimeout(6000);
  page.on('pageerror',e=>errors.push(e.message));
@@ -348,12 +348,22 @@ async function exercise(browser,width,lang,before=false){
   await refresh(page);assert(await loc('#wizardReceipt').isVisible());
   // A matching configuration must still be rejected if pause evidence conflicts.
   assert(await page.evaluate(payload=>{
-   const pending={payload,expected:payload.expected_revision,boot:state.boot_session_id};
+   const pending={payload,cube:state.cube_id,expected:payload.expected_revision,boot:state.boot_session_id};
    const active=structuredClone(state);active.outputs.find(o=>o.id==='OUT5_1').percent=100;
-   return wizardReadback(state,pending)&&!wizardReadback(active,pending)&&
-    !wizardReadback({...state,schedule_resume_pending:true},pending)&&
-    !wizardReadback({...state,pause_save_failed:true},pending)&&
-    !wizardReadback({...state,rest_mode:{enabled:false}},pending);
+   const normalized=structuredClone(state);
+   Object.assign(normalized.equipment[0].plan,{since_token:12345,catch_up_minutes:0});
+   normalized.equipment[0].automation={fallback_percent:0,rules:[],pulse_ms:1000,cooldown_s:3600};
+   const changed=structuredClone(normalized);
+   changed.equipment[0].max_daily_runtime_ms=60000;
+   return equipmentReadback(state,pending)&&equipmentReadback(normalized,pending)&&
+    !equipmentReadback(changed,pending)&&!equipmentReadback(active,pending)&&
+    !equipmentReadback({...state,cube_id:'another-core'},pending)&&
+    !equipmentReadback({...state,boot_session_id:'another-boot'},pending)&&
+    !equipmentReadback({...state,equipment_revision:pending.expected+2},pending)&&
+    !equipmentReadback({...state,fan1:{current_pct:1}},pending)&&
+    !equipmentReadback({...state,schedule_resume_pending:true},pending)&&
+    !equipmentReadback({...state,pause_save_failed:true},pending)&&
+    !equipmentReadback({...state,rest_mode:{enabled:false}},pending);
   },writes[0]));
  }
  assert.equal(await loc('button[data-add-device]:visible').count(),1);

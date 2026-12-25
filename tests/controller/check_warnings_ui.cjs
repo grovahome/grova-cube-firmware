@@ -6,7 +6,7 @@ const args = {};
 for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i]] = process.argv[i+1];
 const {chromium} = require(args['--playwright'] || 'playwright');
 const refresh = require('./refresh_fixture.cjs');
-const html = file => fs.readFileSync(file, 'utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+const {loadDashboard} = require('./dashboard_source.cjs');
 
 function fixture(lang) {
   const d = JSON.parse(fs.readFileSync(args['--blank'], 'utf8'));
@@ -36,7 +36,7 @@ async function run(browser, width, lang, before) {
   const page = await browser.newPage({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600,
     colorScheme:width===320?'dark':'light'});
   page.on('pageerror', error => errors.push(error.message));
-  const body = html(before ? args['--before'] : 'src/controller/page.h');
+  const body = loadDashboard(before ? args['--before'] : undefined);
   let offline = false, hold;
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());

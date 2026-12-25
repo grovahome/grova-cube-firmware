@@ -18,7 +18,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
   next_id:2,items:[{id:1,name:'Nord',temperature_source:'SHT4x@ch0/0x44',humidity_source:'SHT4x@ch1/0x44'}]};
  let sensorExport=virtualBackup;
- const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+ const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
@@ -515,6 +515,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#message').innerText(),/Controllerantwort.*Speichern fehlgeschlagen/s);
   assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
   writeMode='drop-ack';await page.locator('#restoreConfiguration').click();await page.waitForFunction(()=>!busy);writeMode='';await refreshFixture();assert.equal(packets.filter(p=>p.cmd==='restore_equipment').length,3);assert.equal(d.rest_mode.enabled,true);assert.equal(await page.evaluate(()=>pendingEquipment),null);
+  assert.match(await page.locator('#backupPreview').innerText(),/Wiederhergestellt/);
+  // Even an acknowledged restore must wait for readback from the same boot.
+  await choose(backup);
+  statusUnavailable=true;
+  await page.click('#restoreConfiguration');
+  await page.waitForFunction(()=>!busy&&!statusBusy&&!!pendingEquipment?.acknowledged&&!connected);
+  assert(await page.evaluate(()=>!!backupDraft));
+  assert.doesNotMatch(await page.locator('#backupPreview').innerText(),/Wiederhergestellt/);
+  d.boot_session_id='0000000000000009';
+  statusUnavailable=false;
+  await refreshFixture();
+  assert(await page.evaluate(()=>!pendingEquipment&&!!backupDraft));
+  assert.match(await page.locator('#message').innerText(),/Neustart/);
+  assert(await page.locator('#restoreConfiguration').isDisabled());
+  assert.equal(packets.filter(p=>p.cmd==='restore_equipment').length,4);
   await page.locator('#virtualBackupPanel summary').click();
   const getVirtualFile=page.waitForEvent('download');
   await page.locator('#downloadVirtualBackup').click();

@@ -56,9 +56,14 @@ The existing 12 KiB configuration limit still applies.
   different values for requested output, applied command and measured rpm.
   **Simulate saved rules** requests a demand preview from the Core. It
   neither tests operating interlocks nor changes the outputs.
-- The completion message requires matching device settings and confirmed
-  Pause. **Go to overview** keeps the outputs paused. Review schedules
-  and automatic rules in the separate resume dialog before releasing them.
+- On .569, the editor, setup wizard and equipment restore check the next
+  status against the submitted devices and both fan ports. Confirmation
+  requires the same Core and boot, exactly one revision advance, confirmed
+  Pause and zero output commands. A restore also checks the virtual sensor
+  revision. A different change by another client leaves the draft open.
+  A matching readback confirms the saved state. It cannot identify which
+  client submitted identical settings. **Go to overview** keeps the outputs
+  paused. Check schedules and automatic rules before releasing them.
 
 The following dated engineering notes also describe earlier UI workflows.
 
@@ -195,6 +200,14 @@ blocks release and is preserved for diagnosis. Once 16 newer pairs have
 been accepted, the oldest pair no longer has replay protection. Remote commands
 still require unique command identity and synchronized, unexpired deadlines;
 remote timed starts additionally require deadlines within 60 seconds.
+
+From .569, Pause and `stop_all` clear the switched, analog and PWM
+outputs before recording interrupted runs. If a manual reservation
+leaves the shared event journal or its presence marker unverifiable,
+the Core stops all loads, revokes the release and attempts to persist
+Pause in the same control pass. Check `pause_save_failed` before relying
+on persistence. A fault confined to the pump budget still blocks the
+affected timed demand while unrelated loads can continue.
 
 From .472, a timed start with an expiry rechecks the clock after
 reserving the event and any daily charge. A missing clock, a step back

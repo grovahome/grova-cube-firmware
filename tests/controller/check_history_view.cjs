@@ -18,7 +18,7 @@ const epoch=Date.UTC(2026,11,19,7)/1000;
 async function run(browser,width,lang,before=false){
   const status=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
   Object.assign(status,{uptime_s:7200,epoch_s:epoch+7200,schedule_timezone:'Europe/Berlin',time_synced:true});
-  const html=fs.readFileSync(before?args['--before']:'src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const html = require('./dashboard_source.cjs').loadDashboard(before ? args['--before'] : undefined);
   const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600,isMobile:width<600});
   const errors=[],writes=[];
   page.setDefaultTimeout(8000);

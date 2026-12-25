@@ -845,71 +845,83 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;renderOperationStatus('offline');invalidateWarnings();el('eventMeta').textContent=eventLanguages[eventLanguage].offline;chartStatusText('offline');gateControls();}
 // A revision alone could be another browser's save. Match the submitted configuration
 // against status fields, ignoring runtime-only fields and firmware defaults.
-function confirmedWizardPause(d){
+function confirmedEquipmentPause(d){
  return confirmedPause(d)&&d.pause_save_failed===false&&d.schedule_resume_pending===false&&d.schedule_run_enabled===false&&
   d.settings_ok===true&&d.equipment_settings_ok===true&&
-  !d.equipment.some(e=>e.applied_percent>0)&&!d.outputs.some(o=>o.percent>0)&&
-  !d.fan_ports.some((_,i)=>d['fan'+(i+1)]?.current_pct>0);
+  d.equipment.every(e=>e.applied_percent===0)&&d.outputs.every(o=>o.percent===0)&&
+  d.fan_ports.every((_,i)=>d['fan'+(i+1)]?.current_pct===0);
 }
-function wizardReadback(d,pending){
+// Project both the request and status onto saved fields. The controller adds
+// defaults and a runtime since_token to timed plans, plus live telemetry.
+function savedDevice(row){
+ const {since_token,...plan}=row.plan||{};
+ const automation={fallback_percent:0,demand_policy:'highest',rules:[],...row.automation};
+ if(row.max_runtime_ms){
+  automation.pulse_ms??=Math.min(1000,row.max_runtime_ms);
+  automation.cooldown_s??=3600;
+ }
+ return {
+  name:row.name,profile:row.profile,output:row.output,voltage:row.voltage,zone:row.zone,
+  power_output:row.power_output,power_voltage:row.power_voltage,enabled:row.enabled,
+  max_runtime_ms:row.max_runtime_ms??0,max_daily_runtime_ms:row.max_daily_runtime_ms??0,
+  mode:row.mode??(plan.enabled?'scheduled':'manual'),fan_role:row.fan_role??'circulation',
+  continue_on_clock_loss:row.continue_on_clock_loss??false,
+  plan:{enabled:false,slots:[],catch_up_minutes:0,...plan},automation
+ };
+}
+function sameConfiguration(a,b){
+ if(a===b)return true;
+ if(typeof a==='number'&&typeof b==='number'&&(!Number.isInteger(a)||!Number.isInteger(b)))return Math.fround(a)===Math.fround(b);
+ return !!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&
+  Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&sameConfiguration(a[k],b[k]));
+}
+function equipmentReadback(d,pending){
  const {equipment,fan_ports}=pending.payload;
- const matches=(expected,actual)=>{
-  if(Array.isArray(expected))return Array.isArray(actual)&&expected.length===actual.length&&
-   expected.every((item,i)=>matches(item,actual[i]));
-  if(expected&&typeof expected==='object')return !!actual&&Object.keys(expected).every(k=>matches(expected[k],actual[k]));
-  return expected===actual;
- };
- const deviceMatches=(row,current)=>{
-  if(!current||current.name!==row.name||current.mode!==row.mode||!matches(row.plan,current.plan))return false;
-  for(const key of ['profile','output','power_output','max_runtime_ms','max_daily_runtime_ms','fan_role'])
-   if(row[key]!==undefined&&current[key]!==row[key])return false;
-  return row.mode!=='automatic'||matches(row.automation,current.automation);
- };
- return d.equipment_revision===pending.expected+1&&d.boot_session_id===pending.boot&&
-  confirmedWizardPause(d)&&
-  equipment.length===d.equipment.length&&equipment.every(row=>deviceMatches(row,d.equipment.find(e=>e.id===row.id)))&&
-  fan_ports.every((row,i)=>row.enabled===d.fan_ports?.[i]?.enabled&&(!row.enabled||deviceMatches(row,d.fan_ports[i])));
+ const matches=(row,current)=>!!current&&sameConfiguration(savedDevice(row),savedDevice(current));
+ return !coreChanged&&d.cube_id===pending.cube&&!!pending.boot&&d.boot_session_id===pending.boot&&
+  isUint32(d.equipment_revision)&&d.equipment_revision===pending.expected+1&&
+  (!pending.restore||d.virtual_sensors?.revision===pending.dependency)&&confirmedEquipmentPause(d)&&
+  equipment.length===d.equipment.length&&equipment.every(row=>matches(row,d.equipment.find(e=>e.id===row.id)))&&
+  fan_ports.length===d.fan_ports.length&&fan_ports.every((row,i)=>matches(row,d.fan_ports[i]));
 }
-function settleEquipment(d){if(!pendingEquipment||busy)return;
- if(pendingEquipment.boot&&pendingEquipment.boot!==d.boot_session_id){
-  pendingEquipment=null;
-  equipmentStale=true;
-  uiNote('message','edUnknown');
+function settleEquipment(d,pending){
+ if(!pending||pending!==pendingEquipment)return;
+ pendingEquipment=null;
+ if(!equipmentReadback(d,pending)){
+  const key=pending.boot!==d.boot_session_id?'edUnknown':'edUnconfirmed';
+  if(pending.wizard)uiNote('wizardError',key);
+  if(pending.restore)uiNote('backupPreview',key);
+  uiNote('message',key);
   return;
  }
- if(d.equipment_revision>pendingEquipment.expected){
-  const wasWizard=pendingEquipment.wizard;
-  if(wasWizard&&!wizardReadback(d,pendingEquipment)){
-   pendingEquipment=null;equipmentStale=true;
-   uiNote('wizardError','edUnconfirmed');uiNote('message','edUnconfirmed');
-   return;
-  }
-  pendingEquipment=null;
-  const completed=wizard;
-  if(wasWizard)closeWizard();
-  buildEquipmentEditor(d);
-  if(wasWizard){
-   el('message').replaceChildren();
-   const receipt=el('wizardReceipt');
-   const device=portDevice(completed.id);
-   const profile=completed.id.startsWith('FAN')?'fan_pwm':device?.profile;
-   const task=Object.values(setupTasks).find(item=>item.profiles.includes(profile));
-   const title=el('receiptTitle'),pause=document.createElement('span');
-   title.replaceChildren();
-   const label=document.createElement('strong');
-   translatedNote(label,()=>completed.editing||!task?uiText('wConfirmed'):
-    uiFormat('wComplete',{device:uiText(task.title)}));
-   title.append(label,editorCaption(pause,'wStillPaused'));
-   receipt.dataset.revision=String(d.equipment_revision);
-   receipt.dataset.boot=d.boot_session_id;
-   if(location.hash==='#onboarding')history.replaceState(null,'',location.pathname+location.search);
-   receipt.hidden=false;
-   updateOnboarding();
-   el('receiptOverview').focus({preventScroll:true});
-   window.scrollTo(0,0);
-  }else uiNote('message','edConfirmed');
+ if(pending.restore){
+  backupDraft=null;equipmentBackupContext=null;el('backupFile').value='';
+  el('backupDetails').hidden=true;el('backupItems').replaceChildren();
+  uiNote('backupPreview','restoreDevicesDone');
  }
- else if(pendingEquipment.uncertain){pendingEquipment=null;uiNote('message','edUnconfirmed');}
+ const completed=wizard;
+ if(pending.wizard)closeWizard();
+ if(!pending.restore||!equipmentDirty)buildEquipmentEditor(d);
+ if(pending.wizard){
+  el('message').replaceChildren();
+  const receipt=el('wizardReceipt');
+  const device=portDevice(completed.id);
+  const profile=completed.id.startsWith('FAN')?'fan_pwm':device?.profile;
+  const task=Object.values(setupTasks).find(item=>item.profiles.includes(profile));
+  const title=el('receiptTitle'),pause=document.createElement('span');
+  title.replaceChildren();
+  const label=document.createElement('strong');
+  translatedNote(label,()=>completed.editing||!task?uiText('wConfirmed'):
+   uiFormat('wComplete',{device:uiText(task.title)}));
+  title.append(label,editorCaption(pause,'wStillPaused'));
+  receipt.dataset.revision=String(d.equipment_revision);
+  receipt.dataset.boot=d.boot_session_id;
+  if(location.hash==='#onboarding')history.replaceState(null,'',location.pathname+location.search);
+  receipt.hidden=false;
+  updateOnboarding();
+  el('receiptOverview').focus({preventScroll:true});
+  window.scrollTo(0,0);
+ }else uiNote('message','edConfirmed');
 }
 // The controller authorizes every request. This hint only gates the dashboard.
 // A disabled fieldset preserves the independent safety checks on its children.
@@ -953,8 +965,9 @@ function commandFailure(code,detail){
   el('message').append(details);
  }
 }
+const operatorCommands=['set_rest_mode','stop_all','set_device','run_device','stop_device','set_fan_manual','apply_actions'];
 async function send(payload){lastCommandUncertain=false;
- if(!canOperate||(!canConfigure&&!['set_rest_mode','stop_all','set_device','run_device','stop_device','set_fan_manual','apply_actions'].includes(payload.cmd))){
+ if(!canOperate||(!canConfigure&&!operatorCommands.includes(payload.cmd))){
   commandFailure('ACCESS_ROLE');return false;
  }
  const diagnostics=['set_ota_hostname','repair_fan_policy','test_output'].includes(payload.cmd);
@@ -963,10 +976,11 @@ async function send(payload){lastCommandUncertain=false;
  if(busy){uiNote('message','cmdBusy');return false;}
  busy=true;gateControls();let acknowledged=false;
  try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1','X-GROVA-Core':controlCore},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(result.error==='CORE_CHANGED'){blockChangedCore();return false;}if(!r.ok||!result.ok)throw Object.assign(Error('Rejected'),{code:result.error,detail:result.message});
+  if(pendingEquipment?.request===payload)pendingEquipment.acknowledged=true;
   if(payload.cmd==='set_ota_hostname')showBootMessage('prefixSaved');
   else if(payload.cmd==='repair_fan_policy')showBootMessage('fanRestored');
   else if(payload.cmd==='test_output')showBootMessage('testAccepted');
-  else uiNote('message',payload.cmd==='configure_equipment'?'cmdWait':payload.cmd==='stop_all'?'cmdStop':
+  else uiNote('message',['configure_equipment','restore_equipment'].includes(payload.cmd)?'cmdWait':payload.cmd==='stop_all'?'cmdStop':
    payload.cmd==='set_rest_mode'?(payload.enabled?'cmdPause':'cmdResume'):'cmdSaved');
   await refresh();return true;
  }catch(e){if(!acknowledged){
@@ -1148,7 +1162,7 @@ function updateOnboarding(){
   el('sensorConnectionNotice').hidden=false;
  }
  const receipt=el('wizardReceipt');
- if(!fresh||!confirmedWizardPause(state)||receipt.dataset.boot!==state.boot_session_id||wizard||bulkOpen||currentView!=='manage'||
+ if(!fresh||!confirmedEquipmentPause(state)||receipt.dataset.boot!==state.boot_session_id||wizard||bulkOpen||currentView!=='manage'||
     receipt.dataset.revision!==String(state.equipment_revision))receipt.hidden=true;
  const unused=fresh&&unusedCore(state),monitor=unused&&isMonitor();
  if(location.hash==='#onboarding'&&connected&&state?.rest_mode?.enabled===false){
@@ -1200,14 +1214,23 @@ async function saveScheduleZone(){
 }
 async function useBrowserTime(){
  if(el('manualClock').disabled)return;
- const epoch_s=Math.floor(Date.now()/1000),boot_session_id=state.boot_session_id;
+ const boot_session_id=state.boot_session_id;
  const writeRtc=!el('manualRtcWrite').disabled&&el('manualRtcWrite').checked;
- const date=new Date(epoch_s*1000).toLocaleString(eventLanguages[uiLanguage].locale,{timeZone:state.schedule_timezone||'Europe/Berlin'});
- const request={cmd:'set_manual_time',epoch_s,boot_session_id};
- if(writeRtc)request.write_rtc=true;
- if(confirm(uiText(writeRtc?'confirmRtc':'confirmTime').replace('{date}',date))&&await send(request)){
-  uiNote('message',writeRtc?'setRtc':'setTime');
+ // A slow confirmation gets a new preview. Never write an unseen timestamp.
+ for(let attempt=0;attempt<2;attempt++){
+  const epoch_s=Math.floor(Date.now()/1000);
+  const date=new Date(epoch_s*1000).toLocaleString(eventLanguages[uiLanguage].locale,{timeZone:state.schedule_timezone||'Europe/Berlin'});
+  if(!confirm(uiText(writeRtc?'confirmRtc':'confirmTime').replace('{date}',date)))return;
+  if(el('manualClock').disabled||state.boot_session_id!==boot_session_id||
+     writeRtc&&el('manualRtcWrite').disabled)break;
+  const age=Math.floor(Date.now()/1000)-epoch_s;
+  if(age<0||age>5)continue;
+  const request={cmd:'set_manual_time',epoch_s,boot_session_id};
+  if(writeRtc)request.write_rtc=true;
+  if(await send(request))uiNote('message',writeRtc?'setRtc':'setTime');
+  return;
  }
+ uiNote('message','timeExpired');
 }
 function updateResumeDialog(){
  const devices=[...state.equipment,...(state.fan_ports||[]).filter(f=>f.enabled)]
@@ -3369,7 +3392,7 @@ function gateControls(){
  el('pumpBudgetRepairPanel').hidden=!repair;
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
- el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0||(e?.profile==='light_pwm_12v'&&(!state.healthy||e.reason==='OUTPUT_INIT'))));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
+ el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||!state.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0||(e?.profile==='light_pwm_12v'&&(!state.healthy||e.reason==='OUTPUT_INIT'))));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  if(!canOperate)el('rest').disabled=true;
  if(!canConfigure)el('pumpBudgetRepair').disabled=true;
  const resumeDialog=el('resumeDialog');
@@ -3424,7 +3447,8 @@ function gateControls(){
  updateOnboarding();
 }
 async function refresh(){if(statusBusy)return false;statusBusy=true;
- // Only a status request started after the missing reply can resolve it.
+ // A poll already in flight when the POST finishes cannot verify its result.
+ const equipmentSave=pendingEquipment?.acknowledged||pendingEquipment?.uncertain?pendingEquipment:null;
  const profileSave=pendingProfileSave;
  const visibilityEpoch=statusVisibilityEpoch,requestWarningEpoch=warningEpoch;
  const commandEpoch=uncertainCommandEpoch;
@@ -3484,7 +3508,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderOperationStatus('online');
 
  renderOverviewMemory(d);
- renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();
+ renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d,equipmentSave);updateControllerMap();
  renderOutputReadings(d);
  renderFans(d);updateDeviceSummaries(d);
  if(requestWarningEpoch===warningEpoch)renderWarnings(d,true);
@@ -4490,6 +4514,15 @@ function equipmentPayload(){
  if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw editorError('edSize');
  return payload;
 }
+async function submitEquipment(request,context){
+ const restore=request.cmd==='restore_equipment';
+ pendingEquipment={request,restore,cube:context.cube,boot:context.boot,expected:request.expected_revision,
+  dependency:request.expected_dependency_revision,wizard:!restore&&!!wizard,
+  payload:restore?request.backup.configuration:request};
+ if(await send(request))return;
+ if(lastCommandUncertain)pendingEquipment.uncertain=true;
+ else{pendingEquipment=null;await refresh();}
+}
 async function saveEquipment(){
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving||equipmentConflict(state))return;
  if(wizard?.entry==='choose'&&!matchingPorts().includes(wizard.id)){
@@ -4505,11 +4538,7 @@ async function saveEquipment(){
    uiNote('wizardError','wNoMatch');return;
   }
   if(!confirmedPause(state))return uiNote('message','edPauseFailed');
-  pendingEquipment={expected:payload.expected_revision,boot:equipmentBoot,uncertain:false,wizard:!!wizard,payload};
-  const saved=await send(payload);
-  if(saved){if(connected)settleEquipment(state);}
-  else if(lastCommandUncertain)pendingEquipment.uncertain=true;
-  else{pendingEquipment=null;await refresh();}
+  await submitEquipment(payload,{cube:controlCore,boot:equipmentBoot});
  }finally{equipmentSaving=false;gateControls();}
 }
 
@@ -7183,14 +7212,7 @@ async function previewConfiguration(file){
 }
 async function restoreConfiguration(){
  if(el('restoreConfiguration').disabled||!backupDraft||!currentRestoreContext(equipmentBackupContext))return;
- pendingEquipment={expected:equipmentBackupContext.equipment,uncertain:false};
- const saved=await send(restoreCommand(backupDraft,equipmentBackupContext,false));
- if(saved){
-  backupDraft=null;equipmentBackupContext=null;el('backupFile').value='';
-  el('backupDetails').hidden=true;el('backupItems').replaceChildren();
-  uiNote('backupPreview','restoreDevicesDone');
- }else if(lastCommandUncertain)pendingEquipment.uncertain=true;
- else{pendingEquipment=null;await refresh();}
+ await submitEquipment(restoreCommand(backupDraft,equipmentBackupContext,false),equipmentBackupContext);
  gateControls();
 }
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
@@ -9573,23 +9595,68 @@ function appendDeviceRow(parent,box,output){
  }
  box.append(details);
  parent.append(box);
+ return details;
 }
-function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(f));box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){savedRuleDetails(box,f);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');deviceInfo(summary,()=>planText(f,{connection:'pwm',timed:false}));const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=deviceButton(panel,'apply',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;deviceButton(panel,'stop',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}deviceButton(box,'editFan',()=>{startWizard('FAN'+n);});appendDeviceRow(el('fans'),box,'FAN'+n);}}
+function assignmentContext(d){
+ return {boot_session_id:d.boot_session_id,expected_revision:d.equipment_revision};
+}
+function sendAssigned(context,payload){
+ if(!context.boot_session_id||!isUint32(context.expected_revision)||
+    state?.boot_session_id!==context.boot_session_id||state.equipment_revision!==context.expected_revision){
+  el('message').textContent=deviceText('changed');
+  return;
+ }
+ return send({...payload,...context});
+}
+function renderFans(d){
+ const context=assignmentContext(d);
+ const signature=JSON.stringify([context,d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config)]);
+ const fans=el('fans');
+ if(fans.dataset.signature!==signature){
+  const open=new Set([...fans.querySelectorAll('.device-row[open]')].map(row=>row.parentElement.id));
+  fans.dataset.signature=signature;
+  fans.replaceChildren();
+  for(let n=1;n<=2;n++){
+   const f=d.fan_ports?.[n-1];
+   if(!f?.enabled)continue;
+   const box=document.createElement('article');
+   box.className='card';box.id='fanCard'+n;
+   const title=document.createElement('h3');title.textContent=f.name;
+   const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(f));
+   const live=document.createElement('p'),note=document.createElement('p');
+   live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';
+   const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;
+   box.append(role,title,live,note,usage);
+   if(f.mode==='automatic'){
+    savedRuleDetails(box,f);diagnosticShell(box,'FAN'+n);
+    automationPreviewPanel(box,4+n,f,{connection:'pwm'});
+   }else if(f.plan?.enabled){
+    const summary=document.createElement('p');
+    deviceInfo(summary,()=>planText(f,{connection:'pwm',timed:false}));
+    const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';
+    box.append(summary,next);
+   }else{
+    const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);
+    panel.open=true;
+    const setFan=percent=>{
+     const request={cmd:'set_fan_manual',fan:n,percent};
+     return percent===0?send(request):sendAssigned(context,request);
+    };
+    deviceButton(panel,'apply',()=>setFan(Number(input.value)),true).dataset.fan=n;
+    deviceButton(panel,'stop',()=>setFan(0));
+   }
+   deviceButton(box,'editFan',()=>startWizard('FAN'+n));
+   appendDeviceRow(fans,box,'FAN'+n).open=open.has(box.id);
+  }
+ }
  renderFanStates(d);
  for(const [i,f] of (d.fan_ports||[]).entries()){
   if(f.enabled&&f.mode==='automatic')renderDiagnostics(f,'FAN'+(i+1),{connection:'pwm'},d['fan'+(i+1)].current_pct);
  }
 }
 function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentConflict(d)))buildEquipmentEditor(d);
- const context={boot_session_id:d.boot_session_id,expected_revision:d.equipment_revision};
- const setAssigned=payload=>{
-  if(!context.boot_session_id||!isUint32(context.expected_revision)||
-     state?.boot_session_id!==context.boot_session_id||state.equipment_revision!==context.expected_revision){
-   el('message').textContent=deviceText('changed');
-   return;
-  }
-  return send({...payload,...context});
- };
+ const context=assignmentContext(d);
+ const setAssigned=payload=>sendAssigned(context,payload);
  const signature=JSON.stringify([context,d.equipment.map(e=>[e.id,e.name,e.profile,e.output,e.max_runtime_ms,e.max_daily_runtime_ms,e.plan,e.mode,e.automation,e.fan_role])]);if(el('equipment').dataset.signature!==signature){el('equipment').replaceChildren();el('equipment').dataset.signature=signature;
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile),box=document.createElement('article'),label=document.createElement('h3'),live=document.createElement('p'),reason=document.createElement('p');box.className='card';label.textContent=e.name;live.id=e.id+'_live';live.className='device-status';reason.id=e.id+'_reason';reason.className='sub';const commandLabel=document.createElement('span');commandLabel.className='sub';deviceLabel(commandLabel,'outputCommand');box.append(label,commandLabel,live,reason);if(e.max_daily_runtime_ms){const budget=document.createElement('p');budget.className='sub';budget.id=e.id+'_budget';box.append(budget);}const override=document.createElement('p');override.id=e.id+'_override';override.className='sub';override.hidden=true;box.append(override);if(e.fan_role){const role=document.createElement('p');role.className='sub';deviceLabel(role,fanRoleKey(e));box.append(role);}if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const history=document.createElement('p');history.id=e.id+'_history';history.className='notice';box.append(history);}const panel=operatingPanel(box),actions=document.createElement('div');if(p.id.startsWith('fan_'))panel.open=true;actions.className='actions';let start;
  if(e.mode==='automatic'){panel.remove();savedRuleDetails(box,e);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);deviceButton(actions,'editMode',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box,e.output);continue;}
@@ -10442,6 +10509,7 @@ const uiCaptions={
  pauseClock:['Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.','Pause operation before setting the time.'],
  confirmZone:['Zeitpläne künftig in {zone} ausführen? Prüfe die Schaltzeiten vor der nächsten Freigabe.',
   'Run schedules in {zone}? Check switching times before resuming operation.'],
+ timeExpired:['Zeitbestätigung abgelaufen. Bitte erneut prüfen.','Time confirmation expired. Please review again.'],
  confirmTime:['Browserzeit {date} übernehmen? Der Betrieb bleibt pausiert.','Use browser time {date}? Operation will stay paused.'],
  confirmRtc:['Browserzeit {date} auch in der Hardware-Uhr speichern? Der Betrieb bleibt pausiert.',
   'Also save browser time {date} to the hardware clock? Operation will stay paused.'],

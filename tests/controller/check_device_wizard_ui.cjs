@@ -14,7 +14,7 @@ const { chromium } = require(args['--playwright'] || 'playwright');
     power_output:'OUT12_1', power_voltage:12, mode:'manual', plan:{enabled:false,slots:[]},
     applied_percent:0, requested_percent:0, reason:'REST',
   });
-  const html = fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const html = require('./dashboard_source.cjs').loadDashboard();
   const browser = await chromium.launch({headless:true, ...(args['--browser'] ? {executablePath:args['--browser']} : {})});
   try {
     const page = await browser.newPage({viewport:{width:1024,height:900}});

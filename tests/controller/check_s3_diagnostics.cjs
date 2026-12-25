@@ -9,7 +9,7 @@ const [directory, revision, executablePath] = process.argv.slice(2);
 assert.match(revision, /^[a-f0-9]{7,40}$/);
 const read = file => fs.readFileSync(path.join(directory, file));
 const source = execFileSync('git', ['show', revision + ':src/controller/page.h'], {encoding: 'utf8'});
-const html = source.match(/R"HTML\(([\s\S]*?)\)HTML"/)[1];
+const html = require('./dashboard_source.cjs').dashboardFromHeader(source);
 assert(read('page.html').equals(Buffer.from(html)), 'Dashboard differs from repository revision');
 const samples = ['before.json', 'after.json'].map(file => JSON.parse(read(file)));
 const identity = ['cube_id', 'boot_session_id', 'firmware_version', 'firmware_elf_sha256', 'reset_reason'];

@@ -8,7 +8,7 @@ const playwright = require(args['--playwright'] || 'playwright');
 const engine = args['--engine'] || 'chromium';
 
 (async () => {
-  const html = fs.readFileSync(args['--page'] || 'src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const html = require('./dashboard_source.cjs').loadDashboard(args['--page'] || undefined);
   const status = JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
   const sensors = [
     ['SHT4x',3,68,'climate.temperature_c','C',23.4],

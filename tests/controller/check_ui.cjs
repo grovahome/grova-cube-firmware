@@ -4,7 +4,7 @@ const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=proce
 const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const blank=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
- const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+ const html = require('./dashboard_source.cjs').loadDashboard();
  const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyPoints=11;
  let statusRequests=0,historyRequests=0,releaseStatus,notifyHeldStatus;
  let sharedLayout={version:1,revision:0,layout:null},conflictLayout=false;
@@ -22,7 +22,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    };
   });
   let redundancyRequests=0;
-  await page.route('http://grova.test/**',async route=>{
+  const serve=async route=>{
    const req=route.request();
    if(req.url().endsWith('/api/v1/configuration/restore/preview')){
     const p=req.postDataJSON();
@@ -112,6 +112,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      sharedLayout={version:1,revision:sharedLayout.revision+1,layout};
      return route.fulfill({json:{ok:true,message:'Layout saved'}});
     }
+    if(mode==='lost-request')return route.abort();
     if(mode==='reject-write')return route.fulfill({status:400,json:{ok:false,message:'Speichern fehlgeschlagen'}});
     if(p.cmd==='repair_pump_budget')delete d.pump_budget_repair_needed;
     if(p.cmd==='configure_equipment'){
@@ -137,7 +138,8 @@ const {chromium}=require(args['--playwright']||'playwright');
     {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:historyPoints},(_,i)=>historyGap&&i===5?null:22+i/10)}
    ]}});
    return route.fulfill({contentType:'text/html',body:html});
-  });
+  };
+  await page.route('http://grova.test/**',serve);
   const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});await idle();
@@ -654,7 +656,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(d.equipment[0].name,'Extern');
    if(fault==='boot-after-pause')assert(await page.locator('#saveEquipment').isDisabled());
    else assert.match(await page.locator('#message').innerText(),/Pause nicht bestätigt/);
-   d.boot_session_id=editorBoot;delete d.pause_save_failed;
+   d.boot_session_id=editorBoot;d.pause_save_failed=false;
    await refreshFixture();
    await page.locator('#discardEquipment').click();
   }
@@ -683,6 +685,32 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.evaluate(()=>pendingEquipment),null);
   assert.equal(await page.locator('#saveEquipment').isDisabled(),false);
   assert.equal(packets.length,before+1);
+  assert.match(await page.locator('#message').innerText(),/Belegung vom Core bestätigt/);
+  // A second browser can win the same revision after a lost request.
+  const other=await browser.newPage();
+  await other.route('http://grova.test/**',serve);
+  await other.goto('http://grova.test/');
+  await other.waitForFunction(()=>connected&&!statusBusy);
+  await other.click('#nav-manage');await other.click('#bulkEquipment');
+  await other.selectOption('#connectorSelect','all');
+  await other.fill('#port_OUT5_1_name','Andere Belegung');
+  await page.fill('#port_OUT5_1_name','Meine Pumpe');
+  mode='lost-request';
+  await page.click('#saveEquipment');
+  await page.waitForFunction(()=>!busy&&!equipmentSaving&&pendingEquipment?.uncertain);
+  mode='';
+  await other.click('#saveEquipment');
+  await other.waitForFunction(()=>!busy&&!pendingEquipment&&!equipmentSaving);
+  await other.close();
+  assert.equal(d.equipment[0].name,'Andere Belegung');
+  await refreshFixture();
+  assert.equal(packets.length,before+3);
+  assert.equal(await page.inputValue('#port_OUT5_1_name'),'Meine Pumpe');
+  assert(await page.evaluate(()=>equipmentDirty&&!pendingEquipment));
+  assert.match(await page.locator('#message').innerText(),/Keine neue Belegung bestätigt/);
+  assert(await page.locator('#saveEquipment').isDisabled());
+  await page.click('#discardEquipment');
+  assert.equal(await page.inputValue('#port_OUT5_1_name'),'Andere Belegung');
   // Failed durable save retains both the old overview and the unsaved draft.
   await page.locator('#port_OUT5_1_name').fill('Nicht gespeichert');mode='reject-write';await page.locator('#saveEquipment').click();await idle();
   const rejectedCount=packets.length;
@@ -693,7 +721,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await setEditorLanguage('de');
   assert.match(await page.locator('#message').innerText(),/Befehl abgelehnt.*Controllerantwort.*Speichern fehlgeschlagen/s);
   assert.equal(packets.length,rejectedCount);
-  assert.equal(d.equipment[0].name,'Antwort verloren');assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Nicht gespeichert');mode='';await page.locator('#discardEquipment').click();
+  assert.equal(d.equipment[0].name,'Andere Belegung');assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Nicht gespeichert');mode='';await page.locator('#discardEquipment').click();
   // ACK succeeded, but subsequent status refresh failed. Do not rebuild from stale state.
   await page.locator('#port_OUT5_1_name').fill('Status fehlt');mode='ack-offline';await page.locator('#saveEquipment').click();await idle();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Status fehlt');assert.equal(await page.locator('#discardEquipment').isDisabled(),true);
   offline=false;mode='';await refreshFixture();assert.equal(await page.evaluate(()=>pendingEquipment),null);assert.equal(await page.locator('#discardEquipment').isDisabled(),false);

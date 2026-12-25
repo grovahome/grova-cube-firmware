@@ -113,6 +113,14 @@ class FutureCommandPermissionsTest(unittest.TestCase):
     def test_inventory_matches_shared_dispatcher(self):
         self.assertEqual(set(self.permissions), dispatch_literals(self.app, COMMAND_COMPARE))
 
+    def test_dashboard_operator_commands_match_matrix(self):
+        page = (ROOT / "src/controller/page.h").read_text(encoding="utf-8")
+        commands = re.search(r"const\s+operatorCommands\s*=\s*\[([^]]*)\]", page)
+        self.assertIsNotNone(commands)
+        expected = [name for name, (role, _) in self.permissions.items() if role == "Operator"]
+        self.assertCountEqual(re.findall(r"'([a-z0-9_]+)'", commands[1]), expected)
+        self.assertIn("operatorCommands.includes(payload.cmd)", page)
+
     def test_paired_firmware_matches_matrix(self):
         source = (ROOT / "src/controller/access_policy.h").read_text(encoding="utf-8")
         rows = re.findall(r'\{"([a-z0-9_]+)", Role::(Operator|Administrator|None), (true|false)\}', source)

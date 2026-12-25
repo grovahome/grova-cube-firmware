@@ -6,7 +6,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+ const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
@@ -1228,6 +1228,33 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>!busy);
   assert.deepEqual(packets[1],{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id,write_rtc:true});
   assert.match(await page.locator('#message').textContent(),/Hardware-Uhr gespeichert und geprüft/);
+  for(const rtc of [false,true]){
+   // Simulate time passing while the native confirmation blocks the event loop.
+   const delayed=async change=>page.evaluate(async({change,rtc,epoch})=>{
+    const messages=[],original=window.confirm,boot=state.boot_session_id;
+    let now=epoch;
+    el('manualRtcWrite').checked=rtc;
+    Date.now=()=>now*1000;
+    window.confirm=message=>{
+     messages.push(message);
+     if(change==='reboot')state.boot_session_id='0000000000000999';
+     if(messages.length===1||change==='expired')now+=180;
+     return messages.length===1||change!=='cancel';
+    };
+    try{await useBrowserTime();return messages;}
+    finally{window.confirm=original;Date.now=()=>epoch*1000;state.boot_session_id=boot;}
+   },{change,rtc,epoch});
+   const count=packets.length;
+   assert.equal((await delayed('reboot')).length,1);
+   assert.equal((await delayed('cancel')).length,2);
+   assert.equal((await delayed('expired')).length,2);
+   assert.equal(packets.length,count);
+   const previews=await delayed('accept');
+   assert.match(previews[0],/16:45:20/);assert.match(previews[1],/16:48:20/);
+   assert.equal(packets.length,count+1);
+   assert.deepEqual(packets.at(-1),{cmd:'set_manual_time',epoch_s:epoch+180,boot_session_id:d.boot_session_id,
+    ...(rtc?{write_rtc:true}:{})});
+  }
   const downloadButton=page.getByRole('button',{name:'Diagnose herunterladen',includeHidden:true});
   await downloadButton.evaluate(button=>{for(let el=button.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;});
   const [manualDiagnostics]=await Promise.all([

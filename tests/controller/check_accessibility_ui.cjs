@@ -63,7 +63,7 @@ async function checkTextContrast(page, view, theme) {
      mode: 'manual', plan: {enabled: false, slots: []}, max_runtime_ms: 1000,
      applied_percent: 0, requested_percent: 0, reason: 'REST'});
   for (const output of status.outputs) output.assigned = status.equipment.some(d => d.output === output.id);
-  const html = fs.readFileSync('src/controller/page.h', 'utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const html = require('./dashboard_source.cjs').loadDashboard();
   const browser = await chromium.launch({headless: true, executablePath: args['--browser']});
   try {
     const page = await browser.newPage({hasTouch: true, viewport: {width: 390, height: 844}});

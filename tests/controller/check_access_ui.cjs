@@ -16,7 +16,7 @@ const { chromium } = require(args['--playwright'] || 'playwright');
   status.fan_ports[0].enabled = true;
   status.output_roles_assigned = true;
   status.rest_mode.enabled = false;
-  const html = fs.readFileSync('src/controller/page.h', 'utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const html = require('./dashboard_source.cjs').loadDashboard();
   const browser = await chromium.launch({headless: true, executablePath: args['--browser']});
   try {
     const page = await browser.newPage({viewport: {width: 390, height: 844}});
