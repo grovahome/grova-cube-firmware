@@ -326,6 +326,99 @@ static void checkReplacementAtBoot() {
   std::cout << "Changed SHT at startup: truncated reads, CRC, duplicate serial and rule fallback passed\n";
 }
 
+static void checkLtr390() {
+  using grovaSignal::Quality;
+  const founderDevices::SignalRef uv{"LTR390@ch3/0x53", SIGNAL_LIGHT_UV_INDEX};
+  const auto current = [&]() { return founderDevices::readInstance(uv); };
+  auto& sensor = Wire.ltr;
+  sensor.present = true;
+  sensor.id = 0xA2;
+  advance(3000);
+  assert(!sensor.resets && current().quality == Quality::Missing);
+
+  sensor.id = 0xB2;
+  sensor.resetStuck = true;
+  advance(3500);
+  assert(sensor.resets && !sensor.enabled);
+  sensor.resetStuck = false;
+  sensor.wrongMode = true;
+  advance(5000);
+  assert(sensor.enabled && !sensor.polls && current().quality == Quality::Missing);
+
+  // The reset itself can cause a NACK. The next probe must verify standby.
+  const unsigned resets = sensor.resets;
+  sensor.wrongMode = false;
+  sensor.resetNack = true;
+  sensor.raw = 4600;
+  advance(4000);
+  const auto good = current();
+  assert(sensor.resets > resets && good.quality == Quality::Valid && good.value == 2.0f);
+  assert(signalRegistry_read(uv.quantity).value == 2.0f);
+  sensor.resetNack = false;
+
+  // An absent ready bit, failed status transfer or invalid status must not
+  // consume data or make the previous measurement appear fresh.
+  const unsigned polls = sensor.polls, reads = sensor.reads;
+  sensor.status = 0;
+  advance(3000);
+  assert(sensor.polls > polls && current().sampledAtMs == good.sampledAtMs);
+  sensor.status = 0xFF;
+  advance(3500);
+  sensor.status = 0x08;
+  const unsigned beforeShortStatus = sensor.polls;
+  sensor.shortRegister = 0x07;
+  advance(3500);
+  assert(sensor.polls > beforeShortStatus);
+  sensor.shortRegister = -1;
+  sensor.nackRegister = 0x07;
+  advance(3500);
+  assert(sensor.nacks && sensor.reads == reads && current().sampledAtMs == good.sampledAtMs);
+  assert(current().quality == Quality::Stale && !signalRegistry_read(uv.quantity).valid);
+
+  sensor.nackRegister = -1;
+  sensor.shortRegister = 0x10;
+  advance(3500);
+  assert(sensor.reads > reads && current().sampledAtMs == good.sampledAtMs);
+  sensor.shortRegister = -1;
+  const unsigned nacks = sensor.nacks;
+  sensor.nackRegister = 0x10;
+  advance(3500);
+  assert(sensor.nacks > nacks && current().sampledAtMs == good.sampledAtMs);
+  sensor.nackRegister = -1;
+  for (const auto raw : {0xFFFFFFU, 0x100000U}) {
+    sensor.raw = raw;
+    const unsigned before = sensor.reads;
+    advance(3500);
+    assert(sensor.reads > before && current().sampledAtMs == good.sampledAtMs);
+    assert(!signalRegistry_read(uv.quantity).valid);
+  }
+  sensor.raw = 0;
+  advance(3500);
+  assert(current().quality == Quality::Valid && current().value == 0.0f);
+  sensor.raw = 0xFFFFF;
+  advance(3000);
+  assert(current().quality == Quality::Valid && current().value == 0xFFFFF / 2300.0f);
+
+  // Lose UV mode while still ACKing every probe. Both standby without
+  // data and ALS with data ready require a restart before the next read.
+  for (const uint8_t control : {0x00, 0x02}) {
+    const unsigned priorResets = sensor.resets, priorReads = sensor.reads;
+    const auto priorSample = current().sampledAtMs;
+    sensor.control = control;
+    sensor.status = control ? 0x08 : 0;
+    for (unsigned ms = 0; ms < 4000 && sensor.resets == priorResets; ms += 50) advance(50);
+    assert(sensor.resets > priorResets && sensor.reads == priorReads);
+    assert(current().sampledAtMs == priorSample);
+    sensor.status = 0x08;
+    sensor.raw = 2300;
+    advance(2500);
+    assert(sensor.control == 0x0A && current().sampledAtMs != priorSample);
+    assert(current().quality == Quality::Valid && current().value == 1.0f);
+  }
+  assert(signalRegistry_read(uv.quantity).valid && Wire.mask == 0);
+  std::cout << "Founder LTR390 reset, control readback, short transfers, 20-bit range and recovery passed\n";
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "replacement")) {
     checkReplacementAtBoot();
@@ -823,6 +916,7 @@ int main(int argc, char** argv) {
   advance(4000);
   const auto pressure = readInstance(bmePressure);
   assert(pressure.quality == Quality::Valid && pressure.value == 1012.0f && Wire.bmeSamples > 0);
+  checkLtr390();
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";

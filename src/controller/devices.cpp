@@ -1,7 +1,6 @@
 #include "controller/devices.h"
 
 #include <Adafruit_BMP280.h>
-#include <Adafruit_LTR390.h>
 #include <SensirionI2cScd4x.h>
 #include <Wire.h>
 #include <math.h>
@@ -10,6 +9,7 @@
 
 #include "controller/bme280_sensor.h"
 #include "controller/i2c_bus.h"
+#include "controller/ltr390_sensor.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/sensor_binding.h"
 #include "controller/sensor_offsets.h"
@@ -26,7 +26,7 @@ struct Candidate {
   uint8_t address;
 };
 static const Candidate candidates[] = {{SHT, 0x44},   {SHT, 0x45},  {AHT, 0x38}, {BOSCH, 0x76},
-                                       {BOSCH, 0x77}, {VEML, 0x10}, {SCD, 0x62}, {LTR, 0x53}};
+                                       {BOSCH, 0x77}, {VEML, 0x10}, {SCD, 0x62}, {LTR, ltr390::Address}};
 struct Device {
   int lane;
   Type type;
@@ -34,7 +34,7 @@ struct Device {
   bool present = false, ready = false, valid = false;
   uint32_t sampled = 0, probeAt = 0, vemlStarted = 0, scdPolledAt = 0;
   bool probed = false, isBmp = false;
-  bool shtPending = false, expired = false;
+  bool shtPending = false, ltrResetPending = false, expired = false;
   uint32_t shtStarted = 0;
   AhtPhase ahtPhase = AhtPhase::Idle;
   VemlPhase vemlPhase = VemlPhase::Idle;
@@ -45,7 +45,6 @@ struct Device {
   Bme280Sensor* bme = nullptr;
   Adafruit_BMP280* bmp = nullptr;
   SensirionI2cScd4x* scd = nullptr;
-  Adafruit_LTR390* ltr = nullptr;
 };
 static Device devices[72];
 // Each lane has two possible SHT addresses and one SCD address.
@@ -169,17 +168,21 @@ static void release(Device& d) {
   delete d.bme;
   delete d.bmp;
   delete d.scd;
-  delete d.ltr;
   d.bme = nullptr;
   d.bmp = nullptr;
   d.scd = nullptr;
-  d.ltr = nullptr;
   // Keep the last successful sample through transient failures/reinitialization.
   // Its original timestamp bounds reuse; neither failure nor probe refreshes it.
   d.ready = false;
   d.shtPending = false;
+  d.ltrResetPending = false;
   d.ahtPhase = AhtPhase::Idle;
   d.vemlPhase = VemlPhase::Idle;
+}
+
+static void disconnect(Device& d) {
+  release(d);
+  d.present = false;
 }
 
 static void markReady(Device& d) {
@@ -223,7 +226,7 @@ static bool serviceVeml(Device& d) {
 }
 
 static bool init(Device& d) {
-  if (!d.scd) release(d);
+  if (!d.scd && !d.ltrResetPending) release(d);
   uint8_t bytes[6];
   bool ok = false;
   switch (d.type) {
@@ -273,12 +276,12 @@ static bool init(Device& d) {
       }
       break;
     case LTR:
-      d.ltr = new (std::nothrow) Adafruit_LTR390();
-      ok = d.ltr && d.ltr->begin(&Wire);
-      if (ok) {
-        d.ltr->enable(true);
-        d.ltr->setMode(LTR390_MODE_UVS);
+      if (!d.ltrResetPending) {
+        d.ltrResetPending = ltr390::startReset();
+        return false;  // Unready probes are 1 s apart, well beyond the 10 ms reset wait.
       }
+      d.ltrResetPending = false;
+      ok = ltr390::enableUv();
       break;
   }
   if (!ok) {
@@ -412,13 +415,12 @@ static bool sample(Device& d) {
       ok = d.scd->readMeasurement(co2, t, h) == 0 && co2 > 0;
       x = co2;
     } break;
-    case LTR:
-      if (!d.ltr->newDataAvailable()) {
-        return d.valid;
-      }
-      x = d.ltr->readUVS() / 2300.0f;
-      ok = isfinite(x) && x >= 0;
+    case LTR: {
+      const auto result = ltr390::sample(x);
+      if (result == ltr390::Reading::Waiting) return d.valid;
+      ok = result == ltr390::Reading::Sample;
       break;
+    }
   }
   if ((d.type == SHT || d.type == SCD) && !validClimate(t, h)) {
     ok = false;
@@ -561,11 +563,7 @@ void loop() {
   }
   Device& d = devices[cursor++ % 72];
   if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
-    if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle ||
-        d.vemlPhase != VemlPhase::Idle) {
-      release(d);
-    }
-    d.present = false;
+    if (d.present) disconnect(d);
     publish();
     return;
   }
@@ -584,11 +582,7 @@ void loop() {
       d.present = bool(bus) && founderBus::probe(d.address);
     }
     if (!bus || !d.present) {
-      if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle ||
-          d.vemlPhase != VemlPhase::Idle) {
-        release(d);
-      }
-      d.present = false;
+      disconnect(d);
     } else if (d.type == AHT) {
       if (ahtDue && !serviceAht(d)) release(d);
     } else if (d.type == VEML) {

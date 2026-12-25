@@ -22,6 +22,14 @@ struct FakeWire {
   uint8_t timedOutMask = 0;
   unsigned downstreamTimeouts = 0;
   bool veml = false, scd = false;
+  struct {
+    bool present = false, resetNack = false, resetStuck = false, wrongMode = false;
+    uint8_t id = 0xB2, control = 0, status = 0x08;
+    uint32_t raw = 0;
+    int nackRegister = -1, shortRegister = -1;
+    unsigned resets = 0, enabled = 0, polls = 0, reads = 0, nacks = 0;
+    unsigned long resetAt = 0;
+  } ltr;
   bool aht = false, ahtCalibrated = false, ahtStuckBusy = false, ahtShortRead = false;
   unsigned ahtResets = 0, ahtMeasurements = 0, ahtReads = 0;
   unsigned long ahtReadyAt = 0;
@@ -54,8 +62,9 @@ struct FakeWire {
     address = a;
     tx.clear();
   }
-  void write(uint8_t b) {
+  size_t write(uint8_t b) {
     tx.push_back(b);
+    return 1;
   }
   int endTransmission(bool = true) {
     if (address != 0x70 && (mask & timedOutMask)) {
@@ -100,6 +109,26 @@ struct FakeWire {
       if (tx.size()) {
         mask = tx[0];
       }
+      return 0;
+    }
+    if (address == 0x53) {
+      if (!ltr.present || mask != 8) return 2;
+      if (tx.empty()) return 0;
+      if (tx[0] == ltr.nackRegister) {
+        ++ltr.nacks;
+        return 3;
+      }
+      if (tx.size() == 1) return 0;
+      if (tx.size() != 2 || tx[0] != 0x00) return 4;
+      if (tx[1] == 0x10) {
+        ++ltr.resets;
+        ltr.resetAt = millis();
+        ltr.control = ltr.resetStuck ? 0x10 : 0;
+        return ltr.resetNack ? 3 : 0;
+      }
+      if (tx[1] != 0x0A || !ltr.resets || millis() - ltr.resetAt < 10) return 4;
+      ++ltr.enabled;
+      ltr.control = ltr.wrongMode ? 0x02 : 0x0A;
       return 0;
     }
     if (address == 0x62) {
@@ -182,6 +211,21 @@ struct FakeWire {
       cursor = 0;
       rx.clear();
       return 0;
+    }
+    if (a == 0x53) {
+      if (!ltr.present || mask != 8 || tx.size() != 1) return 0;
+      cursor = 0;
+      if (tx[0] == 0x06 && count == 1) rx = {ltr.id};
+      else if (tx[0] == 0x00 && count == 1) rx = {ltr.control};
+      else if (tx[0] == 0x07 && count == 1) {
+        ++ltr.polls;
+        rx = {ltr.status};
+      } else if (tx[0] == 0x10 && count == 3) {
+        ++ltr.reads;
+        rx = {uint8_t(ltr.raw), uint8_t(ltr.raw >> 8), uint8_t(ltr.raw >> 16)};
+      } else return 0;
+      if (tx[0] == ltr.shortRegister) rx.pop_back();
+      return rx.size();
     }
     if (a == 0x76) {
       if (!bme || mask != 32 || tx.size() != 1) return 0;
