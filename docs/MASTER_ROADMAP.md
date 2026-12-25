@@ -2,6 +2,33 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .569 · 25. Dezember 2026 · Abschaltung und Wiederanlauf
+
+**115/117 entwickelt · 42/117 final validiert.** Die Softwareprüfung
+ergänzt die Nachweise. Der letzte dokumentierte Stand auf den Boards
+bleibt .562.
+
+- **Core** · Bei Pause und Gesamtstopp gehen beide Lüfter vor dem ersten
+  Journaleintrag aus. Kann der Core die Reservierung eines manuellen
+  Ereignisses nicht verifizieren, sperrt er den Betrieb und speichert
+  Pause. Ein isolierter Budgetfehler bleibt auf betroffene Pumpen begrenzt.
+  Der LTR390 prüft Modus und Datenübertragung vor jeder UV-Messung.
+- **Bedienung** · Eine neue Revision allein bestätigt keine Änderung.
+  Das Dashboard vergleicht den gespeicherten Inhalt mit dem Entwurf und
+  prüft Pause, Board und Startkennung. Bei einem Wechsel verwirft es den
+  alten Lüfterwert. Nach mehr als fünf Sekunden fordert die Zeitübernahme
+  eine erneute Bestätigung an.
+- **HTTPS** · Das gekoppelte Testprofil wiederholt den Verbindungsabschluss
+  bei einem blockierten Socket innerhalb der ursprünglichen fünf Sekunden.
+- **Prüfwerkzeuge** · Fehlgeschlagene Paketwechsel lösen eine Rücknahme
+  aus. Aufzeichnung und Auswertung prüfen dieselben fünf Identitätsfelder.
+  Sensor- und Busversuch brauchen getrennte Ausfälle.
+- **Weiter offen** · SEC-004 benötigt die Freigabe und Erprobung der
+  Produktionsschlüssel. Für TEST-004 fehlen die Messungen am Prüfstand.
+  Die [Langzeitläufe](#action-after-development) bleiben gesperrt.
+
+[Softwareprüfungen für .569](software-validation.md#founder-569-control-and-recovery)
+
 ### Founder .568 · 24. Dezember 2026 · Werkbankvorbereitung und Diagnose
 
 **115/117 entwickelt · 42/117 final validiert.** Die

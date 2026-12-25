@@ -6,6 +6,15 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .569 · Stop fan PWM before writing interrupted runs and persist
+  Pause after a shared equipment journal fault. Validate LTR390 reads and
+  recover from a lost UV mode. Confirm the submitted equipment state in
+  the dashboard, discard stale fan settings and renew old time previews.
+  Retry a blocked TLS shutdown within the dashboard send deadline.
+  Roll back failed package replacements, use the same identity checks
+  for soak capture and replay, and separate sensor and bus outages.
+  [Software checks](docs/software-validation.md#founder-569-control-and-recovery)
+
 - Founder .568 · Defer paired HTTPS allocations until the first byte and
   report session, handshake and stack measurements to administrators.
   Add a [two-session memory check](docs/founder-https.md#measure-two-concurrent-sessions),

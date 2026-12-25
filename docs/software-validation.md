@@ -1,5 +1,60 @@
 # Software validation
 
+## Founder .569 control and recovery
+
+25 December 2026 · Local builds, simulated hardware and loopback network tests.
+The last documented board version remains .562. [Final acceptance](founder-acceptance.md)
+remains at 42 of 117 with 115 developed. The workload check reported
+`BLOCKED` with SEC-004 and TEST-004 outstanding.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137556 | 2372048 |
+| `grova_founder_s3_access` | 136208 | 2472704 |
+| `grova_founder_s3_signed` | 137744 | 2486208 for each of two temporary pins |
+
+The original host reproductions observed fan PWM during a journal write
+and continued operation after a manual event readback fault. The new
+[integration test](../tests/controller/check_operation_stop.py) links
+the production fan driver. Pause and global stop cleared both fan channels
+and all five device outputs before the first NVS write. The test delayed
+that write and separately failed its readback. A temporary fault in the
+manual event journal left the Core paused after a simulated restart with
+readable records. An isolated budget fault kept independent loads running.
+The LTR390 fixture covers short transfers, invalid values, spontaneous
+standby and an unexpected switch to ambient light mode.
+
+The dashboard was 688267 bytes, or 195694 bytes compressed. Both byte
+sequences matched the standard firmware image. The browser tests cover
+two clients updating equipment, a restart during restore, stale fan
+controls and late time confirmations. The initial backup and setup runs
+reached the 180-second suite limit during concurrent compilation.
+Both passed on retry. The separate setup run took 118 seconds for
+German and English at 320, 390 and 1440 pixels. All 19 browser suites
+passed across the runs, including two simultaneous dashboard clients.
+
+The controller Python run passed all 796 tests including local broker
+checks. The 25 lifecycle and 23 Wi-Fi scenarios passed. The OTA cleanup
+test saw zero retained allocations after 16 aborted transfers.
+The full native controller suite passed before the final HTTPS change.
+The standard dashboard transport, output cutoff, input handling, journal
+and fan revision checks were repeated afterwards. In the paired test the
+client received the complete dashboard but saw no TLS close notification
+when the last socket write stalled. The sender now retries that step
+within the original five seconds. Tests verified both a successful
+retry and timeout cleanup. Two concurrent sessions, slot reuse and
+mobile Chromium access with separate roles also passed.
+
+Two publisher pins were generated locally. Each signed receiver accepted
+its own image and rejected the other. The negative transfer sets covered
+12 and 9 cases. No publisher credential or paired image is distributed.
+
+Package tests covered a conflict at the last text file and interrupted
+replacement before and after the final rename. Rollback preserves the
+last verified files on ordinary replacement errors. It cannot guarantee
+recovery from loss of power or concurrent writers. The soak and bench
+tests used synthetic records. No new physical run was recorded.
+
 ## Founder .568 bench preparation and diagnostics
 
 24 December 2026 · Local builds, loopback connections and simulated
