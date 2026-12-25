@@ -98,6 +98,7 @@ jobs:
       - name: Check CI routing and standalone HTTP parser compilation
         run: |
           python tests/controller/ci_pr_run_test.py
+          python tests/controller/host_build_test.py
           g++ -std=c++17 -Wall -Wextra -Isrc -fsyntax-only tests/controller/http_request_test.cpp
 
       - name: Check Founder HTTP route documentation
@@ -257,6 +258,7 @@ jobs:
 
       - name: Test controller device services and commands on host
         run: |
+          python tests/controller/check_operation_stop.py
           mkdir -p .cache/browser
           python tests/controller/run_tests.py --check-ha-discovery --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz --ota-application .pio/build/grova_founder_s3/firmware.bin
 

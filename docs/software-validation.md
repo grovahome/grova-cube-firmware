@@ -5311,7 +5311,8 @@ The GPIO counters are host observations only.
 ## Offline controller Python tests
 
 From the project root, use a test environment with the CI dependencies
-`jsonschema==4.25.1` and `paho-mqtt==2.1.0`. Run the following command.
+`jsonschema==4.25.1`, `paho-mqtt==2.1.0` and `cryptography[ssh]==50.0.0`.
+Run the following command.
 
 ```sh
 python tests/controller/run_offline_python.py -v

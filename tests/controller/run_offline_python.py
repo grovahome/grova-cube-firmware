@@ -11,8 +11,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
-    if not find_spec("jsonschema") or not find_spec("paho") or not find_spec("paho.mqtt"):
-        parser.error("Use a test environment with jsonschema==4.25.1 and paho-mqtt==2.1.0")
+    requirements = {
+        "jsonschema": "jsonschema==4.25.1",
+        "paho.mqtt": "paho-mqtt==2.1.0",
+        "cryptography": "cryptography[ssh]==50.0.0",
+    }
+    missing = [requirement for module, requirement in requirements.items()
+               if not find_spec(module.partition(".")[0]) or not find_spec(module)]
+    if missing:
+        parser.error("Missing test dependencies " + ", ".join(missing))
 
     tests = unittest.defaultTestLoader.discover(str(Path(__file__).resolve().parent), pattern="*_test.py")
     # Skip at the dependency boundary, before provisioning disposable accounts

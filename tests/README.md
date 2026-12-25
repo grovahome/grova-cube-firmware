@@ -31,10 +31,17 @@ From the repository root, after building the S3 target to install ArduinoJson:
 
 ```sh
 python tests/controller/run_tests.py
+python tests/controller/check_operation_stop.py
 python tests/host/run_tests.py
 python tests/controller/check_web.py
 python tests/controller/http_routes_test.py
 ```
+
+The stop check links the application with the production fan modules
+and observes every simulated PWM and output before the first NVS write.
+It also restarts after a temporary journal read failure. The [offline
+Python suite](../docs/software-validation.md#offline-controller-python-tests)
+lists its dependencies separately.
 
 For [paired HTTPS](../docs/founder-https.md), build the separate
 `grova_founder_s3_access` target with disposable credentials. On Linux

@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,18 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import ci_pr_run as ci
+
+
+class WorkflowInventoryTest(unittest.TestCase):
+    def test_controller_python_suites_have_ci_coverage(self):
+        directory = Path(__file__).resolve().parent
+        workflow = (directory.parents[1] / ".github/workflows/platformio.yml").read_text()
+        scheduled = set(re.findall(r"^\s*(?:run: |runuser -u nobody -- )?python3? tests/controller/(\w+_test\.py)\b",
+                                   workflow, re.MULTILINE))
+        # HA discovery runs against live output from the native application harness.
+        if "python tests/controller/run_tests.py --check-ha-discovery" in workflow:
+            scheduled.add("ha_discovery_test.py")
+        self.assertEqual({path.name for path in directory.glob("*_test.py")}, scheduled)
 
 
 class PushCoverageTest(unittest.TestCase):
