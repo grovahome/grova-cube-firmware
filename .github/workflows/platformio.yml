@@ -292,4 +292,6 @@ jobs:
         run: python tests/controller/check_web.py
 
       - name: Run hardware-free browser acceptance suites
-        run: npm run test:browser -- --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
+        run: |
+          node --test tests/controller/browser_runner_test.cjs
+          npm run test:browser -- --jobs 2 --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
