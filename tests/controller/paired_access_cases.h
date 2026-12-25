@@ -101,6 +101,15 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
   };
   transfer("GET /", view, "", 200);
   testSocket::onSend = nullptr;
+  const auto delivered = founderWeb::dashboardTiming().completed;
+  testSocket::blockNextAlert = true;
+  transfer("GET /", view, "", 200);
+  assert(!testSocket::blockNextAlert);
+  assert(founderWeb::dashboardTiming().completed == delivered + 1);
+  testSocket::blockNextAlert = true;
+  httpsExchange("GET / HTTP/1.1\r\nHost: grova.local:443\r\nAccept-Encoding: gzip\r\nAuthorization: " +
+                view + "\r\n\r\n", "grova.local", TlsStall::CloseDeadline);
+  assert(!testSocket::blockNextAlert);
   transfer(control, admin, targets, 403, true);
   const auto saved = testNvs::data;
   const auto writes = outputDriverWrites;

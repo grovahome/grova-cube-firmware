@@ -18,6 +18,9 @@ inline constexpr int MSG_DONTWAIT = 8, MSG_PEEK = 2;
 namespace testSocket {
 inline std::string sent, secondSent, thirdSent;
 inline unsigned attempts = 0;
+#ifdef GROVA_PAIRED_ACCESS
+inline bool blockNextAlert = false;
+#endif
 inline unsigned receives = 0;
 inline std::string input[4];
 inline int readError[4] = {EAGAIN, EAGAIN, EAGAIN, EAGAIN};
@@ -49,6 +52,14 @@ inline int lwip_send(int socket, const void* buffer, size_t length, int flags) {
 #endif
   assert((socket >= 1 && socket <= 3) && flags == MSG_DONTWAIT);
   ++testSocket::attempts;
+#ifdef GROVA_PAIRED_ACCESS
+  // The paired TLS 1.2 fixture can stall an alert regardless of the page size.
+  if (testSocket::blockNextAlert && length && static_cast<const uint8_t*>(buffer)[0] == 21) {
+    testSocket::blockNextAlert = false;
+    errno = EAGAIN;
+    return -1;
+  }
+#endif
   const auto hook = socket == 1 ? testSocket::onSend : socket == 3 ? testSocket::onThirdSend : nullptr;
   const int count = hook ? hook(length) : int(length);
   if (count > 0) {

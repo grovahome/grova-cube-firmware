@@ -31,7 +31,8 @@ class Session {
   bool handshaking();
   int read(char* buffer, size_t length);
   int write(const char* buffer, size_t length);
-  void close();
+  enum class Close { Complete, Pending, Failed };
+  Close close();
 
  private:
   int socket = -1;

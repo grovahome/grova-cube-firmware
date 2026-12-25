@@ -155,8 +155,9 @@ class FounderWebServer final : public WebServer {
         _currentClient = {};
       }
 #ifdef GROVA_PAIRED_ACCESS
+      // A synchronous response cannot extend its send budget for an alert.
       if (status && pending.client.fd() >= 0) pending.tls.close();
-      else pending.tls = {};
+      pending.tls = {};
 #endif
       // A dashboard transfer may still own a copy of this client.
       pending.client = {};
@@ -506,7 +507,7 @@ class FounderWebServer final : public WebServer {
       const int socket = client.fd();
       const size_t total = header.length() + length;
       const bool expired = uint32_t(millis()) - started >= PageBudgetMs;
-      if (socket >= 0 && !expired) {
+      if (socket >= 0 && !expired && offset < total) {
         const bool inHeader = offset < header.length();
         const char* data = inHeader ? header.c_str() + offset : body + (offset - header.length());
         const size_t remaining = (inHeader ? header.length() : total) - offset;
@@ -517,19 +518,31 @@ class FounderWebServer final : public WebServer {
 #endif
         if (sent > 0) {
           offset += size_t(sent);
+#ifdef GROVA_PAIRED_ACCESS
+          // The TLS close notification gets its own nonblocking turn.
+          return;
+#else
           if (offset < total) return;
+#endif
         } else if (sent < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
           return;
         }
       }
+      bool complete = offset == total;
 #ifdef GROVA_PAIRED_ACCESS
-      if (socket >= 0 && offset == total) tls.close();
-      else tls = {};
+      if (complete && socket >= 0 && !expired) {
+        const auto result = tls.close();
+        if (result == founderHttps::Session::Close::Pending) return;
+        complete = result == founderHttps::Session::Close::Complete;
+      } else {
+        complete = false;
+      }
+      tls = {};
 #endif
       client.stop();
       --dashboard.active;
       if (expired) increment(dashboard.timeouts);
-      else if (offset == total) increment(dashboard.completed);
+      else if (complete) increment(dashboard.completed);
       else increment(dashboard.errors);
       const uint32_t elapsed = uint32_t(millis()) - started;
       if (elapsed > dashboard.maxElapsedMs) dashboard.maxElapsedMs = elapsed;

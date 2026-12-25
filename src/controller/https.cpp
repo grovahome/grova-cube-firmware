@@ -224,9 +224,11 @@ int Session::write(const char* buffer, size_t length) {
   return state->finishIO(mbedtls_ssl_write(&state->ssl, reinterpret_cast<const unsigned char*>(buffer), length));
 }
 
-void Session::close() {
-  if (state && state->phase == State::Phase::Ready) mbedtls_ssl_close_notify(&state->ssl);
-  state.reset();
+Session::Close Session::close() {
+  if (!state || state->phase != State::Phase::Ready) return Close::Failed;
+  const int result = mbedtls_ssl_close_notify(&state->ssl);
+  if (pending(result)) return Close::Pending;
+  return result == 0 ? Close::Complete : Close::Failed;
 }
 }  // namespace founderHttps
 #endif

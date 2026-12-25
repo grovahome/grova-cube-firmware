@@ -4,10 +4,12 @@
 
 #include "controller/https.h"
 
+enum class TlsStall { None, Response, CloseDeadline };
+
 // An independent OpenSSL client, with memory BIOs in place of a TCP connection.
 // Exercise the same mbedTLS server, framing, dispatcher and page sender as the S3.
 static std::string httpsExchange(const std::string& request, const char* host = "grova.local",
-                                 bool stallResponse = false) {
+                                 TlsStall stall = TlsStall::None) {
   assert(testSocket::input[1].empty());
   testSocket::sent.clear();
   auto* context = SSL_CTX_new(TLS_client_method());
@@ -44,7 +46,7 @@ static std::string httpsExchange(const std::string& request, const char* host = 
     }
     while ((result = BIO_read(SSL_get_wbio(client), bytes, sizeof(bytes))) > 0)
       testSocket::input[1].append(bytes, result);
-    if (stallResponse && offset == request.size()) {
+    if (stall == TlsStall::Response && offset == request.size()) {
       // One blocked write exhausts the send budget. No extra TLS alert
       // may be attempted on the still-referenced underlying socket.
       const unsigned before = testSocket::attempts;
@@ -60,12 +62,31 @@ static std::string httpsExchange(const std::string& request, const char* host = 
       break;
     }
     founderWeb::loop();
+    if (stall == TlsStall::CloseDeadline && !testSocket::blockNextAlert) {
+      // Expire the original page budget after the blocked close notification.
+      const auto blocked = founderWeb::dashboardTiming();
+      assert(blocked.active == 1);
+      const auto attempts = testSocket::attempts;
+      nowMs += 5000;
+      founderWeb::loop();
+      const auto expired = founderWeb::dashboardTiming();
+      assert(!expired.active && expired.timeouts == blocked.timeouts + 1);
+      assert(expired.completed == blocked.completed && testSocket::attempts == attempts);
+      done = true;
+      break;
+    }
     if (!testSocket::sent.empty()) {
       assert(testSocket::sent.find("HTTP/1.1") == std::string::npos);
       const int size = int(testSocket::sent.size());
       assert(BIO_write(SSL_get_rbio(client), testSocket::sent.data(), size) == size);
       testSocket::sent.clear();
     }
+  }
+  if (!done || offset != request.size() || founderWeb::inputTiming().active) {
+    std::cerr << "HTTPS exchange incomplete. Client sent " << offset << "/" << request.size()
+              << " bytes, received " << response.size() << ", handshake " << SSL_is_init_finished(client)
+              << ", completed " << done << ", TLS errors " << founderHttps::timing().failed
+              << ", active inputs " << unsigned(founderWeb::inputTiming().active) << std::endl;
   }
   assert(done && offset == request.size() && !founderWeb::inputTiming().active);
   assert(founderHttps::timing().active == 0);
@@ -114,6 +135,6 @@ static void checkHttpsFailures() {
   nowMs = previousTime;
   assert(httpsExchange("", "unrelated.local").empty());
   assert(founderWeb::inputTiming().complete == complete);
-  assert(httpsExchange("GET / HTTP/1.1\r\nHost: grova.local\r\n\r\n", "grova.local", true).empty());
+  assert(httpsExchange("GET / HTTP/1.1\r\nHost: grova.local\r\n\r\n", "grova.local", TlsStall::Response).empty());
   assert(founderHttps::timing().established == initial.established + 1);
 }

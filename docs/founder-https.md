@@ -1,6 +1,6 @@
 # HTTPS on the paired Founder bench
 
-**SEC-001 · access-lab.20261224.568** · This procedure covers the isolated
+**SEC-001 · access-lab.20261225.569** · This procedure covers the isolated
 `grova_founder_s3_access` target. Use [USB pairing and local roles](founder-access.md#paired-lab-profile)
 on a dedicated Core with loads disconnected. The regular development
 firmware keeps its existing LAN policy.
@@ -114,7 +114,10 @@ The two request slots and outgoing dashboard transfers together hold at
 most two TLS sessions. An idle TCP connection has to send data before it
 gets a handshake task and TLS record buffers. Negotiation has four seconds
 within the five-second request window. A dashboard response has its own
-five-second limit. The record buffers use internal RAM on the pinned SDK.
+five-second limit. From .569 this includes the TLS close notification.
+If the socket is busy, the next page turn retries the notification
+without resending the HTTP body or extending the deadline. The record
+buffers use internal RAM on the pinned SDK.
 Measure minimum free internal memory, the largest free block, loop latency
 and output stop times with the broker connected and two browser clients.
 A successful compile gives no runtime memory guarantee.
