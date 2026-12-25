@@ -1,4 +1,4 @@
-"""Prepare Founder assets, publisher configuration and the pinned OTA updater."""
+"""Prepare Founder assets, publisher configuration and pinned Arduino fixes."""
 
 import os
 import subprocess
@@ -15,24 +15,30 @@ project = Path(env.subst("$PROJECT_DIR"))
 destination = Path(env.subst("$BUILD_DIR")) / "grova_generated"
 sys.path.insert(0, str(project / "tools"))
 from founder_updater import founder_updater
+from founder_wstring import founder_wstring
 from manifest_signature import write_publisher_header
 if target == "grova_founder_s3_access":
     from founder_https import prepare_access_build
 sys.path.pop(0)
 
 
-def build_updater(build_env, node):
+def build_founder_source(build_env, node):
     original = Path(node.srcnode().get_abspath())
-    if original.parts[-3:] != ("Update", "src", "Updater.cpp"):
+    if original.parts[-3:] == ("Update", "src", "Updater.cpp"):
+        adapt = founder_updater
+    elif original.parts[-3:] == ("cores", "esp32", "WString.cpp"):
+        adapt = founder_wstring
+    else:
         return node
-    generated = destination / "FounderUpdater.cpp"
-    content = founder_updater(original.read_text(encoding="utf-8"))
+    generated = destination / ("Founder" + original.name)
+    content = adapt(original.read_text(encoding="utf-8"))
     if not generated.exists() or generated.read_text(encoding="utf-8") != content:
         generated.write_text(content, encoding="utf-8")
     return build_env.File(str(generated))
 
 
-env.AddBuildMiddleware(build_updater, "*Updater.cpp")
+env.AddBuildMiddleware(build_founder_source, "*Updater.cpp")
+env.AddBuildMiddleware(build_founder_source, "*WString.cpp")
 if target == "grova_founder_s3_access":
     prepare_access_build(destination)
 if target == "grova_founder_s3_signed":

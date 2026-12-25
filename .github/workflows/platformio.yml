@@ -221,6 +221,11 @@ jobs:
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
 
+      - name: Check large Founder responses with Arduino String
+        run: >-
+          python tests/controller/check_wstring_growth.py
+          --generated .pio/build/grova_founder_s3/grova_generated/FounderWString.cpp
+
       - name: Test Founder Updater cleanup with simulated flash
         run: python tests/controller/check_ota_abort_heap.py
 
