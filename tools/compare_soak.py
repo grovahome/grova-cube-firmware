@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 
 from bench_identity import check_usage_totals
-from record_soak import bench_fixture_checks, summarize, workload_gap_checks
+from soak_report import bench_fixture_checks, summarize, workload_gap_checks
 from soak_schema import (FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS, FOUNDER_OUTPUT_IDS,
                          INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, OTA_SLOTS,
                          valid_boot_session, valid_label, valid_elf_fingerprint, valid_uint32)

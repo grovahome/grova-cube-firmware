@@ -18,7 +18,7 @@ from configuration_backup import (
 from firmware_image import (SHA256_SIZE, parse_application_digest, pause_evidence, publisher_evidence,
                             read_ota_image, receipt_chip_revision,
                             running_image_evidence, transfer_size, verify_ota_image, verify_ota_image_data)
-from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings,
+from soak_schema import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, OTA_SLOTS, UINT32_MAX, exact_zero_readings,
                          reported_analog_setpoints, reports_all_outputs_off)
 from select_ota_release import (CHANNELS, check_plan_reader, check_recovery_application, check_reinstall, check_same_release,
                                 release_transition, release_version, verify_release_bundle)

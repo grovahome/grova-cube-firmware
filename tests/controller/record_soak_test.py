@@ -1323,6 +1323,10 @@ class RecordSoakTest(unittest.TestCase):
         last = {"type": "sample", "elapsed_s": 10, "healthy": True, "status_http_timing": timing(2),
                 "history_http_timing": {"live": timing(2, send=32)},
                 "snapshot_http_timing": {"events": timing(1, size=45)}}
+        # An explicit but malformed timing cannot establish a zero baseline.
+        report = record_soak.summarize_rows(start, [{**first, "status_http_timing": {}}, middle, last])
+        checks = record_soak.check_http_peaks(report, {("status", "build_us"): 10})
+        self.assertFalse(checks["status"]["build_us"]["passed"])
         history = {"type": "history_request", "route": "live", "status": 200, "bytes": 30}
         snapshot = {"type": "snapshot_request", "route": "events", "status": 200, "bytes": 45}
         with tempfile.TemporaryDirectory() as directory:
@@ -1336,6 +1340,11 @@ class RecordSoakTest(unittest.TestCase):
                 ({}, [snapshot], [*options[:-1], "44"], ("snapshot/events",)),
                 ({"history_http_timing": {"live": timing(0)}}, [snapshot], options, ("history/live",)),
                 ({"status_http_timing": {**timing(2), "max_build_us": True}}, [snapshot], options, ("status",)),
+                ({"status_http_timing": {**timing(2), "last_build_us": 11}}, [snapshot], options, ("status",)),
+                ({"history_http_timing": {"live": {**timing(2), "last_send_us": 33}}},
+                 [snapshot], options, ("history/live",)),
+                ({"snapshot_http_timing": {"events": {**timing(1), "last_bytes": 46}}},
+                 [snapshot], options, ("snapshot/events",)),
                 ({"snapshot_http_timing": {}}, [snapshot], options, ("snapshot/events",)),
                 ({}, [], options, ("snapshot/events",)),
             ):
