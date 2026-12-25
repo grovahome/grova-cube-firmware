@@ -149,6 +149,32 @@ This exercises six states in both directions. It does not authorize a
 downgrade of a real controller. In particular, the older reader ignores
 new recovery metadata.
 
+### Automated comparison with Founder .572
+
+The PlatformIO workflow retains the current native application from the
+controller suite and builds the reference harness once. It checks six
+snapshot cases in each direction and three failed boots. CI fetches the
+full Git history without persisting its checkout credentials. The
+[reference builder](../tests/controller/check_settings_baseline.py)
+exports only local sources from the reviewed Founder .572 commit
+`74e2c9d9a39111beda0745d1c0eedb4fccd0c80d` into a temporary directory.
+It uses that revision's build helper and the ArduinoJson headers from
+`grova_founder_s3`. The current branch and working tree stay in place.
+
+After the standard PlatformIO build, use a fresh path for the candidate.
+Skip the first command if you already saved the current harness.
+
+```sh
+python tests/controller/run_tests.py --save-app-harness .cache/host/current.exe
+python tests/controller/check_settings_baseline.py .cache/host/current.exe
+```
+
+If a shallow clone lacks the pinned commit, the comparison fails with
+its full ID. Supply the trusted history or import a verified Git bundle
+containing that commit before retrying. The script never selects another
+revision automatically. For other retained binaries use the two-build
+commands above and below.
+
 ### Return to the original reader after failed confirmation
 
 With two builds supporting the schema 3 journal and the pending boot

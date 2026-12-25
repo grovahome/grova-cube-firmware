@@ -108,6 +108,10 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+        with:
+          # The pinned settings reference is exported from local history.
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -286,7 +290,13 @@ jobs:
         run: |
           python tests/controller/check_operation_stop.py
           mkdir -p .cache/browser
-          python tests/controller/run_tests.py --check-ha-discovery --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz --ota-application .pio/build/grova_founder_s3/firmware.bin
+          python tests/controller/run_tests.py --check-ha-discovery \
+            --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz \
+            --ota-application .pio/build/grova_founder_s3/firmware.bin \
+            --save-app-harness "$RUNNER_TEMP/founder-current.exe"
+
+      - name: Test settings upgrade, downgrade and failed boot against Founder .572
+        run: python tests/controller/check_settings_baseline.py "$RUNNER_TEMP/founder-current.exe"
 
       - name: Check embedded web JavaScript
         run: python tests/controller/check_web.py
