@@ -137,7 +137,8 @@ unter `worksheets/` mit einer kurzen Anleitung.
    je Versuch beschrieben.
 2. Den Plan mit dem folgenden Befehl prüfen. Für eine Teilprüfung etwa
    `--stage power --stage manual` anfügen. `checked_stages` nennt den
-   geprüften Umfang. Ohne Auswahl müssen alle neun Abschnitte vorliegen.
+   geprüften Umfang. Jeden Versuch höchstens einmal auswählen. Ohne
+   Auswahl müssen alle neun Abschnitte vorliegen.
 
 ```sh
 python tools/prepare_founder_bench.py preflight "$ARCHIV" \
@@ -148,6 +149,15 @@ Bei `PLAN_VALID` den endgültigen Plan und den ausgegebenen
 `plan_sha256` getrennt sichern. Die Prüfung liest nur den Plan und die
 Firmware. Ein Fehler führt zu Exit 2. Die fachliche Eignung der
 Grenzwerte ist am Prüfstand zu beurteilen.
+
+Die [Planregeln](../tools/bench_plan.py) gelten bei der Auswertung für
+jeden eingereichten Versuch. Abschnitte ohne Versuchsordner dürfen noch
+unfertig sein. Zusätzliche Felder im Versuchsabschnitt, etwa ein Tippfehler
+neben dem richtigen Feldnamen, führen zu einem Fehler.
+
+Für Lüfter muss sich trotz des absoluten Messfehlers sowohl AUS als auch
+EIN nachweisen lassen. Bei 0,1 Prozentpunkten Fehler muss die AUS-Schwelle
+mindestens 0,1 Prozent und die EIN-Schwelle höchstens 99,9 Prozent betragen.
 
 Erst für einen tatsächlichen Versuch die zugehörige Datei, etwa
 `worksheets/power.json`, nach `power/record.json` kopieren. Die

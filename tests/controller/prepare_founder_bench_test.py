@@ -126,6 +126,22 @@ class PrepareTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "test plan"):
             bench.check(self.archive, BOARD)
 
+    def test_preflight_rejects_repeated_stage(self):
+        self.completed()
+        error = self.command("preflight", "--stage", "power", "--stage", "power", code=2)
+        self.assertIn("at most once", error)
+
+    def test_fan_duty_can_confirm_both_endpoints_with_uncertainty(self):
+        plan = self.completed()
+        plan["FAN1"]["levels_pct"] = ["0.1", "99.9", "0.1"]
+        self.plan.write_text(json.dumps(plan))
+        self.assertEqual(prepare.preflight(self.archive, BOARD, 1)["status"], "PLAN_VALID")
+        for off, on in (("0.099", "99.9"), ("0.1", "99.901")):
+            plan["FAN1"]["levels_pct"] = [off, on, "0.1"]
+            self.plan.write_text(json.dumps(plan))
+            with self.subTest(off=off, on=on), self.assertRaisesRegex(ValueError, "FAN1"):
+                prepare.preflight(self.archive, BOARD, 1)
+
     def test_limits_and_source_must_be_usable(self):
         original = self.completed()
         cases = (("power", "limits_v", {}), ("manual", "limits_v", {"GPIO0": ["0", "5"]}),

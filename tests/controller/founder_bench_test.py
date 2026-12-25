@@ -213,6 +213,20 @@ class BenchTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.check()
 
+    def test_only_submitted_stages_require_exact_plan_fields(self):
+        self.plan["rtc"]["min_duration_ms"] = None
+        self.digest = save(self.root / "plan.json", self.plan)
+        self.power()
+        report = self.check()
+        self.assertEqual(report["stages"]["rtc"]["verdict"], "MISSING")
+        self.assertEqual(report["stages"]["power"]["verdict"], "PASS")
+
+        self.plan["power"]["limit_v"] = self.plan["power"]["limits_v"]
+        self.digest = save(self.root / "plan.json", self.plan)
+        self.power()
+        with self.assertRaisesRegex(ValueError, "power: .*unexpected"):
+            self.check()
+
     def test_voltage_bands_cannot_reclassify_a_dead_rail_or_high_strap(self):
         self.power()
         self.manual()

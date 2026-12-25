@@ -3,7 +3,6 @@
 import argparse
 import csv
 from datetime import date
-from decimal import Decimal
 import hashlib
 import io
 import json
@@ -17,6 +16,7 @@ import analyze_off_trace
 import check_reset_trace
 import check_rtc_retention
 import check_sensor_recovery
+from bench_plan import RAILS, STRAPS, TRACE_FIELDS, check_stage_plan, require_text, voltage_bands
 from compare_actuation_history import CUBE_ID
 from configuration_backup import read_receipt, read_verified_backup
 from fan_stall_evidence import match_run, read_capture, window
@@ -24,9 +24,6 @@ from firmware_image import SHA256_SIZE, read_ota_image, validate_chip_revision, 
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
 from verify_soak_update import interrupted_transfer_evidence, verify_handoff, verify_postflight_image
 
-TRACE_FIELDS = ("channels", "max_gap_ms", "time_uncertainty_ms", "min_pulse_ms")
-RAILS = {"H2_1", "H2_2", "H2_3", "U10_VIN", "U10_EN", "3V3"}
-STRAPS = {"GPIO0", "GPIO46"}
 ARCHIVE_ERRORS = (ValueError, KeyError, TypeError, OSError, csv.Error, BadZipFile, RuntimeError, zlib.error, OverflowError)
 
 
@@ -34,12 +31,6 @@ def local(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Expected a regular local file at {path}")
     return path
-
-
-def require_text(row, *fields):
-    for key in fields:
-        if not isinstance(row.get(key), str) or not row[key].strip():
-            raise ValueError(f"Missing {key}")
 
 
 def verdict(*values):
@@ -52,28 +43,6 @@ def within(low, high, lower, upper):
     if high < lower or low > upper:
         return "FAIL"
     return "PASS" if lower <= low and high <= upper else "INCONCLUSIVE"
-
-
-def voltage_bands(limits, pins):
-    if not isinstance(limits, dict) or limits.keys() != pins:
-        raise ValueError("Expected voltage limits for every measurement point")
-    bands = {pin: window(limits[pin]) for pin in sorted(pins)}
-    for pin, (low, high) in bands.items():
-        if low >= high:
-            raise ValueError(f"Empty voltage range for {pin}")
-        if pin in STRAPS and not low <= 0 <= high < Decimal("3.3"):
-            raise ValueError("Expected a declared LOW range for both straps")
-    # Distinguish powered rails from a dead rail without assuming an EN circuit or tolerance.
-    if pins == RAILS:
-        for pin in ("H2_1", "H2_2", "U10_VIN", "3V3"):
-            nominal = Decimal("3.3") if pin == "3V3" else 5
-            low, high = bands[pin]
-            if not 0 < low <= nominal <= high:
-                raise ValueError(f"Invalid nominal supply range for {pin}")
-        low, high = bands["H2_3"]
-        if not low <= 0 <= high < bands["H2_2"][0] or bands["U10_EN"][0] <= 0:
-            raise ValueError("Expected separate unpowered H2 pin 3 and active U10 EN ranges")
-    return bands
 
 
 def voltages(limits, measured, pins):
@@ -169,10 +138,7 @@ def recovered_uptime_ms(report):
 
 def interruption(folder, plan, record):
     require_text(record, "intervention", "sensor_id")
-    require_text(plan, "source", "signal")
     limit, recovery_limit = plan["max_loss_to_sample_ms"], plan["max_reconnect_to_sample_ms"]
-    if any(type(t) is not int or not 1 <= t <= UINT32_MAX for t in (limit, recovery_limit)):
-        raise ValueError("Expected positive sensor recovery limits in ms")
     samples = snapshots(folder, record, ("before", "lost", "after"))
     descriptors = None
     if plan["source"].startswith(("SHT4x@", "SCD41@")):
@@ -206,8 +172,6 @@ def interruption(folder, plan, record):
 def fan(folder, plan, record):
     require_text(record, "load", "intervention")
     levels = plan["levels_pct"]
-    if not isinstance(levels, list) or len(levels) != 3:
-        raise ValueError("Expected OFF, ON and absolute error for active duty")
     window(record["loss_ms"])
     with analyze_off_trace.TraceReader(local(folder / "trace.csv")) as raw, io.TextIOWrapper(
             io.BufferedReader(raw), encoding="utf-8-sig", newline="") as stream:
@@ -245,10 +209,6 @@ def ota(folder, plan, record):
     if any(a[1] >= b[0] for a, b in zip(moments, moments[1:])):
         raise ValueError("Expected separate capture windows in OTA attempt order")
     channels = plan["channels"]
-    if (not isinstance(channels, dict) or channels.keys() != FOUNDER_OUTPUT_IDS
-            or any(not isinstance(row, list) or len(row) != 3 for row in channels.values())
-            or plan["min_pulse_ms"] is None):
-        raise ValueError("Expected seven OTA channels and a minimum pulse width")
     with analyze_off_trace.TraceReader(local(folder / "outputs.csv")) as raw, io.TextIOWrapper(
             io.BufferedReader(raw), encoding="utf-8-sig", newline="") as stream:
         cover = [record["before_ms"][0], record["recovered_ms"][1]]
@@ -273,9 +233,10 @@ def check_stage(folder, plan, digest, expected):
         return {"verdict": "MISSING"}
     name = folder.name
     record, fingerprint = read_capture(local(folder / "record.json"))
-    if (record.get("cube_id") != expected["cube_id"] or record.get("plan_sha256") != digest
-            or not isinstance(plan.get(name), dict)):
+    if record.get("cube_id") != expected["cube_id"] or record.get("plan_sha256") != digest:
         raise ValueError("Expected the same board and test plan")
+    # A missing stage can still be a draft. Every submitted stage must meet preflight rules.
+    check_stage_plan(name, plan.get(name))
     require_text(record, "instrument", "date")
     if date.fromisoformat(record["date"]).isoformat() != record["date"]:
         raise ValueError("Expected the observation date as YYYY-MM-DD")
