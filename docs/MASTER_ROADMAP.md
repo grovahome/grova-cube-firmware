@@ -2,6 +2,29 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .573 · 25. Dezember 2026 · Stoppbefehle und Pausendiagnose
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardstand bleibt .562.
+
+- **Stoppbefehle** · Bei ungültiger Geräte-ID bleibt der Betriebszustand
+  unverändert. Die korrigierte Anfrage darf dieselbe Befehls-ID verwenden.
+  Kann die Steuerung die Pause beim Stopp nicht bestätigen, meldet sie
+  den Speicherfehler auch nach einem erfolgreichen zweiten Versuch.
+- **Dashboard** · Sechs Hinweise auf Deutsch und Englisch unterscheiden
+  unter anderem eine gespeicherte Neustartsperre von einem unbestätigten
+  Schreibvorgang. Bei vollständigem Schreibausfall ist die Pause über
+  einen Neustart hinweg weiterhin nicht garantiert.
+- **Wartung** · Gerätekonfiguration und Journale sind vom laufenden
+  Betrieb getrennt. Die CI prüft die Einstellungen gegen .572, führt
+  ausgewählte C++-Tests mit ASan und UBSan aus und kann Browserprüfungen
+  einzeln oder parallel starten.
+- **Offen** · SEC-004 benötigt Produktionsschlüssel und einen praktischen
+  Wiederherstellungsversuch. TEST-004 erfordert den realen Aufbau.
+  Die Langzeitläufe bleiben gesperrt.
+
+[Softwareprüfungen für .573](software-validation.md#founder-573-stop-commands-and-pause-diagnostics)
+
 ### Founder .572 · 25. Dezember 2026 · Pause nach Speicherfehlern
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

@@ -1,5 +1,75 @@
 # Software validation
 
+## Founder .573 stop commands and Pause diagnostics
+
+25 December 2026 · Local builds and simulated I/O. The last documented
+board version remains .562. [Physical acceptance](founder-acceptance.md)
+and the long workload gate are unchanged.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137660 | 2378720 |
+| `grova_founder_s3_access` | 136328 | 2479168 |
+| `grova_founder_s3_signed` | 137848 | 2492864 for each of two temporary pins |
+
+Each simulated signed receiver accepted its own transfer and refused the
+other. The image checker excluded the private HTTPS build from distribution.
+The access build and its disposable device credentials were removed.
+
+### Stop requests and recovery
+
+The [command checks](../tests/controller/stop_cases.h) exercised eight
+invalid targets on each of the local and remote command paths. Output,
+operation generation and stored bytes stayed unchanged. A valid stop
+with the same command ID then paused the scheduled light.
+
+Explicit Pause, global stop, scheduled device stop and zero demand on a
+scheduled fan all stopped the simulated outputs and reported
+`SETTINGS_STORAGE` when the save failed. A successful second write on
+global stop cleared the status warning while the reply retained the
+first failure. The [six diagnostic codes](api.md#request-handling) distinguish a verified
+restart block from uncertain storage. If all writes fail, a reset can
+still restore a previous release.
+
+### Equipment and settings compatibility
+
+The split of equipment configuration and journal handling was compared
+against `b3915c2` before adding the new status field. Each build ran
+1,250 native processes covering 286 command switches. Exit codes, output
+after normalizing host timings and temporary paths, and all 393 files
+matched, including settings snapshots and dashboard assets.
+
+The [settings comparison](founder-settings.md#automated-comparison-with-founder-572)
+passed six snapshots in each direction and three returns to the previous
+reader after a failed boot. It uses a fixed local .572 source revision.
+This exercise does not qualify a downgrade on a board.
+
+### Local regression checks
+
+- All 810 offline controller Python tests passed. The host suite passed
+  25 firmware lifecycle and 23 Wi-Fi setup scenarios. Sixteen simulated
+  update cancellations left zero outstanding allocations.
+- The [sanitizer job](../tests/controller/check_sanitizers.py) ran 36
+  native controller invocations with ASan and UBSan. The first run
+  identified mismatched allocation and release in the host test adapter.
+  Routing both forms of scalar allocation through the test allocator
+  preserved fault simulation. The repeat passed with diagnostics enabled.
+- The fan modules stopped simulated PWM before journal writes. In six
+  restarts the scheduled light stayed off. A queued stop during a stalled
+  history response was served after 200 ms of simulated time.
+- Local HTTPS checks passed in mobile Chromium and with two concurrent
+  clients. The compiled dashboard carried 691,747 bytes as 196,801 gzip
+  bytes. The delivery check now counts 16 KiB chunks from the actual body
+  length and checks progress on alternate turns with a stalled reader.
+- All 19 Chromium suites passed across runs. With concurrent builds the
+  setup suite reached the 180-second deadline after five combinations.
+  The selected rerun passed all six with the same deadline. A second
+  parallel run exposed an early assertion in the equipment editor test.
+  The corrected test passed after waiting for the saved revision. Holding
+  a pre-save status response separately confirmed that the button stays
+  disabled until a fresh read confirms the change, with exactly one POST.
+  The five browser runner unit tests also passed.
+
 ## Founder .572 pause recovery and bench checks
 
 25 December 2026 · Native fault injection, loopback services, Chromium

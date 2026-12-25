@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .573 · Validate the full target of a device stop before
+  looking up its plan. Report unconfirmed Pause writes consistently
+  and show the recovery reason in German and English. Separate
+  equipment configuration and journals from runtime control. Add
+  native sanitizer checks, selectable browser suites and a settings
+  comparison against the pinned .572 reference.
+  [Software checks](docs/software-validation.md#founder-573-stop-commands-and-pause-diagnostics)
+
 - Founder .572 · Retain a separate restart block if neither Pause record
   can be confirmed after a stop or a rejected release. Stop outputs before
   retrying storage. Invalidate older HTTP releases on fan policy repair.
