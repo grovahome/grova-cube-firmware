@@ -66,8 +66,8 @@ class BenchTest(unittest.TestCase):
     def check(self):
         return bench.check(self.root, BOARD)
 
-    def cli(self, code):
-        result = subprocess.run([sys.executable, bench.__file__, self.root, "--board-id", BOARD],
+    def cli(self, code, *options):
+        result = subprocess.run([sys.executable, bench.__file__, self.root, "--board-id", BOARD, *options],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, code, result.stderr)
         return json.loads(result.stdout) if result.stdout else None
@@ -226,6 +226,23 @@ class BenchTest(unittest.TestCase):
         self.power()
         with self.assertRaisesRegex(ValueError, "power: .*unexpected"):
             self.check()
+
+    def test_compare_plan_with_independently_retained_digest(self):
+        recorded = self.digest
+        self.power()
+        report = self.cli(2, "--expect-plan-sha256", recorded)
+        self.assertEqual(report["plan_sha256"], recorded)
+        self.assertEqual(report["stages"]["power"]["verdict"], "PASS")
+        # A re-saved plan and a correspondingly updated worksheet still agree
+        # with each other, but no longer match the reference kept off the bench.
+        path = self.root / "plan.json"
+        self.digest = save(path, path.read_bytes() + b"\n")
+        self.power()
+        self.assertEqual(self.check()["stages"]["power"]["verdict"], "PASS")
+        self.assertIsNone(self.cli(2, "--expect-plan-sha256", recorded))
+        for expected in (recorded, "", "bad digest"):
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, "plan.json"):
+                bench.check(self.root, BOARD, expected_plan_sha256=expected)
 
     def test_voltage_bands_cannot_reclassify_a_dead_rail_or_high_strap(self):
         self.power()

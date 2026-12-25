@@ -250,8 +250,10 @@ def check_stage(folder, plan, digest, expected):
     return {**report, "record_sha256": fingerprint, "date": record["date"]}
 
 
-def load_plan(root, board):
+def load_plan(root, board, *, expected_plan_sha256=None):
     plan, digest = read_capture(local(root / "plan.json"))
+    if expected_plan_sha256 is not None and digest != expected_plan_sha256:
+        raise ValueError("plan.json does not match the independently recorded SHA-256")
     require_text(plan, "fixture")
     if not CUBE_ID.fullmatch(board) or plan.get("cube_id") != board:
         raise ValueError("Select the commissioned Founder board")
@@ -265,8 +267,8 @@ def load_plan(root, board):
     return plan, digest, image, expected
 
 
-def check(root, board):
-    plan, digest, image, expected = load_plan(root, board)
+def check(root, board, *, expected_plan_sha256=None):
+    plan, digest, image, expected = load_plan(root, board, expected_plan_sha256=expected_plan_sha256)
     stages = {}
     for name in STAGES:
         try:
@@ -301,9 +303,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--board-id", required=True)
+    parser.add_argument("--expect-plan-sha256", help="Require the exact plan digest saved at preflight")
     args = parser.parse_args()
     try:
-        report = check(args.folder, args.board_id)
+        report = check(args.folder, args.board_id, expected_plan_sha256=args.expect_plan_sha256)
     except ARCHIVE_ERRORS as error:
         parser.exit(2, f"Invalid bench archive: {error}\n")
     print(json.dumps(report, indent=2))

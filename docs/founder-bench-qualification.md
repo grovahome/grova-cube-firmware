@@ -183,6 +183,19 @@ Je Versuch gehören Datum, Messgerät und Planbezug in `record.json`.
 SHA-256-Werte als 64 kleine Hexzeichen über die unveränderten Dateibytes
 eintragen. Den vereinbarten Plan samt Prüfsumme getrennt aufbewahren.
 
+Für den Abgleich mit dem vor dem Versuch gesicherten Stand den damaligen
+Wert von `plan_sha256` als `PLAN_SHA256` einsetzen.
+
+```sh
+python tools/check_founder_bench.py "$ARCHIV" --board-id "$BOARD" \
+  --expect-plan-sha256 "$PLAN_SHA256"
+```
+
+Diese optionale Prüfung erkennt auch einen neu gespeicherten Plan, wenn
+alle Protokolle schon auf die neue Prüfsumme verweisen. Bei Abweichung
+endet die Prüfung vor dem Lesen der Messungen mit Exit 2. Ohne die Option
+bleibt der Abgleich zwischen Plan und jedem einzelnen Protokoll aktiv.
+
 | Ergebnis | Exit | Bedeutung |
 | --- | ---: | --- |
 | `READY_FOR_REVIEW` | 0 | Alle neun Auswertungen sind vollständig und widerspruchsfrei. |
