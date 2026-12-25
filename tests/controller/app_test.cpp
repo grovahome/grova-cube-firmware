@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <new>
 
 #include "boards/grova_core_s3.h"
 #include "controller/automation.h"
@@ -75,6 +76,16 @@ void* operator new(size_t bytes) {
 }
 void operator delete(void* value) noexcept { std::free(value); }
 void operator delete(void* value, size_t) noexcept { std::free(value); }
+// Keep nothrow allocations on the same fault-injection allocator as delete,
+// including when the runtime supplies its own instrumented nothrow operator.
+void* operator new(size_t bytes, const std::nothrow_t&) noexcept {
+  try {
+    return ::operator new(bytes);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
+void operator delete(void* value, const std::nothrow_t&) noexcept { ::operator delete(value); }
 static bool setup = false, testing = false, clockReady = true;
 static bool oledPresent = true;
 static unsigned long nowMs = 1000;
