@@ -232,6 +232,7 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), mode, Path(temp) / 'retention-nvs.bin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-fragmentation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-render'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-stop-latency'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-recipe-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-id-shape'], cwd=root, check=True)

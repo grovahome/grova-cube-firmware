@@ -1,8 +1,12 @@
 #include <cassert>
 #include <cmath>
+#include <cstdio>
+#include <limits>
+#include <string>
 #include <iostream>
 
 #include "controller/history_policy.h"
+#include "controller/history_number.h"
 #include "controller/history_buckets.h"
 using namespace founderHistory;
 
@@ -245,7 +249,28 @@ static void checkPublicSummaryWindows() {
   std::cout << "Five public summary windows: clock steps, coverage, trend and dwell passed\n";
 }
 
+static void checkHistoryNumbers() {
+  for (uint32_t n : {0u, 1u, 9u, 10u, 99u, 100u, 999999999u, 1000000000u, UINT32_MAX}) {
+    char digits[11];
+    auto* end = digits + sizeof(digits) - 1;
+    assert(std::string(unsignedDigits(end, n)) == std::to_string(n));
+  }
+  char whole[15], reference[48];
+  auto check = [&](float value) {
+    const char* start = wholeSample(whole, value);
+    assert(start);
+    snprintf(reference, sizeof(reference), "%.3f", double(value));
+    assert(std::string(start) == reference);
+  };
+  for (unsigned n = 0; n <= 65535; ++n) check(float(n));
+  for (float value : {999999.0f, 10000000.0f, 16777216.0f}) check(value);
+  for (float value : {-0.0f, -1.0f, 23.875f, 0.0001f, 16777218.0f,
+                      std::numeric_limits<float>::max(), INFINITY, NAN})
+    assert(!wholeSample(whole, value));
+}
+
 int main() {
+  checkHistoryNumbers();
   checkPublicSummaryWindows();
   checkTrailingMedian();
   checkSummaryReferenceVectors();

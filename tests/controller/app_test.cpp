@@ -306,6 +306,7 @@ const char* muxStateName() { return muxState; }
 namespace founderDevices {
 bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
+static bool ordinaryHistoryValues = false;
 static uint32_t secondClimateSample = UINT32_MAX;
 static const char* currentSerial = "ABCD0123";
 static unsigned replacementCalls = 0;
@@ -341,7 +342,8 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
     for (unsigned n = 0; n < 58; ++n) {
       char source[40];
       snprintf(source, sizeof(source), "history-probe-%02u-%020u", n, 0U);
-      visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, {-std::numeric_limits<float>::max(), now, 0, grovaSignal::Quality::Valid});
+      const float value = ordinaryHistoryValues ? 20.0f + n * 0.25f : -std::numeric_limits<float>::max();
+      visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, {value, now, 0, grovaSignal::Quality::Valid});
     }
     return;
   }
@@ -2251,6 +2253,13 @@ static void checkLedPwm(const char* scenario, const char* snapshot) {
 #include "https_loopback.h"
 #endif
 #endif
+
+static std::string controlPost(const std::string& body) {
+  return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
+         std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+#include "history_latency_cases.h"
 
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
@@ -6142,11 +6151,7 @@ int main(int argc, char** argv) {
     assert(testSocket::sent.find("HTTP/1.1 200") == 0);
     testSocket::sent.clear();
     const std::string form = R"({"cmd":"set_rest_mode","enabled":false})";
-    const auto command = [](const std::string& body) {
-      return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
-             std::to_string(body.size()) + "\r\n\r\n" + body;
-    };
-    const auto wire = command(form);
+    const auto wire = controlPost(form);
     testSocket::input[1] = wire.substr(0, wire.size() - 1);
     testWeb::nextClient = 1;
     at(9999);
@@ -6166,7 +6171,7 @@ int main(int argc, char** argv) {
     // Keep slot one busy while denying just the internal POST body.
     testSocket::secondSent.clear();
     testWeb::nextClient = 2;
-    testSocket::input[2] = command(large).substr(0, 1024);
+    testSocket::input[2] = controlPost(large).substr(0, 1024);
     rejectAllocationSize = Frame::BodyBytes + 1;
     at(10005);
     at(10010);
@@ -6186,6 +6191,10 @@ int main(int argc, char** argv) {
   }
   if (!strcmp(mode, "--http-wifi")) {
     checkWifiHttpInput();
+    return 0;
+  }
+  if (!strcmp(mode, "--history-stop-latency")) {
+    checkHistoryStopLatency();
     return 0;
   }
   if (!strcmp(mode, "--history-render")) {
@@ -6270,12 +6279,8 @@ int main(int argc, char** argv) {
     assert(founderApp::setRest(true));
     assert(founderOutputTest::available());
     founderWeb::begin();
-    const auto post = [](const std::string& body) {
-      return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
-             std::to_string(body.size()) + "\r\n\r\n" + body;
-    };
-    const auto pause = post(R"({"cmd":"set_rest_mode","enabled":true})");
-    const auto release = post(R"({"cmd":"set_rest_mode","enabled":false})");
+    const auto pause = controlPost(R"({"cmd":"set_rest_mode","enabled":true})");
+    const auto release = controlPost(R"({"cmd":"set_rest_mode","enabled":false})");
     static unsigned current;
     static uint32_t deadline;
     tickDuringDelay = true;
@@ -6323,13 +6328,9 @@ int main(int argc, char** argv) {
   if (!strcmp(mode, "--http-stop-order")) {
     founderWeb::begin();
     auto& server = *testWeb::started;
-    const auto post = [](std::string body) {
-      return "POST /api/v1/control HTTP/1.1\r\nHost: cube\r\nContent-Type: application/json\r\nContent-Length: " +
-             std::to_string(body.size()) + "\r\n\r\n" + body;
-    };
-    const auto release = post(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"reviewed-run"})");
-    const auto pause = post(R"({"cmd":"set_rest_mode","enabled":true})");
-    const auto stop = post(R"({"cmd":"stop_all"})");
+    const auto release = controlPost(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"reviewed-run"})");
+    const auto pause = controlPost(R"({"cmd":"set_rest_mode","enabled":true})");
+    const auto stop = controlPost(R"({"cmd":"stop_all"})");
     const auto beginSlow = [](const std::string& wire) {
       testSocket::input[1] = wire.substr(0, wire.size() - 1);
       testSocket::sent.clear();
@@ -6368,14 +6369,14 @@ int main(int argc, char** argv) {
     finish(true);
     assert(restMode_isEnabled());
     // A delayed plan activation must not write equipment after a local stop.
-    beginSlow(post(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
+    beginSlow(controlPost(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
     assert(founderApp::setRest(true));
     const auto stopped = testNvs::data;
     finish(false);
     assert(testNvs::data == stopped && restMode_isEnabled());
     assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
     nowMs = 600000;
-    const auto pulse = post(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pending-run"})");
+    const auto pulse = controlPost(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pending-run"})");
     beginSlow(pulse);
     assert(founderApp::setRest(false));
     const auto released = testNvs::data;
@@ -6393,7 +6394,7 @@ int main(int argc, char** argv) {
              R"({"cmd":"set_fan_manual","fan":1,"percent":30})",
              R"({"cmd":"test_output","output":"OUT12_2","state":true})"}) {
       assert(founderApp::setRest(false));
-      beginSlow(post(demand));
+      beginSlow(controlPost(demand));
       std::string remote = R"({"cmd":"stop_all","cmd_id":"stop-)" + std::to_string(++sequence) +
                            R"(","expires_at_s":1800000010})";
       assert(run(remote.c_str(), true) && restMode_isEnabled());
@@ -6410,7 +6411,7 @@ int main(int argc, char** argv) {
              R"({"cmd":"stop_device","id":"dev2"})",
              R"({"cmd":"set_fan_manual","fan":1,"percent":0})",
              R"({"cmd":"test_output","output":"OUT12_2","state":false})"}) {
-      beginSlow(post(off));
+      beginSlow(controlPost(off));
       assert(founderApp::setRest(false));
       finish(true);
       assert(founderApp::setRest(true));

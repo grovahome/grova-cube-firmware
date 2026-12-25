@@ -13,6 +13,7 @@
 #include "controller/device_profiles.h"
 #include "controller/devices.h"
 #include "controller/history_policy.h"
+#include "controller/history_number.h"
 #include "controller/history_recipe.h"
 #include "controller/history_buckets.h"
 #include "controller/json_response.h"
@@ -75,13 +76,19 @@ class HistoryResponse {
   }
   void operator+=(uint32_t value) {
     char digits[11];
-    const int length = snprintf(digits, sizeof(digits), "%lu", static_cast<unsigned long>(value));
-    appendFormatted(digits, sizeof(digits), length);
+    auto* end = digits + sizeof(digits) - 1;
+    const auto* start = unsignedDigits(end, value);
+    append(start, end - start);
   }
 
   void sample(float value) {
     if (!isfinite(value)) {
       *this += "null";
+      return;
+    }
+    char whole[15];
+    if (const char* start = wholeSample(whole, value)) {
+      append(start, whole + sizeof(whole) - 1 - start);
       return;
     }
     // Sign, up to 39 integer digits, three fractional digits and terminator.
@@ -1344,8 +1351,9 @@ static int writeLiveHistory(String& output, const char* cubeId, const char* boot
   size_t estimate = 768 + history.count * (selected ? 54 : 48);
   for (const auto& s : history.series) {
     if (s.used && (!selected || selected == &s)) {
-      // Allow five bytes per gap ("null" and separator), twelve per finite value.
-      estimate += 180 + history.count * 5 + s.retainedSamples * 7;
+      // Five bytes per gap, nine for a typical value such as -123.456,
+      // including the separator. Wider numbers grow within the same cap.
+      estimate += 180 + history.count * 5 + s.retainedSamples * 4;
     }
   }
   HistoryResponse out(output, estimate,
