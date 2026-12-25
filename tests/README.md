@@ -11,6 +11,34 @@ they are not duplicate folders and are required by the continuous integration wo
 
 ## Hardware-free checks
 
+### Dashboard assembly and history load
+
+The [dashboard index](../src/controller/dashboard/index.json) orders 35
+UTF-8 fragments. List every HTML, CSS and JavaScript file exactly once.
+The generator normalizes line endings to LF and adds no separators.
+The result is a single page with one inline script. Both HTTP variants
+are generated at build time. `tools/preview_web.py` uses the same source.
+Run `python tests/controller/check_web.py` to compare the Python and Node
+loaders and check script syntax. Browser comparisons with `--before` or
+`--page` accept the index or an archived `page.h` through .569.
+
+The native controller suite includes a history load test. Save its harness
+to a new path to repeat this case on a host with the S3 dependencies installed.
+
+```sh
+python tests/controller/run_tests.py --save-app-harness .cache/history-app
+.cache/history-app --history-stop-latency
+```
+
+Each workload warms up once and then sends 21 requests for 64 series of
+120 samples. The test checks response bytes and the largest string reserve.
+Host timing varies with CPU load. The stop test injects 200 ms during
+rendering and 250 ms during transmission. It checks the queued stop and
+the independent timer for 100 ms and 300 ms pump pulses. Measure real
+timing, heap and output behavior separately on the supervised bench.
+
+### Offline checks and local test commands
+
 From Founder .285, `--require-no-output-activity` on an offline soak report
 requires two or more paused samples with advancing uptime in the same boot,
 stable controller configuration and unchanged on-time and start counters on

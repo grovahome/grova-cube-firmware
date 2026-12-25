@@ -101,8 +101,10 @@ jobs:
           python tests/controller/host_build_test.py
           g++ -std=c++17 -Wall -Wextra -Isrc -fsyntax-only tests/controller/http_request_test.cpp
 
-      - name: Check Founder HTTP route documentation
-        run: python tests/controller/http_routes_test.py
+      - name: Check Founder HTTP routes and dashboard assembly
+        run: |
+          python tests/controller/http_routes_test.py
+          python tests/controller/dashboard_source_test.py
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
