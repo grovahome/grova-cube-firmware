@@ -1,5 +1,10 @@
 #pragma once
 
+static size_t dashboardBodySteps(size_t bytes) {
+  constexpr size_t chunk = 16 * 1024;
+  return (bytes + chunk - 1) / chunk;
+}
+
 static void checkDashboardTransfer(int argc, char** argv) {
   assert(argc == 4 || argc == 5);
   founderWeb::begin();
@@ -73,8 +78,7 @@ static void checkDashboardTransfer(int argc, char** argv) {
   assert(server.code == 200);
   testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
   // Two alternating sockets, one header step and one step per 16 KiB of payload.
-  constexpr size_t chunk = 16 * 1024;
-  const size_t rounds = 1 + (gzip.size() + chunk - 1) / chunk;
+  const size_t rounds = 1 + dashboardBodySteps(gzip.size());
   for (size_t i = 0; i < 2 * rounds; ++i) {
     const auto before = testSocket::attempts;
     founderWeb::loop();
@@ -600,7 +604,15 @@ static void checkDashboardCutoff() {
   server.request("/api/v1/status", HTTP_GET);
   assert(server.client().stopped && nowMs == 600250);
   testSocket::onThirdSend = nullptr;
-  for (unsigned i = 0; i < 24; ++i) oneStep();
+  // The header has already been sent. Each remaining body chunk gets
+  // one turn after the stalled reader, including a partial final chunk.
+  for (size_t i = 0; i < dashboardBodySteps(gzipBytes); ++i) {
+    const auto before = testSocket::secondSent.size();
+    oneStep();
+    assert(testSocket::secondSent.size() == before);
+    oneStep();
+    assert(testSocket::secondSent.size() > before);
+  }
   const auto split = testSocket::secondSent.find("\r\n\r\n");
   assert(split != std::string::npos && testSocket::secondSent.size() - split - 4 == gzipBytes);
   assert(testSocket::sent.empty() && testExternalBlocks == reserved);
