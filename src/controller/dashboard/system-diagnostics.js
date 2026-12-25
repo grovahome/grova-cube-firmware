@@ -80,6 +80,7 @@ const systemCaptions={
  unavailable:[' nicht nutzbar · ',' unavailable · '],
  pending:[' ohne Prüfergebnis',' pending evaluation'],
  settings:['Konfiguration prüfen','Check configuration'],
+ pauseReason:['Freigabe gesperrt','Release blocked'],
  equipment:['Gerätespeicher','Equipment storage'],
  optional:['Optionale Einstellungen prüfen','Check optional settings'],
  uptime:['Betriebszeit','Uptime'],
@@ -280,6 +281,8 @@ function renderSystemDiagnostics(){
   row(el('system'),t('sources'),ruleInputs.valid+t('valid')+ruleInputs.unavailable+
    t('unavailable')+ruleInputs.pending+t('pending'));
  }
+ const pauseReason=pauseSaveReasonLabel(d,bootLanguage);
+ if(pauseReason)row(el('system'),t('pauseReason'),pauseReason);
  const failedSettings=failedSettingsLabels(d,bootLanguage);
  if(d.virtual_sensors?.settings_ok===false)failedSettings.push(t('virtual'));
  if(failedSettings.length)row(el('system'),t('settings'),failedSettings.join(', '));

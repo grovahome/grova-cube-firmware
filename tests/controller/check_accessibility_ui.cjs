@@ -152,7 +152,7 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(await page.locator('#connectorSelect option[value="FAN1"]').textContent(),'PWM fan 1');
     const catalogs = await page.evaluate(() => {
       const pairs={uiCaptions,operationLabels,panelCaptions,systemCaptions,warningCaptions,bootCaptions,
-        scheduleResumeBlockerLabels,chartCaptions,periodCaptions,eventChartCaptions,deviceCaptions};
+        pauseSaveReasonLabels,scheduleResumeBlockerLabels,chartCaptions,periodCaptions,eventChartCaptions,deviceCaptions};
       const failures=[];
       const fields=text=>(text.match(/\{\w+\}/g)||[]).sort().join(',');
       // A malformed token in both languages would otherwise compare equal.
@@ -168,7 +168,7 @@ async function checkTextContrast(page, view, theme) {
       for(const node of document.querySelectorAll('[data-ui]')){
         if(!Object.hasOwn(uiCaptions,node.dataset.ui)||node.textContent!==uiText(node.dataset.ui))failures.push(node.dataset.ui);
       }
-      return {count,failures,missing:uiText('missing.key'),inherited:uiText('constructor'),
+      return {count,groups:Object.keys(pairs).length,failures,missing:uiText('missing.key'),inherited:uiText('constructor'),
         fallback:localizedCaption({sample:['Deutsch']},'sample','en')};
     });
     assert.deepEqual(catalogs.failures,[]);
@@ -176,7 +176,7 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(catalogs.inherited,'Unknown');
     assert.equal(catalogs.fallback,'Deutsch');
     const templates = await checkUiFormat(page, 'en');
-    console.log(`Language coverage: ${catalogs.count} bilingual entries in 11 catalogs with matching placeholders`);
+    console.log(`Language coverage: ${catalogs.count} bilingual entries in ${catalogs.groups} catalogs with matching placeholders`);
     assert.deepEqual(await choices(), Array(5).fill('en'));
     assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'), 'page');
     const english = page.getByRole('navigation', {name: 'Main navigation'});

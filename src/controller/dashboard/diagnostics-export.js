@@ -235,6 +235,7 @@ function downloadDiagnostics(){
  if(mqttVirtualTelemetry)snapshot.mqtt_virtual_telemetry=mqttVirtualTelemetry;
  const mqttTransport=mqttTransportDiagnostics(state.mqtt);
  if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
+ if(pauseSaveReasonLabel(state))snapshot.pause_save_reason=state.pause_save_reason;
  if(scheduleResumeBlockerLabel(state))snapshot.schedule_resume_blocker=state.schedule_resume_blocker;
  const timedCutoff=statusCutoffDiagnostics(state);
  if(timedCutoff)snapshot.timed_digital_cutoff=timedCutoff;

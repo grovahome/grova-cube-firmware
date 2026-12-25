@@ -34,6 +34,19 @@ const operationLabels={
   'The controller ID changed. Commands are blocked in this window. Check the address and ID on the device. Reloading will discard unsaved drafts.'],
  reload:['Seite neu laden','Reload page'],previous:['Bisher','Previous'],reply:['Antwort','Response'],different:['abweichende Kennung','different ID']
 };
+const pauseSaveReasonLabels={
+ RECOVERY_INHERITED:['Beim Start wurde eine Freigabesperre erkannt.','A restart block was detected at startup.'],
+ RECOVERY_CURRENT:['Ein Speicherfehler seit dem Start sperrt die Freigabe.','A storage fault since startup is blocking release.'],
+ REST_INVALID:['Der Pauseneintrag ist ungültig oder unbestätigt.','The pause record is invalid or unconfirmed.'],
+ INTENT_INVALID:['Die Betriebsvorgabe ist ungültig oder unbestätigt.','The operation intent is invalid or unconfirmed.'],
+ FAN_SAVE:['Das Speichern des Lüfterstopps wurde nicht bestätigt.','Saving the fan stop was not confirmed.'],
+ SAVE_UNCONFIRMED:['Das Speichern der Pause wurde nicht bestätigt.','Saving the pause was not confirmed.']
+};
+function pauseSaveReasonLabel(d,lang=eventLanguage){
+ const key=d.pause_save_reason;
+ return d.pause_save_failed===true&&typeof key==='string'&&Object.hasOwn(pauseSaveReasonLabels,key)
+  ?pauseSaveReasonLabels[key][lang==='en'?1:0]:null;
+}
 function operationText(key){
  return operationLabels[Object.hasOwn(operationLabels,key)?key:'unknown'][eventLanguage==='en'?1:0];
 }
@@ -85,7 +98,7 @@ function renderOperationStatus(phase){
   !d.outputs_ready?'notReady':!d.settings_ok||!d.equipment_settings_ok?'settings':
   d.schedule_run_enabled===false?'manualOnly':automatic?'automatic':'manual');
  el('operationState').dataset.paused=String(d.rest_mode.enabled);
- el('lockHelp').textContent=coreChanged?t('blocked'):d.pause_save_failed===true?t('failed'):'';
+ el('lockHelp').textContent=coreChanged?t('blocked'):d.pause_save_failed===true?pauseSaveReasonLabel(d)||t('failed'):'';
 }
 function confirmedPause(d){
  return d?.rest_mode?.enabled===true&&d.pause_save_failed!==true&&

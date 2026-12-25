@@ -223,9 +223,10 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
 static bool operationIntentValid = true;
-enum class RecoveryBlock : uint8_t { Clear, ThisBoot, Inherited };
+enum class RecoveryBlock : uint8_t { Clear, ThisBoot, Inherited, Unconfirmed };
 static RecoveryBlock recoveryBlock = RecoveryBlock::Clear;
-static bool pauseSaveFailed = false, bootRequiresPause = false;
+static bool bootRequiresPause = false;
+static const char* pauseWriteFailure = nullptr;
 
 // One retained word avoids flash writes on every start. The tag also
 // distinguishes an uninitialized RTC region after a firmware change.
@@ -263,8 +264,15 @@ static void noteControlPass() {
   }
 }
 
-static bool pauseNeedsSave() {
-  return pauseSaveFailed || recoveryBlock != RecoveryBlock::Clear || !operationIntentValid || !restMode_settingsReady();
+static const char* pauseSaveReason() {
+  // A block that survived reset requires explicit recovery even after a
+  // failed clear. Never imply durable protection if all writes failed.
+  if (recoveryBlock == RecoveryBlock::Inherited) return "RECOVERY_INHERITED";
+  if (recoveryBlock == RecoveryBlock::ThisBoot) return "RECOVERY_CURRENT";
+  if (recoveryBlock == RecoveryBlock::Unconfirmed) return "SAVE_UNCONFIRMED";
+  if (!restMode_settingsReady()) return "REST_INVALID";
+  if (!operationIntentValid) return "INTENT_INVALID";
+  return pauseWriteFailure;
 }
 
 static bool applicationSettingsReady() {
@@ -274,7 +282,7 @@ static bool applicationSettingsReady() {
 static bool pausedForMaintenance() {
   // Either unreadable gate could hide a release that returns on the next boot.
   return restMode_isEnabled() && restMode_settingsReady() && applicationSettingsReady() &&
-         !intentActive && !resumePlans && !pauseSaveFailed;
+         !intentActive && !resumePlans && !pauseWriteFailure;
 }
 
 bool stationChangeAllowed() {
@@ -418,7 +426,8 @@ static bool storeRecoveryBlock(bool blocked) {
   // An unconfirmed write can still be visible on reboot. Force an explicit
   // verified clear before accepting a release in this session.
   if (!blocked && confirmed) recoveryBlock = RecoveryBlock::Clear;
-  else if (recoveryBlock == RecoveryBlock::Clear) recoveryBlock = RecoveryBlock::ThisBoot;
+  else if (recoveryBlock != RecoveryBlock::Inherited)
+    recoveryBlock = confirmed ? RecoveryBlock::ThisBoot : RecoveryBlock::Unconfirmed;
   return confirmed;
 }
 
@@ -461,7 +470,7 @@ void bootSafetyBegin(const char* resetReason) {
   bootNvs = founderStorage::inspectNvs();
   restMode_begin();
   resumeFailed = false;
-  pauseSaveFailed = false;
+  pauseWriteFailure = nullptr;
   const bool previouslyReleased = restMode_hasSavedRelease();
   bootAcceptance = inspectBootAcceptance();
   inspectRunningImage();
@@ -609,14 +618,17 @@ static void loadOperationIntent() {
   if (release.running()) {
     if (restMode_missingSetting()) {
       operationIntentValid = false;
-      if (bootRequiresPause) resumeFailed = pauseSaveFailed = true;
+      if (bootRequiresPause) {
+        resumeFailed = true;
+        pauseWriteFailure = "REST_INVALID";
+      }
     }
     intentActive = resumePlans = applicationSettingsReady() && bootReleased;
     if (resumeFailed || (!restMode_settingsReady() && operationIntentValid)) {
       // Even a normal boot must revoke Run if the Pause byte is unreadable.
       resumeFailed = true;
       if (!saveOperationIntent(true)) {
-        pauseSaveFailed = true;
+        pauseWriteFailure = "SAVE_UNCONFIRMED";
         storeRecoveryBlock(true);
       }
     }
@@ -626,12 +638,12 @@ static void loadOperationIntent() {
       // Leave an unreadable operation record untouched. Close its independent gate.
       resumeFailed = true;
       if (!restMode_setEnabled(true, true)) {
-        pauseSaveFailed = true;
+        pauseWriteFailure = "SAVE_UNCONFIRMED";
         storeRecoveryBlock(true);
       }
     } else if (!restMode_settingsReady()) {
       resumeFailed = true;
-      if (!storeRecoveryBlock(true)) pauseSaveFailed = true;
+      if (!storeRecoveryBlock(true)) pauseWriteFailure = "SAVE_UNCONFIRMED";
     }
   }
 }
@@ -665,7 +677,7 @@ bool prepareOtaTransfer() {
 }
 
 bool canResume() {
-  return !pauseSaveFailed && !founderOutputTest::running() && !bootAcceptanceBlocksOperation() &&
+  return !pauseWriteFailure && !founderOutputTest::running() && !bootAcceptanceBlocksOperation() &&
          !wifiOTA_requiresSetup() && !wifiOTA_isTesting() && !founderOutputs::inhibited() &&
          allSettingsReady() && founderOutputs::ready();
 }
@@ -680,7 +692,7 @@ static void stopOperation() {
   founderEquipment::stopAll();
 }
 
-static bool pauseAndSave() {
+static const char* pauseAndSave() {
   // Even a repeated Pause or an unconfirmed write fences older HTTP input.
   ++operationChanges;
   stopOperation();
@@ -689,7 +701,9 @@ static bool pauseAndSave() {
   // Either Pause record prevents a reboot into Run. If neither was
   // confirmed, try the independent marker before returning the failure.
   if (!restSaved && !intentSaved) storeRecoveryBlock(true);
-  return restSaved && intentSaved && storeRecoveryBlock(false);
+  if (!restSaved) return "REST_INVALID";
+  if (!intentSaved) return "INTENT_INVALID";
+  return storeRecoveryBlock(false) ? nullptr : "SAVE_UNCONFIRMED";
 }
 
 static bool clearFanModes() {
@@ -700,11 +714,11 @@ static bool clearFanModes() {
 
 bool setRest(bool enabled) {
   if (enabled) {
-    const bool saved = pauseAndSave();
-    const bool fansSaved = clearFanModes();
-    pauseSaveFailed = !saved || !fansSaved;
-    if (!pauseSaveFailed) resumeFailed = false;
-    return !pauseSaveFailed;
+    pauseWriteFailure = pauseAndSave();
+    // Always try both fan stores even when a primary Pause write failed.
+    if (!clearFanModes() && !pauseWriteFailure) pauseWriteFailure = "FAN_SAVE";
+    if (!pauseWriteFailure) resumeFailed = false;
+    return !pauseWriteFailure;
   }
   resumePlans = false;
   if (!canResume()) return false;
@@ -718,7 +732,7 @@ bool setRest(bool enabled) {
     // If the intent failed first, we must explicitly close the Rest gate.
     const bool restPaused = intentSaved ? restMode_settingsReady() : restMode_setEnabled(true, true);
     if (!restPaused && !saveOperationIntent(true)) {
-      pauseSaveFailed = true;
+      pauseWriteFailure = "SAVE_UNCONFIRMED";
       storeRecoveryBlock(true);
     }
     return false;
@@ -773,7 +787,7 @@ enum HealthFault : uint8_t {
 static uint8_t activeHealthFaults(bool settingsOk, bool outputsReady) {
   uint8_t faults = 0;
   if (bootAcceptanceBlocksOperation()) faults |= OtaBootFault;
-  if (pauseNeedsSave()) faults |= PauseSaveFault;
+  if (pauseSaveReason()) faults |= PauseSaveFault;
   if (resumeFailed) faults |= ResumeFault;
   if (!settingsOk) faults |= SettingsFault;
   if (!outputsReady || founderOutputs::ledFault(0) || founderOutputs::ledFault(2)) faults |= OutputInitFault;
@@ -1096,7 +1110,9 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["manual_time_rtc_available"] = founderClock::manualRtcWriteAvailable();
   j["epoch_s"] = calendar.epoch;
   j["rest_mode"]["enabled"] = restMode_isEnabled();
-  j["pause_save_failed"] = pauseNeedsSave();
+  const char* pauseReason = pauseSaveReason();
+  j["pause_save_failed"] = pauseReason != nullptr;
+  if (pauseReason) j["pause_save_reason"] = pauseReason;
   j["automation_supported"] = true;
   j["schedule_timezone"] = founderClock::timezoneName();
   JsonArray zones = j["schedule_timezones"].to<JsonArray>();
@@ -1522,7 +1538,7 @@ static bool configureEquipmentCommand(JsonObjectConst j, String& response) {
   }
   const bool pauseBeforeSave = j["pause_before_save"] | false;
   const bool startPlans = j["start_plans"] | false;
-  const bool retryPause = restMode_isEnabled() && pauseSaveFailed;
+  const bool retryPause = restMode_isEnabled() && pauseWriteFailure;
   if (pauseBeforeSave) {
     if (startPlans) {
       return result(response, false, "A paused save cannot start plans", "COMMAND_VALIDATION");
@@ -1556,7 +1572,7 @@ static bool configureEquipmentCommand(JsonObjectConst j, String& response) {
 }
 
 static bool applyActionsCommand(JsonObjectConst j, String& response, uint32_t commandEpoch, uint32_t expiry) {
-  if (!allSettingsReady() || bootAcceptanceBlocksOperation() || pauseSaveFailed ||
+  if (!allSettingsReady() || bootAcceptanceBlocksOperation() || pauseWriteFailure ||
       founderOutputTest::running() || restMode_isEnabled()) {
     return result(response, false, "Manual actions are blocked", "CONTROL_INTERLOCK");
   }
@@ -1591,7 +1607,7 @@ static bool operateDeviceCommand(JsonObjectConst j, String& response, const char
   String message;
   const bool ok = founderEquipment::operate(j, message, commandEpoch, remote);
   if (pauseOnEquipmentFault()) {
-    return result(response, false, pauseNeedsSave() ? "Equipment storage fault. Pause storage unconfirmed"
+    return result(response, false, pauseSaveReason() ? "Equipment storage fault. Pause storage unconfirmed"
                                                     : "Equipment storage fault. Operation paused",
                   "SETTINGS_STORAGE");
   }
@@ -1842,7 +1858,7 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
              !remote) {
     String message;
     // Recreating a missing sensor can restore the exact fingerprint of a hidden Run.
-    if (!applicationSettingsReady() || !restMode_settingsReady() || pauseSaveFailed)
+    if (!applicationSettingsReady() || !restMode_settingsReady() || pauseWriteFailure)
       return result(response, false, "Persist Pause before repairing virtual sensors", "PAUSE_REQUIRED");
     const bool saved = founderVirtualSensors::change(j,
                                                       !strcmp(cmd, "delete_virtual_sensor"), message);
@@ -1863,8 +1879,8 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
         !restMode_isEnabled() || founderOutputTest::running() || fanPolicy_channelReady(fan))
       return result(response, false, "Check Pause, boot and affected fan", "FAN_POLICY_REPAIR");
     // Revoke the release without trying to save the damaged fan policy.
-    pauseSaveFailed = !pauseAndSave();
-    if (pauseSaveFailed || !fanPolicy_reset(fan))
+    pauseWriteFailure = pauseAndSave();
+    if (pauseWriteFailure || !fanPolicy_reset(fan))
       return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
     fan_applyPolicyConfig(fan);
     return result(response, true, "Fan policy reset in Pause");

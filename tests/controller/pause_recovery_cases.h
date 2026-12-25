@@ -18,10 +18,12 @@ static int checkPauseRecovery(int argc, char** argv) {
               << ", output=" << founderOutputs::applied(0) << std::endl;
     assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
     assert(status["pause_save_failed"] == true && status["settings_checks"]["application"] == false);
+    assert(status["pause_save_reason"] == "RECOVERY_INHERITED");
     assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
     assert(!run(Release) && !founderApp::stationChangeAllowed());
     testNvs::failKey = Block;
     assert(!run(Pause) && !run(Release));
+    assert(statusJson()["pause_save_reason"] == "RECOVERY_INHERITED");
     testNvs::failKey.clear();
     // A failed clear must not turn a block inherited from startup into
     // permission for an ordinary equipment save to clear it.
@@ -30,6 +32,7 @@ static int checkPauseRecovery(int argc, char** argv) {
     assert(!founderApp::command(R"({"cmd":"configure_equipment","equipment":[]})", response, false));
     assert(strstr(response.c_str(), "PAUSE_REQUIRED") && testNvs::data == unchanged);
     assert(run(Pause) && !statusJson()["pause_save_failed"].as<bool>());
+    assert(statusJson()["pause_save_reason"].isUnbound());
     founderApp::loop();
     assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
     assert(run(Release));
@@ -74,6 +77,7 @@ static int checkPauseRecovery(int argc, char** argv) {
   if (mode == "fan") {
     failFanSave = true;
     assert(!run(Pause) && statusJson()["pause_save_failed"] == true);
+    assert(statusJson()["pause_save_reason"] == "FAN_SAVE");
     failFanSave = false;
     assert(!founderApp::canResume() && !run(Release));
     assert(run(Pause) && run(Release));
@@ -108,6 +112,7 @@ static int checkPauseRecovery(int argc, char** argv) {
   }
   testNvs::afterWrite = {};
   assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+  assert(statusJson()["pause_save_reason"] == "RECOVERY_CURRENT");
   assert(testNvs::data.at(Rest) == std::vector<uint8_t>{0});
   assert(testNvs::data.at(Intent).size() == 40);
   saveNvs(argv[3]);

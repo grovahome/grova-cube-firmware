@@ -413,6 +413,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      warning:privateText,time_source:'rtc',reset_reason:'SOFTWARE',
      rest_mode:{enabled:true},healthy:true,settings_ok:'yes',free_heap:-1,flash_bytes:16777216,
      schedule_resume_pending:true,schedule_resume_blocker:privateText,
+     pause_save_failed:true,pause_save_reason:privateText,
      status_http_send_failures:4294967296,
      history_http_timing:{live:{response_count:4,send_failure_count:5,secret:privateText}},
      preview_http_timing:{climate_score:{response_count:4,send_failure_count:privateText}},
@@ -452,7 +453,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    return !attempted;
   }));
   assert.deepEqual(JSON.parse(scrubbedBytes),{
-   format:'grova-diagnostics',version:1,paused:true,
+   format:'grova-diagnostics',version:1,paused:true,pause_save_failed:true,
    firmware_build_env:'grova_founder_s3',hardware_profile:'grova_founder_s3',
    firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
    time_source:'rtc',reset_reason:'SOFTWARE',healthy:true,flash_bytes:16777216,
@@ -1115,8 +1116,39 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(pauseReport.pause_save_failed,true);
    assert.equal(pauseReport.settings_checks[failedStore],false);
    assert.equal(pauseReport.paused,true);
+   assert.equal(pauseReport.pause_save_reason,undefined); // Older firmware only reports a flag.
+   if(failedStore==='application'){
+    const help=page.locator('#lockHelp'),warning=page.locator('#warningProtection');
+    for(const invalid of ['constructor','private-setting',['FAN_SAVE']]){
+     d.pause_save_reason=invalid;await refreshFixture();
+     assert.equal(await help.textContent(),'Die Pause konnte nicht vollständig gespeichert werden.');
+     assert.doesNotMatch(await warning.innerText(),/private-setting|constructor|FAN_SAVE/);
+     assert.equal((await diagnosticSnapshot()).pause_save_reason,undefined);
+    }
+    for(const [code,fragment] of [
+     ['RECOVERY_CURRENT',/Speicherfehler seit dem Start/],['REST_INVALID',/Pauseneintrag/],
+     ['INTENT_INVALID',/Betriebsvorgabe/],['FAN_SAVE',/Speichern des Lüfterstopps/],
+     ['SAVE_UNCONFIRMED',/Speichern der Pause/],['RECOVERY_INHERITED',/Beim Start wurde eine Freigabesperre/]
+    ]){
+     d.pause_save_reason=code;await refreshFixture();
+     assert.match(await help.innerText(),fragment);
+     assert.match(await warning.innerText(),fragment);
+     assert.match(await system.textContent(),fragment);
+     assert.equal((await diagnosticSnapshot()).pause_save_reason,code);
+    }
+    await page.evaluate(()=>{setEventLanguage('en');setBootLanguage('en');});
+    assert.match(await help.innerText(),/restart block/);
+    assert.match(await warning.innerText(),/restart block/);
+    assert.match(await system.textContent(),/Release blockedA restart block/);
+    await page.evaluate(()=>{setEventLanguage('de');setBootLanguage('de');});
+   }
    await page.getByRole('button',{name:'Pause erneut speichern',exact:true}).click();
    await page.waitForFunction(()=>state.pause_save_failed===false);
+   // Ignore a stale reason until the next status clears the optional field.
+   assert.equal((await diagnosticSnapshot()).pause_save_reason,undefined);
+   assert.equal(await page.locator('#lockHelp').textContent(),'');
+   assert.doesNotMatch(await system.textContent(),/Beim Start wurde eine Freigabesperre/);
+   delete d.pause_save_reason;
    assert.deepEqual(packets.splice(0),[{cmd:'set_rest_mode',enabled:true}]);
    assert.equal(await page.locator('#resumeDialog').isVisible(),false);
    assert.equal(await page.getByRole('button',{name:'Betrieb fortsetzen',exact:true}).isEnabled(),true);

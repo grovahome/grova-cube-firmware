@@ -363,6 +363,25 @@ The original error is retained in both cases. Read fresh status before
 retrying or releasing operation.
 From .572, release stays blocked in this session until Pause succeeds,
 including after a transient failure to save either fan's stopped mode.
+
+From .573, when `pause_save_failed` is true the status includes
+`pause_save_reason`. The dashboard displays one reason at a time and
+exports only recognized active codes. Older firmware and unknown codes
+retain the general warning. A successful Pause removes the field.
+
+| Code | Meaning |
+| --- | --- |
+| `RECOVERY_INHERITED` | A recovery block was found at startup. Verify Pause before releasing operation. |
+| `RECOVERY_CURRENT` | A storage fault in this session caused the controller to save a restart block. |
+| `SAVE_UNCONFIRMED` | Storage could not be confirmed. Keep loads isolated through recovery, including any reset. |
+| `REST_INVALID` | The Rest byte is invalid or its Pause value could not be confirmed. |
+| `INTENT_INVALID` | The operation record is invalid or its Pause value could not be confirmed. |
+| `FAN_SAVE` | A stopped fan mode could not be saved after both Pause records verified. |
+
+An active recovery block takes precedence over individual record errors.
+Check the full settings status after every repair. The reason is diagnostic
+and grants no permission to release operation.
+
 From `.214`, the same flag also marks a malformed operation-intent record
 at boot. The application settings check fails until Pause successfully
 rewrites that record. This repair keeps the controller paused. Release

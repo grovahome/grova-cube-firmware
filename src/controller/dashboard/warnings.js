@@ -130,8 +130,11 @@ function protectionMessages(d){
   if(code==='SETTINGS'){
    const failed=failedSettingsLabels(d,eventLanguage);
    messages.push(t('check')+' · '+t('settings')+(failed.length?' · '+failed.join(', '):''));
+  }else if(code==='PAUSE_SAVE_FAILED'){
+   const reason=pauseSaveReasonLabel(d);
+   messages.push(t('check')+' · '+t(code)+(reason?' · '+reason:''));
   }else{
-   const known=['OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','PAUSE_SAVE_FAILED','OTA_BOOT'];
+   const known=['OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','OTA_BOOT'];
    messages.push(t('check')+' · '+(known.includes(code)?t(code):code));
   }
  }

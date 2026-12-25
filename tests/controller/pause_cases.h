@@ -26,6 +26,7 @@ static void checkPauseSaveWarning() {
   assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
   assert(status["healthy"] == false && status["warning"] == "PAUSE_SAVE_FAILED" &&
          status["pause_save_failed"] == true && status["schedule_run_enabled"] == false);
+  assert(status["pause_save_reason"] == "INTENT_INVALID");
   assert(founderApp::activeFaultMask() != 0);
   founderApp::loop();
   assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
@@ -34,7 +35,18 @@ static void checkPauseSaveWarning() {
   status = statusJson();
   assert(status["healthy"] == true && status["warning"] == "OK" &&
          status["pause_save_failed"] == false && status["rest_mode"]["enabled"] == true);
+  assert(status["pause_save_reason"].isUnbound());
   assert(founderApp::activeFaultMask() == 0);
+  assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+  testNvs::failKey = "vgrow-rest/enabled";
+  assert(!run(R"({"cmd":"stop_all"})"));
+  assert(statusJson()["pause_save_reason"] == "REST_INVALID");
+  testNvs::failKey.clear();
+  testNvs::failWrites = true;
+  assert(!run(R"({"cmd":"stop_all"})"));
+  assert(statusJson()["pause_save_reason"] == "SAVE_UNCONFIRMED");
+  testNvs::failWrites = false;
+  assert(run(R"({"cmd":"stop_all"})") && statusJson()["pause_save_reason"].isUnbound());
   std::cout << "Founder incomplete Pause storage warning, stop and explicit retry passed\n";
 }
 
