@@ -290,7 +290,12 @@ erzeugt alle neun Versuche in einem temporären Verzeichnis.
   und `after-descriptors.json` mit Prüfsummen in `descriptor_sha256` unter
   `before` und `after`. Für den Busversuch einen eigenen Verlust mit neuem
   Transportfehler oder ausgefallenem Multiplexer und anschließendem neuen
-  Scan im ursprünglichen Multiplexerzustand belegen.
+  Scan im ursprünglichen Multiplexerzustand belegen. Im selben Boot muss
+  zwischen beiden Ausfällen wieder ein gültiger Messwert vorliegen.
+  Fällt die zweite Verlustaufnahme in dieselbe Sekunde wie die Erholung,
+  kann die Reihenfolge unklar bleiben. Dann lautet das Ergebnis für den
+  späteren Versuch `INCONCLUSIVE`. Überlappende Ausfälle zählen nicht
+  als getrennte Versuche.
 - Für [unterbrochene Updates](board-bringup.md#compare-saved-files-before-a-recovery-boot)
   die drei OTA-Belege unverändert ablegen. `receipt_sha256` enthält
   `before`, `failed` und `recovered`. Die Felder `candidate_sha256`,
@@ -317,11 +322,22 @@ wertet keine Langzeitaufzeichnungen aus. `READY` mit Exit 0 zeigt
 nur den erreichten Entwicklungsstand. Der konkrete Aufbau und die
 Freigabe der Messungen bleiben gesondert zu prüfen.
 
-Für .568 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
+Für .569 ergab die Vorprüfung **115/117** mit SEC-004 und TEST-004
 als offenen Entwicklungspunkten. Alle drei Läufe der
 [Action-Phase](MASTER_ROADMAP.md#action-after-development) bleiben offen.
 Der [separat akzeptierte 24-Stunden-Lauf](MASTER_ROADMAP.md#board-2-workload-qualification)
 mit zwei Status-Timeouts wird keinem der drei Zeiträume angerechnet.
+
+### Identität während eines Laufs
+
+Ab .569 vergleichen Aufzeichnung und Auswertung jede Probe mit den
+fünf Merkmalen der ersten Probe. Dazu gehören `cube_id`, `equipment_revision`,
+`firmware_elf_sha256`, `boot_session_id` und `running_slot`. Ein Wechsel
+oder das Auftauchen oder Verschwinden eines Werts unterbricht die
+Kontinuität. Im Bericht nennt `identity_continuity` den ersten Grund und
+alle betroffenen Felder. Bei älteren Aufnahmen mit durchgehend fehlenden
+Feldern zeigt `limited_evidence` die Einschränkung an. Explizite Vorgaben
+für den Aufbau gelten zusätzlich.
 
 ### Archivierte Ergebnisse gemeinsam auswerten
 

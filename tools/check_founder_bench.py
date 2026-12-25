@@ -162,6 +162,11 @@ def rtc(folder, plan, record):
             "verdict": verdict(grade, report["interval_verdict"])}
 
 
+def recovered_uptime_ms(report):
+    # The upper bound starts at the loss second. Adding it back avoids millis() wrap.
+    return report["uptime_s"][1] * 1000 + report["loss_to_sample_ms"]["max"]
+
+
 def interruption(folder, plan, record):
     require_text(record, "intervention", "sensor_id")
     require_text(plan, "source", "signal")
@@ -177,9 +182,8 @@ def interruption(folder, plan, record):
                                            descriptors=descriptors, max_loss_to_sample_ms=UINT32_MAX)
     span = report["loss_to_sample_ms"]
     span["limit"] = limit
-    # Do not use the wrapped firmware millis() timestamp for the second interval.
     loss_second = samples[1]["uptime_s"] * 1000
-    recovered_at = loss_second + span["max"]
+    recovered_at = recovered_uptime_ms(report)
     reconnect = record["reconnect_uptime_ms"]
     if (not isinstance(reconnect, list) or len(reconnect) != 2 or any(type(t) is not int for t in reconnect)
             or not loss_second + 1000 <= reconnect[0] <= reconnect[1] < recovered_at):
@@ -309,9 +313,15 @@ def check(root, board):
         except ARCHIVE_ERRORS as error:
             raise ValueError(f"{name}: {error}") from error
     sensor, bus = stages["sensor"], stages["bus"]
-    if ("uptime_s" in sensor and "uptime_s" in bus and sensor["boot_session_id"] == bus["boot_session_id"]
-            and sensor["uptime_s"][1] == bus["uptime_s"][1]):
-        raise ValueError("Sensor and bus runs need distinct loss observations")
+    if "uptime_s" in sensor and "uptime_s" in bus and sensor["boot_session_id"] == bus["boot_session_id"]:
+        earlier, later = sorted((sensor, bus), key=lambda run: run["uptime_s"][1])
+        recovery = recovered_uptime_ms(earlier)
+        next_loss = later["uptime_s"][1] * 1000
+        if recovery >= next_loss + 999:
+            raise ValueError("Sensor and bus runs need distinct loss observations separated by recovery")
+        if recovery >= next_loss:
+            # The second loss could precede recovery within this uptime second.
+            later.update(prior_recovery_order_uncertain=True, verdict=verdict(later["verdict"], "INCONCLUSIVE"))
     if "trace_sha256" in stages["ota"] and stages["ota"]["trace_sha256"] == stages["reset"].get("trace_sha256"):
         raise ValueError("Reset and OTA need independent traces")
     first, second = [stages[key].get("controller") for key in ("FAN1", "FAN2")]

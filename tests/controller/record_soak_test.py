@@ -387,6 +387,43 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(len(requests), 1)
                     self.assertEqual(rows[-1]["reason"], reason)
 
+    def test_unpinned_capture_and_replay_bind_the_same_first_sample(self):
+        base = dict(PAUSED_STATUS, firmware_elf_sha256=ELF_SHA256, boot_session_id="ab" * 8,
+                    firmware_ota={"running_slot": "ota_0"})
+        first, last = (dict(base, uptime_s=t) for t in (100, 101))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "complete.jsonl"
+            result, _, rows = self.record_statuses(path, [first, last])
+            self.assertEqual(result, 0)
+            for field, value, reason in (
+                ("cube_id", "other-board", "controller_state_changed"),
+                ("equipment_revision", 27, "equipment_revision_changed"),
+                ("firmware_elf_sha256", "cd" * 32, "firmware_build_changed"),
+                ("boot_session_id", "cd" * 8, "boot_session_changed"),
+                ("running_slot", "ota_1", "ota_slot_changed"),
+                ("cube_id", first["cube_id"], None),
+            ):
+                with self.subTest(field=field, reason=reason):
+                    change = {"firmware_ota": {field: value}} if field == "running_slot" else {field: value}
+                    live_path = Path(directory) / f"{reason}.jsonl"
+                    result, _, live = self.record_statuses(live_path, [first, {**last, **change}])
+                    self.assertEqual(result, 2 if reason else 0)
+                    self.assertEqual(live[-1].get("reason"), reason)
+
+                    replay = [rows[0], rows[1], {**rows[2], field: value}, rows[3]]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in replay), encoding="utf-8")
+                    args = ["record_soak.py", "--report", str(path), "--require-completed-recording"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), 1 if reason else 0)
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["status_checks_passed"], not reason)
+                    self.assertEqual(report["identity_continuity"], {
+                        "failure_reason": reason, "changed_fields": [field] if reason else [],
+                        "missing_fields": [], "limited_evidence": False,
+                    })
+                    interim = record_soak.summarize_rows(replay[0], replay[1:-1], interim=True)
+                    self.assertEqual(interim["interim_status_checks_passed"], not reason)
+
     def test_offline_identity_pins_require_matching_evidence_in_every_sample(self):
         identity = {"cube_id": "test-controller", "firmware_elf_sha256": "ab" * 32,
                     "running_slot": "ota_0", "equipment_revision": 0, "boot_session_id": "ab" * 8}
@@ -419,7 +456,7 @@ class RecordSoakTest(unittest.TestCase):
                     with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
                         self.assertEqual(record_soak.main(), int(count != 2))
                     report = json.loads(stdout.getvalue())
-                    self.assertTrue(report["status_checks_passed"])
+                    self.assertEqual(report["status_checks_passed"], count == 2)
                     self.assertEqual(report["controller_identity_checks"][field], {
                         "expected": identity[field], "matching_samples": count, "passed": count == 2,
                     })
@@ -3029,6 +3066,11 @@ class RecordSoakTest(unittest.TestCase):
             summary = record_soak.summarize(path)
 
         self.assertTrue(summary["status_checks_passed"])
+        evidence = summary["identity_continuity"]
+        self.assertTrue(evidence["limited_evidence"])
+        self.assertEqual(evidence["missing_fields"],
+                         ["boot_session_id", "cube_id", "equipment_revision", "firmware_elf_sha256", "running_slot"])
+        self.assertIsNone(evidence["failure_reason"])
         self.assertIsNone(summary["equipment_revision"])
         self.assertIsNone(summary["firmware_elf_sha256"])
         self.assertEqual(summary["free_heap_min_bytes"], 12345)

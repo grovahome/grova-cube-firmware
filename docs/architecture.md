@@ -898,7 +898,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .568
+The [separate lab profile](founder-access.md#paired-lab-profile) in .569
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots
@@ -1045,6 +1045,11 @@ ignored `dist/core-s3/` first-flash package with component addresses and
 SHA-256 hashes. Run `python tools/package_firmware.py --verify dist/core-s3`
 to check the package's declared target, offsets and files offline.
 Use `--output-dir` when packaging into a separate directory.
+For an existing package, .569 checks and backs up each managed file
+before replacement and publishes the manifest last. A failed replacement
+triggers rollback. If recovery fails, the error names the backup directory.
+Use a single writer and wait for verification before distributing the
+files. A power loss can interrupt a multi-file update.
 The merged image starts at 0x0 and overwrites the intervening NVS range. Reserve it for the
 first flash of a blank board. Use normal PlatformIO application upload/OTA for
 subsequent configured-device updates. See [today's bring-up guide](board-bringup.md).

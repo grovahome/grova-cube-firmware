@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse, hashlib, json, math, os, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 from stat import S_ISREG
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 from firmware_image import (check_image_revision, chip_revision_range, parse_application_digest, read_ota_image,
                             verify_image_header, verify_image_segments, verify_ota_image_data)
@@ -350,6 +350,54 @@ def assemble_package(package, packages, *, signed_profile=False):
     return manifest["factory_image"]["sha256"]
 
 
+def update_package(staged, destination):
+    """Update only managed files, with rollback if any replacement fails."""
+    names = (*COMPONENT_OFFSETS, FACTORY_NAME, "README.txt", "manifest.json")
+    previous = Path(mkdtemp(prefix=".founder-previous-", dir=destination.parent))
+    keep_previous = False
+    originals = set()
+    try:
+        # Back up all regular targets before touching the destination. A symlink
+        # or directory in any managed position is a conflict, even for README.
+        for name in names:
+            package_file(staged, name)
+            target = destination / name
+            try:
+                mode = target.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if not S_ISREG(mode):
+                raise OSError(f"Cannot replace non-regular package file: {target}")
+            shutil.copy2(target, previous / name)
+            originals.add(name)
+
+        try:
+            for name in names:  # Publish the manifest last.
+                (staged / name).replace(destination / name)
+        except BaseException:
+            # A missing staging file means the rename took effect, even if an
+            # interruption arrived immediately afterwards.
+            keep_previous = True
+            failed = []
+            for name in reversed(names):
+                try:
+                    if (staged / name).exists():
+                        continue
+                    if name in originals:
+                        os.replace(previous / name, destination / name)
+                    else:
+                        (destination / name).unlink(missing_ok=True)
+                except OSError:
+                    failed.append(name)
+            if failed:
+                raise RuntimeError(f"Package rollback failed for {failed}. Previous files retained in {previous}")
+            keep_previous = False
+            raise
+    finally:
+        if not keep_previous:
+            shutil.rmtree(previous)
+
+
 def create_package(destination, packages):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".founder-package-", dir=destination.parent) as temporary:
@@ -357,8 +405,7 @@ def create_package(destination, packages):
         staged.mkdir()
         digest = assemble_package(staged, packages)
         if destination.exists():
-            for name in (*COMPONENT_OFFSETS, FACTORY_NAME, "README.txt", "manifest.json"):
-                (staged / name).replace(destination / name)
+            update_package(staged, destination)
         else:
             staged.rename(destination)
     return digest

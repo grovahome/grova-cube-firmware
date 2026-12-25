@@ -912,6 +912,43 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
         return report
 
 
+class IdentityContinuity:
+    """Bind capture and replay to the same first sample, independently of explicit pins."""
+
+    REASONS = {
+        "cube_id": "controller_state_changed",
+        "equipment_revision": "equipment_revision_changed",
+        "firmware_elf_sha256": "firmware_build_changed",
+        "boot_session_id": "boot_session_changed",
+        "running_slot": "ota_slot_changed",
+    }
+
+    def __init__(self):
+        self.baseline = None
+        self.changed = set()
+        self.missing = set()
+        self.failure_reason = None
+
+    def observe(self, sample):
+        if self.baseline is None:
+            self.baseline = {field: sample.get(field) for field in self.REASONS}
+        for field, initial in self.baseline.items():
+            value = sample.get(field)
+            if value is None:
+                self.missing.add(field)
+            # A legacy field absent throughout limits the evidence. Appearing
+            # or disappearing mid-recording is a change, as is 0 becoming False.
+            if type(value) is not type(initial) or value != initial:
+                self.changed.add(field)
+                if self.failure_reason is None:
+                    self.failure_reason = self.REASONS[field]
+
+    def summary(self):
+        missing = self.missing if self.baseline is not None else self.REASONS
+        return {"failure_reason": self.failure_reason, "changed_fields": sorted(self.changed),
+                "missing_fields": sorted(missing), "limited_evidence": bool(missing)}
+
+
 def replay_identity_requirements(start, expected_identity):
     requirements = dict(expected_identity or {})
     for field, header in (("cube_id", "expected_cube_id"), ("boot_session_id", "expected_boot_session_id"),
@@ -1055,6 +1092,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     first_sensor_sources = None
     source_inventory_samples = 0
     same_sensor_sources = True
+    continuity = IdentityContinuity()
     identity_requirements = replay_identity_requirements(start, expected_identity)
     identity_matches = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
@@ -1230,11 +1268,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 wire_total += size
                 decoded_total += decoded
 
+        continuity.observe(row)
         if first_sample is None:
             first_sample = row
         else:
-            for field in ("cube_id", "firmware_elf_sha256", "equipment_revision", "running_slot",
-                          *INVENTORY_MINIMUMS):
+            for field in INVENTORY_MINIMUMS:
                 initial, current = first_sample.get(field), row.get(field)
                 if type(current) is not type(initial) or current != initial:
                     changed_fixture_fields.add(field)
@@ -1479,6 +1517,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                         windows[route] = CountWindow()
                     windows[route].record(timing)
     first_sample = first_sample or {}
+    changed_fixture_fields.update(continuity.changed)
     terminal_record = last["type"] if last["type"] in ("finished", "aborted") else None
     errors = counts["error"]
     discontinuities = counts["uptime_discontinuity"]
@@ -1520,7 +1559,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     widest_wall_window = None
     if not has_coverage_end or coverage_wall_end is not None:
         widest_wall_window = wall_gaps.bounds(coverage_wall_end, minimum_samples=2)
-    healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities)
+    healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities or continuity.changed)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
     status_poll_slots = None
@@ -1570,6 +1609,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             source: {"samples_with_valid_signal": observed, "passed": observed == counts["sample"] and observed > 0}
             for source, observed in source_observations.items()
         },
+        "identity_continuity": continuity.summary(),
         "controller_identity_checks": {
             field: {
                 "expected": expected,
@@ -2670,10 +2710,7 @@ def main():
     workload_index = 0
     equipment_digest_observed = False
     started = time.monotonic()
-    expected_identity = args.cube_id
-    expected_equipment_revision = None
-    expected_elf_sha256 = None
-    expected_boot_session_id = None
+    continuity = IdentityContinuity()
     baseline_uptime = None
     previous_uptime = None
     restarts_or_stalls = 0
@@ -2708,10 +2745,8 @@ def main():
                 if not isinstance(identity, str) or not identity or identity != identity.strip():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_controller_identity")
                     return 2
-                if expected_identity is None:
-                    expected_identity = identity
                 duties = reported_output_duties(status)
-                if (identity != expected_identity or status["firmware_version"] != args.version or
+                if ((args.cube_id is not None and identity != args.cube_id) or status["firmware_version"] != args.version or
                         status["rest_mode"]["enabled"] is not True or
                         not all_output_duties_zero(duties)):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
@@ -2753,19 +2788,16 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_mismatch",
                            expected=args.expect_boot_session, observed=boot_session_id)
                     return 2
-                if expected_equipment_revision is None:
-                    expected_equipment_revision = equipment_revision
-                    expected_elf_sha256 = elf_sha256
-                    expected_boot_session_id = boot_session_id
-                elif equipment_revision != expected_equipment_revision:
-                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="equipment_revision_changed",
-                           expected_revision=expected_equipment_revision, equipment_revision=equipment_revision)
-                    return 2
-                if elf_sha256 != expected_elf_sha256:
-                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="firmware_build_changed")
-                    return 2
-                if boot_session_id != expected_boot_session_id:
-                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_changed")
+                sample_identity = dict(cube_id=identity, equipment_revision=equipment_revision,
+                                       firmware_elf_sha256=elf_sha256, boot_session_id=boot_session_id,
+                                       running_slot=running_slot)
+                continuity.observe(sample_identity)
+                if continuity.failure_reason:
+                    details = {}
+                    if continuity.failure_reason == "equipment_revision_changed":
+                        details = dict(expected_revision=continuity.baseline["equipment_revision"],
+                                       equipment_revision=equipment_revision)
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason=continuity.failure_reason, **details)
                     return 2
                 equipment_count, rule_count = equipment_inventory(status)
                 valid_devices = [device for device in status["devices"]
@@ -2821,11 +2853,7 @@ def main():
                 status_send_failures = uint32_fields(status, (STATUS_SEND_FAILURE_FIELD,))
                 record(type="sample", wifi_rssi_dbm=wifi_rssi(status.get("wifi_rssi_dbm")), elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
                        bytes=status_bytes, decoded_bytes=decoded_bytes, content_encoding=status_encoding, **encode_evidence,
-                       cube_id=identity,
-                       equipment_revision=equipment_revision,
-                       firmware_elf_sha256=elf_sha256,
-                       running_slot=running_slot,
-                       boot_session_id=boot_session_id,
+                       **sample_identity,
                        paused=status["rest_mode"]["enabled"], output_duties=duties,
                        analog_setpoints_v=analog_setpoints, output_command_usage=reported_output_usage(status),
                        healthy=status["healthy"], warning=status["warning"],

@@ -97,8 +97,10 @@ class BenchTest(unittest.TestCase):
                  reference_clock="clock-1", reference_ms=3613000, uncertainty_ms=100,
                  power_off_ms=3600200, power_off_uncertainty_ms=200)
 
-    def interruption(self, name, start, failures):
+    def interruption(self, name, start, failures, *, boot="12"*8):
         first, lost, last = sensor.status(start), dict(sensor.status(start + 4), devices=[]), sensor.status(start + 8)
+        for sample in (first, lost, last):
+            sample["boot_session_id"] = boot
         for sample in (lost, last):
             sample["i2c_root_scan"]["transport_failure_count"] += failures
         last["i2c_root_scan"]["completed_count"] += 1
@@ -257,6 +259,40 @@ class BenchTest(unittest.TestCase):
             self.interruption("sensor", 20, 0)
             self.interruption("bus", 40, 1)
             self.assertEqual(self.check()["stages"]["sensor"]["verdict"], expected)
+
+    def test_shifted_loss_with_shared_recovery_is_one_outage(self):
+        for stage in ("sensor", "bus"):
+            self.interruption(stage, 20, 1)
+        folder = self.root / "bus"
+        lost = json.loads((folder / "lost.json").read_bytes())
+        lost["uptime_s"] += 1
+        record = json.loads((folder / "record.json").read_bytes())
+        record["status_sha256"]["lost"] = save(folder / "lost.json", lost)
+        save(folder / "record.json", record)
+        with self.assertRaisesRegex(ValueError, "distinct loss observations"):
+            self.check()
+
+    def test_recovery_must_precede_the_other_loss_in_either_order(self):
+        for first, second in (("sensor", "bus"), ("bus", "sensor")):
+            self.interruption(first, 20, 1)  # recovers at 27.750 s
+            self.interruption(second, 22, 1)
+            with self.assertRaisesRegex(ValueError, "distinct loss observations"):
+                self.check()
+            self.interruption(second, 23, 1)  # loss somewhere in second 27
+            later = self.check()["stages"][second]
+            self.assertTrue(later["prior_recovery_order_uncertain"])
+            self.assertEqual(later["verdict"], "INCONCLUSIVE")
+            self.interruption(second, 24, 1)  # loss no earlier than 28.000 s
+            self.assertEqual(self.check()["stages"][second]["verdict"], "PASS")
+
+    def test_loss_comparison_handles_millis_wrap_and_separate_boots(self):
+        start = (2**32 // 1000) - 6
+        self.interruption("sensor", start, 1)
+        self.interruption("bus", start + 2, 1)
+        with self.assertRaisesRegex(ValueError, "distinct loss observations"):
+            self.check()
+        self.interruption("bus", start, 1, boot="34"*8)
+        self.assertEqual(self.check()["stages"]["bus"]["verdict"], "PASS")
 
     def test_rtc_requires_independent_off_interval_and_one_application(self):
         self.rtc()

@@ -267,6 +267,85 @@ class PackageFirmwareTest(unittest.TestCase):
                 package_firmware.create_package(self.package, self.package)
         self.assertEqual(path.read_bytes(), marker)
 
+    def stage_replacement(self, staged, _packages):
+        manifest = {**self.manifest, "components": [dict(entry) for entry in self.manifest["components"]]}
+        replacements = {"bootloader.bin": bootloader_image(b"\x02\x4f", b"new-boot"),
+                        "firmware.bin": application_image(9, b"new-build")}
+        with patch.object(self, "package", staged):
+            for entry in manifest["components"]:
+                name = entry["file"]
+                if name in replacements:
+                    (staged / name).write_bytes(replacements[name])
+                    entry["sha256"] = package_firmware.sha(staged / name)
+                else:
+                    self.artifact(name, entry["offset"])
+            manifest["factory_image"] = self.artifact(FACTORY_IMAGE, "0x0")
+        (staged / "README.txt").write_text("new instructions")
+        (staged / "manifest.json").write_text(json.dumps(manifest))
+        package_firmware.verify_package(staged)
+        return manifest["factory_image"]["sha256"]
+
+    def test_publication_rejects_late_conflicts_before_replacing_any_file(self):
+        (self.package / "manifest.json").write_text(json.dumps(self.manifest))
+        readme = self.package / "README.txt"
+        readme.mkdir()
+        (readme / "notes").write_text("keep")
+        with patch.object(package_firmware, "assemble_package", self.stage_replacement):
+            with self.assertRaisesRegex(OSError, "README.txt"):
+                package_firmware.create_package(self.package, None)
+        self.assertEqual((readme / "notes").read_text(), "keep")
+        package_firmware.verify_package(self.package)
+
+    def test_publication_restores_previous_package_on_replace_error(self):
+        (self.package / "manifest.json").write_text(json.dumps(self.manifest))
+        (self.package / "notes").write_text("keep")
+        previous = {file.name: file.read_bytes() for file in self.package.iterdir()}
+        replace = Path.replace
+        for failure, after in (("partitions.bin", False), ("manifest.json", False), ("manifest.json", True)):
+            def interrupted(source, target):
+                if source.name == failure:
+                    if after:
+                        replace(source, target)
+                    raise OSError("publication interrupted")
+                return replace(source, target)
+
+            with (self.subTest(failure=failure, after=after), patch.object(Path, "replace", interrupted),
+                  patch.object(package_firmware, "assemble_package", self.stage_replacement)):
+                with self.assertRaisesRegex(OSError, "publication interrupted"):
+                    package_firmware.create_package(self.package, None)
+                self.assertEqual(previous, {file.name: file.read_bytes() for file in self.package.iterdir()})
+                package_firmware.verify_package(self.package)
+
+    def test_failed_rollback_retains_the_unrestored_original(self):
+        (self.package / "manifest.json").write_text(json.dumps(self.manifest))
+        previous = self.package / "backup"
+        previous.mkdir()
+        replace = package_firmware.os.replace
+
+        def interrupted(source, target):
+            if source.name == "manifest.json" or source == previous / "firmware.bin":
+                raise OSError("filesystem error")
+            return replace(source, target)
+
+        with (patch.object(package_firmware, "assemble_package", self.stage_replacement),
+              patch.object(package_firmware, "mkdtemp", return_value=previous),
+              patch.object(package_firmware.os, "replace", interrupted)):
+            with self.assertRaisesRegex(RuntimeError, "rollback failed") as error:
+                package_firmware.create_package(self.package, None)
+        self.assertIn(str(previous), str(error.exception))
+        (previous / "firmware.bin").replace(self.package / "firmware.bin")
+        package_firmware.verify_package(self.package)
+
+    def test_publication_supports_new_and_existing_directories_and_keeps_unrelated_files(self):
+        (self.package / "notes").write_text("keep")
+        with patch.object(package_firmware, "assemble_package", self.stage_replacement):
+            for folder in (self.package, self.package / "new"):
+                digest = package_firmware.create_package(folder, None)
+                self.assertEqual(package_firmware.sha(folder / FACTORY_IMAGE), digest)
+                self.assertNotEqual(self.manifest["factory_image"]["sha256"], digest)
+                package_firmware.verify_package(folder)
+        self.assertEqual((self.package / "notes").read_text(), "keep")
+
     def test_package_can_be_pinned_to_an_independent_application_digest(self):
         raw = json.dumps(self.manifest)
         digest = hashlib.sha256((self.package / "firmware.bin").read_bytes()).hexdigest()
