@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import closing, contextmanager
+import csv
 from http.client import HTTPException
 import json
 import os
@@ -21,6 +22,11 @@ from history_inventory import inspect_archive
 from history_storage import (AGE_COLUMN, APPLICATION_ID, POINTS_VERSION, SIZE_LIMIT_VERSION, apply_page_limit,
                              apply_saved_limit, archive_settings, archive_version, migrate_points, point_columns,
                              read_snapshot, validate_controller, validate_retention, validate_stored_point)
+
+
+EXPORT_FORMATS = ("jsonl", "influx", "csv")
+CSV_FIELDS = ("controller", "source", "signal", "kind", "unit", "epoch_s", "uptime_ms", "value",
+              "cube_id", "boot_session_id", "sample_age_ms", "sampled_at_ms")
 
 
 def configure(path, controller, days, now, *, max_kib=None):
@@ -257,12 +263,35 @@ def staged_export(archive, destination):
             copyfileobj(pending, destination, length=16 * 1024)
 
 
+class ExportStream:
+    """Apply one UTF-8 byte budget to every staged write, including the CSV header."""
+
+    def __init__(self, stream, remaining):
+        self.stream = stream
+        self.remaining = remaining
+
+    def write(self, text):
+        if self.remaining is not None:
+            self.remaining -= len(text.encode("utf-8"))
+            if self.remaining < 0:
+                raise ValueError("History export exceeds the requested byte limit")
+        return self.stream.write(text)
+
+
+def csv_cell(value):
+    # Quoting alone does not stop spreadsheets from evaluating formula-like
+    # labels. Leave negative numeric measurements as numbers.
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
 def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None, output_format="jsonl",
                   max_bytes=None):
     if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 0):
         raise ValueError("Export byte limit must be a nonnegative integer")
-    if output_format not in ("jsonl", "influx"):
-        raise ValueError("Expected jsonl or influx export format")
+    if output_format not in EXPORT_FORMATS:
+        raise ValueError("Expected jsonl, influx or csv export format")
     if cube_id is not None and not CUBE_ID.fullmatch(cube_id):
         raise ValueError("Invalid export controller identity")
     if boot is not None and (cube_id is None or not BOOT_SESSION_HEX.fullmatch(boot)):
@@ -275,14 +304,8 @@ def export_window(path, selection, start, end, now, stream, *, cube_id=None, boo
 
 
 def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, output_format, max_bytes=None):
-    def emit(line):
-        nonlocal max_bytes
-        if max_bytes is not None:
-            max_bytes -= len(line.encode("utf-8"))
-            if max_bytes < 0:
-                raise ValueError("History export exceeds the requested byte limit")
-        stream.write(line)
-
+    output = ExportStream(stream, max_bytes)
+    csv_rows = None
     with read_snapshot(path) as db:
         controller, days = archive_settings(db)
         first = max(start if start is not None else 0, now - days * 86400)
@@ -318,7 +341,7 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
             if output_format == "influx":
                 if value is not None:
                     prefix = series_prefix(controller, source, signal, unit)
-                    emit(point_line(prefix, value, uptime, epoch, age, capture))
+                    output.write(point_line(prefix, value, uptime, epoch, age, capture))
                 continue
             record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
                       "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
@@ -326,7 +349,14 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
                 record.update(capture)
             if age is not None:
                 record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
-            emit(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
+            if output_format == "csv":
+                # Defer the header so an empty result stays a zero-byte export.
+                if csv_rows is None:
+                    csv_rows = csv.writer(output, lineterminator="\n", quoting=csv.QUOTE_NONNUMERIC)
+                    csv_rows.writerow(CSV_FIELDS)
+                csv_rows.writerow(csv_cell(record.get(field)) for field in CSV_FIELDS)
+            else:
+                output.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
 
 
 def main():
@@ -361,8 +391,8 @@ def main():
     export.add_argument("archive", type=Path)
     export.add_argument("--output", type=Path, help="Atomically replace this file with the completed export (default: stdout)")
     export.add_argument("--max-bytes", type=int, help="Cap the staged UTF-8 export including line feeds")
-    export.add_argument("--format", choices=("jsonl", "influx"), default="jsonl",
-                        help="Output JSON Lines (default) or local InfluxDB line protocol")
+    export.add_argument("--format", choices=EXPORT_FORMATS, default="jsonl",
+                        help="Output JSON Lines (default), local InfluxDB line protocol or UTF-8 CSV")
     export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     export.add_argument("--cube-id", help="Select only points with this embedded controller ID")
     export.add_argument("--boot", help="Within --cube-id, select only points from this boot")

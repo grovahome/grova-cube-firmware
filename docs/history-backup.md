@@ -989,22 +989,41 @@ format, controller label and configured size limit. It can be opened directly
 by the existing export, ingest and prune commands. Provide temporary space
 for the copy and compaction on the destination volume.
 
-Read retained points as JSON Lines using a read-only SQLite connection:
+#### Export a time window
+
+The default format is JSON Lines. All formats read one SQLite snapshot.
 
 ```text
 python tools/archive_history.py export board1.sqlite --series OUT12_1 actuation.percent --from-epoch 1796491274 --until-epoch 1796491304
 ```
 
-Use `--output retained.jsonl` to replace an existing local export only
-after the new file has been written, flushed and closed. This also works
-with `--format influx`. A successful empty selection publishes an empty
+To open selected series in a spreadsheet, export UTF-8 CSV with a comma
+separator and a decimal point. Request more than one series by repeating
+`--series`.
+
+```sh
+python tools/archive_history.py export board1.sqlite --format csv --output readings.csv \
+  --series SHT4x@ch2/0x44 climate.temperature_c --series OUT12_1 actuation.percent
+```
+
+One header covers all series. Each row gives the controller label, source,
+signal, kind, unit, UTC epoch seconds, uptime in milliseconds, value,
+controller ID, boot session ID, sensor age and original sensor tick.
+Missing values and unknown optional fields are empty. Zero stays numeric.
+Import boot IDs as text to keep leading zeros. Text labels starting with
+`=`, `+`, `-` or `@` after optional whitespace receive a leading apostrophe
+in CSV. This does not change numeric measurements or the archive.
+
+Use `--output` to replace an existing local export only
+after the new file has been written, flushed and closed.
+A successful empty selection publishes an empty
 file. A process killed before publication can leave a `.grova-export-*`
 temporary file in the destination directory. A retry uses a new temporary
 file. Standard output remains available for pipes.
 
 Use `--max-bytes 16777216` on `export` to limit the staged file or pipe
-buffer to 16 MiB. Both formats count UTF-8 bytes including each LF before
-writing a line. A line over budget aborts the entire export, preserving
+buffer to 16 MiB. All formats count UTF-8 bytes including the CSV header
+and each LF. A line over budget aborts the entire export, preserving
 the previous file and sending no data to a pipe. Zero permits only empty
 exports. Omitting this option retains the previous unlimited behavior.
 This cap excludes SQLite scratch space, filesystem overhead and any

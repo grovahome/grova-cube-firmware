@@ -2,6 +2,7 @@
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
+import csv
 import io
 import json
 from pathlib import Path
@@ -194,11 +195,17 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertTrue(lines[0].endswith(f" {(now - 100) * 10**9}"))
             self.assertNotIn("cube_id", lines[-1])
             destination = archive.with_suffix(".export")
-            for fmt in ("influx", "jsonl"):
+            for fmt in ("influx", "jsonl", "csv"):
                 self.assertEqual(export("--format", fmt, "--output", str(destination)), [])
                 self.assertEqual(destination.read_bytes(), ("\n".join(export("--format", fmt)) + "\n").encode())
             self.assertEqual(export("--format", "influx", "--cube-id", board, "--boot", boot,
                                     "--from-epoch", str(now-100), "--until-epoch", str(now-40)), lines[:1])
+            rows = list(csv.DictReader(export("--format", "csv")))
+            self.assertEqual([r["value"] for r in rows], ["0.0", "", "21.0", "22.0"])
+            self.assertEqual([r["sample_age_ms"] for r in rows], ["90", "", "0", "0"])
+            self.assertEqual(rows[0]["sampled_at_ms"], "4294967256")
+            self.assertEqual((rows[1]["cube_id"], rows[1]["boot_session_id"]), (board, boot))
+            self.assertEqual((rows[-1]["cube_id"], rows[-1]["boot_session_id"]), ("", ""))
             expired = io.StringIO()
             export_window(archive, [key], None, None, now + 86400, expired, output_format="influx")
             self.assertEqual(expired.getvalue(), "")
@@ -226,6 +233,28 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertEqual(archive.read_bytes(), saved)
             export(destination)
             self.assertEqual(destination.read_bytes(), b"")
+
+    def test_csv_quotes_text_and_keeps_negative_readings_numeric(self):
+        now = 1700001000
+        history = snapshot()
+        history["samples"][0]["epoch_s"] = now
+        key = ('Gewächshaus, "West"', QUANTITY)
+        history["series"][0]["source"] = key[0]
+        history["series"][0]["values"][0] = -1.25
+        with tempfile.TemporaryDirectory() as directory:
+            path, src = Path(directory) / "board.sqlite", Path(directory) / "history.json"
+            src.write_text(json.dumps(history))
+            configure(path, "  =1+1", 1, now)
+            ingest(path, src, "  =1+1", [key], now)
+            out = io.StringIO()
+            export_window(path, [key], None, None, now, out, output_format="csv")
+            out.seek(0)
+            row, = csv.DictReader(out, quoting=csv.QUOTE_NONNUMERIC)
+            self.assertEqual(row["source"], key[0])
+            self.assertEqual(row["controller"], "'  =1+1")
+            self.assertEqual(row["value"], -1.25)
+            self.assertEqual(row["epoch_s"], now)
+            self.assertEqual(row["sample_age_ms"], "")
 
     def test_process_exit_before_file_export_publication(self):
         now = int(time.time())
@@ -276,6 +305,11 @@ class ActuationHistoryTest(unittest.TestCase):
                 self.assertEqual(len(expected.splitlines()), 8 if fmt == "jsonl" else 7)
                 self.assertEqual(export(selection, fmt, boot), expected)
                 self.assertEqual(export(selection, fmt, "02" * 8), "")
+            rows = list(csv.DictReader(io.StringIO(export(selection, "csv", boot))))
+            self.assertEqual([r["source"] for r in rows], [OUTPUT]*4 + [SENSOR]*4)
+            self.assertEqual([int(r["epoch_s"]) for r in rows], [now - i for i in (270, 240, 210, 180)] * 2)
+            self.assertEqual(rows[5]["value"], "")
+            self.assertEqual(export(selection, "csv", "02" * 8), "")
             self.assertEqual(archive.read_bytes(), saved)
 
     def test_selected_influx_series_preserves_zeros_gaps_and_clock_wrap(self):
@@ -657,7 +691,7 @@ class ActuationHistoryTest(unittest.TestCase):
             for cube, session in ((None, boot), (board, None), ("bad", boot), (board, "")):
                 with closing(sqlite3.connect(archive)) as db, db:
                     db.execute("UPDATE points SET cube_id=?,boot_session_id=?", (cube, session))
-                for fmt in ("jsonl", "influx"):
+                for fmt in ("jsonl", "influx", "csv"):
                     stream = io.StringIO()
                     with self.subTest(cube=cube, session=session, fmt=fmt), self.assertRaisesRegex(ValueError, "identity"):
                         export_window(archive, keys, None, None, now, stream, output_format=fmt)
@@ -681,14 +715,14 @@ class ActuationHistoryTest(unittest.TestCase):
             configure(archive, label, 1, now)
             src.write_text(json.dumps(history))
             ingest(archive, src, label, keys, now)
-            for fmt in ("jsonl", "influx"):
+            for fmt in ("jsonl", "influx", "csv"):
                 def export(dest, limit=None, start=None):
                     export_window(archive, keys, start, None, now, dest, output_format=fmt, max_bytes=limit)
                 reference = io.StringIO()
                 export(reference)
                 data = reference.getvalue().encode("utf-8")
-                self.assertEqual(data.count(b"\n"), 2)
-                if fmt == "influx":
+                self.assertEqual(data.count(b"\n"), 3 if fmt == "csv" else 2)
+                if fmt in ("influx", "csv"):
                     self.assertGreater(len(data), len(reference.getvalue()))
                 for limit in (0, len(data)-1, -1, True, 1.5):
                     output = io.StringIO()
@@ -718,7 +752,7 @@ class ActuationHistoryTest(unittest.TestCase):
             for uptime, value in ((30000, "missing"), (30000, 1e100), (-1, 21), (2**32, None)):
                 with closing(sqlite3.connect(archive)) as db, db:
                     db.execute("UPDATE points SET uptime=?,value=? WHERE epoch=?", (uptime, value, now))
-                for fmt in ("jsonl", "influx"):
+                for fmt in ("jsonl", "influx", "csv"):
                     stream = io.StringIO()
                     with self.subTest(uptime=uptime, value=value, fmt=fmt), self.assertRaisesRegex(ValueError, "stored"):
                         export_window(archive, keys, None, None, now, stream, output_format=fmt)
