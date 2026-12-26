@@ -13,10 +13,11 @@ import tempfile
 
 KINDS = ("opening", "watering", "note")
 JOURNAL_ID = 0x47524A31
+SQLITE_INT_MAX = 2**63 - 1
 
 
 def initialize(path, title, start, cube_id=None, phases=(), profile=None):
-    if not title.strip() or len(title) > 160 or not 0 <= start <= 2**63 - 1:
+    if not title.strip() or len(title) > 160 or not 0 <= start <= SQLITE_INT_MAX:
         raise ValueError("Supply a cycle title and a nonnegative start epoch")
     if cube_id is not None and not re.fullmatch(r"grova-core-[0-9a-fA-F]{12}", cube_id):
         raise ValueError("Expected a Founder cube ID")
@@ -115,9 +116,10 @@ def has_phases(db):
 def phase_state(db, at=None):
     if not has_phases(db):
         raise ValueError("This journal has no phase plan")
-    rev, epoch, pos, active, paused, name, minimum = db.execute(
-        "SELECT revision,epoch,p.position,active_s,paused,name,minimum_s FROM phase_changes c "
-        "JOIN phases p ON p.position=c.position ORDER BY revision DESC LIMIT 1").fetchone()
+    rev, epoch, pos, active, paused, name, minimum, next_name = db.execute(
+        "SELECT revision,epoch,p.position,active_s,paused,p.name,p.minimum_s,n.name FROM phase_changes c "
+        "JOIN phases p ON p.position=c.position LEFT JOIN phases n ON n.position=p.position+1 "
+        "ORDER BY revision DESC LIMIT 1").fetchone()
     end, = db.execute("SELECT end FROM cycle WHERE id=1").fetchone()
     if at is None:
         at = end if end is not None else epoch
@@ -125,12 +127,21 @@ def phase_state(db, at=None):
         raise ValueError("Phase status requires a time at or after the latest recorded change")
     at = end if end is not None else at
     active += 0 if paused else at - epoch
+    state = "closed" if end is not None else "paused" if paused else "running"
+    remaining = max(0, minimum - active)
+    # Project from the requested time only while the clock is running.
+    # Both the timestamp and the next revision must fit a recorded change.
+    earliest = at + remaining
+    if state != "running" or next_name is None or rev >= SQLITE_INT_MAX or earliest > SQLITE_INT_MAX:
+        earliest = None
     return dict(revision=rev, position=pos, name=name, minimum_active_s=minimum, active_s=active,
-                state="closed" if end is not None else "paused" if paused else "running", as_of_epoch_s=at)
+                state=state, as_of_epoch_s=at, remaining_active_s=remaining, next_name=next_name,
+                can_advance=earliest == at, earliest_next_epoch_s=earliest)
 
 
 def change_phase(path, action, epoch, expected):
-    if action not in ("pause", "resume", "next") or not 0 <= expected < 2**63 - 1 or not 0 <= epoch < 2**63:
+    if (action not in ("pause", "resume", "next") or not 0 <= expected < SQLITE_INT_MAX
+            or not 0 <= epoch <= SQLITE_INT_MAX):
         raise ValueError("Invalid phase action, time or expected revision")
     with closing(connect(path, write=True)) as db, db:
         if not has_phases(db):
@@ -144,9 +155,9 @@ def change_phase(path, action, epoch, expected):
         pos, active = state["position"], state["active_s"]
         paused = state["state"] == "paused"
         if action == "next":
-            if paused or active < state["minimum_active_s"]:
-                raise ValueError("Resume the phase and meet its minimum active duration first")
-            if not db.execute("SELECT 1 FROM phases WHERE position=?", (pos + 1,)).fetchone():
+            if not state["can_advance"]:
+                if paused or state["remaining_active_s"]:
+                    raise ValueError("Resume the phase and meet its minimum active duration first")
                 raise ValueError("Already in the last phase; finish the cycle explicitly")
             pos, active = pos + 1, 0
         elif (action == "pause") == paused:

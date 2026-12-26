@@ -74,6 +74,62 @@ class CycleJournalTest(unittest.TestCase):
         self.cli("phase", action, "--epoch", "2", "--expected-revision", "1", success=False)
         self.assertEqual(self.cli("summary"), saved)
 
+    def test_phase_readiness_follows_the_active_clock_and_requires_explicit_next(self):
+        self.cli("start", "--title", "trial", "--epoch", "100", "--phase", "Observe", "60",
+                 "--phase", "Review", "0")
+        shared = self.cli("summary", "--share")
+
+        def check(epoch, revision, remaining, earliest, ready, successor="Review"):
+            status = json.loads(self.cli("phase-status", "--epoch", str(epoch)))
+            self.assertEqual(status["revision"], revision)
+            self.assertEqual(status["remaining_active_s"], remaining)
+            self.assertEqual(status["next_name"], successor)
+            self.assertEqual(status["earliest_next_epoch_s"], earliest)
+            self.assertIs(status["can_advance"], ready)
+
+        check(100, 0, 60, 160, False)
+        check(160, 0, 0, 160, True)
+        check(250, 0, 0, 250, True)
+        self.cli("phase", "pause", "--epoch", "130", "--expected-revision", "0")
+        check(999, 1, 30, None, False)
+        self.cli("phase", "resume", "--epoch", "1000", "--expected-revision", "1")
+        check(1029, 2, 1, 1030, False)
+        self.cli("phase", "next", "--epoch", "1029", "--expected-revision", "2", success=False)
+        check(1030, 2, 0, 1030, True)
+        self.cli("phase", "next", "--epoch", "1030", "--expected-revision", "1", success=False)
+        self.cli("phase", "next", "--epoch", "1030", "--expected-revision", "2")
+        check(1030, 3, 0, None, False, None)
+        self.assertEqual(self.cli("summary", "--share"), shared)
+
+    def test_paused_or_closed_phase_cannot_advance_even_after_minimum(self):
+        self.cli("start", "--title", "trial", "--epoch", "100", "--phase", "Observe", "0",
+                 "--phase", "Review", "0")
+        self.cli("phase", "pause", "--epoch", "100", "--expected-revision", "0")
+        paused = json.loads(self.cli("phase-status", "--epoch", "150"))
+        self.cli("phase", "next", "--epoch", "150", "--expected-revision", "1", success=False)
+        self.cli("phase", "resume", "--epoch", "150", "--expected-revision", "1")
+        self.cli("finish", "--epoch", "160")
+        closed = json.loads(self.cli("phase-status", "--epoch", "200"))
+        self.assertEqual(closed["as_of_epoch_s"], 160)
+        self.assertEqual(closed["active_s"], 10)
+        for state in (paused, closed):
+            self.assertEqual(state["remaining_active_s"], 0)
+            self.assertFalse(state["can_advance"])
+            self.assertIsNone(state["earliest_next_epoch_s"])
+        self.assertEqual(json.loads(self.cli("summary"))["phase_state"], closed)
+
+    def test_phase_projection_cannot_offer_an_unrecordable_epoch(self):
+        last = 2**63 - 1
+        self.cli("start", "--title", "trial", "--epoch", str(last - 5), "--phase", "Observe", "5",
+                 "--phase", "Review", "1", "--phase", "Finish", "0")
+        status = json.loads(self.cli("phase-status", "--epoch", str(last - 1)))
+        self.assertEqual(status["earliest_next_epoch_s"], last)
+        self.cli("phase", "next", "--epoch", str(last), "--expected-revision", "0")
+        status = json.loads(self.cli("phase-status", "--epoch", str(last)))
+        self.assertEqual(status["remaining_active_s"], 1)
+        self.assertIsNone(status["earliest_next_epoch_s"])
+        self.assertFalse(status["can_advance"])
+
     def test_portable_phase_plan_is_pinned_before_cycle_creation(self):
         profile = json.loads((TOOL.parents[1] / "profiles/examples/storage-monitoring.json").read_text(encoding="utf-8"))
         profile.update(schema_version=2, phases=[{"id": "observe", "minimum_active_s": 10},

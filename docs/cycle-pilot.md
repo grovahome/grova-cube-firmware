@@ -28,6 +28,25 @@ python tools/cycle_journal.py summary $journal --share | Out-File -FilePath $dat
 python tools/cycle_journal.py review-share $journal $datei
 ```
 
+## Eine geplante Phase prüfen
+
+Bei einem Journal mit Phasenplan zeigt dieser Befehl den aktuellen
+Stand. Die Angaben bleiben im privaten Journal.
+
+```powershell
+python tools/cycle_journal.py phase-status $journal --epoch ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+```
+
+`remaining_active_s` zählt die noch nötigen aktiven Sekunden. Eine
+Pause hält diese Zeit an. `next_name` benennt die folgende Phase.
+`earliest_next_epoch_s` nennt den frühesten Wechsel ab dem abgefragten
+Zeitpunkt, falls die Phase weiterläuft. In einer Pause, nach Abschluss
+oder ohne Folgephase steht dort `null`.
+
+Bei `can_advance: true` kann die Person mit der angezeigten `revision`
+einen Wechsel anfordern. Die Abfrage selbst ändert keine Phase. Der
+anonyme Bericht über `summary --share` enthält keine Phasenangaben.
+
 ## Über den Vorschlag entscheiden
 
 Bei Erfolg zeigt die Prüfung den SHA-256 der Datei und die erwartete

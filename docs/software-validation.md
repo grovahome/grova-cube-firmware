@@ -8032,6 +8032,11 @@ python tools/cycle_journal.py phase cycle.sqlite next --epoch 1030 --expected-re
 ```
 
 At epoch 1030 this example has 60 active seconds. Pause excludes 870 seconds.
+At 1029 the [phase status](cycle-pilot.md#eine-geplante-phase-prüfen)
+reports one second remaining, the next phase `review`, and 1030 as the
+earliest possible switch. At 1030, `can_advance` becomes true. A pause,
+closed cycle, last phase or unrepresentable next change suppresses
+the projected switch time.
 Only an explicit `next` advances one phase; the last phase ends with the
 existing `finish` command. Repeating an identical change with the same
 revision and timestamp returns its original receipt. A competing change or
