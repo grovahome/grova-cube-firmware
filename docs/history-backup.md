@@ -951,6 +951,32 @@ and export before any samples change or leave the archive. Use `configure`
 with the original controller label and the intended retention to repair it.
 Recording and retention use host storage.
 
+#### Inspect a local archive
+
+```sh
+python tools/archive_history.py inspect board1.sqlite
+```
+
+Use the `series` list to find exact source and signal names before exporting.
+Each entry covers one source, signal, kind and unit within the saved
+retention window. It gives the first and last UTC capture seconds and
+counts measured values, stored gaps, points with recorded identity and
+points with a measured age. Zero is a measurement. A missing value is
+a stored gap. An absent row contributes to neither count.
+
+The command reads formats 1–4 in one SQLite snapshot. It validates every
+point and counts expired and future rows separately without removing them.
+It prints the archive label and series names. It omits individual values
+and per-point controller and boot IDs.
+
+`storage.database_bytes` is the logical database size. `reusable_pages`
+counts pages already allocated that SQLite can reuse. `growth_pages`
+counts additional pages up to the configured size limit, or is `null`
+without a limit. Multiply either count by `page_bytes` for bytes. Check
+free disk space and SQLite sidecar files separately.
+
+#### Limit and back up a local archive
+
 To bound the main SQLite file to 16 MiB, run `python tools/archive_history.py configure board1.sqlite --controller board1 --days 30 --max-kib 16384`. The tool saves the limit in archive format 4 and reapplies it under the write lock on every import, prune and configuration change. Older tools that support only formats 1–3 refuse this archive. Omitting the option preserves a saved limit. Passing `0` clears it. A limit smaller than the current file is rejected. A full database rolls back the import and its expiry. Increase the limit or prune expired points before retrying. SQLite journal files and exported files need separate disk space.
 
 Create a standalone history archive from a recording host with

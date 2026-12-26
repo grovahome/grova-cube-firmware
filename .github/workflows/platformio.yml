@@ -187,8 +187,10 @@ jobs:
       - name: Test saved analog worksheets with synthetic readings
         run: python tests/controller/analog_worksheet_test.py
 
-      - name: Test offline actuator history comparison
-        run: python tests/controller/actuation_history_test.py
+      - name: Test history archives and offline actuator comparison
+        run: |
+          python tests/controller/actuation_history_test.py
+          python tests/controller/history_inventory_test.py
 
       - name: Test offline opening and watering patterns
         run: python tests/controller/history_patterns_test.py
