@@ -287,7 +287,7 @@ def csv_cell(value):
 
 
 def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None, output_format="jsonl",
-                  max_bytes=None):
+                  max_bytes=None, controller_alias=None):
     if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 0):
         raise ValueError("Export byte limit must be a nonnegative integer")
     if output_format not in EXPORT_FORMATS:
@@ -296,18 +296,24 @@ def export_window(path, selection, start, end, now, stream, *, cube_id=None, boo
         raise ValueError("Invalid export controller identity")
     if boot is not None and (cube_id is None or not BOOT_SESSION_HEX.fullmatch(boot)):
         raise ValueError("Select a controller identity and a valid boot session")
+    if controller_alias is not None:
+        validate_controller(controller_alias)
+        if not controller_alias.strip():
+            raise ValueError("Supply a nonblank controller alias")
     keys = list(dict.fromkeys(tuple(pair) for pair in selection))
     if not keys or start is not None and end is not None and start >= end:
         raise ValueError("Select a series and a nonempty half-open time interval")
     with staged_export(path, stream) as pending:
-        write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot, output_format, max_bytes)
+        write_export_snapshot(path, keys, start, end, now, ExportStream(pending, max_bytes),
+                              cube_id, boot, output_format, controller_alias)
 
 
-def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, output_format, max_bytes=None):
-    output = ExportStream(stream, max_bytes)
+def write_export_snapshot(path, keys, start, end, now, output, cube_id, boot, output_format, controller_alias):
     csv_rows = None
     with read_snapshot(path) as db:
         controller, days = archive_settings(db)
+        if controller_alias is not None:
+            controller = controller_alias
         first = max(start if start is not None else 0, now - days * 86400)
         stop = min(end if end is not None else now + 1, now + 1)
         version = archive_version(db)
@@ -337,6 +343,9 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
         points = db.execute(f"SELECT {point_columns(version)} FROM {table} WHERE {filters} ORDER BY {order}", parameters)
         for point in points:
             capture = validate_stored_point(*point)
+            # Filter and validate the recorded identity before omitting it from every format.
+            if controller_alias is not None:
+                capture = None
             source, signal, epoch, uptime, kind, unit, value, age, _, _ = point
             if output_format == "influx":
                 if value is not None:
@@ -396,6 +405,8 @@ def main():
     export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     export.add_argument("--cube-id", help="Select only points with this embedded controller ID")
     export.add_argument("--boot", help="Within --cube-id, select only points from this boot")
+    export.add_argument("--controller-alias", metavar="LABEL",
+                        help="Replace the archive label and omit recorded cube and boot IDs in this export")
     export.add_argument("--from-epoch", type=int, help="Inclusive UTC epoch in seconds")
     export.add_argument("--until-epoch", type=int, help="Exclusive UTC epoch in seconds")
     args = parser.parse_args()
@@ -403,7 +414,8 @@ def main():
     try:
         if args.command == "export":
             export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, args.output or sys.stdout,
-                          cube_id=args.cube_id, boot=args.boot, output_format=args.format, max_bytes=args.max_bytes)
+                          cube_id=args.cube_id, boot=args.boot, output_format=args.format, max_bytes=args.max_bytes,
+                          controller_alias=args.controller_alias)
             return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)

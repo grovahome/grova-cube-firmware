@@ -1031,11 +1031,34 @@ encoding or newline conversion by the receiving stream.
 
 Add `--cube-id grova-core-7C4FADB7F060` to select points with that recorded controller identity. Add `--boot a00ed3fb7a3bfa4c` to restrict the export to one of its boots. An identity-filtered export produces zero rows for an unknown boot or an archive predating provenance. The archive label alone does not establish provenance.
 
+To share a selection without its original controller label or recorded
+board and boot IDs, choose a neutral label for this export.
+
+```sh
+python tools/archive_history.py export board1.sqlite --format csv --output readings.csv \
+  --controller-alias "Shelf 2" --series SHT4x@ch2/0x44 climate.temperature_c
+```
+
+`--controller-alias` replaces the controller label in all three formats.
+JSON Lines and Influx omit both identity fields. CSV keeps those columns
+empty. The alias must be printable, nonblank and at most 128 UTF-8 bytes.
+Selection and validation still use the recorded identities. The archive
+stays unchanged. Review source names, sensor identifiers and timestamps
+before sharing. They remain visible and may identify a setup.
+
+On 26 December 2026 the native controller simulation restored 120
+captures in a fresh process. Importing the same captures twice left
+120 points. Inspection of the archive and its backup found 119 readings
+and one stored gap. Filtering the backup by board and boot with an alias
+preserved all 120 rows in CSV and JSON Lines. Influx produced 119 lines.
+All three outputs omitted the original board and boot IDs.
+
 Add `--format influx` to write local InfluxDB line protocol for the same
 series, UTC window and saved retention period. Each numeric point uses the
 `grova_history` measurement with the snapshot export's controller, source,
-signal and unit tags. Timestamps use nanoseconds. Recorded controller and boot
-IDs appear as string fields on identified points. Measured ages and original
+signal and unit tags. Timestamps use nanoseconds. By default, recorded
+controller and boot IDs appear as string fields on identified points.
+Measured ages and original
 sample ticks are included when available. Missing values produce no line.
 An offline replay of the identified Board 1 SHT4x archive matched all 120
 values, timestamps, measurement ages and identities against its JSON Lines export.
@@ -1047,7 +1070,7 @@ returned HTTP 204. Querying `SELECT * FROM grova_history ORDER BY time` with
 sample age, sample tick, controller ID and boot ID matched the SQLite JSON
 Lines export for boot `a00ed3fb7a3bfa4c`. This check used the saved archive.
 
-The exporter stages one consistent result before delivering JSON Lines. Results larger than 64 KiB spill to a temporary file on the host. The SQLite read lock is released before delivery, so a slow pipe or disconnected consumer cannot hold up subsequent archive writes. Allow temporary space for the selected export.
+The exporter stages one consistent result before writing to standard output. Results larger than 64 KiB spill to a temporary file on the host. The SQLite read lock is released before delivery, so a slow pipe or disconnected consumer cannot hold up subsequent archive writes. Allow temporary space for the selected export.
 
 Multi-series export scans the selected time window once. SQLite uses a
 temporary selection table and sorts matching points by requested series
@@ -1061,8 +1084,8 @@ expired an old point. Reopening recovered the original schema, retention
 and all 11 points. Retrying the change kept the ten points within retention.
 
 Archive format 3 saves the controller ID and boot session with every new point
-from an identified snapshot. JSON Lines exports include both fields for those
-points. Importing an overlapping point attributed to another board or boot
+from an identified snapshot. By default, JSON Lines exports include both
+fields for those points. Importing an overlapping point attributed to another board or boot
 aborts the transaction. A previously unidentified point keeps its unknown origin.
 Version 1 and 2 archives remain readable and upgrade on the next successful import.
 On 8 December Board 1 supplied 120 identified SHT4x temperature points with

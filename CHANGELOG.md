@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Host tools · [Inspect archived series and gaps](docs/history-backup.md#inspect-a-local-archive),
+  export CSV and optionally replace the controller label and omit board
+  and boot IDs in [all export formats](docs/history-backup.md#export-a-time-window).
+  Temperature references skip invalid capture times. Private cycle journals
+  show remaining active time and when the next phase can start.
+
 - Founder .573 · Validate the full target of a device stop before
   looking up its plan. Report unconfirmed Pause writes consistently
   and show the recovery reason in German and English. Separate

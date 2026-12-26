@@ -2,6 +2,23 @@
 
 ## Übergabe für den nächsten Chat
 
+### Archiv und Zyklusjournal · 26. Dezember 2026
+
+- Die [Archivübersicht](history-backup.md#inspect-a-local-archive) zeigt
+  Messreihen, gespeicherte Lücken und verfügbaren Platz bis zur Größenbegrenzung.
+- Die [Temperaturreferenz](history-backup.md#temperature-reference-for-the-same-utc-half-hour)
+  überspringt Messungen mit ungültigem Zeitstempel oder fehlerhafter Laufzeit.
+- Der [Phasenstatus](cycle-pilot.md#eine-geplante-phase-prüfen) zeigt die
+  verbleibende Aktivzeit und den frühesten Wechsel. Der Wechsel bleibt manuell.
+- Der [Archivexport](history-backup.md#export-a-time-window) unterstützt CSV.
+  Mit `--controller-alias` lassen sich in CSV, JSON Lines und Influx der
+  Controllername ersetzen und die Board- und Boot-Kennungen ausblenden.
+  Quellen und Zeitstempel bleiben sichtbar.
+
+Die Änderungen betreffen nur die lokalen Werkzeuge. Firmware .573,
+Boardstand .562 und Freigabestand bleiben unverändert. SEC-004 und
+TEST-004 sind weiterhin offen.
+
 ### TEST-004 · 25. Dezember 2026 · Werkbank vor und nach dem Versuch
 
 Die [Checkliste](founder-bench-qualification.md#fehlende-angaben-und-originaldateien-anzeigen)

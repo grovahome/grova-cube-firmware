@@ -673,6 +673,60 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertEqual(export(cube_id=board, boot=boot), [before[1]])
             self.assertEqual(export(cube_id=board, boot="03" * 8), [])
 
+    def test_controller_alias_applies_after_identity_filters_in_all_formats(self):
+        now = int(time.time())
+        board, boot = "grova-core-001122334455", "ab" * 8
+        key = (SENSOR, QUANTITY)
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "board.sqlite", Path(directory) / "live.json"
+            configure(archive, board, 1, now)
+            for i, (cube, session) in enumerate(((board, boot), (board, "cd" * 8), ("grova-core-112233445566", boot))):
+                history = snapshot()
+                history["capture"] = {"cube_id": cube, "boot_session_id": session}
+                history["samples"][i]["epoch_s"] = now - 90 + 30 * i
+                history["series"][0]["sample_age_ms"] = [0] * 11
+                src.write_text(json.dumps(history))
+                ingest(archive, src, board, [key], now)
+
+            def export(fmt):
+                args = [sys.executable, str(ROOT / "tools/archive_history.py"), "export", str(archive),
+                        "--series", *key, "--format", fmt, "--controller-alias", "Shelf 2",
+                        "--cube-id", board, "--boot", boot]
+                result = subprocess.check_output(args, text=True)
+                self.assertNotIn(board, result)
+                self.assertNotIn(boot, result)
+                return result.splitlines()
+
+            original = io.StringIO()
+            export_window(archive, [key], None, None, now, original, cube_id=board, boot=boot)
+            expected = json.loads(original.getvalue())
+            self.assertEqual(expected["controller"], board)
+            self.assertEqual((expected.pop("cube_id"), expected.pop("boot_session_id")), (board, boot))
+            expected["controller"] = "Shelf 2"
+            self.assertEqual([json.loads(line) for line in export("jsonl")], [expected])
+            row, = csv.DictReader(export("csv"))
+            self.assertEqual((row["controller"], row["cube_id"], row["boot_session_id"]), ("Shelf 2", "", ""))
+            self.assertEqual(row["epoch_s"], str(now - 90))
+            line, = export("influx")
+            self.assertIn(r"controller=Shelf\ 2,", line)
+            self.assertNotIn("cube_id", line)
+            self.assertNotIn("boot_session_id", line)
+            self.assertTrue(line.endswith(f" {(now - 90) * 10**9}"))
+            after = io.StringIO()
+            export_window(archive, [key], None, None, now, after, cube_id=board, boot=boot)
+            self.assertEqual(after.getvalue(), original.getvalue())
+
+    def test_invalid_export_alias_preserves_existing_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive, destination = Path(directory) / "board.sqlite", Path(directory) / "readings.csv"
+            configure(archive, "board", 1, 0)
+            destination.write_text("previous")
+            for alias in ("", "  ", "bad\n", "ä" * 65):
+                with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, "controller"):
+                    export_window(archive, [(SENSOR, QUANTITY)], None, None, 0, destination,
+                                  output_format="csv", controller_alias=alias)
+                self.assertEqual(destination.read_text(), "previous")
+
     def test_incomplete_saved_identity_blocks_export_and_rolls_back_reimport(self):
         now = 1700001000
         keys = [(SENSOR, QUANTITY)]
@@ -692,10 +746,13 @@ class ActuationHistoryTest(unittest.TestCase):
                 with closing(sqlite3.connect(archive)) as db, db:
                     db.execute("UPDATE points SET cube_id=?,boot_session_id=?", (cube, session))
                 for fmt in ("jsonl", "influx", "csv"):
-                    stream = io.StringIO()
-                    with self.subTest(cube=cube, session=session, fmt=fmt), self.assertRaisesRegex(ValueError, "identity"):
-                        export_window(archive, keys, None, None, now, stream, output_format=fmt)
-                    self.assertEqual(stream.getvalue(), "")
+                    for alias in (None, "Shelf"):
+                        stream = io.StringIO()
+                        with self.subTest(cube=cube, session=session, fmt=fmt, alias=alias):
+                            with self.assertRaisesRegex(ValueError, "identity"):
+                                export_window(archive, keys, None, None, now, stream, output_format=fmt,
+                                              controller_alias=alias)
+                            self.assertEqual(stream.getvalue(), "")
                 with self.assertRaisesRegex(ValueError, "identity"):
                     ingest(archive, src, "board", keys, now)
                 with closing(sqlite3.connect(archive)) as db:
