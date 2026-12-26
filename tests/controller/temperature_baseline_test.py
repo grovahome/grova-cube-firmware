@@ -38,6 +38,23 @@ class TemperatureBaselineTest(unittest.TestCase):
     def read(self, at=NOW):
         return baseline(self.path, CUBE, SOURCE, at, NOW)
 
+    def test_bad_capture_times_cannot_complete_a_temperature_bin(self):
+        offsets = [b * 300 + s * 30 for b in range(6) for s in range(8)]
+        for day in (1, 2, 3):
+            self.put(day, offsets, 25)
+        start = NOW - 3 * DAY
+        for delta, uptime in ((0, -1), (0, 2**32), (0, 0.5), (0.5, 0), (0, 0), (0, 2**32 - 1)):
+            with self.subTest(delta=delta, uptime=uptime):
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute("UPDATE points SET epoch=?, uptime=? WHERE epoch>=? AND epoch<?",
+                               (start + delta, uptime, start, start + 1))
+                report = self.read()
+                block = report["prior_days"][-3]
+                valid = delta == 0 and uptime in (0, 2**32 - 1)
+                self.assertEqual(block["observed_slots"], 48 if valid else 47)
+                self.assertEqual(block["qualified_bins"], 6 if valid else 5)
+                self.assertEqual(report["reference_c"], 25 if valid else None)
+
     def test_equal_day_bin_and_slot_weights(self):
         self.put(1, range(0, WINDOW, 30), 18)
         self.put(2, range(0, WINDOW, 30), 21)

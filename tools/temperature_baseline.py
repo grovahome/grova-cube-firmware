@@ -1,16 +1,14 @@
 """Compute a read-only seven-day temperature reference for one UTC half-hour."""
 
 import argparse
-from contextlib import closing
 import json
 from pathlib import Path
-import re
 import sqlite3
 from statistics import fmean
 import time
 
-from archive_history import archive_settings, archive_version
-from compare_actuation_history import MAX_SAMPLE_VALUE
+from compare_actuation_history import CUBE_ID, valid_sample_age, valid_sample_value
+from history_storage import POINTS_VERSION, archive_settings, archive_version, read_snapshot, valid_capture_time
 from record_soak import BOOT_SESSION_HEX
 
 
@@ -26,15 +24,15 @@ MIN_DAYS = 3
 def observed_block(db, cube, source, start, retained_from, now):
     # A capture may fall just outside the block although its measured sample lies inside.
     rows = db.execute("""
-        SELECT epoch, value, sample_age_ms, boot_session_id FROM points
+        SELECT epoch, uptime, value, sample_age_ms, boot_session_id FROM points
         WHERE epoch >= ? AND epoch < ? AND source = ? AND signal = 'climate.temperature_c'
           AND cube_id = ? AND kind = 'sensor' AND unit = 'C'
         ORDER BY epoch
     """, (max(start, retained_from), min(start + WINDOW + 10, now + 1), source, cube))
     slots = [[] for _ in range(WINDOW // SLOT)]
-    for epoch, value, age, boot in rows:
-        if (type(value) not in (float, int) or not -MAX_SAMPLE_VALUE <= value <= MAX_SAMPLE_VALUE or
-                type(age) is not int or not 0 <= age < 10000 or
+    for epoch, uptime, value, age, boot in rows:
+        if (not valid_capture_time(epoch, uptime) or not valid_sample_value(value) or
+                age is None or not valid_sample_age(age, value) or
                 not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot)):
             continue
         measured = epoch * 1000 - age
@@ -53,15 +51,14 @@ def observed_block(db, cube, source, start, retained_from, now):
 
 
 def day_blocks(path, cube, source, at, now, first_offset, last_offset):
-    if not isinstance(cube, str) or not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", cube):
+    if not isinstance(cube, str) or not CUBE_ID.fullmatch(cube):
         raise ValueError("Expected a physical Founder controller ID")
     if not isinstance(source, str) or not source.strip() or type(at) is not int or not DAYS * DAY <= at <= now:
         raise ValueError("Choose an exact source and a past or current evaluation time")
     anchor = at - at % WINDOW
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        db.execute("BEGIN")
+    with read_snapshot(path) as db:
         _, retention_days = archive_settings(db)
-        if archive_version(db) < 3:
+        if archive_version(db) < POINTS_VERSION:
             raise ValueError("This reference requires identified archive points from format 3")
         return [observed_block(db, cube, source, anchor + d * DAY, now - retention_days * DAY, now)
                 for d in range(first_offset, last_offset + 1)]
