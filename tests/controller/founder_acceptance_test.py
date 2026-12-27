@@ -7,28 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from founder_matrix import ROADMAP, is_developed, parse_matrix
-
-
-LEDGER = ROADMAP.with_name("founder-acceptance.md")
-
-
-def is_final(row):
-    """The matrix closes a software result only where no bench gate remains."""
-    milestone, *flags = row[2].split(" · ")
-    return milestone == "Hardware validated" or (milestone == "Software tested" and "H" not in flags)
-
-
-def tables(text):
-    """Read the summary and the per-fixture checklists without using line numbers."""
-    heading = None
-    for line in text.splitlines():
-        if line.startswith("## "):
-            heading = line[3:].strip()
-        elif line.startswith("|"):
-            fields = [cell.strip() for cell in line.strip("|").split("|")]
-            if fields[0] not in ("---", "ID", "Prüfaufbau"):
-                yield heading, fields
+from founder_matrix import LEDGER, ROADMAP, acceptance_tables, is_developed, is_final, open_items, parse_matrix
 
 
 class FounderAcceptanceTest(unittest.TestCase):
@@ -39,7 +18,7 @@ class FounderAcceptanceTest(unittest.TestCase):
         cls.pending = {key: row for key, row in cls.matrix.items() if not is_final(row)}
         cls.tasks = []
         cls.summary = []
-        for heading, cells in tables(cls.ledger):
+        for heading, cells in acceptance_tables(cls.ledger):
             if cells[0] == "Gesamt" or cells[0].startswith("["):
                 cls.summary.append(cells)
             else:
@@ -48,6 +27,16 @@ class FounderAcceptanceTest(unittest.TestCase):
     def test_exactly_one_row_per_open_item(self):
         actual = Counter(fields[0] for _, fields in self.tasks)
         self.assertEqual(actual, Counter(self.pending.keys()))
+        self.assertEqual(open_items(self.matrix, self.ledger).keys(), self.pending.keys())
+
+    def test_outdated_or_incomplete_ledger_cannot_hide_work(self):
+        rows = {"A-001": ("A-001", "P0", "Software tested · H", "a", "—"),
+                "A-002": ("A-002", "P0", "Software tested", "b", "—")}
+        row = "| A-001 | P0 | — | action | evidence |"
+        for bad in ("", row + "\n" + row, row.replace("A-001", "A-002"), row.replace("P0", "P1"),
+                    row.replace("—", "A-002"), row.replace("action", "")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                open_items(rows, "## Fixture\n" + bad)
 
     def test_priorities_dependencies_and_evidence(self):
         for heading, fields in self.tasks:

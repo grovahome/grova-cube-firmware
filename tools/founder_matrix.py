@@ -5,6 +5,7 @@ import re
 
 
 ROADMAP = Path(__file__).resolve().parents[1] / "docs" / "MASTER_ROADMAP.md"
+LEDGER = ROADMAP.with_name("founder-acceptance.md")
 TOTAL = 117
 MILESTONES = {"Not started", "Partially implemented", "Implemented", "Software tested",
               "Hardware validation pending", "Hardware validated", "Blocked"}
@@ -41,3 +42,41 @@ def parse_matrix(text):
 
 def is_developed(row):
     return row[2].split(" · ")[0] in ("Software tested", "Hardware validated")
+
+
+def is_final(row):
+    """The matrix closes a software result only where no bench gate remains."""
+    milestone, *flags = row[2].split(" · ")
+    return milestone == "Hardware validated" or (milestone == "Software tested" and "H" not in flags)
+
+
+def acceptance_tables(text):
+    """Read the summary and the per-fixture checklists without using line numbers."""
+    heading = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            heading = line[3:].strip()
+        elif line.startswith("|"):
+            fields = [cell.strip() for cell in line.strip("|").split("|")]
+            if fields[0] not in ("---", "ID", "Prüfaufbau"):
+                yield heading, fields
+
+
+def open_items(matrix, ledger):
+    """Require a single matching checklist entry for every unresolved feature."""
+    pending = {key: row for key, row in matrix.items() if not is_final(row)}
+    items = {}
+    for heading, cells in acceptance_tables(ledger):
+        if cells[0] == "Gesamt" or cells[0].startswith("["):
+            continue
+        if not heading or len(cells) != 5 or not all(cells):
+            raise ValueError("Incomplete acceptance checklist row")
+        key, priority, dependencies, action, evidence = cells
+        if (key in items or key not in pending or priority != pending[key][1]
+                or dependencies != pending[key][4]):
+            raise ValueError(f"Duplicate or conflicting acceptance row for {key}")
+        items[key] = dict(priority=priority, fixture=heading, dependencies=dependencies,
+                          next_step=action, evidence=evidence)
+    if items.keys() != pending.keys():
+        raise ValueError("Open features missing from the acceptance checklist")
+    return items

@@ -267,6 +267,49 @@ Sie vergibt kein Gesamturteil. Für das vollständige Ergebnis die
 reguläre Auswertung ohne `--diagnose` verwenden. Die Hardwareabnahme
 bleibt in beiden Fällen offen.
 
+### Offene Abnahmen pro Board
+
+Die [Planungsübersicht](../tools/board_acceptance.py) liest die aktuelle
+[Funktionsmatrix](MASTER_ROADMAP.md#feature-matrix) und das Verzeichnis
+der [offenen Abnahmen](founder-acceptance.md). Für jedes Board die
+unabhängig bestätigte ID und das Archiv angeben. Ein einzelnes `-`
+steht für ein Board ohne eingereichtes Archiv.
+
+```sh
+python tools/board_acceptance.py --board "$BOARD1" "$ARCHIV1" --board "$BOARD2" -
+```
+
+In `boards` stehen die zugeordneten offenen IDs, die Befunde zu den neun
+Versuchen und die noch ungeklärten Abschnitte (`bench.unresolved`).
+Ein eingereichtes Archiv ordnet TEST-004 dem betreffenden Board zu.
+PERF-003 gehört gemäß Messplan zu Board 2. Die Übersicht zeigt dort
+die erforderlichen Stufen, ohne Langzeitaufzeichnungen auszuwerten.
+Diese Zuordnungen gelten nur, solange der jeweilige Punkt offen ist.
+
+Für weitere Zuordnungen optional `--assignments aufteilung.json`
+ergänzen. Das folgende Beispiel verwendet fiktive IDs. Die Schreibweise
+muss genau den zuvor angegebenen Board-IDs entsprechen.
+
+```json
+{
+  "grova-core-001122AABBCC": ["SENS-001", "SENS-002"],
+  "grova-core-112233AABBCC": ["SENS-002"]
+}
+```
+
+Eine Abnahme kann mehrere Boards benötigen. Sie zählt in `open_count`
+einmal. Die Zuständigkeit für alle unter `unassigned` aufgeführten IDs
+ist noch zu klären. `items` nennt pro ID Priorität, Aufbau,
+Abhängigkeiten, nächsten Schritt und benötigten Nachweis.
+
+Ein fremdes oder unlesbares Archiv wird als `INVALID` ohne Ergebnisse
+für dieses Board geführt. Die übrigen Boards bleiben sichtbar. Exit 2
+meldet solche Archive oder ungültige Eingaben. Exit 0 bestätigt allein
+die Erstellung der Übersicht. Bei `ISSUES` die Diagnose des betreffenden
+Archivs aufrufen. Auch nach neun bestandenen Einzelprüfungen bleibt die
+Abnahme bei `REVIEW_NEEDED` offen. Die Übersicht ändert weder die
+Aufteilung noch den Freigabestand.
+
 ### USB-Versorgung und manuelle Wiederherstellung
 
 Die [Hinweise zu H2, U10 und GPIO46](board-bringup.md#1-power-and-boot)

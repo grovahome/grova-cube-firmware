@@ -14,6 +14,7 @@ from fan_stall_test import snapshots
 import rtc_retention_test as clock
 import sensor_recovery_test as sensor
 import check_founder_bench as bench
+import board_acceptance
 import configuration_backup as backup
 from firmware_image import verify_ota_image
 
@@ -265,6 +266,50 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(list(stages["reset"]["review"]["channels"]), [self.channels[0]])
         self.assertEqual(stages["sensor"]["review"]["reconnect_to_sample_ms"]["limit"], 1750)
         self.assertTrue(stages["bus"]["review"]["prior_recovery_order_uncertain"])
+
+    def test_board_report_keeps_shared_and_unassigned_items_and_separates_archives(self):
+        self.power()
+        second = board_acceptance.WORKLOAD_BOARD
+        pending = {key: {"priority": level} for key, level in
+                   (("TEST-004", "P0"), ("PERF-003", "P0"), ("SENS-002", "P1"), ("REF-001", "P3"))}
+        assignments = {BOARD: ["SENS-002"], second: ["SENS-002"]}
+        report = board_acceptance.overview([(BOARD, self.root), (second, self.root)], assignments, pending)
+        first_view, other = (report["boards"][b] for b in (BOARD, second))
+        self.assertEqual(first_view["open"], ["TEST-004", "SENS-002"])
+        self.assertEqual(other["open"], ["PERF-003", "TEST-004", "SENS-002"])
+        self.assertEqual(other["workload_stages"], ["72h", "7d", "30d"])
+        self.assertEqual(report["open_count"], 4)
+        self.assertEqual(report["unassigned"], ["REF-001"])
+        self.assertEqual(first_view["bench"]["status"], "ISSUES")
+        self.assertEqual(first_view["bench"]["stages"]["power"], "PASS")
+        self.assertEqual(other["bench"]["status"], "INVALID")
+        self.assertNotIn("stages", other["bench"])
+        self.assertEqual(other["bench"]["unresolved"], list(bench.STAGES))
+        self.assertEqual(report["physical_acceptance"], "OPEN")
+
+    def test_board_report_cli_and_invalid_allocation(self):
+        second = board_acceptance.WORKLOAD_BOARD
+        args = [sys.executable, board_acceptance.__file__, "--board", BOARD, "-", "--board", second, "-"]
+        report = json.loads(subprocess.check_output(args))
+        self.assertEqual(report["boards"][BOARD]["bench"]["status"], "NOT_SUBMITTED")
+        ids = sorted(report["items"])
+        self.assertEqual(report["open_count"], len(ids))
+        self.assertEqual(sorted(report["unassigned"] + report["boards"][second]["open"]), ids)
+        invalid = subprocess.run([*args[:-1], self.root], capture_output=True)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(json.loads(invalid.stdout)["boards"][second]["bench"]["status"], "INVALID")
+        allocation = self.root / "assign.json"
+        allocation.write_text('{"' + BOARD + '":[],"' + BOARD + '":[]}')
+        result = subprocess.run([*args, "--assignments", allocation], capture_output=True)
+        self.assertEqual((result.returncode, result.stdout), (2, b""))
+        pending = {"PERF-003": {"priority": "P0"}, "TEST-004": {"priority": "P0"}}
+        for allocation in ({second: []}, {BOARD: ["unknown"]}, {BOARD: ["TEST-004"] * 2},
+                           {BOARD: ["PERF-003"]}, {BOARD: {}}, {BOARD: [None]}):
+            with self.subTest(allocation=allocation), self.assertRaises(ValueError):
+                board_acceptance.overview([(BOARD, "-")], allocation, pending)
+        for alias in (BOARD, BOARD.lower(), "unknown"):
+            with self.subTest(alias=alias), self.assertRaises(ValueError):
+                board_acceptance.overview([(BOARD, "-"), (alias, "-")], {}, pending)
 
     def test_checklist_keeps_independent_gaps_visible_without_writing(self):
         self.plan["bus"] = dict(self.plan["bus"], source="AHT20@ch0/0x38")

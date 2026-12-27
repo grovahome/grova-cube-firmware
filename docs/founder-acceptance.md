@@ -25,6 +25,10 @@ Jede ID erscheint einmal unter dem wichtigsten Prüfaufbau. Die Spalte
 [Roadmap](MASTER_ROADMAP.md#matrix-legend). Bereits bestätigte Teilfunktionen
 können als Grundlage dienen.
 
+Die [Übersicht pro Board](founder-bench-qualification.md#offene-abnahmen-pro-board)
+führt diese Liste mit den lokalen Werkbankarchiven und einer optionalen
+Aufteilung der Aufgaben zusammen. Gemeinsame Abnahmen zählen einmal.
+
 | Prüfaufbau | P0 | P1 | P2 | P3 | Offen |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Produktversion und Freigabe](#produktversion-und-freigabe) | 2 | 0 | 0 | 0 | 2 |
