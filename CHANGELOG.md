@@ -6,6 +6,13 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .574 · Keep dashboard actions and readings visible on short
+  screens. Check German and English captions and exercise layouts in
+  Chromium, Firefox and WebKit. Detect long gaps in local history, back up
+  and restore private journals and [compare cycles and phases](docs/history-reports.md).
+  Collect bench issues by board and estimate storage for future runs.
+  [Software checks](docs/software-validation.md#founder-574-local-reports-and-dashboard-checks)
+
 - Host tools · [Inspect archived series and gaps](docs/history-backup.md#inspect-a-local-archive),
   export CSV and optionally replace the controller label and omit board
   and boot IDs in [all export formats](docs/history-backup.md#export-a-time-window).

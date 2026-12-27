@@ -1,5 +1,63 @@
 # Software validation
 
+## Founder .574 local reports and dashboard checks
+
+27 December 2026 · All new checks used local files, simulated input
+or a host browser. The last documented board firmware remains .562.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137660 | 2380208 |
+| `grova_founder_s3_access` | 136328 | 2480656 |
+| `grova_founder_s3_signed` | 137848 | 2494352 |
+
+PlatformIO Core 6.1.19 built all three targets locally. The standard
+application and the receiver with a disposable publisher pin reported
+`founder-dev.20261227.574`. The image verifier excluded the private lab
+application from distribution. The temporary builds and test credentials
+were removed. No application was flashed. The full controller Python
+suite passed all 853 cases including the loopback Mosquitto checks.
+
+### Measurement reports and journals
+
+The [native checkpoint test](../tests/controller/history_archive_cases.py)
+restored 120 records in a fresh process. Importing the data twice left
+120 records. Inspection of the backup found 119 measurements and one
+stored gap. At a 60-second threshold the tool reported one interruption
+between the readings next to the gap. CSV and JSON Lines preserved all
+120 records. Influx output contained the 119 numeric readings. None of
+the three filtered exports contained the original board or boot ID.
+
+The [report tests](../tests/controller/history_report_test.py) cover UTC
+week boundaries, missing readings, retention, mixed units and phase
+changes during a cycle. The offline Chromium check exercises pagination,
+metric selection and phase comparison. The [examples](history-reports.md)
+use synthetic temperature, humidity and watering events. A separate
+journal test restored committed SQLite WAL data, ignored an uncommitted
+edit and preserved observation IDs across a retry.
+
+### Browser coverage
+
+The [dashboard checks](browser-checks.md) cover six short viewports
+in both languages across Chromium, Firefox and WebKit. All 19 Chromium
+suites passed, including individual repeats of setup after a timeout
+and equipment backup after separating fresh and overlapping status reads.
+The language check inspected 1,683 translation pairs in twelve catalogs
+and 1,426 statically identifiable references. The dashboard now translates
+the older `VALID` quality label in German as well as the current `OK`.
+The locally served page contained 692,961 bytes, or 197,077 bytes with gzip.
+
+### Bench readiness
+
+The [board overview](founder-bench-qualification.md#offene-abnahmen-pro-board)
+matched all 75 open checklist entries to the 117-row matrix. The
+[diagnostic mode](founder-bench-qualification.md#mehrere-fehler-im-selben-archiv-finden)
+reports issues per stage without granting physical acceptance.
+The 72-hour, seven-day and 30-day stages together require 40 recording
+days. The [offline plan](founder-bench-qualification.md#zeit-und-speicherplatz-vorab-planen)
+projects 128,003 status attempts and 128,000 rotating requests.
+SEC-004 and TEST-004 still block the long workload gate.
+
 ## Founder .573 stop commands and Pause diagnostics
 
 25 December 2026 · Local builds and simulated I/O. The last documented

@@ -2,6 +2,29 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .574 · 27. Dezember 2026 · Berichte und Softwareprüfungen
+
+**115/117 entwickelt · 42/117 final validiert.** Die letzte dokumentierte
+Messung am Board bleibt auf .562. Diese Runde war rein lokal.
+
+- **Historie** · Die Archivübersicht erkennt längere Messpausen.
+  [Tages-, Wochen- und Zyklusberichte](history-reports.md) zeigen
+  Mittelwerte und Spannweiten sowie dokumentierte Bewässerungen je Phase.
+  Journale lassen sich [sichern und wiederherstellen](cycle-pilot.md#journal-sichern-und-wiederherstellen).
+- **Dashboard** · Auf kurzen Bildschirmen bleiben Messwerte und die
+  nächste Aktion sichtbar. Die [Browserprüfungen](browser-checks.md)
+  decken drei Browser-Engines und die deutschen und englischen Texte ab.
+- **Wartung** · Die nativen Verlaufstests sind auf drei Gruppen verteilt.
+  Die CI prüft die simulierte Aufzeichnung mit 120 Einträgen bis zur
+  Sicherung und zu allen drei Exportformaten.
+- **Abnahme** · Die [Boardübersicht](founder-bench-qualification.md#offene-abnahmen-pro-board)
+  zeigt offene Aufgaben und fehlende Prüfungen. Die
+  [Langzeitplanung](founder-bench-qualification.md#zeit-und-speicherplatz-vorab-planen)
+  schätzt Aufwand und Speicherplatz. Die tatsächlichen Läufe bleiben
+  bis zur Klärung von SEC-004 und TEST-004 gesperrt.
+
+[Softwareprüfungen für .574](software-validation.md#founder-574-local-reports-and-dashboard-checks)
+
 ### Archiv und Zyklusjournal · 26. Dezember 2026
 
 - Die [Archivübersicht](history-backup.md#inspect-a-local-archive) zeigt
