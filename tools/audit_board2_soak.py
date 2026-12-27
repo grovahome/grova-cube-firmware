@@ -20,6 +20,11 @@ BOARD = "grova-core-7C4FADB7F400"
 HISTORY = ("live", "daily", "weekly", "monthly", "summary")
 SNAPSHOTS = ("events", "signals", "equipment_configuration", "virtual_sensor_configuration")
 REQUIRED_SENSORS = ("SCD41@ch2/0x62", "SHT4x@ch3/0x44")
+SELECTED_HISTORY = (*HISTORY, "sensor_series")
+SELECTED_SERIES = ("SHT4x@ch3/0x44", "climate.temperature_c")
+STATUS_INTERVAL_S = 27
+MAX_STATUS_GAP_S = 45
+MAX_ROUTE_GAP_S = 300
 
 
 def verify_fields(server, replay, path="report"):
@@ -289,7 +294,8 @@ def verify_pretest(start, image):
 
 
 def verify_rotation_plan(start, duration):
-    verify_fields({"duration_s": duration, "interval_s": 27, "status_encoding": "alternating"}, start, "start")
+    verify_fields({"duration_s": duration, "interval_s": STATUS_INTERVAL_S, "status_encoding": "alternating"},
+                  start, "start")
     sensors = start.get("required_sensor_sources")
     minimum = start.get("min_valid_sensors")
     if (type(minimum) is not int or minimum < len(REQUIRED_SENSORS) or not isinstance(sensors, list)
@@ -297,7 +303,7 @@ def verify_rotation_plan(start, duration):
             or start.get("require_zero_analog_setpoints") is not True):
         raise ValueError("Ten-route recording needs both commissioned sensors and the zero analog setpoint guard")
     digest = start.get("expected_equipment_sha256")
-    if start.get("planned_route_gap_s") != 300 or not isinstance(digest, str) or len(digest) != 64 or any(
+    if start.get("planned_route_gap_s") != MAX_ROUTE_GAP_S or not isinstance(digest, str) or len(digest) != 64 or any(
             c not in "0123456789abcdefABCDEF" for c in digest):
         raise ValueError("Expected planned 300 s route limit and pinned equipment digest")
 
@@ -356,7 +362,7 @@ def recording_start(raw, expected_start_sha256):
 
 
 def replay_capture(raw, start, duration, selected_series, *, interim=False):
-    history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
+    history = list(SELECTED_HISTORY if selected_series else HISTORY)
     if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
         raise ValueError("Recording does not match the selected Board 2 route rotation")
     stage = (["--interim", "--max-interim-age-s", "45"] if interim else
@@ -364,15 +370,15 @@ def replay_capture(raw, start, duration, selected_series, *, interim=False):
     args = ["--report", str(raw), *stage, "--cube-id", BOARD,
             *(arg for source in REQUIRED_SENSORS for arg in ("--require-sensor-source", source)),
             "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
-            "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
-            "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",
+            "--max-sample-gap-s", str(MAX_STATUS_GAP_S), "--max-wall-clock-gap-s", str(MAX_STATUS_GAP_S),
+            "--max-workload-route-gap-s", str(MAX_ROUTE_GAP_S), "--min-heap-low-water-bytes", "131072",
             "--min-largest-heap-block-bytes", "98304", "--min-psram-low-water-bytes", "4194304",
             "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
             "--require-no-http-unavailable"]
     if selected_series:
         if start.get("status_encoding") != "alternating":
             raise ValueError("Selected-series qualification requires alternating status encoding in the run plan")
-        if start.get("history_series") != ["SHT4x@ch3/0x44", "climate.temperature_c"]:
+        if start.get("history_series") != list(SELECTED_SERIES):
             raise ValueError("Unexpected Board 2 physical history series")
         args.extend(["--alternate-status-encoding", "--require-history-sample-ages",
                      "--require-no-route-send-failures", "history/sensor_series"])

@@ -71,6 +71,68 @@ class LongWorkloadsTest(unittest.TestCase):
         self.assertEqual(report["developed"], 116)
         self.assertEqual(report["stages"]["72h"]["result"], "NOT_EVALUATED")
 
+    def test_planning_preserves_the_gate_and_uses_the_audited_route_rotation(self):
+        with patch.object(workloads, "audit") as audit:
+            report, code = workloads.prepare(BLOCKED)
+            audit.assert_not_called()
+        self.assertEqual((code, report["development_gate"], report["workload_result"]), (2, "BLOCKED", "NOT_EVALUATED"))
+        plan = report["preparation"]
+        start, _ = soak_audit_test.SoakAuditTest.stage_start()
+        for key in ("history_routes", "snapshot_routes", "history_series", "interval_s", "planned_route_gap_s",
+                    "status_encoding", "min_valid_sensors", "required_sensor_sources", "require_zero_analog_setpoints"):
+            self.assertEqual(plan[key], start[key])
+        self.assertTrue(set(plan["required_recording_fields"]).issubset(start))
+        self.assertEqual((plan["nominal_rotation_s"], plan["rotation_margin_s"]), (270, 30))
+        self.assertEqual(plan["combined_duration_s"], 40 * 86400)
+        self.assertNotIn("estimated_bytes", plan)
+        self.assertNotIn("free_bytes", plan)
+        for name, days, requests in (("72h", 0, 9600), ("7d", 3, 22400), ("30d", 10, 96000)):
+            row = report["stages"][name]
+            self.assertEqual(row["offset_s"], days * 86400)
+            self.assertEqual(row["nominal_route_requests"], requests)
+            self.assertEqual(row["nominal_status_attempts"], requests + 1)
+            self.assertEqual(row["nominal_full_rotations"], requests // 10)
+            self.assertEqual(row["result"], "NOT_SUBMITTED")
+        with patch.object(workloads, "STATUS_INTERVAL_S", 30):
+            report, code = workloads.prepare(READY)
+            self.assertEqual((code, report["preparation"]["issues"]), (2, ["no_rotation_margin"]))
+
+    def test_storage_planning_is_read_only_and_flags_collisions_and_shortfalls(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(workloads, "disk_usage") as usage:
+            root = Path(folder)
+            usage.return_value.free = budget = 128003 * 100
+            report, code = workloads.prepare(READY, storage=root, bytes_per_interval=100)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["preparation"]["estimated_bytes"], budget)
+            self.assertEqual(report["stages"]["72h"]["estimated_bytes"], 960100)
+            self.assertEqual(report["workload_result"], "NOT_EVALUATED")
+            self.assertEqual(list(root.iterdir()), [])
+            (root / "7d").mkdir()
+            (root / "30d").write_bytes(b"untouched")
+            usage.return_value.free -= 1
+            report, code = workloads.prepare(READY, storage=root, bytes_per_interval=100)
+            self.assertEqual((code, report["development_gate"]), (2, "READY"))
+            self.assertEqual(report["preparation"]["occupied_stage_paths"], ["7d", "30d"])
+            self.assertEqual(report["preparation"]["issues"], ["stage_paths_in_use", "estimate_exceeds_free_space"])
+            self.assertEqual((root / "30d").read_bytes(), b"untouched")
+            for path in (root / "30d", root / "missing"):
+                with self.assertRaises(ValueError):
+                    workloads.prepare(READY, storage=path)
+            for value in (0, -1, True, 1.5):
+                with self.assertRaises(ValueError):
+                    workloads.prepare(READY, bytes_per_interval=value)
+
+    def test_preparation_cli_is_distinct_from_audit(self):
+        args = [sys.executable, workloads.__file__]
+        result = subprocess.run([*args, "--prepare", "--bytes-per-interval", "1024"], capture_output=True)
+        report = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 2 if report["pending"] else 0)
+        self.assertEqual(report["preparation"]["estimated_bytes"], 128003 * 1024)
+        for options in (["--storage", "."], ["--bytes-per-interval", "100"], ["--prepare", "--action-since", OPENED],
+                        ["--prepare", "--run", "72h", "."], ["--prepare", "--bytes-per-interval", "0"]):
+            result = subprocess.run([*args, *options], capture_output=True)
+            self.assertEqual((result.returncode, result.stdout), (2, b""))
+
     def test_eligible_does_not_mean_qualified(self):
         report, code = workloads.check(READY.replace("Software tested · H", "Hardware validated", 1))
         self.assertEqual((code, report["development_gate"]), (0, "READY"))

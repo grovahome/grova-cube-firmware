@@ -458,6 +458,52 @@ als offenen Entwicklungspunkten. Alle drei Läufe der
 Der [separat akzeptierte 24-Stunden-Lauf](MASTER_ROADMAP.md#board-2-workload-qualification)
 mit zwei Status-Timeouts wird keinem der drei Zeiträume angerechnet.
 
+### Zeit und Speicherplatz vorab planen
+
+Schon bei gesperrten Läufen lässt sich der Aufwand für Board 2 abschätzen.
+
+```sh
+python tools/check_long_workloads.py --prepare
+python tools/check_long_workloads.py --prepare --storage "$ZIEL" --bytes-per-interval 16384
+```
+
+In `preparation` stehen die erwarteten Kennungen, die beiden
+Sensorquellen, die zehn Routen und die je Lauf zu sichernden Dateien.
+Die Liste `required_recording_fields` benennt die vor jedem Lauf neu zu
+prüfenden Angaben. Eine Runde dauert bei 27 Sekunden Takt nominell
+270 Sekunden. Bis zur Grenze von 300 Sekunden bleiben 30 Sekunden
+Spielraum. Die Statusabstände werden zusätzlich separat geprüft.
+
+| Stufe | Frühester Beginn ab Start bei direkter Folge | Geplante Statusabfragen | Geplante zusätzliche Routenabfragen |
+| --- | ---: | ---: | ---: |
+| 72h | 0 Tage | 9.601 | 9.600 |
+| 7d | 3 Tage | 22.401 | 22.400 |
+| 30d | 10 Tage | 96.001 | 96.000 |
+
+Die drei Läufe benötigen zusammen **40 Tage reine Messzeit**. Jeder
+enthält eine letzte Statusabfrage am Ende der Messdauer. Pausen,
+Prüfungen zwischen den Läufen und mögliche Wiederholungen separat
+einplanen. Die Reihenfolge ist ein Rechenbeispiel. Die Angaben sind
+Planwerte und ersetzen keine Messungen.
+
+`--bytes-per-interval` schätzt den Platzbedarf pro Statusabfrage
+einschließlich der rotierenden Zusatzanfrage. Den Beispielwert 16.384
+durch einen Wert aus vergleichbaren Messdaten ersetzen. Die Schätzung
+setzt den vollen Betrag auch für die letzte Abfrage an. Zusätzlich
+Platz für Kopf- und Schlusszeilen, Berichte, Sicherungskopien und
+Schwankungen vorsehen.
+
+`--storage` prüft den aktuell freien Platz im vorhandenen Zielordner und
+meldet belegte Pfade mit den vorgeschlagenen Namen `72h`, `7d` und `30d`.
+Mit beiden Optionen erscheint ein Hinweis, wenn die Gesamtschätzung
+den freien Platz übersteigt. Das Werkzeug öffnet keine Aufzeichnungen,
+reserviert keinen Platz und legt keine Dateien an.
+
+Bei blockierter Entwicklung oder Hinweisen unter `preparation.issues`
+endet die Planung mit Exit 2. `workload_result` bleibt auch bei Exit 0
+auf `NOT_EVALUATED`. Die Planung erteilt keine Startfreigabe. Die
+Auswertung mit `--run` und `--action-since` erfolgt getrennt.
+
 ### Identität während eines Laufs
 
 Ab .569 vergleichen Aufzeichnung und Auswertung jede Probe mit den
@@ -520,8 +566,8 @@ Ein Mindestimpuls von 103 ms erfüllte die Abtastbedingung, bei 102 ms
 blieb sie offen. Ein neuer Ausgangsstart unter einer Millisekunde
 führte trotz unauffälliger Messpunkte zu `FAIL`.
 
-Die [neun Tests zur Langzeitprüfung](../tests/controller/long_workloads_test.py)
-decken die Matrix, das Auslassen gesperrter Prüfungen, die Zeitfenster
-und die Ergebnisbildung ab. Die Prüfung langer positiver Testfälle
+Die [Tests zur Langzeitprüfung](../tests/controller/long_workloads_test.py)
+decken die Matrix, Zeit- und Platzplanung, das Auslassen gesperrter
+Prüfungen, die Zeitfenster und die Ergebnisbildung ab. Die Prüfung langer positiver Testfälle
 verwendet simulierte Auditor-Antworten. Der echte Auditor lehnte einen
 umbenannten 24-Stunden-Plan und eine gekürzte Aufzeichnung ab.
