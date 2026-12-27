@@ -1044,13 +1044,44 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.equipment_revision,clearRevision+1);
   assert.equal(packets.length,beforeClear+2);
   assert(d.rest_mode.enabled&&await clear.isDisabled());
+  // Exercise an overlapping poll separately from the fresh readback below.
+  // Otherwise the three-second timer can change which confirmation is shown.
+  await page.evaluate(()=>{window.suppressStatusPoll=true;});
+  await idle();
+  d.fan_ports=assignments;d.equipment_revision++;
+  await refreshFixture();await idle();
+  const beforeOverlap=d.equipment_revision;
+  const pollStarted=Promise.withResolvers(),reply=Promise.withResolvers();
+  await page.route(url=>url.pathname==='/api/v1/status',async route=>{
+   const snapshot=structuredClone(d);
+   pollStarted.resolve();
+   await reply.promise;
+   await route.fulfill({json:snapshot});
+  },{times:1});
+  const oldPoll=await page.evaluateHandle(()=>({finished:refresh()}));
+  await pollStarted.promise;
+  try{
+   page.once('dialog',dialog=>dialog.accept());
+   await clear.click();
+   await page.waitForFunction(()=>!busy);
+   assert.equal(d.equipment_revision,beforeOverlap+1);
+   assert.equal(packets.length,beforeClear+3);
+  }finally{reply.resolve();}
+  await oldPoll.evaluate(({finished})=>finished);
+  await oldPoll.dispose();
+  assert.equal(await page.evaluate(()=>state.equipment_revision),beforeOverlap);
+  assert.doesNotMatch(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
+  await refreshFixture();await idle();
+  assert.equal(await page.evaluate(()=>state.equipment_revision),beforeOverlap+1);
+  assert(await clear.isDisabled()&&d.rest_mode.enabled);
   d.fan_ports=assignments;d.equipment_revision++;
   await refreshFixture();await idle();
   page.once('dialog',dialog=>dialog.accept());
   await clear.click();await idle();
-  assert.equal(packets.length,beforeClear+3);
+  assert.equal(packets.length,beforeClear+4);
   assert(await clear.isDisabled()&&d.rest_mode.enabled);
   assert.match(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
+  await page.evaluate(()=>{window.suppressStatusPoll=false;});
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   const afterResets=packets.length;
   d.boot_session_id='0011223344556677';
