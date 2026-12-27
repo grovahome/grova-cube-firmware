@@ -2,7 +2,7 @@
 
 from bisect import bisect_right
 import re
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 from soak_schema import CUBE_ID, SHA256_HEX
 
@@ -39,7 +39,7 @@ def validate_observation(epoch, kind, note, attachment, event_id):
 
 class PhaseHistory(NamedTuple):
     plan: list
-    profile: dict | None
+    profile: Optional[dict]
     periods: list
     revision: int
     as_of: int

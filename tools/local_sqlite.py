@@ -2,8 +2,8 @@
 
 from contextlib import contextmanager
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
+
+from local_files import new_private_file
 
 
 def sqlite_files(path):
@@ -21,13 +21,6 @@ def new_database(destination, source=None):
             raise ValueError("Choose a new database path without existing SQLite sidecars")
 
     check_destination()
-    with TemporaryDirectory(prefix=".grova-sqlite-", dir=destination.parent) as directory:
-        pending = Path(directory) / "pending.sqlite"
-        os.close(os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    with new_private_file(destination) as pending:
         yield pending
         check_destination()
-        # Both operations fail if a concurrent publisher won the destination name.
-        if os.name == "nt":
-            os.rename(pending, destination)
-        else:
-            os.link(pending, destination)

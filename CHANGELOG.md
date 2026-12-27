@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Host tools · Count distinct minutes with readings and print all rows
+  of the selected [report](docs/history-reports.md). Save complete HTML
+  and JSON files without replacing existing files. Check the phase timeline
+  before journal updates and run selected [offline test suites](tests/README.md#offline-checks-and-local-test-commands).
+
 - Founder .574 · Keep dashboard actions and readings visible on short
   screens. Check German and English captions and exercise layouts in
   Chromium, Firefox and WebKit. Detect long gaps in local history, back up

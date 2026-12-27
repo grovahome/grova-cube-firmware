@@ -14,6 +14,7 @@ from typing import Optional
 from cycle_journal import connect
 from history_storage import POINTS_VERSION, archive_settings, archive_version, read_snapshot, selected_points
 from journal_validation import journal_details
+from local_files import write_private_text
 from soak_schema import CUBE_ID
 
 
@@ -158,7 +159,9 @@ def main():
     cycles = commands.add_parser("cycles", help="Compare closed journals and their recorded phases")
     for command in (periods, cycles):
         command.add_argument("archive", type=Path)
-        command.add_argument("--html", type=Path, help="Write a new standalone interactive HTML file instead of JSON")
+        output = command.add_mutually_exclusive_group()
+        output.add_argument("--html", type=Path, help="Write a new standalone interactive HTML file instead of JSON")
+        output.add_argument("--json", type=Path, help="Save JSON to a new file instead of printing it")
     periods.add_argument("--cube-id", required=True)
     periods.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     periods.add_argument("--interval", choices=INTERVALS, default="day")
@@ -180,7 +183,13 @@ def main():
             from history_report_html import write_html
             write_html(result, args.html)
         else:
-            print(json.dumps(result, allow_nan=False))
+            payload = json.dumps(result, allow_nan=False)
+            if args.json:
+                if args.json.suffix.lower() != ".json":
+                    raise ValueError("Choose a new .json file")
+                write_private_text(args.json, payload + "\n")
+            else:
+                print(payload)
     except (OSError, sqlite3.Error, ValueError, OverflowError) as error:
         parser.exit(1, f"{error}\n")
 

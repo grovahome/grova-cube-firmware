@@ -2,6 +2,21 @@
 
 ## Übergabe für den nächsten Chat
 
+### Lokale Auswertung und Tests · 27. Dezember 2026
+
+- Die [Messberichte](history-reports.md#minuten-mit-messwerten) zeigen,
+  wie viele Minuten mindestens einen Messwert enthalten. Die Druckansicht
+  umfasst alle Seiten der gewählten Reihe. HTML und JSON erscheinen erst
+  nach vollständigem Schreiben unter dem gewählten Dateinamen.
+- Das [Zyklusjournal](cycle-pilot.md#eine-geplante-phase-prüfen) prüft
+  Revisionen und Aktivzeiten vor der Anzeige und vor Phasenänderungen.
+- Die [Offline-Tests](../tests/README.md#offline-checks-and-local-test-commands)
+  lassen sich mit `--list` auflisten und mit `--suite` einzeln ausführen.
+- Im vollständigen Python-Lauf bestanden alle 865 Tests. Der native
+  Archivtest hat 119 Messwerte und eine Lücke nach einem Neustart
+  wieder eingelesen. Die ESP32-Firmware bleibt auf .574. Die offenen
+  Abnahmen bleiben bestehen.
+
 ### Founder .574 · 27. Dezember 2026 · Berichte und Softwareprüfungen
 
 **115/117 entwickelt · 42/117 final validiert.** Die letzte dokumentierte

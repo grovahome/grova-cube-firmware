@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -9,12 +10,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 from archive_history import configure
 from cycle_journal import initialize, observe, change_phase, finish
 from history_report import DAY, period_report, cycle_report
+from history_report_html import write_html
 from history_storage import read_snapshot, selected_points
 
 
@@ -200,6 +203,62 @@ class HistoryReportTest(unittest.TestCase):
             failed = subprocess.run([*args, "--html", dest], capture_output=True)
             self.assertEqual((failed.returncode, failed.stdout), (1, b""))
         self.assertEqual(target.read_text(encoding="utf-8"), html)
+
+    def test_json_file_matches_stdout_for_both_commands_and_preserves_existing_data(self):
+        start = int(time.time()) - 3600
+        self.put([(start, 14)])
+        journal = self.journal("completed", start)
+        for options in (["periods", self.archive, "--cube-id", CUBE, "--series", *TEMP,
+                         "--from-epoch", str(start), "--until-epoch", str(start + 120)],
+                        ["cycles", self.archive, journal, "--temperature-source", SOURCE, "--humidity-source", SOURCE]):
+            args = [sys.executable, TOOLS / "history_report.py", *options]
+            target = self.root / (options[0] + ".json")
+            self.assertEqual(subprocess.check_output([*args, "--json", target]), b"")
+            saved = json.loads(target.read_bytes())
+            expected = json.loads(subprocess.check_output(args))
+            if options[0] == "cycles":
+                # The retention cutoff follows the current wall clock on each invocation.
+                self.assertLessEqual(saved.pop("retained_from_epoch_s"), expected.pop("retained_from_epoch_s"))
+            self.assertEqual(saved, expected)
+            if os.name != "nt":
+                self.assertEqual(target.stat().st_mode & 0o077, 0)
+            target.write_bytes(b"keep")
+            result = subprocess.run([*args, "--json", target], capture_output=True)
+            self.assertEqual((result.returncode, result.stdout, target.read_bytes()), (1, b"", b"keep"))
+            both = subprocess.run([*args, "--json", target, "--html", self.root / "both.html"], capture_output=True)
+            self.assertEqual(both.returncode, 2)
+            self.assertFalse((self.root / "both.html").exists())
+
+    def test_html_write_failure_and_racing_publisher_leave_no_partial_report(self):
+        target = self.root / "result.html"
+
+        def finish_first(_):
+            self.assertFalse(target.exists())
+            target.write_bytes(b"completed elsewhere")
+
+        with patch("local_files.os.fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            write_html({}, target)
+        self.assertFalse(target.exists())
+        with patch("local_files.os.fsync", side_effect=finish_first), self.assertRaises(FileExistsError):
+            write_html({}, target)
+        self.assertEqual(target.read_bytes(), b"completed elsewhere")
+        self.assertEqual(list(self.root.glob(".grova-pending-*")), [])
+
+    def test_abrupt_exit_before_publication_leaves_destination_available(self):
+        target = self.root / "interrupted.html"
+        script = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from history_report_html import write_html
+os.fsync = lambda fd: os._exit(37)
+write_html({}, Path(sys.argv[2]))
+"""
+        result = subprocess.run([sys.executable, "-c", script, TOOLS, target], timeout=10)
+        self.assertEqual(result.returncode, 37)
+        self.assertFalse(target.exists())
+        write_html({}, target)
+        self.assertTrue(target.read_bytes().startswith(b"<!doctype html>"))
 
 
 if __name__ == "__main__":

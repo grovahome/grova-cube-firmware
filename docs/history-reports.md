@@ -23,6 +23,12 @@ und die Eingabetaste drücken. Der Punkt zeigt den Mittelwert, der Balken
 den Bereich zwischen Minimum und Maximum. Ein Kreuz bedeutet, dass es
 keinen Zahlenwert gibt. Die Pfeile blättern durch längere Zeiträume.
 
+Über **Drucken** oder Strg+P erhältst du eine Tabelle für die gewählte
+Messreihe und Ansicht. Sie umfasst alle Zeiträume oder Phasen, auch die
+auf dem Bildschirm gerade ausgeblendeten Seiten. Bei mehreren Druckseiten
+wiederholt sich die Kopfzeile mit Quelle und Einheit. Nach dem Druck bleibt
+die Auswahl im Browser erhalten.
+
 ## Tages- und Wochenberichte
 
 Mit `python tools/archive_history.py inspect board.sqlite` die exakten
@@ -44,7 +50,7 @@ python tools/history_report.py periods board.sqlite --cube-id grova-core-0011223
 - `--from-epoch` schließt die Startsekunde ein, `--until-epoch` die
   Endsekunde aus. Die aktuelle Aufbewahrungsfrist und die Hostzeit
   begrenzen die Auswahl. Randtage und Randwochen können unvollständig sein.
-- Ohne `--html` erscheint JSON auf der Standardausgabe. Jede Messreihe hat
+- Ohne Ausgabedatei erscheint JSON auf der Standardausgabe. Jede Messreihe hat
   einen Eintrag je Zeitraum zwischen ihrem ersten und letzten gespeicherten
   Punkt. Explizite Grenzen nehmen auch leere Randzeiträume auf.
 - Jeder Zahlenwert hat dasselbe Gewicht. Das arithmetische Mittel
@@ -110,8 +116,15 @@ Anzahl der Messwerte und die Unterbrechungen vor dem Vergleich prüfen.
 
 ## Datenschutz
 
-Jeder HTML-Bericht ist eine eigenständige lokale Datei. Für einen neuen
-Bericht einen freien Dateinamen wählen. Die Datei enthält die Daten aller
+Mit `--json ergebnis.json` oder `--html ergebnis.html` lassen sich beide
+Berichtsarten direkt in einer neuen lokalen Datei speichern. Einen freien
+Dateinamen wählen. Erst nach dem Schreiben erscheint die fertige Datei
+unter diesem Namen. Vorhandene Dateien bleiben erhalten. Bei einem
+abrupten Prozessabbruch kann ein privates Verzeichnis mit dem Präfix
+`.grova-pending-` im Zielordner zurückbleiben. Ein neuer Versuch mit dem
+ursprünglich gewählten Namen ist möglich, wenn dieser noch frei ist.
+
+Jeder HTML-Bericht ist eine eigenständige lokale Datei. Sie enthält die Daten aller
 auswählbaren Ansichten, auch wenn gerade nur eine davon geöffnet ist.
 Zeitangaben, Quellen und Phasennamen können einen Aufbau erkennen lassen.
 Notiztexte, Dateiverweise, Titel und die separaten Board- und Boot-Kennungen
