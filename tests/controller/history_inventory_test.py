@@ -72,6 +72,28 @@ class HistoryInventoryTest(unittest.TestCase):
         self.assertNotIn(CUBE, json.dumps(report))
         self.assertNotIn(BOOT, json.dumps(report))
 
+    def test_detects_silent_intervals_and_null_runs_per_board_without_extrapolating(self):
+        configure(self.path, "table", 1, NOW)
+        other = "grova-core-223344556677"
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO points VALUES(?, 's','t','C','sensor',1,?,NULL,?,?)", [
+                (CUTOFF - 1, 21, CUBE, BOOT),
+                (NOW - 1800, None, CUBE, BOOT), (NOW - 1500, 0, CUBE, BOOT),
+                (NOW - 1350, 23, other, BOOT), (NOW - 1100, 18, CUBE, "01" * 8),
+                (NOW - 1070, None, CUBE, BOOT), (NOW - 900, None, CUBE, BOOT),
+                (NOW - 800, None, CUBE, BOOT), (NOW + 1, 20, CUBE, BOOT),
+            ])
+        report = inspect_archive(self.path, NOW)
+        row, = report["interruptions"]
+        self.assertEqual(row["count"], 3)
+        self.assertEqual(row["longest"], dict(from_epoch_s=NOW - 1500, to_epoch_s=NOW - 1100, seconds=400))
+        self.assertNotIn(CUBE, json.dumps(report))
+        self.assertEqual(inspect_archive(self.path, NOW, 301)["interruptions"][0]["count"], 1)
+        self.assertEqual(inspect_archive(self.path, NOW, 401)["interruptions"], [])
+        for invalid in (False, 0, -4, 3.5):
+            with self.assertRaises(ValueError):
+                inspect_archive(self.path, NOW, invalid)
+
     def test_free_pages_are_separate_from_room_to_grow(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("PRAGMA auto_vacuum=NONE")

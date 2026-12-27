@@ -19,7 +19,7 @@ from soak_schema import BOOT_SESSION_HEX
 from compare_actuation_history import (CUBE_ID, MAX_HISTORY_BYTES, MAX_SERIES, check_capture_identity, read_history,
                                        selected_dated_series)
 from local_sqlite import new_database, sqlite_files
-from history_inventory import inspect_archive
+from history_inventory import DEFAULT_GAP_S, inspect_archive
 from history_storage import (AGE_COLUMN, APPLICATION_ID, POINTS_VERSION, SIZE_LIMIT_VERSION, apply_page_limit,
                              apply_saved_limit, archive_settings, archive_version, migrate_points, point_columns,
                              read_snapshot, validate_controller, validate_retention, validate_stored_point)
@@ -375,6 +375,8 @@ def main():
     live.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     inspect = commands.add_parser("inspect", help="Show retained series, gaps and SQLite space without modifying data")
     inspect.add_argument("archive", type=Path)
+    inspect.add_argument("--gap-seconds", type=int, default=DEFAULT_GAP_S,
+                         help="Report intervals without a reading at least this long (default: %(default)s)")
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
     backup = commands.add_parser("backup", help="Create a checked, retention-limited copy of an existing archive")
     backup.add_argument("archive", type=Path)
@@ -403,7 +405,7 @@ def main():
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)
         elif args.command == "inspect":
-            report = inspect_archive(args.archive, now)
+            report = inspect_archive(args.archive, now, args.gap_seconds)
         elif args.command == "backup":
             report = backup_archive(args.archive, args.destination, now)
         elif args.command == "pull":

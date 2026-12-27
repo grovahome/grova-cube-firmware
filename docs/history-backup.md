@@ -964,6 +964,16 @@ counts measured values, stored gaps, points with recorded identity and
 points with a measured age. Zero is a measurement. A missing value is
 a stored gap. An absent row contributes to neither count.
 
+`interruptions` counts intervals of at least five minutes without a new
+numeric reading and lists the longest interval per series. Use
+`inspect board1.sqlite --gap-seconds 120` to change the threshold.
+The interval runs from a numeric reading to the next one, including
+any intervening nulls or absent rows. A leading or trailing run of
+nulls stops at the stored boundaries. The tool never assumes recording
+continued beyond the last point. Each board has a separate clock across
+boots. Rows without identity share a separate timeline. An interruption
+can also reflect a stopped recorder or a clock change.
+
 The command reads formats 1–4 in one SQLite snapshot. It validates every
 point and counts expired and future rows separately without removing them.
 It prints the archive label and series names. It omits individual values
