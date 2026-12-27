@@ -5,6 +5,28 @@ const args = {};
 for (let index = 2; index < process.argv.length; index += 2) args[process.argv[index]] = process.argv[index + 1];
 const {chromium} = require(args['--playwright'] || 'playwright');
 
+// Inline chart and event labels are kept in the markup, outside the JS catalogs.
+async function checkInlineLabels(page, language) {
+  const {count, failures} = await page.evaluate(lang => {
+    const failures = [];
+    let count = 0;
+    for (const section of ['chart', 'period', 'event']) {
+      const nodes = document.querySelectorAll('[data-' + section + '-en]');
+      if (!nodes.length) failures.push('Missing ' + section + ' labels');
+      for (const node of nodes) {
+        const de = node.dataset[section + 'De'], en = node.dataset[section + 'En'];
+        if (!de?.trim() || !en?.trim() || node.textContent !== (lang === 'de' ? de : en)) {
+          failures.push([section, node.id, de, en, node.textContent]);
+        }
+        ++count;
+      }
+    }
+    return {count, failures};
+  }, language);
+  assert.deepEqual(failures, []);
+  return count;
+}
+
 // Pass a different marker for each field through the dashboard's real formatter.
 // Comparing with replaceAll also checks repeated fields and translated word order.
 async function checkUiFormat(page, language) {
@@ -168,6 +190,19 @@ async function checkTextContrast(page, view, theme) {
       for(const node of document.querySelectorAll('[data-ui]')){
         if(!Object.hasOwn(uiCaptions,node.dataset.ui)||node.textContent!==uiText(node.dataset.ui))failures.push(node.dataset.ui);
       }
+      // Events use two separate objects. German quality text also includes
+      // unrelated diagnostic labels, so check only the values used in the log.
+      const {de,en}=eventLanguages;
+      function compare(left,right,path){
+        const keys=path==='event.quality'?['OK','VALID','STALE','INVALID','MISSING','unknown_sample_time']:
+          new Set([...Object.keys(left),...Object.keys(right)]);
+        for(const key of keys){
+          const a=left[key],b=right[key],name=path+'.'+key;
+          if(a&&b&&typeof a==='object'&&typeof b==='object')compare(a,b,name);
+          else if(!validLabel(a)||!validLabel(b)||fields(a)!==fields(b))failures.push(name);
+        }
+      }
+      compare(de,en,'event');
       return {count,groups:Object.keys(pairs).length,failures,missing:uiText('missing.key'),inherited:uiText('constructor'),
         fallback:localizedCaption({sample:['Deutsch']},'sample','en')};
     });
@@ -176,6 +211,7 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(catalogs.inherited,'Unknown');
     assert.equal(catalogs.fallback,'Deutsch');
     const templates = await checkUiFormat(page, 'en');
+    const inlineLabels = await checkInlineLabels(page, 'en');
     console.log(`Language coverage: ${catalogs.count} bilingual entries in ${catalogs.groups} catalogs with matching placeholders`);
     assert.deepEqual(await choices(), Array(5).fill('en'));
     assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'), 'page');
@@ -207,6 +243,8 @@ async function checkTextContrast(page, view, theme) {
     assert.equal(await page.locator('#connectorSelect option[value="FAN2"]').textContent(),'PWM-Lüfter 2');
     assert.equal(await page.evaluate(()=>uiText('constructor')),'Unbekannt');
     assert.equal(await checkUiFormat(page, 'de'), templates);
+    assert.equal(await checkInlineLabels(page, 'de'), inlineLabels);
+    console.log('History and events switched ' + inlineLabels + ' inline labels in both languages');
     console.log('UI formatter passed for ' + templates + ' templates in both languages');
     assert.deepEqual(await choices(), Array(5).fill('de'));
     assert.equal(await nav.getByRole('button', {name:'Übersicht'}).count(), 1);

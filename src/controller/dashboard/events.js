@@ -27,7 +27,8 @@ const eventEnglish={
   'climate.absolute_humidity_g_m3':'Absolute humidity'}
 };
 const eventLanguages={
- de:{locale:'de-DE',source:'Hauptquelle',selection:{primary:'Hauptquelle ausgewählt',fallback:'Ersatzquelle ausgewählt',below_quorum:'Zu wenige gültige Quellen',sample_skew:'Messzeiten liegen zu weit auseinander',disagreement:'Abweichung zu groß'},types:eventLabels,resets:resetLabels,signals:signalNames,quality:diagnosticLabels,
+ de:{locale:'de-DE',source:'Hauptquelle',selection:{primary:'Hauptquelle ausgewählt',fallback:'Ersatzquelle ausgewählt',below_quorum:'Zu wenige gültige Quellen',sample_skew:'Messzeiten liegen zu weit auseinander',disagreement:'Abweichung zu groß'},types:eventLabels,resets:resetLabels,signals:signalNames,
+  quality:{...diagnosticLabels,VALID:diagnosticLabels.OK},
   priority:'Priorität',limit:'Grenze',on:'Ein',off:'Aus',unknown:'Unbekannt',percentagePoints:'Prozentpunkte',
   of:' von ',warnings:' Warnungen',entries:' Einträge',older:' ältere Einträge ersetzt',since:'nur seit diesem Neustart',
   emptyCategory:'Keine Ereignisse im ausgewählten Bereich.',emptyWarnings:'Keine Warnungen im Protokoll.',empty:'Noch keine Ereignisse.',
