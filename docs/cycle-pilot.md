@@ -28,6 +28,23 @@ python tools/cycle_journal.py summary $journal --share | Out-File -FilePath $dat
 python tools/cycle_journal.py review-share $journal $datei
 ```
 
+## Journal sichern und wiederherstellen
+
+Für beide Schritte einen neuen Dateinamen wählen. Die Sicherung enthält
+alle bestätigten Änderungen einschließlich Notizen, Ereignis-IDs und
+privater Dateiverweise. Die verknüpften Dateien selbst separat sichern.
+
+```powershell
+python tools/cycle_journal.py backup $journal Sicherung.sqlite
+python tools/cycle_journal.py restore Sicherung.sqlite Wiederhergestellt.sqlite
+python tools/cycle_journal.py summary Wiederhergestellt.sqlite
+```
+
+Beide Befehle prüfen die SQLite-Kopie, die Beobachtungen und den Verlauf
+der Phasenuhr. Erst dann erscheint die neue, eigenständige Datenbank.
+Ein offener Zyklus lässt sich dort fortsetzen. Ein abgeschlossener
+Zyklus bleibt geschlossen. Die vollständige Sicherung ist privat.
+
 ## Eine geplante Phase prüfen
 
 Bei einem Journal mit Phasenplan zeigt dieser Befehl den aktuellen

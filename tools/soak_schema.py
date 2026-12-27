@@ -11,6 +11,7 @@ from firmware_image import valid_elf_fingerprint
 
 OTA_SLOTS = ("ota_0", "ota_1")
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
+CUBE_ID = re.compile(r"grova-core-[0-9A-Fa-f]{12}")
 BOOT_SESSION_HEX = re.compile(r"[0-9a-f]{16}")
 UINT32_MAX = (1 << 32) - 1
 FOUNDER_PROFILE = "grova_founder_s3"

@@ -3,14 +3,12 @@
 import argparse
 import json
 import math
-import re
 from pathlib import Path
 from statistics import median
 
-from record_soak import BOOT_SESSION_HEX, FOUNDER_OUTPUT_IDS, UINT32_MAX, parse_controller_json
+from soak_schema import CUBE_ID, FOUNDER_OUTPUT_IDS, UINT32_MAX, parse_controller_json, valid_boot_session
 
 
-CUBE_ID = re.compile(r"grova-core-[0-9A-Fa-f]{12}")
 MAX_HISTORY_BYTES = 384 * 1024
 SAMPLE_INTERVAL_MS = 30_000
 MAX_SAMPLES = 120
@@ -33,8 +31,7 @@ def check_capture_identity(history, cube_id=None, boot=None):
         return None
     if (not isinstance(evidence, dict) or not isinstance(evidence.get("cube_id"), str) or
             not CUBE_ID.fullmatch(evidence["cube_id"]) or
-            not isinstance(evidence.get("boot_session_id"), str) or
-            not BOOT_SESSION_HEX.fullmatch(evidence["boot_session_id"])):
+            not valid_boot_session(evidence.get("boot_session_id"))):
         raise ValueError("Expected controller and boot identity in live history")
     if cube_id is not None and evidence["cube_id"] != cube_id or boot is not None and evidence["boot_session_id"] != boot:
         raise ValueError("History capture identity differs from the selected controller or boot")

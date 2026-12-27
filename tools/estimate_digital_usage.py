@@ -5,13 +5,12 @@ from contextlib import closing
 import hashlib
 import json
 import math
-import re
 import sqlite3
 from pathlib import Path
 
 from bench_identity import check_usage_totals, fixture_identity
 from firmware_image import valid_elf_fingerprint
-from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
+from soak_schema import (BOOT_SESSION_HEX, CUBE_ID, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
                          STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
 
 DIGITAL = sorted(FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS)
@@ -82,7 +81,7 @@ def observed_window(before, after, port):
     first_owner, first = observed_port(before, port)
     last_owner, last = observed_port(after, port)
     for field, pattern in (("boot_session_id", BOOT_SESSION_HEX),
-                           ("cube_id", re.compile(r"grova-core-[0-9a-fA-F]{12}"))):
+                           ("cube_id", CUBE_ID)):
         value = before.get(field)
         if not isinstance(value, str) or not pattern.fullmatch(value) or value != after.get(field):
             raise ValueError(f"Missing or changed {field}")

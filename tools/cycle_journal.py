@@ -4,31 +4,20 @@ import argparse
 from contextlib import closing
 import hashlib
 import json
-import os
 from pathlib import Path
-import re
 import sqlite3
-import tempfile
+
+from journal_validation import (KINDS, SQLITE_INT_MAX, journal_details, valid_epoch, validate_cycle,
+                                validate_observation)
+from local_sqlite import new_database
 
 
-KINDS = ("opening", "watering", "note")
 JOURNAL_ID = 0x47524A31
-SQLITE_INT_MAX = 2**63 - 1
 
 
 def initialize(path, title, start, cube_id=None, phases=(), profile=None):
-    if not title.strip() or len(title) > 160 or not 0 <= start <= SQLITE_INT_MAX:
-        raise ValueError("Supply a cycle title and a nonnegative start epoch")
-    if cube_id is not None and not re.fullmatch(r"grova-core-[0-9a-fA-F]{12}", cube_id):
-        raise ValueError("Expected a Founder cube ID")
-    if len(phases) > 16 or len({name for name, _ in phases}) != len(phases):
-        raise ValueError("Use at most 16 distinct phase names")
-    for name, duration in phases:
-        if not name.strip() or not name.isprintable() or len(name) > 80 or type(duration) is not int or not 0 <= duration <= 366*86400:
-            raise ValueError("Each phase needs a name and a minimum active duration of 0 to 366 days")
-    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
-        candidate = Path(directory) / "cycle.sqlite"
-        os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    validate_cycle(title, start, cube_id, phases)
+    with new_database(path) as candidate:
         with closing(sqlite3.connect(candidate)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(f"PRAGMA application_id={JOURNAL_ID}")
@@ -47,8 +36,6 @@ def initialize(path, title, start, cube_id=None, phases=(), profile=None):
                     db.execute("CREATE TABLE phase_profile(id TEXT NOT NULL, version TEXT NOT NULL, sha256 TEXT NOT NULL)")
                     db.execute("INSERT INTO phase_profile VALUES(?,?,?)", profile)
                 db.execute("INSERT INTO phase_changes VALUES(0,?,'start',1,0,0)", (start,))
-        # Publish only the complete journal, without replacing an existing destination.
-        os.link(candidate, path)
 
 
 def connect(path, *, write=False):
@@ -64,13 +51,23 @@ def connect(path, *, write=False):
     return db
 
 
+def copy_journal(path, destination):
+    """Both backup and restore publish an independent, checked copy to a new path."""
+    with new_database(destination, path) as pending:
+        with closing(sqlite3.connect(pending)) as target:
+            with closing(connect(path)) as source:
+                source.backup(target, pages=128)
+            target.execute("PRAGMA trusted_schema=OFF")
+            target.execute("PRAGMA journal_mode=DELETE")
+            if target.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
+                raise ValueError("Cycle journal failed SQLite integrity verification")
+            details = journal_details(target)
+    return {"state": "open" if details["end"] is None else "closed",
+            "observations": sum(details["counts"].values()), "phases_started": len(details["phases"])}
+
+
 def observe(path, epoch, kind, note, attachment=None, *, event_id=None):
-    if kind not in KINDS or len(note) > 2048 or (attachment is not None and len(attachment) > 1024):
-        raise ValueError("Invalid observation kind or text length")
-    if kind == "note" and not note.strip():
-        raise ValueError("Supply the text for this note")
-    if event_id is not None and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", event_id):
-        raise ValueError("Use 1 to 80 letters, digits, dots, underscores or hyphens for the event ID")
+    validate_observation(epoch, kind, note, attachment, event_id)
     with closing(connect(path, write=True)) as db, db:
         if event_id is not None:
             db.execute("CREATE TABLE IF NOT EXISTS observation_ids(event_id TEXT PRIMARY KEY, "
@@ -140,8 +137,8 @@ def phase_state(db, at=None):
 
 
 def change_phase(path, action, epoch, expected):
-    if (action not in ("pause", "resume", "next") or not 0 <= expected < SQLITE_INT_MAX
-            or not 0 <= epoch <= SQLITE_INT_MAX):
+    if (action not in ("pause", "resume", "next") or not valid_epoch(expected)
+            or expected == SQLITE_INT_MAX or not valid_epoch(epoch)):
         raise ValueError("Invalid phase action, time or expected revision")
     with closing(connect(path, write=True)) as db, db:
         if not has_phases(db):
@@ -168,6 +165,8 @@ def change_phase(path, action, epoch, expected):
 
 
 def finish(path, epoch):
+    if not valid_epoch(epoch):
+        raise ValueError("Invalid cycle end")
     with closing(connect(path, write=True)) as db, db:
         start, end = db.execute("SELECT start,end FROM cycle WHERE id=1").fetchone()
         latest, = db.execute("SELECT max(epoch) FROM observations").fetchone()
@@ -238,6 +237,11 @@ def review_share(path, candidate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    for action, description in (("backup", "Save a standalone private journal"),
+                                ("restore", "Restore a private journal to a new file")):
+        copy = commands.add_parser(action, help=description)
+        copy.add_argument("journal", type=Path, help="Source journal or backup")
+        copy.add_argument("destination", type=Path, help="New SQLite file")
     start = commands.add_parser("start")
     add = commands.add_parser("observe")
     end = commands.add_parser("finish")
@@ -264,7 +268,9 @@ def main():
     export.add_argument("--share", action="store_true", help="Output only cycle state, duration and counts")
     args = parser.parse_args()
     try:
-        if args.command == "start":
+        if args.command in ("backup", "restore"):
+            print(json.dumps(copy_journal(args.journal, args.destination)))
+        elif args.command == "start":
             if args.phase_profile is not None:
                 phases, profile = load_phase_plan(args.phase_profile)
             else:

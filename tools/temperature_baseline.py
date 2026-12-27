@@ -7,9 +7,9 @@ import sqlite3
 from statistics import fmean
 import time
 
-from compare_actuation_history import CUBE_ID, valid_sample_age, valid_sample_value
+from compare_actuation_history import valid_sample_age, valid_sample_value
 from history_storage import POINTS_VERSION, archive_settings, archive_version, read_snapshot, valid_capture_time
-from record_soak import BOOT_SESSION_HEX
+from soak_schema import CUBE_ID, valid_boot_session
 
 
 DAY = 86400
@@ -33,7 +33,7 @@ def observed_block(db, cube, source, start, retained_from, now):
     for epoch, uptime, value, age, boot in rows:
         if (not valid_capture_time(epoch, uptime) or not valid_sample_value(value) or
                 age is None or not valid_sample_age(age, value) or
-                not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot)):
+                not valid_boot_session(boot)):
             continue
         measured = epoch * 1000 - age
         offset = measured - start * 1000

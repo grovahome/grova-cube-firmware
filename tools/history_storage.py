@@ -4,7 +4,7 @@ from contextlib import closing, contextmanager
 import sqlite3
 
 from compare_actuation_history import check_capture_identity, valid_sample_age, valid_sample_value
-from record_soak import UINT32_MAX
+from soak_schema import valid_uint32
 
 
 APPLICATION_ID = 0x47524831  # GRH1
@@ -87,8 +87,7 @@ def point_columns(version):
 
 
 def valid_capture_time(epoch, uptime):
-    return (type(epoch) is int and 0 < epoch <= UINT32_MAX
-            and type(uptime) is int and 0 <= uptime <= UINT32_MAX)
+    return valid_uint32(epoch) and epoch > 0 and valid_uint32(uptime)
 
 
 def validate_stored_point(source, signal, epoch, uptime, kind, unit, value, age, cube, boot):

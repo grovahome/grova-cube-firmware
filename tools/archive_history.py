@@ -9,15 +9,16 @@ import os
 from pathlib import Path
 import sqlite3
 from shutil import copyfileobj
-from tempfile import NamedTemporaryFile, SpooledTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile, SpooledTemporaryFile
 import sys
 import time
 
 from check_ota import IDENTIFIED_HISTORY_PATH, request_json
 from export_history_influx import point_line, series_prefix
-from record_soak import BOOT_SESSION_HEX
+from soak_schema import BOOT_SESSION_HEX
 from compare_actuation_history import (CUBE_ID, MAX_HISTORY_BYTES, MAX_SERIES, check_capture_identity, read_history,
                                        selected_dated_series)
+from local_sqlite import new_database, sqlite_files
 from history_inventory import inspect_archive
 from history_storage import (AGE_COLUMN, APPLICATION_ID, POINTS_VERSION, SIZE_LIMIT_VERSION, apply_page_limit,
                              apply_saved_limit, archive_settings, archive_version, migrate_points, point_columns,
@@ -191,21 +192,9 @@ def store_series(path, controller, now, capture, batches, undated):
     return counts
 
 
-def sqlite_files(path):
-    database = path.resolve()
-    return [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
-
-
 def backup_archive(path, destination, now):
     """Publish a consistent, independently readable archive with its saved retention applied."""
-    if destination.resolve() in sqlite_files(path):
-        raise ValueError("Backup needs a file separate from the archive and its SQLite sidecars")
-    def check_destination():
-        if os.path.lexists(destination) or any(os.path.lexists(item) for item in sqlite_files(destination)[1:]):
-            raise ValueError("Choose a new backup path without existing SQLite sidecars")
-    check_destination()
-    with TemporaryDirectory(prefix=".grova-backup-", dir=destination.parent) as directory:
-        pending = Path(directory) / "archive.sqlite"
+    with new_database(destination, path) as pending:
         with closing(sqlite3.connect(pending)) as copy:
             with read_snapshot(path) as source:
                 # Pin validation and page copying to the same committed WAL snapshot.
@@ -230,13 +219,7 @@ def backup_archive(path, destination, now):
                       "points": count, "expired_points": removed}
             if max_kib is not None:
                 report["max_kib"] = max_kib
-        check_destination()
-        # Both publication operations fail if a concurrent publisher won the destination name.
-        if os.name == "nt":
-            os.rename(pending, destination)
-        else:
-            os.link(pending, destination)
-        return report
+    return report
 
 
 @contextmanager

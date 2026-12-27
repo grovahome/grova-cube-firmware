@@ -254,6 +254,62 @@ class CycleJournalTest(unittest.TestCase):
         self.assertEqual(json.loads(shared)["counts"]["watering"], 2)
         self.assertNotIn("private-42", shared)
 
+    def test_restore_keeps_private_data_phase_clock_and_retry_ids(self):
+        source = self.path
+        backup = source.with_name("copy.sqlite")
+        restored = source.with_name("restored.sqlite")
+        self.cli("start", "--title", "Private", "--epoch", "1", "--phase", "A", "1", "--phase", "B", "2")
+        args = ("watering", "--epoch", "5", "--event-id", "retry", "--attachment", "private.png")
+        self.cli("observe", *args)
+        for i, action in enumerate(("pause", "resume", "next")):
+            self.cli("phase", action, "--expected-revision", str(i), "--epoch", str(i + 2))
+        before = self.cli("summary")
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("UPDATE cycle SET title='Committed'")
+            db.commit()
+            db.execute("UPDATE cycle SET title='Uncommitted'")
+            report = self.cli("backup", backup)
+            self.assertEqual(json.loads(report), {"observations": 1, "state": "open", "phases_started": 2})
+            db.rollback()
+        self.path = backup
+        with closing(sqlite3.connect(backup)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+        self.assertEqual(report, self.cli("restore", restored))
+        self.path = restored
+        self.cli("observe", *args)
+        self.assertEqual(self.cli("summary"), before.replace("Private", "Committed"))
+        self.cli("finish", "--epoch", "6")
+        self.assertEqual(json.loads(self.cli("backup", source.with_suffix(".final")))["state"], "closed")
+        self.path = source
+        self.assertEqual(json.loads(self.cli("summary"))["state"], "open")
+
+    def test_copy_refuses_unrelated_or_inconsistent_journal_and_never_replaces_files(self):
+        saved = self.path.with_name("saved.sqlite")
+        self.cli("restore", saved, success=False)
+        self.assertFalse(self.path.exists())
+        self.cli("start", "--title", "Private", "--epoch", "7", "--phase", "A", "2")
+        self.cli("observe", "opening", "--epoch", "8", "--event-id", "id")
+        self.cli("finish", "--epoch", "9")
+        original = self.path.read_bytes()
+        for dest in (self.path, Path(str(self.path) + "-wal")):
+            self.cli("backup", dest, success=False)
+        for path in (saved, Path(str(saved) + "-journal")):
+            path.write_bytes(b"keep")
+            self.cli("restore", saved, success=False)
+            self.assertEqual(path.read_bytes(), b"keep")
+            path.unlink()
+        self.assertEqual(self.path.read_bytes(), original)
+        for sql in ("UPDATE phase_changes SET paused=1", "UPDATE observations SET epoch=10",
+                    "UPDATE observation_ids SET observation_id=4", "DELETE FROM cycle",
+                    "PRAGMA application_id=0", "DELETE FROM phase_changes"):
+            with self.subTest(sql=sql):
+                self.path.write_bytes(original)
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute(sql)
+                self.cli("restore", saved, success=False)
+                self.assertFalse(saved.exists())
+
     def test_missing_foreign_existing_and_empty_cycles(self):
         self.cli("summary", success=False)
         self.cli("start", "--title", "bad", "--epoch", str(2**63), success=False)
