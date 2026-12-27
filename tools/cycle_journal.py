@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 import sqlite3
 
-from journal_validation import (KINDS, SQLITE_INT_MAX, journal_details, valid_epoch, validate_cycle,
-                                validate_observation)
+from journal_validation import (KINDS, SQLITE_INT_MAX, cycle_record, journal_details, phase_history,
+                                valid_epoch, validate_cycle, validate_observation)
 from local_sqlite import new_database
 
 
@@ -79,7 +79,7 @@ def observe(path, epoch, kind, note, attachment=None, *, event_id=None):
                 if recorded != (epoch, kind, note, attachment):
                     raise ValueError("The event ID already belongs to a different observation")
                 return
-        start, end = db.execute("SELECT start,end FROM cycle WHERE id=1").fetchone()
+        _, start, end, _ = cycle_record(db)
         if end is not None or epoch < start:
             raise ValueError("The observation must belong to an open cycle")
         cursor = db.execute("INSERT INTO observations(epoch,kind,note,attachment) VALUES(?,?,?,?)",
@@ -106,25 +106,24 @@ def load_phase_plan(path):
             (profile["id"], profile["version"], hashlib.sha256(raw).hexdigest()))
 
 
-def has_phases(db):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='phases'").fetchone() is not None
-
-
 def phase_state(db, at=None):
-    if not has_phases(db):
+    return project_phase(phase_history(db, cycle_record(db)), at)
+
+
+def project_phase(history, at=None):
+    if history is None:
         raise ValueError("This journal has no phase plan")
-    rev, epoch, pos, active, paused, name, minimum, next_name = db.execute(
-        "SELECT revision,epoch,p.position,active_s,paused,p.name,p.minimum_s,n.name FROM phase_changes c "
-        "JOIN phases p ON p.position=c.position LEFT JOIN phases n ON n.position=p.position+1 "
-        "ORDER BY revision DESC LIMIT 1").fetchone()
-    end, = db.execute("SELECT end FROM cycle WHERE id=1").fetchone()
-    if at is None:
-        at = end if end is not None else epoch
-    if at < epoch or (end is not None and at < end):
+    if at is not None and (not valid_epoch(at) or at < history.as_of):
         raise ValueError("Phase status requires a time at or after the latest recorded change")
-    at = end if end is not None else at
-    active += 0 if paused else at - epoch
-    state = "closed" if end is not None else "paused" if paused else "running"
+    state, rev = history.state, history.revision
+    if at is None or state == "closed":
+        at = history.as_of
+    pos = len(history.periods)
+    name, minimum = history.plan[pos - 1]
+    next_name = history.plan[pos][0] if pos < len(history.plan) else None
+    active = history.periods[-1]["active_s"]
+    if state == "running":
+        active += at - history.as_of
     remaining = max(0, minimum - active)
     # Project from the requested time only while the clock is running.
     # Both the timestamp and the next revision must fit a recorded change.
@@ -141,12 +140,13 @@ def change_phase(path, action, epoch, expected):
             or expected == SQLITE_INT_MAX or not valid_epoch(epoch)):
         raise ValueError("Invalid phase action, time or expected revision")
     with closing(connect(path, write=True)) as db, db:
-        if not has_phases(db):
+        history = phase_history(db, cycle_record(db))
+        if history is None:
             raise ValueError("This journal has no phase plan")
         prior = db.execute("SELECT action,epoch FROM phase_changes WHERE revision=?", (expected + 1,)).fetchone()
         if prior == (action, epoch):
             return {"revision": expected + 1, "action": action, "epoch_s": epoch}
-        state = phase_state(db, epoch)
+        state = project_phase(history, epoch)
         if state["state"] == "closed" or expected != state["revision"]:
             raise ValueError("Phase revision changed or cycle closed")
         pos, active = state["position"], state["active_s"]
@@ -168,23 +168,20 @@ def finish(path, epoch):
     if not valid_epoch(epoch):
         raise ValueError("Invalid cycle end")
     with closing(connect(path, write=True)) as db, db:
-        start, end = db.execute("SELECT start,end FROM cycle WHERE id=1").fetchone()
-        latest, = db.execute("SELECT max(epoch) FROM observations").fetchone()
-        if has_phases(db):
-            phase_state(db, epoch)
-        if end is not None or epoch < max(start, latest or start):
+        cycle = cycle_record(db)
+        _, start, end, _ = cycle
+        history = phase_history(db, cycle)
+        if (end is not None or epoch < start or (history is not None and epoch < history.as_of)
+                or db.execute("SELECT 1 FROM observations WHERE typeof(epoch)!='integer' "
+                              "OR epoch<? OR epoch>? LIMIT 1", (start, epoch)).fetchone()):
             raise ValueError("The end must close an open cycle after all observations")
         db.execute("UPDATE cycle SET end=? WHERE id=1", (epoch,))
 
 
 def summary(path, *, share=False):
     with closing(connect(path)) as db:
-        cycle = db.execute("SELECT title,start,end,cube_id FROM cycle WHERE id=1").fetchone()
-        if cycle is None:
-            raise ValueError("Missing cycle record")
+        cycle = cycle_record(db, share=share)
         title, start, end, cube = cycle
-        if type(start) is not int or start < 0 or (end is not None and (type(end) is not int or end < start)):
-            raise ValueError("Invalid cycle dates")
         counts = dict.fromkeys(KINDS, 0)
         # Validate every stored epoch while counting, including rows between
         # valid endpoints. Shared exports never need note or attachment text.
@@ -200,15 +197,15 @@ def summary(path, *, share=False):
                   "duration_s": None if end is None else end - start, "counts": counts}
         if not share:
             result.update(title=title, start_epoch_s=start, end_epoch_s=end)
-            if has_phases(db):
-                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='phase_profile'").fetchone():
-                    row = db.execute("SELECT id,version,sha256 FROM phase_profile").fetchone()
-                    result["phase_profile"] = dict(zip(("id", "version", "sha256"), row))
-                result["phase_state"] = phase_state(db)
-                result["phase_plan"] = [dict(position=i, name=name, minimum_active_s=duration) for i, name, duration
-                                        in db.execute("SELECT position,name,minimum_s FROM phases ORDER BY position")]
-                result["phase_changes"] = [dict(revision=r, epoch_s=t, action=a, position=i) for r, t, a, i
-                                           in db.execute("SELECT revision,epoch,action,position FROM phase_changes ORDER BY revision")]
+            changes = []
+            history = phase_history(db, cycle, changes=changes)
+            if history is not None:
+                if history.profile is not None:
+                    result["phase_profile"] = history.profile
+                result["phase_state"] = project_phase(history)
+                result["phase_plan"] = [dict(position=i, name=name, minimum_active_s=duration)
+                                        for i, (name, duration) in enumerate(history.plan, 1)]
+                result["phase_changes"] = changes
             if cube is not None:
                 result["cube_id"] = cube
             rows = db.execute("SELECT epoch,kind,note,attachment FROM observations ORDER BY epoch,id")

@@ -2,6 +2,8 @@
 
 from bisect import bisect_right
 import re
+from typing import NamedTuple
+
 from soak_schema import CUBE_ID, SHA256_HEX
 
 KINDS = ("opening", "watering", "note")
@@ -35,18 +37,28 @@ def validate_observation(epoch, kind, note, attachment, event_id):
         raise ValueError("Use 1 to 80 letters, digits, dots, underscores or hyphens for the event ID")
 
 
-def phase_periods(db, phases, start, end):
-    """Check all stored transitions. Boundaries belong to the incoming phase."""
-    if not phases:
-        return []
-    changes = db.execute("SELECT revision,epoch,action,position,active_s,paused FROM phase_changes ORDER BY revision")
-    if next(changes, None) != (0, start, "start", 1, 0, 0):
+class PhaseHistory(NamedTuple):
+    plan: list
+    profile: dict | None
+    periods: list
+    revision: int
+    as_of: int
+    state: str
+
+
+def replay_phases(db, phases, start, end, profile, changes):
+    """Check the clock once, collecting individual changes only for the private summary."""
+    cursor = db.execute("SELECT revision,epoch,action,position,active_s,paused FROM phase_changes ORDER BY revision")
+    if next(cursor, None) != (0, start, "start", 1, 0, 0):
         raise ValueError("Invalid initial phase")
+    if changes is not None:
+        changes.append(dict(revision=0, epoch_s=start, action="start", position=1))
+    revision = 0
     periods = []
     pos, active, paused = 1, 0, False
     first = previous = start
-    for index, (rev, epoch, action, saved_pos, saved_active, saved_pause) in enumerate(changes, 1):
-        if (rev != index or not valid_epoch(epoch) or epoch < previous or (end is not None and epoch > end)):
+    for rev, epoch, action, saved_pos, saved_active, saved_pause in cursor:
+        if (rev != revision + 1 or not valid_epoch(epoch) or epoch < previous or (end is not None and epoch > end)):
             raise ValueError("Invalid phase revision or date")
         if not paused:
             active += epoch - previous
@@ -59,18 +71,24 @@ def phase_periods(db, phases, start, end):
             raise ValueError("Invalid phase transition")
         if (saved_pos, saved_active, saved_pause) != (pos, active, int(paused)):
             raise ValueError("Inconsistent phase clock")
-        previous = epoch
+        if changes is not None:
+            changes.append(dict(revision=rev, epoch_s=epoch, action=action, position=pos))
+        revision, previous = rev, epoch
     if end is not None and not paused:
         active += end - previous
     periods.append(dict(name=phases[pos - 1][0], start=first, until=None if end is None else end + 1,
                         active_s=active))
-    return periods
+    state = "closed" if end is not None else "paused" if paused else "running"
+    return PhaseHistory(phases, profile, periods, revision, end if end is not None else previous, state)
 
 
-def journal_tables(db):
+def journal_tables(db, *, phase_only=False):
     """Require the keys that keep observation retries and phase changes unique after a restore."""
     objects = dict(db.execute("SELECT name,type FROM sqlite_schema "
                               "WHERE type!='index' AND name NOT GLOB 'sqlite_*'"))
+    if phase_only:
+        objects = {name: kind for name, kind in objects.items()
+                   if name in ("cycle", "phases", "phase_changes", "phase_profile")}
     keys = {"cycle": "id", "observations": "id", "observation_ids": "event_id",
             "phases": "position", "phase_changes": "revision"}
     if (set(objects) - keys.keys() - {"phase_profile"} or any(t != "table" for t in objects.values())
@@ -88,15 +106,22 @@ def journal_tables(db):
     return objects
 
 
-def journal_details(db):
-    """Read one consistent journal. Keep private observations and attachment references out of the result."""
-    objects = journal_tables(db)
-    cycles = db.execute("SELECT id,title,start,end,cube_id FROM cycle").fetchmany(2)
+def cycle_record(db, *, share=False):
+    columns = "id,NULL,start,end,NULL" if share else "id,title,start,end,cube_id"
+    cycles = db.execute(f"SELECT {columns} FROM cycle").fetchmany(2)
     if len(cycles) != 1 or cycles[0][0] != 1:
         raise ValueError("Expected one cycle record")
     _, title, start, end, cube = cycles[0]
     if not valid_epoch(start) or (end is not None and (not valid_epoch(end) or end < start)):
         raise ValueError("Invalid cycle dates")
+    return title, start, end, cube
+
+
+def phase_history(db, cycle, *, objects=None, changes=None):
+    """Read a consistent plan and its history, without fetching observations."""
+    if objects is None:
+        objects = journal_tables(db, phase_only=True)
+    title, start, end, cube = cycle
     phases = []
     if "phases" in objects:
         rows = db.execute("SELECT position,name,minimum_s FROM phases ORDER BY position").fetchmany(17)
@@ -104,12 +129,25 @@ def journal_details(db):
             raise ValueError("Invalid phase positions")
         phases = [(name, minimum) for _, name, minimum in rows]
     validate_cycle(title, start, cube, phases)
+    profile = None
     if "phase_profile" in objects:
-        profile = db.execute("SELECT id,version,sha256 FROM phase_profile").fetchmany(2)
-        if (not phases or len(profile) != 1 or not all(isinstance(s, str) and s for s in profile[0])
-                or not SHA256_HEX.fullmatch(profile[0][2])):
+        rows = db.execute("SELECT id,version,sha256 FROM phase_profile").fetchmany(2)
+        if (not phases or len(rows) != 1 or not all(isinstance(s, str) and s for s in rows[0])
+                or not SHA256_HEX.fullmatch(rows[0][2])):
             raise ValueError("Invalid phase profile")
-    periods = phase_periods(db, phases, start, end)
+        profile = dict(zip(("id", "version", "sha256"), rows[0]))
+    if not phases:
+        return None
+    return replay_phases(db, phases, start, end, profile, changes)
+
+
+def journal_details(db):
+    """Read one consistent journal. Keep private observations and attachment references out of the result."""
+    objects = journal_tables(db)
+    cycle = cycle_record(db)
+    _, start, end, cube = cycle
+    history = phase_history(db, cycle, objects=objects)
+    periods = history.periods if history else []
     starts = [period["start"] for period in periods]
     for period in periods:
         period["watering_events"] = 0

@@ -25,6 +25,8 @@ class CycleJournalTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(TOOL), command, str(self.path), *args],
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+        if not success:
+            self.assertNotIn("Traceback", result.stderr)
         return result.stdout
 
     def test_phase_clock_pause_accounting_restart_and_private_export(self):
@@ -73,6 +75,54 @@ class CycleJournalTest(unittest.TestCase):
             db.execute("CREATE TRIGGER fail BEFORE INSERT ON phase_changes BEGIN SELECT RAISE(ABORT,'fixture'); END")
         self.cli("phase", action, "--epoch", "2", "--expected-revision", "1", success=False)
         self.assertEqual(self.cli("summary"), saved)
+
+    def test_inconsistent_phase_history_blocks_status_receipts_and_writes(self):
+        self.cli("start", "--title", "Private", "--epoch", "100", "--phase", "A", "5", "--phase", "B", "0")
+        self.cli("phase", "pause", "--epoch", "105", "--expected-revision", "0")
+        self.cli("phase", "resume", "--epoch", "125", "--expected-revision", "1")
+        original = self.path.read_bytes()
+        shared = self.cli("summary", "--share")
+        for sql in ("DELETE FROM phase_changes", "DELETE FROM phase_changes WHERE revision=1",
+                    "UPDATE phase_changes SET active_s=300 WHERE revision=1",
+                    "UPDATE phase_changes SET position=4 WHERE revision=2",
+                    "UPDATE phase_changes SET epoch=104 WHERE revision=2",
+                    "UPDATE phases SET position=4 WHERE position=2", "DROP TABLE phases",
+                    "CREATE TABLE phase_profile(id TEXT,version TEXT,sha256 TEXT)"):
+            with self.subTest(sql=sql):
+                self.path.write_bytes(original)
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute(sql)
+                damaged = self.path.read_bytes()
+                for args in (("phase-status", "--epoch", "140"), ("summary",),
+                             ("phase", "resume", "--epoch", "125", "--expected-revision", "1"),
+                             ("phase", "next", "--epoch", "140", "--expected-revision", "2"),
+                             ("finish", "--epoch", "140")):
+                    self.assertEqual(self.cli(*args, success=False), "")
+                self.assertEqual(self.cli("summary", "--share"), shared)
+                self.assertEqual(self.path.read_bytes(), damaged)
+
+    def test_closed_phase_accepts_an_exact_retry_but_checks_the_clock(self):
+        self.cli("start", "--title", "test", "--epoch", "10", "--phase", "A", "0")
+        retry = ("phase", "pause", "--epoch", "15", "--expected-revision", "0")
+        receipt = self.cli(*retry)
+        self.cli("finish", "--epoch", "20")
+        self.assertEqual(self.cli(*retry), receipt)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE cycle SET end=12")
+        self.cli(*retry, success=False)
+        self.cli("phase-status", "--epoch", "20", success=False)
+        self.cli("summary", success=False)
+
+    def test_finish_checks_all_observation_times_before_closing(self):
+        self.cli("start", "--title", "test", "--epoch", "10")
+        for epoch in ("11", "12", "13"):
+            self.cli("observe", "opening", "--epoch", epoch)
+        with closing(sqlite3.connect(self.path)) as db:
+            for value in (9, 12.5, "invalid"):
+                with db:
+                    db.execute("UPDATE observations SET epoch=? WHERE id=2", (value,))
+                self.cli("finish", "--epoch", "14", success=False)
+                self.assertIsNone(db.execute("SELECT end FROM cycle").fetchone()[0])
 
     def test_phase_readiness_follows_the_active_clock_and_requires_explicit_next(self):
         self.cli("start", "--title", "trial", "--epoch", "100", "--phase", "Observe", "60",

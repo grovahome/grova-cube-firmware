@@ -68,6 +68,14 @@ Bei `can_advance: true` kann die Person mit der angezeigten `revision`
 einen Wechsel anfordern. Die Abfrage selbst ändert keine Phase. Der
 anonyme Bericht über `summary --share` enthält keine Phasenangaben.
 
+Statusabfrage, private Zusammenfassung, Phasenwechsel und Abschluss
+prüfen den Verlauf ab der ersten Phase. Fehlt ein Wechsel oder passt
+die gespeicherte Aktivzeit nicht zu den Pausen, bricht der Befehl ohne
+Änderung ab. Das gilt auch bei Wiederholung einer früheren Anfrage.
+In diesem Fall das Original aufbewahren und eine frühere Sicherung unter
+einem neuen Namen wiederherstellen. Der Bericht mit `--share` prüft
+Zeitgrenzen und Ereigniszahlen unabhängig vom privaten Phasenverlauf.
+
 ## Über den Vorschlag entscheiden
 
 Bei Erfolg zeigt die Prüfung den SHA-256 der Datei und die erwartete
