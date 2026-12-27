@@ -51,13 +51,30 @@ class HistoryReportTest(unittest.TestCase):
         self.assertEqual(len(daily["periods"]), 4)
         sunday, monday, tuesday, wednesday = daily["periods"]
         self.assertEqual(sunday["mean"], -3)
-        self.assertEqual(monday, dict(start_epoch_s=MONDAY, count=2, missing=1, min=0, max=4, mean=2))
+        self.assertEqual(monday, dict(start_epoch_s=MONDAY, count=2, missing=1, min=0, max=4, mean=2,
+                                      measured_minutes=1, window_minutes=1440))
         self.assertIsNone(tuesday["mean"])
         self.assertEqual((tuesday["missing"], wednesday["missing"]), (0, 1))
+        self.assertEqual((tuesday["measured_minutes"], wednesday["measured_minutes"]), (0, 0))
         first, second = period_report(*args, interval="week")["series"][0]["periods"]
         self.assertEqual((first["start_epoch_s"], second["start_epoch_s"]), (MONDAY - 7 * DAY, MONDAY))
         self.assertAlmostEqual(second["mean"], 14 / 3)
+        self.assertEqual((second["measured_minutes"], second["window_minutes"]), (2, 7 * 1440))
         self.assertEqual(self.archive.read_bytes(), before)
+
+    def test_partial_minutes_at_utc_boundary_and_exclusive_stop(self):
+        self.put([(MONDAY - 2, 11), (MONDAY - 1, 0), (MONDAY, None), (MONDAY + 60, 12)])
+        self.put([(MONDAY + 30, 55), (MONDAY + 59, 56)], HUM, "%")
+        for interval in ("day", "week"):
+            result = period_report(self.archive, CUBE, [TEMP, HUM], NOW, start=MONDAY - 1,
+                                   until=MONDAY + 60, interval=interval)
+            temperature, humidity = result["series"]
+            self.assertEqual([(r["measured_minutes"], r["window_minutes"]) for r in temperature["periods"]],
+                             [(1, 1), (0, 1)])
+            self.assertEqual([(r["measured_minutes"], r["window_minutes"]) for r in humidity["periods"]],
+                             [(0, 1), (1, 1)])
+            self.assertEqual(temperature["periods"][0]["mean"], 0)
+            self.assertEqual(humidity["periods"][1]["count"], 2)
 
     def test_retention_and_future_and_reject_mixed_units(self):
         cutoff = NOW - 14 * DAY
@@ -111,6 +128,9 @@ class HistoryReportTest(unittest.TestCase):
         self.assertEqual((grow["watering_events"], finish_phase["watering_events"]), (1, 1))
         self.assertEqual((grow["temperature"]["count"], finish_phase["temperature"]["count"]), (1, 2))
         self.assertEqual(first["temperature"]["mean"], 21)
+        self.assertEqual(first["temperature"]["measured_minutes"], 2)
+        self.assertEqual(first["temperature"]["window_minutes"], 3)
+        self.assertEqual([p["temperature"]["measured_minutes"] for p in (grow, finish_phase)], [1, 2])
         self.assertEqual(first["humidity"]["mean"], 45)
         self.assertEqual(second["difference_from_first"], dict(duration_s=0, watering_events=0,
                                                                temperature_mean=3, humidity_mean=None))
@@ -126,7 +146,18 @@ class HistoryReportTest(unittest.TestCase):
         old, recent = self.cycles(path, self.journal("new", MONDAY))["cycles"]
         self.assertTrue(old["retention_clipped"])
         self.assertEqual((old["temperature"]["mean"], old["phases"]), (22, []))
+        self.assertEqual((old["temperature"]["measured_minutes"], old["temperature"]["window_minutes"]), (1, 3))
         self.assertIsNone(recent["difference_from_first"]["temperature_mean"])
+
+    def test_instant_switch_and_closed_cycle_end_second(self):
+        path = self.root / "instant"
+        initialize(path, "title", MONDAY, CUBE, [("A", 0), ("B", 0)])
+        change_phase(path, "next", MONDAY, 0)
+        finish(path, MONDAY)
+        self.put([(MONDAY, 20)])
+        cycle, = self.cycles(path)["cycles"]
+        phases = [p["temperature"] for p in cycle["phases"]]
+        self.assertEqual([(p["measured_minutes"], p["window_minutes"]) for p in phases], [(0, 0), (1, 1)])
 
     def test_open_unbound_future_or_corrupt_journal_cannot_supply_a_comparison(self):
         bad = self.journal("broken", MONDAY)

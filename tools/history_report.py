@@ -2,11 +2,14 @@
 
 import argparse
 from bisect import bisect_right
+from collections import defaultdict
 from contextlib import closing
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import sqlite3
 import time
+from typing import Optional
 
 from cycle_journal import connect
 from history_storage import POINTS_VERSION, archive_settings, archive_version, read_snapshot, selected_points
@@ -19,21 +22,39 @@ INTERVALS = {"day": DAY, "week": 7 * DAY}
 CLIMATE = {"climate.temperature_c": ("temperature", "C"), "climate.humidity_pct": ("humidity", "%")}
 
 
-def empty_stats():
-    return dict(count=0, missing=0, min=None, max=None, mean=None)
+@dataclass
+class Measurements:
+    """Accumulate one chronologically ordered series without retaining its individual readings."""
 
+    count: int = 0
+    missing: int = 0
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
+    mean: Optional[float] = None
+    measured_minutes: int = 0
+    last_minute: Optional[int] = None
 
-def add_value(stats, value):
-    if value is None:
-        stats["missing"] += 1
-        return
-    stats["count"] += 1
-    if stats["count"] == 1:
-        stats.update(min=value, max=value, mean=value)
-    else:
-        stats["min"] = min(stats["min"], value)
-        stats["max"] = max(stats["max"], value)
-        stats["mean"] += (value - stats["mean"]) / stats["count"]
+    def add(self, epoch, value):
+        if value is None:
+            self.missing += 1
+            return
+        minute = epoch // 60
+        if minute != self.last_minute:
+            self.measured_minutes += 1
+            self.last_minute = minute
+        self.count += 1
+        if self.count == 1:
+            self.minimum = self.maximum = self.mean = value
+        else:
+            self.minimum = min(self.minimum, value)
+            self.maximum = max(self.maximum, value)
+            self.mean += (value - self.mean) / self.count
+
+    def report(self, first, stop):
+        # Count the UTC minutes touched by [first, stop), including partial minutes.
+        total = (stop - 1) // 60 - first // 60 + 1 if stop > first else 0
+        return dict(count=self.count, missing=self.missing, min=self.minimum, max=self.maximum,
+                    mean=self.mean, measured_minutes=self.measured_minutes, window_minutes=total)
 
 
 def retained_from(db, now):
@@ -61,17 +82,14 @@ def period_report(archive, cube, selection, now, *, interval="day", start=None, 
         stop = min(now + 1, until if until is not None else now + 1)
         if first >= stop:
             raise ValueError("Choose a nonempty interval within the saved retention period")
-        readings = {key: {} for key in keys}
+        readings = {key: defaultdict(Measurements) for key in keys}
         units = {}
         for point, _ in selected_points(db, keys, first, stop, cube):
             source, signal, epoch, _, kind, unit, value, *_ = point
             key = source, signal
             if units.setdefault(key, (kind, unit)) != (kind, unit):
                 raise ValueError("A series changed kind or unit within the selected interval")
-            bucket = boundary(epoch)
-            if bucket not in readings[key]:
-                readings[key][bucket] = empty_stats()
-            add_value(readings[key][bucket], value)
+            readings[key][boundary(epoch)].add(epoch, value)
 
     series = []
     for key, buckets in readings.items():
@@ -79,7 +97,8 @@ def period_report(archive, cube, selection, now, *, interval="day", start=None, 
         # Include periods with no rows between readings. Retain explicitly requested edges.
         left = boundary(first) if start is not None else min(buckets, default=boundary(first))
         right = boundary(stop - 1) if until is not None else max(buckets, default=boundary(stop - 1))
-        periods = [dict(start_epoch_s=t, **buckets.get(t, empty_stats())) for t in range(left, right + 1, step)]
+        periods = [dict(start_epoch_s=t, **buckets[t].report(max(first, t), min(stop, t + step)))
+                   for t in range(left, right + 1, step)]
         series.append(dict(source=key[0], signal=key[1], kind=kind, unit=unit, periods=periods))
     return dict(type="periods", interval=interval, from_epoch_s=first, until_epoch_s=stop, series=series)
 
@@ -95,7 +114,7 @@ def read_cycle(db, path, keys, cutoff, now):
     result = dict(start=first, end=end, duration_s=end - first, watering_events=details["counts"]["watering"],
                   retention_clipped=first < cutoff, phases=periods)
     for row in [result, *periods]:
-        row.update(temperature=empty_stats(), humidity=empty_stats())
+        row.update(temperature=Measurements(), humidity=Measurements())
     for point, _ in selected_points(db, keys, max(first, cutoff), end + 1, cube):
         _, signal, epoch, _, kind, unit, value, *_ = point
         field, expected = CLIMATE[signal]
@@ -103,9 +122,12 @@ def read_cycle(db, path, keys, cutoff, now):
             raise ValueError("Expected temperature in C and relative humidity in % from sensor series")
         if field == "humidity" and value is not None and not 0 <= value <= 100:
             raise ValueError("Invalid relative humidity")
-        add_value(result[field], value)
+        result[field].add(epoch, value)
         if periods:
-            add_value(periods[bisect_right(starts, epoch) - 1][field], value)
+            periods[bisect_right(starts, epoch) - 1][field].add(epoch, value)
+    for row in [result, *periods]:
+        for field in ("temperature", "humidity"):
+            row[field] = row[field].report(row["start"], row.get("until", end + 1))
     return result
 
 

@@ -55,6 +55,23 @@ python tools/history_report.py periods board.sqlite --cube-id grova-core-0011223
   Bei einem Wechsel von Einheit oder Typ in derselben Reihe bricht der
   Bericht ab.
 
+### Minuten mit Messwerten
+
+Die Spalte **Minuten mit Wert** zeigt, wie sich die Messungen über die
+Zeit verteilen. Zum Beispiel bedeutet `3 / 1.440`, dass nur drei Minuten
+eines Tages mindestens einen Zahlenwert enthalten. Zehn Messungen in
+derselben Minute zählen dafür einmal. Ein Messwert von null zählt mit.
+Ein gespeicherter Fehlwert allein zählt nicht.
+
+Im JSON steht `measured_minutes` für die belegten UTC-Minuten und
+`window_minutes` für alle vom Zeitraum berührten UTC-Minuten. Auch eine
+angebrochene Minute zählt. Bei Tagen und Wochen begrenzt das effektive
+Abfragefenster den Zeitraum. Bei Zyklen und Phasen gilt die gesamte
+aufgezeichnete Dauer einschließlich Pausen und bereits abgelaufener
+Archivzeit. Bei einem Phasenwechsel mitten in einer Minute kann diese zu
+beiden Phasen gehören. Der Zyklus zählt sie nur einmal. Die Angabe
+ersetzt keine Prüfung des Solltakts eines Sensors.
+
 ## Abgeschlossene Zyklen vergleichen
 
 Für Dauer, Öffnungen, Bewässerungen und Notizen reichen die Journale.
