@@ -8,8 +8,9 @@ user-visible behavior and distinguish software verification from physical accept
 - Install Python 3.11, PlatformIO Core 6.1.19, a C++17 host compiler, and Node.js 22 with npm to match CI.
 - Build `pio run -e grova_founder_s3` to compile the current application and install
   its dependencies, including the ArduinoJson headers used by host tests.
-- Run `npm ci` and `npx playwright install chromium` for browser tests. Linux may
-  require `npx playwright install --with-deps chromium` for system dependencies.
+- Run `npm ci` and `npx playwright install chromium firefox webkit` for
+  [browser tests](docs/browser-checks.md). Linux may require `--with-deps`
+  for system dependencies.
 
 The diagnostic target is `grova_founder_s3_bringup`; `grova_core_v1` is the frozen
 legacy reference. These existing build names are retained for compatibility.
@@ -21,7 +22,11 @@ pio run -e grova_founder_s3
 python tests/controller/run_tests.py --blank-output blank.json
 python tests/host/run_tests.py
 python tests/controller/check_web.py
+node --test tests/controller/dashboard_translations_test.cjs
+node tests/controller/check_history_report.cjs
 npm run test:browser -- --blank blank.json
+npm run test:browser -- --blank blank.json --suite core_layout --engine firefox
+npm run test:browser -- --blank blank.json --suite core_layout --engine webkit
 git diff --check
 ```
 
