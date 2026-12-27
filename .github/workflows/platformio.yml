@@ -122,6 +122,7 @@ jobs:
         run: |
           python tests/controller/ci_pr_run_test.py
           python tests/controller/host_build_test.py
+          python tests/controller/offline_runner_test.py
           g++ -std=c++17 -Wall -Wextra -Isrc -fsyntax-only tests/controller/http_request_test.cpp
 
       - name: Check Founder HTTP routes and dashboard assembly

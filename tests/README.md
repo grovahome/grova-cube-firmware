@@ -55,6 +55,24 @@ source copy. Source changes require reviewing the pinned version.
 
 ### Offline checks and local test commands
 
+List controller Python suites without installing test packages. Use the
+short names in the output, once per suite. Multiple suites run in the
+order requested.
+
+```sh
+python tests/controller/run_offline_python.py --list
+python tests/controller/run_offline_python.py --suite history_report
+python tests/controller/run_offline_python.py --suite history_report --suite cycle_journal -v
+```
+
+The report suite uses only the Python standard library. The journal
+suite also needs `jsonschema==4.25.1` for its profile import check.
+Omit `--suite` to run every offline suite with the
+[full Python dependencies](../docs/software-validation.md#offline-controller-python-tests).
+The offline runner always skips Mosquitto setup and startup. The
+Home Assistant template check belongs to the native controller runner
+with `--check-ha-discovery`.
+
 From Founder .285, `--require-no-output-activity` on an offline soak report
 requires two or more paused samples with advancing uptime in the same boot,
 stable controller configuration and unchanged on-time and start counters on
@@ -88,9 +106,7 @@ and the standard controller suite run `--pause-recovery`. They save six
 NVS snapshots with an old release still present, load each in a fresh
 process and require a verified Pause followed by explicit release before
 a scheduled light can turn on. A separate case checks the output at the
-moment the fallback Pause byte is written. The [offline
-Python suite](../docs/software-validation.md#offline-controller-python-tests)
-lists its dependencies separately.
+moment the fallback Pause byte is written.
 
 Run `python tests/controller/check_sanitizers.py` on Linux with G++,
 its ASan and UBSan runtimes, Python with jsonschema and the project
