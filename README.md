@@ -71,6 +71,14 @@ The aim is practical automation that remains understandable as a setup grows:
 fewer separate timers, less routine switching and one place to see how equipment
 and environmental measurements relate.
 
+### Connect a GROVA sensor
+
+With the Core powered off, plug a [supported sensor](docs/i2c-discovery.md#founder-esp32-s3)
+into a free I²C port. Power up and open **Sensors**. Readings appear
+automatically. Use a separate port for each sensor, including two of the
+same model. Select **Add to dashboard** on an individual reading to keep
+both readings in view. Existing automation rules keep their assigned ports.
+
 ## Built around real hardware
 
 The current GROVA Core platform uses an **ESP32-S3**, with **16 MB flash** and
@@ -114,6 +122,7 @@ frozen reference target.
 The first 10-piece hardware run is on the bench and running live validation. **6 spare Founder units** are currently available for builders who want to test GROVA Core in real setups (grow cabinets, terrariums, greenhouses) and share feedback.
 
 * **What's included:** Assembled GROVA Core ESP32-S3 in its 3D-printed enclosure + an **SHT41** temp/humidity sensor, plus optional **VEML7700** (light) and **VL53L0X** (distance) sensors *(SCD40/SCD41 CO₂ sensors available upon explicit request)*.
+  The current Founder firmware has no VL53L0X distance driver.
 * **How to join:** Visit **[grovahome.com](https://grova.carrd.co/)** to sign up for updates or reach out directly via GitHub Discussions / Reddit (`u/dein-username`) with what you plan to automate.
 
 ## Development branches

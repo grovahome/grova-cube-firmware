@@ -2,6 +2,24 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .575 · 27. Dezember 2026 · Automatische Sensorerkennung
+
+**115/117 entwickelt · 42/117 final validiert.** Die letzte dokumentierte
+Messung am Board bleibt auf .562.
+
+- **SENS-001 bis SENS-003** · Der [Sensorkatalog](architecture.md#adding-a-founder-sensor)
+  bündelt die unterstützten Modelle, Messgrößen und Prioritäten.
+  Quellkennungen und gespeicherte Seriennummern behalten ihre Zuordnung.
+- **UI-004** · Die Übersicht meldet erkannte und fehlende Sensoren.
+  Bei mehreren Quellen für dieselbe Messgröße zeigt die Karte den
+  ausgewählten Anschluss. Ein Tipp auf den Hinweis öffnet die Sensorkarte.
+  [Unterstützte Sensoren](i2c-discovery.md#founder-esp32-s3)
+- **Hardware offen** · Erkennung und Wiederkehr an der echten Platine
+  mit gleichartigen Sensoren und einem Austausch prüfen. Bis zur
+  elektrischen Freigabe Sensoren nur bei ausgeschaltetem Core umstecken.
+
+[Softwareprüfungen für .575](software-validation.md#founder-575-automatic-sensor-discovery)
+
 ### Lokale Auswertung und Tests · 27. Dezember 2026
 
 - Die [Messberichte](history-reports.md#minuten-mit-messwerten) zeigen,

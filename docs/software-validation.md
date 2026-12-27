@@ -1,5 +1,57 @@
 # Software validation
 
+## Founder .575 automatic sensor discovery
+
+27 December 2026 · Local builds and simulated sensors. No board was
+flashed. The last documented physical firmware remains .562.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 137660 | 2389120 |
+| `grova_founder_s3_access` | 136328 | 2489552 |
+| `grova_founder_s3_signed` | 137848 | 2503264 |
+
+PlatformIO Core 6.1.19 built all three targets. Static RAM stayed
+unchanged from .574. Standard and signed-receiver images reported
+`founder-dev.20261227.575`. The image verifier excluded the private
+lab application. Temporary qualification builds and their disposable
+credentials were removed.
+
+The [native device tests](../tests/controller/devices_test.cpp) exercise
+two sensors at the same address on separate ports, the last port, loss,
+recovery and selection of SHT4x, AHT20, SCD41 and BME280 in priority
+order. Returning the same SHT4x to port 7 required no new binding write.
+On a detected serial change the original rule still uses its missing
+input policy until confirmation and a fresh sample.
+
+The [full inventory fixture](../tests/controller/full_inventory.cpp)
+exercised eight addresses on each of eight mux channels twice. The
+[recovery checker](../tests/controller/sensor_recovery_test.py) matched
+the models, addresses, quantities and units in both passes. The BME280
+pass had 136 readings. Replacing both Bosch positions on each channel
+with BMP280 reduced this to 120 because BMP280 lacks humidity. This
+fixture checks software capacity. It makes no claim about bus loading.
+
+In the [setup test](../tests/controller/check_setup_ui.cjs), the second
+SHT4x shared the first sensor's model and address. The browser ignored
+an address response without an identified source, showed the wait for
+the first value, then focused the exact sensor. Loss, return, a blocked
+replacement without an observed disconnect, simultaneous changes and
+controller restart left both the layout and command log unchanged.
+Chromium used 320, 390 and 1440 pixel widths in German and English.
+The [compact overview checks](browser-checks.md#kleine-bildschirme)
+passed in Chromium, Firefox and WebKit.
+
+Two concurrent Chromium sessions received the embedded dashboard
+(199002 bytes compressed, 699983 bytes decoded). The native host
+suite accepted the standard application image. The previous and
+current harnesses exchanged saved plans and manual journals in both
+directions. The failed-boot checks returned all three simulated
+snapshots to the previous reader.
+
+Electrical hot-plugging, physical replacement and recovery times still
+require hardware tests. See [supported sensors](i2c-discovery.md#founder-esp32-s3).
+
 ## Founder .574 local reports and dashboard checks
 
 27 December 2026 · All new checks used local files, simulated input

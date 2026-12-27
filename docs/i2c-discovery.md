@@ -1,5 +1,45 @@
 # I2C Discovery
 
+## Founder ESP32-S3
+
+With the Core **powered off**, plug each supported GROVA sensor into
+its own free I²C port. Power up and open **Sensors**. The Core starts
+measuring automatically. There is no address, driver or pairing step.
+Live electrical hot-plugging is still unverified.
+
+| GROVA sensor | Founder driver | Readings |
+| --- | --- | --- |
+| Climate | SHT4x, including SHT41, or AHT20 | Temperature and humidity |
+| CO₂ | SCD41 | CO₂, temperature and humidity |
+| Pressure | BME280 | Pressure, temperature and humidity |
+| Pressure | BMP280 | Pressure and temperature |
+| Light | VEML7700 | Illuminance in lux |
+| UV | LTR390 | UV index |
+
+The sensor count in the navigation shows identified sources, including
+those waiting for their first reading. When the dashboard sees a change,
+select the notice to go to the sensor. For two sensors measuring the
+same quantity, the overview shows which port supplies the reading.
+Use **Add to dashboard** on the other sensor's reading to compare them.
+**Create virtual sensor** combines existing measurements.
+
+If a sensor disappears, the Core retries automatically. Check the cable
+with power off and reconnect it at the **same port**. Moving it to a
+different port creates a different source. Rules retain their bindings.
+If **Readings blocked** appears, use **Review sensor assignment**.
+The [replacement check](api.md#sensor-replacement) protects rules when
+the Core detects a different SHT4x or SCD4x serial at that location.
+
+The [Founder catalogue](../src/controller/sensor_catalog.h) describes
+supported chips and measurements. Discovery uses the chip protocol
+and bus position. It cannot identify an arbitrary new GROVA board by
+brand or load a new driver. See [how to extend the catalogue](architecture.md#adding-a-founder-sensor).
+
+## Legacy PCB v1
+
+The following address list, status fields and priority notes describe
+the older PCB v1 firmware.
+
 The firmware scans the configured I2C bus and reports known GROVA sensor and
 system module addresses through HTTP status, MQTT telemetry, and the local ESP
 status page.
@@ -9,7 +49,7 @@ present and its reader is initialized automatically when that reader is part of
 the active firmware. If it is missing, the cube keeps running and the matching
 telemetry channel remains `null`.
 
-## Current Known I2C Modules
+### Current Known I2C Modules
 
 | GROVA module | Device | Address | Data |
 | --- | --- | --- | --- |
@@ -22,7 +62,7 @@ telemetry channel remains `null`.
 | System Display | SSD1306 OLED | `0x3C`, `0x3D` | Local display |
 | System RTC | DS3231/DS1307 | `0x68` | Offline time source |
 
-## Status Shape
+### Status Shape
 
 `GET /api/v1/status` and MQTT telemetry include:
 
@@ -68,7 +108,7 @@ apps can keep one fixed schema:
 }
 ```
 
-## Sensor Priority
+### Sensor Priority
 
 Temperature and humidity should prefer the best available source, not a required
 one:

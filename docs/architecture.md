@@ -854,6 +854,33 @@ root access gated until the bus can establish its topology. After a known
 mux error, a successful root deselect restores downstream access.
 This does not certify live electrical hot-plugging or bus-short recovery.
 
+### Adding a Founder sensor
+
+The [physical sensor catalogue](../src/controller/sensor_catalog.h)
+defines probe order, I²C addresses, serial slots and the model name,
+climate priority and physical signals. The scan covers the direct bus
+and eight ports. Storage and the scan cursor use the same derived count.
+The catalogue feeds source validation, measurement selection, status
+and history. The dashboard reads each source's signal list.
+
+1. For a compatible chip at another address, check for collisions and
+   add its candidate. Preserve existing source names, order for tied
+   priorities and serial slots. A new serial slot requires reviewing the
+   [persisted binding format](../src/controller/sensor_binding.h).
+2. For a new protocol, implement identification, initialization,
+   sampling and recovery in the [device service](../src/controller/devices.cpp).
+   Release the bus between conversion steps. An address response alone
+   must never produce a usable sample. Keep the original sample timestamp.
+3. Reuse an existing quantity where its semantics and unit match. The
+   current cache holds temperature, humidity and one additional quantity
+   per source. A new quantity requires reviewing signal IDs, stored rule
+   and history formats, units, limits, translations and integrations.
+4. Update the independent [recovery tool](../tools/check_sensor_recovery.py)
+   and run the [native controller suite](../tests/controller/run_tests.py).
+   It compares both full Bosch inventories with the host model, address
+   and unit lists. Check capacity, first reading, failure and recovery
+   on the target hardware before claiming support.
+
 ## RV-3032 time
 
 The disabled RTC setting suppresses calendar reads and writes. Backup
@@ -909,7 +936,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .574
+The [separate lab profile](founder-access.md#paired-lab-profile) in .575
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots

@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .575 · Show the sensor count, the source port for overlapping
+  readings and a shortcut to a sensor that appeared or went missing.
+  Distinguish initial detection, waiting for data and a blocked replacement.
+  Use one [physical sensor catalogue](docs/architecture.md#adding-a-founder-sensor)
+  for scanning, source matching and measurement selection.
+
 - Host tools · Count distinct minutes with readings and print all rows
   of the selected [report](docs/history-reports.md). Save complete HTML
   and JSON files without replacing existing files. Check the phase timeline
