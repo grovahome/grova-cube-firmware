@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import check_founder_bench as bench
-from bench_plan import check_stage_plan, check_trace_plan, stage_plan
+from bench_plan import check_stage_plan, stage_plan
 from firmware_image import read_ota_image, validate_chip_revision, verify_ota_image_data
 from select_ota_release import release_version
 

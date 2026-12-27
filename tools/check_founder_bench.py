@@ -18,11 +18,10 @@ import check_rtc_retention
 import check_sensor_recovery
 from bench_checklist import inventory
 from bench_plan import RAILS, STRAPS, TRACE_FIELDS, check_stage_plan, needs_descriptors, require_text, voltage_bands
-from compare_actuation_history import CUBE_ID
 from configuration_backup import read_receipt, read_verified_backup
 from fan_stall_evidence import match_run, read_capture, window
 from firmware_image import SHA256_SIZE, read_ota_image, validate_chip_revision, verify_ota_image_data
-from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
+from soak_schema import CUBE_ID, FOUNDER_OUTPUT_IDS, UINT32_MAX
 from verify_soak_update import interrupted_transfer_evidence, verify_handoff, verify_postflight_image
 
 ARCHIVE_ERRORS = (ValueError, KeyError, TypeError, OSError, csv.Error, BadZipFile, RuntimeError, zlib.error, OverflowError)
