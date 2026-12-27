@@ -142,8 +142,7 @@ function unusedCore(d){
   d.fan_ports?.length===2&&d.fan_ports.every(f=>f.enabled===false)&&
   d.outputs?.length===5&&d.outputs.every(o=>o.assigned===false&&o.ready===true)&&
   Array.isArray(d.devices)&&Array.isArray(d.signals)&&!!d.boot_session_id&&
-  !d.signals.some(r=>r.quality==='STALE')&&d.devices.every(s=>s.source&&s.signals?.some(r=>
-   r.valid===true&&r.quality!=='STALE'&&Number.isFinite(r.value)));
+  !d.signals.some(r=>r.quality==='STALE')&&d.devices.every(s=>sensorStatus(s)==='sensorReady');
 }
 function setupStatus(received){
  setupReceivedAt=received?performance.now():-Infinity;
@@ -188,6 +187,8 @@ function updateOnboarding(){
  panel.hidden=!canConfigure||location.hash!=='#onboarding'||!fresh||!confirmedPause(state)||!!wizard;
  const intro=el('setupIntro');
  intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
+ renderSensorCount(fresh);
+ renderSensorChange(fresh,!intro.hidden);
  el('rest').hidden=!!(!panel.hidden||!receipt.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
  el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden||!receipt.hidden;
  el('systemSetup').hidden=!panel.hidden;

@@ -98,6 +98,12 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 #setupIntro p,#onboarding p{margin:0 0 10px}
 #setupSensors{margin-bottom:12px;display:block;text-align:left;background:transparent;border:none;padding:0;color:var(--accent)}
 #setupSensors span{display:block;color:var(--muted);font-size:14px}
+#sensorChange{display:flex;align-items:center;margin-bottom:10px;background:var(--selected);border-radius:12px}
+#sensorChange button{background:transparent;border:0;min-height:44px}
+#openSensorChange{flex:1;min-width:0;text-align:left;padding:9px 12px;overflow-wrap:anywhere}
+#openSensorChange strong{color:var(--accent)}
+#openSensorChange span{display:block;font-size:14px}
+#dismissSensorChange{font-size:22px;min-width:44px;padding:4px}
 #systemSetup{justify-self:start}
 @media(max-width:480px){#setupIntro .actions button,#onboarding .actions button{width:100%}}
 #signals .metric{line-height:1.2;overflow-wrap:anywhere}
@@ -112,6 +118,11 @@ header>div{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-ite
 .monogram{grid-row:span 2;background:var(--accent);color:var(--accent-text);border-radius:12px;width:42px;text-align:center;font-size:28px;font-weight:750}
 header .pill{background:var(--selected);text-align:center}
 nav button{display:flex;align-items:center;gap:9px}nav svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+#nav-sensors{position:relative}
+#nav-sensors[data-count]::after{content:attr(data-count);position:absolute;background:var(--accent);color:var(--accent-text);border-radius:1em;font-size:12px;line-height:18px;min-width:18px;text-align:center;font-weight:650}
+@media(min-width:741px){#nav-sensors[data-count]{padding-right:25px}#nav-sensors[data-count]::after{right:4px}}
+@media(max-width:740px){#nav-sensors[data-count]::after{top:2px;left:calc(50% + 6px);font-size:11px}}
+#signals:not(:has(article)){display:block}
 #operationState{flex-direction:row;align-items:center;gap:8px}#operationState button{font-size:14px;padding:6px 10px}
 #lockHelp:empty{display:none}
 #signals{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}

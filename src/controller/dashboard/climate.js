@@ -70,7 +70,13 @@ function climateIssue(climate){
   }
  }
  if(climate.input_mode==='auto'&&!climate.source&&!climate.temperature_source&&!climate.humidity_source&&
-    climate.quality==='MISSING')return {text:uiText('dewUnbound')};
+    climate.quality==='MISSING'){
+  const canChoose=id=>state.devices.some(s=>s.source&&!s.binding_required&&
+   s.signals?.some(r=>r.id===id&&r.valid&&r.quality!=='STALE'&&Number.isFinite(r.value)));
+  if(!canChoose('climate.temperature_c')||!canChoose('climate.humidity_pct'))
+   return {text:uiText('dewAutomatic'),waiting:true};
+  return {text:uiText('dewUnbound')};
+ }
  const status=climate.quality==='STALE'?uiText('stale'):uiText('noValue');
  return {text:status+'. '+uiText('dewUnknown')};
 }
@@ -81,7 +87,7 @@ function updateClimateHelp(){
  if(label.textContent!==(issue?.text||''))label.textContent=issue?.text||'';
  el('climateNote').hidden=!!issue;
  el('virtualClimateValues').hidden=!freshReadingStatus()||climate.quality!=='OK';
- help.hidden=!issue||!freshReadingStatus()||(!sensorCard(issue.source)&&!climate.input_mode);
+ help.hidden=!issue||issue.waiting||!freshReadingStatus()||(!sensorCard(issue.source)&&!climate.input_mode);
  if(help.hidden)return;
  const target=sensorCard(issue.source);
  help.textContent=uiText(target?'seeSensor':'checkClimate');

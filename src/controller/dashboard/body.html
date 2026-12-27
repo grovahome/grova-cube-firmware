@@ -37,6 +37,10 @@
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()" data-ui="editLayout"></button></div>
+<div id="sensorChange" hidden>
+<button id="openSensorChange" type="button" onclick="openChangedSensor()" aria-live="polite" aria-atomic="true"><strong></strong><span></span></button>
+<button id="dismissSensorChange" type="button" onclick="dismissSensorChange()">×</button>
+</div>
 <section class="card" id="setupIntro" hidden aria-labelledby="setupStart">
 <p id="setupNoSensors" data-ui="setupNoSensors"></p>
 <button type="button" id="setupSensors" onclick="showView('sensors')"><strong></strong><span></span></button>
@@ -331,7 +335,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </section></details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading" data-ui="virtualHeading">Virtuelle Klimasensoren</h3>
-<button type="button" id="addNamedClimate" data-ui="addSensor" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
+<button type="button" id="addNamedClimate" data-ui="addSensor" onclick="editNamedClimate()">Virtuellen Sensor erstellen</button></div>
 <p class="sub" id="namedClimateStatus"></p>
 <div class="stack" id="namedClimateList"></div>
 <form id="namedClimateForm" hidden onsubmit="event.preventDefault();saveNamedClimate(false)">

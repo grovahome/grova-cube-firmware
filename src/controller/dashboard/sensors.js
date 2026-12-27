@@ -13,6 +13,8 @@ function renderReadingCards(d){
   label:physicalCardLabel(reading.id,device.source)
  })));
  const detectedKeys=new Set(physicalSignals.map(signal=>signal.id));
+ const sourceCounts=new Map();
+ for(const {quantity} of physicalSignals)sourceCounts.set(quantity,(sourceCounts.get(quantity)||0)+1);
  for(const key of visibleSourceCards){
   if(detectedKeys.has(key)||key.startsWith('virtual/'))continue;
   const [source,quantity]=key.split('|');
@@ -42,7 +44,7 @@ function renderReadingCards(d){
   if(signal.source){
    const bound=signal.id==='climate.humidity_pct'?d.virtual_climate?.humidity_source:
     signal.id==='climate.temperature_c'?d.virtual_climate?.temperature_source:null;
-   if(bound&&bound!==signal.source){
+   if((bound&&bound!==signal.source)||(valid&&sourceCounts.get(signal.id)>1)){
     const origin=document.createElement('small');
     origin.className='metric-age';origin.textContent=sensorName(signal.source);box.append(origin);
    }
@@ -86,6 +88,80 @@ function renderReadingCards(d){
 function sensorQuality(key){
  const labels=eventLanguages[uiLanguage].quality;
  return Object.hasOwn(labels,key)?labels[key]:uiText('invalidValue');
+}
+function sensorPort(sensor){return sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel;}
+function sensorQuantities(sensor){return [...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];}
+function sensorStatus(sensor){
+ if(sensor.binding_required)return 'sensorBindingHeld';
+ if(!sensor.source)return 'sensorIdentifying';
+ if(!sensor.ready)return 'sensorUnavailable';
+ if(sensor.valid&&sensor.signals?.some(r=>r.valid&&r.quality!=='STALE'&&Number.isFinite(r.value)))return 'sensorReady';
+ return sensor.signals?.some(r=>r.quality==='STALE')?'stale':'waitReading';
+}
+// Compare two received inventories, never a language change or a layout redraw.
+// Only keep the last group of changes. Resolve its readings from the current status.
+let sensorChanges=[];
+function trackSensorChanges(previous,next){
+ if(coreChanged){sensorChanges=[];return;}
+ if(!previous){
+  // A fresh tab has no baseline for arrival or loss, but a pending review still matters.
+  sensorChanges=next.devices.filter(s=>s.source&&s.binding_required).map(({source})=>({source,label:'sensorBindingReview'}));
+  return;
+ }
+ const sources=d=>new Map(d.devices.filter(s=>s.source).map(s=>[s.source,s]));
+ const before=sources(previous),after=sources(next),changes=[];
+ for(const [source,sensor] of after){
+  if(!before.has(source)){
+   changes.push({source,label:rememberedPhysicalSensors.has(source)?'sensorBack':'sensorAdded'});
+  }else if(!!sensor.binding_required!==!!before.get(source).binding_required){
+   changes.push({source,label:sensor.binding_required?'sensorBindingReview':'sensorBack'});
+  }
+ }
+ for(const source of before.keys())if(!after.has(source))changes.push({source,label:'removedSensor'});
+ if(changes.length)sensorChanges=changes;
+}
+function renderSensorCount(fresh){
+ const tab=el('nav-sensors'),count=fresh?state.devices.filter(s=>s.source).length:0;
+ if(count){
+  tab.dataset.count=count;
+  tab.setAttribute('aria-label',uiText('sensors'));
+  tab.setAttribute('aria-description',count+' '+uiText(count===1?'sensorFound':'sensorsFound'));
+ }else{
+  delete tab.dataset.count;
+  tab.removeAttribute('aria-label');
+  tab.removeAttribute('aria-description');
+ }
+}
+function renderSensorChange(fresh,introVisible){
+ const panel=el('sensorChange'),button=el('openSensorChange');
+ if(introVisible&&state.devices.length)sensorChanges=[];
+ panel.hidden=!fresh||!sensorChanges.length;
+ if(panel.hidden)return;
+ const {source,label}=sensorChanges[0],single=sensorChanges.length===1;
+ const current=state.devices.find(s=>s.source===source);
+ const sensor=current||rememberedPhysicalSensors.get(source);
+ if(!sensor){panel.hidden=true;return;}
+ const heading=single?uiText(label)+' · '+sensorPort(sensor):uiFormat('sensorChanges',{n:sensorChanges.length});
+ const details=single?sensorQuantities(sensor):[uiText('sensorTitle')];
+ if(single&&current)details.push(uiText(sensorStatus(current)));
+ panel.lang=uiLanguage;
+ el('dismissSensorChange').setAttribute('aria-label',uiText('dismissSensor'));
+ // Leave the live region alone when only the sample age changed.
+ const update=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
+ update(button.firstElementChild,heading+' ›');
+ update(button.lastElementChild,details.join(' · '));
+}
+function dismissSensorChange(){
+ sensorChanges=[];
+ el('sensorChange').hidden=true;
+ el('view-overview').focus({preventScroll:true});
+}
+function openChangedSensor(){
+ if(!freshSetupStatus()||!sensorChanges.length)return;
+ const source=sensorChanges.length===1?sensorChanges[0].source:null;
+ dismissSensorChange();
+ if(sensorCard(source))openSensor(source);
+ else{showView('sensors');el('view-sensors').focus({preventScroll:true});}
 }
 function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
 function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
@@ -217,16 +293,24 @@ function renderSensorList(d){
    missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
   }
  }
- if(!d.devices.length&&!missing.size)list.textContent=uiText('noneDetected');
+ if(!d.devices.length&&!missing.size){
+  const mux=d.i2c_root_scan?.mux_state;
+  list.textContent=uiText(mux==='unknown'||mux==='isolation_required'||mux==='absent'?'sensorPortsUnavailable':'noneDetected');
+ }
  for(const sensor of [...d.devices,...missing.values()]){
   const absent=!!sensor.source&&!presentSources.has(sensor.source);
   const box=document.createElement('article');
   box.dataset.sensorSource=sensor.source||'';
   box.tabIndex=-1;
   if(sensor.source&&sensor.source===focusedSource)sensorFocusTarget=box;
-  const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):
-   sensor.binding_required?'sensorBindingHeld':sensor.valid?'sensorReady':sensor.ready?'waitReading':'sensorUnavailable';
-  const quantities=[...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];
+  if(!sensor.source){
+   // An address response alone cannot identify a chip or its measurements.
+   row(box,sensorPort(sensor),uiText('sensorIdentifying'));
+   list.append(box);
+   continue;
+  }
+  const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
+  const quantities=sensorQuantities(sensor);
   row(box,quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
   if(!absent&&sensor.binding_required){
    const review=document.createElement('button');
@@ -241,12 +325,16 @@ function renderSensorList(d){
   }
   const location=document.createElement('p');
   location.className='sub';
-  location.textContent=(quantities.length?sensor.type+' · ':'')+(sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
+  location.textContent=(quantities.length?sensor.type+' · ':'')+sensorPort(sensor)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
   box.append(location);
+  if(status==='sensorUnavailable'||status==='removedSensor'||status==='configuredOnly'){
+   const note=document.createElement('p');
+   note.className='sub';note.textContent=uiText('sensorRetry');box.append(note);
+  }
   for(const reading of sensor.signals||[]){
-   const valid=!absent&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
+   const valid=!absent&&!sensor.binding_required&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
    const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
-   const value=absent?uiText('missing'):valid?uiMeasure(reading.value,reading.unit)+age
+   const value=absent?uiText('missing'):sensor.binding_required?uiText('sensorBindingHeld'):valid?uiMeasure(reading.value,reading.unit)+age
     :reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
    const title=uiSignal(reading.id);
    const group=document.createElement('div');

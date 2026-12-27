@@ -265,6 +265,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   state?.equipment_settings_ok!==d.equipment_settings_ok;
  if(restarted||state?.cube_id!==d.cube_id||(d.ota_hostname_settings_ok!==false&&state?.ota_hostname_prefix!==d.ota_hostname_prefix))
   el('otaPrefix').value=d.ota_hostname_prefix||'';
+ trackSensorChanges(wasConnected&&!restarted?state:null,d);
  state=d;connected=true;setupStatus(requestWarningEpoch===warningEpoch);
  refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  if(el('mqttInputs').open)renderMqttInputs();

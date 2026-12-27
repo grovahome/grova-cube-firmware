@@ -78,6 +78,9 @@ async function exercise(browser,width,lang,before=false){
   assert(await loc('#setupStart').isVisible());
   assert(await loc('#rest').isHidden());
   assert(await loc('#setupNoSensors').isVisible());
+  assert.match(await loc('#setupNoSensors').innerText(),de?/ausgeschaltetem Core/:/Core powered off/);
+  assert.match(await loc('#climateQuality').innerText(),de?/automatisch/:/automatically/);
+  assert(await loc('#climateHelp').isHidden());
   await fits();
  }
  const signals=[['climate.temperature_c','C',23],['climate.humidity_pct','%',56]].map(([id,unit,value])=>
@@ -85,6 +88,7 @@ async function exercise(browser,width,lang,before=false){
  d.signals=signals;
  d.devices=[{source:sensor,type:'SHT4x',channel:2,address:68,ready:true,valid:true,signals}];
  await refresh(page);await idle();await snap('overview');
+ if(!before)assert(await loc('#sensorChange').isHidden(),'Setup already shows the first sensor');
  if(before&&!html.includes('id="setupStart"')){
   await click('#nav-manage');await click('#manageActions [data-add-device]');await snap('add');
   await page.close();return;
@@ -282,6 +286,68 @@ async function exercise(browser,width,lang,before=false){
  await click('#monitorOnly');await page.reload();await idle();
  assert(await intro.isHidden());assert(await loc('#emptyEquipment').isHidden());
  assert(await loc('#signals').isVisible());await fits();await snap('monitor');
+ if(!before){
+  // The new probe measures the same quantities. The existing aliases stay on port 2.
+  const notice=loc('#sensorChange'),layout=()=>page.evaluate(()=>dashboardCardLayout());
+  const count=()=>loc('#nav-sensors').getAttribute('data-count');
+  const initialLayout=await layout(),boot=d.boot_session_id;
+  assert(await notice.isHidden(),'An initial inventory is not a new connection');
+  assert.equal(await count(),'1');
+  const second={...other,source:'',ready:false,valid:false,
+   signals:signals.map(({id,unit})=>({id,unit,value:null,valid:false,quality:'MISSING'}))};
+  d.devices.push(second);await refresh(page);
+  assert(await notice.isHidden(),'An address alone does not identify a sensor');
+  assert.equal(await count(),'1');
+  const probing=loc('#sensorList article').last();
+  assert.match(await probing.textContent(),de?/Anschluss wird geprüft/:/Checking connection/);
+  assert.doesNotMatch(await probing.textContent(),/SHT4x|Temperatur/);
+  assert.match(await loc('#addNamedClimate').textContent(),de?/Virtuellen Sensor/:/virtual sensor/);
+  Object.assign(second,{source:other.source,ready:true});await refresh(page);
+  assert(await notice.isVisible());
+  const waiting=await notice.innerText();
+  assert.match(waiting,de?/Sensor erkannt/:/Sensor detected/);
+  assert.match(waiting,de?/I²C-Port 1/:/I²C port 1/);
+  assert.match(waiting,de?/Temperatur.*Luftfeuchtigkeit/s:/Temperature.*Relative humidity/s);
+  assert.match(waiting,de?/Warte auf Messwert/:/Waiting for a reading/);
+  await fits();
+  second.valid=true;second.signals=signals.map(r=>({...r,source:second.source}));
+  await refresh(page);
+  const ready=de?/Messbereit/:/Ready/;
+  assert.match(await notice.innerText(),ready);
+  assert.equal(await count(),'2');
+  assert.match(await loc('#signals article').first().innerText(),de?/I²C-Port 2/:/I²C port 2/);
+  await click('#openSensorChange');
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),second.source);
+  await click('#nav-overview');await refresh(page);assert(await notice.isHidden());
+  d.devices.pop();await refresh(page);
+  assert(await notice.isVisible());
+  assert.match(await notice.innerText(),de?/Nicht mehr erkannt/:/No longer detected/);
+  await click('#dismissSensorChange');await refresh(page);assert(await notice.isHidden());
+  d.devices.push(second);await refresh(page);
+  assert(await notice.isVisible());
+  assert.match(await notice.innerText(),de?/Wieder erkannt/:/Detected again/);
+  await assertHiddenAfterExpiry(notice);await refresh(page);
+  // A serial replacement can be observed without seeing a disconnect between polls.
+  second.binding_required=true;second.valid=false;await refresh(page);
+  assert(await notice.isVisible());
+  assert.match(await notice.innerText(),de?/Messwerte gesperrt/:/Readings blocked/);
+  assert.doesNotMatch(await notice.innerText(),ready);
+  offline=true;await refresh(page);assert(await notice.isHidden());
+  assert.equal(await count(),null);
+  offline=false;await refresh(page);
+  assert.match(await notice.innerText(),de?/Messwerte gesperrt/:/Readings blocked/);
+  d.devices.pop();d.boot_session_id='beefbeefbeefbeef';await refresh(page);
+  assert(await notice.isHidden(),'A restart must reset the inventory');
+  d.boot_session_id=boot;await refresh(page);
+  d.devices.push(second,{...second,source:'SHT4x@ch7/0x44',channel:7});await refresh(page);
+  assert.match(await notice.innerText(),de?/Änderungen an 2 Sensoren/:/Changes to 2 sensors/);
+  await click('#openSensorChange');
+  assert(await loc('#view-sensors').isVisible());
+  d.devices=[bound];await refresh(page);await click('#nav-overview');
+  await click('#dismissSensorChange');
+  assert.deepEqual(await layout(),initialLayout);
+  assert.deepEqual(writes,[]);
+ }
  await click('#nav-settings');await click('#systemSetup');
  assert(await loc('#onboardingDevice').isVisible());
  await click('#onboardingOverview');

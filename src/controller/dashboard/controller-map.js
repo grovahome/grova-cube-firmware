@@ -128,7 +128,8 @@ function updateDeviceSummaries(d){
 function updateControllerMap(){
  if(!state)return;
  const ids=outputIds(),available=new Set(availablePorts());
- const signature=JSON.stringify([uiLanguage,ids.map(id=>[id,available.has(id),portDevice(id)?.name,portDevice(id)?.output,portDevice(id)?.mode,portDevice(id)?.plan?.enabled]),state.devices.map(d=>[d.type,d.channel])]);
+ const sensorText=state.devices.length?state.devices.map(d=>(d.source?d.type:uiText('sensorIdentifying'))+' · '+sensorPort(d)).join(', '):deviceText('noSensors');
+ const signature=JSON.stringify([uiLanguage,ids.map(id=>[id,available.has(id),portDevice(id)?.name,portDevice(id)?.output,portDevice(id)?.mode,portDevice(id)?.plan?.enabled]),sensorText]);
  const mapPorts=el('mapPorts'),deviceLinks=el('deviceLinks');
  if(mapPorts.dataset.signature===signature)return;
  const active=document.activeElement,focusedPort=active?.dataset?.connector;
@@ -147,7 +148,6 @@ function updateControllerMap(){
    addPortLink(deviceLinks,id,device.name,mode,true,()=>mapAction(id));
   }
  }
- const sensorText=state.devices.length?state.devices.map(d=>d.type+' · '+(d.channel<0?uiText('bus'):deviceText('channel')+d.channel)).join(', '):deviceText('noSensors');
  document.querySelector('#controllerMap [data-connector="sensors"]').classList.toggle('is-occupied',state.devices.length>0);
  addPortLink(mapPorts,'sensors',deviceText('sensors'),sensorText,false,()=>mapAction('sensors'));
  if(!deviceLinks.childElementCount){const empty=document.createElement('p');empty.className='sub';empty.textContent=deviceText('none');deviceLinks.append(empty);}
