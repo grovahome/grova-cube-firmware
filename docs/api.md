@@ -1144,6 +1144,11 @@ An unavailable source for a supported quantity returns 200 with missing
 quality. Invalid or incomplete pairs return 400 (`SIGNAL_QUERY`).
 An unsupported quantity returns 404 (`SIGNAL_NOT_FOUND`).
 
+Founder .576 adds `distance.mm` in `mm`. For the VL53L0X on channel 3,
+request `/api/v1/signals?source=VL53L0X%40ch3%2F0x29&signal=distance.mm`.
+The selected distance also appears in `environment.distance_mm` in
+status. Bad range status, loss of the device or a conversion timeout
+invalidates the reading. No target is reported as a missing value.
 
 ### Physical signal references
 
@@ -2465,7 +2470,9 @@ than this controller's exact command topic.
 
 #### External MQTT sensor inputs
 
-In Founder .322, open **System → Erweitert → Externe MQTT-Messwerte**.
+Open **Sensors → Add sensor via MQTT** on Founder .576 or
+**System → Erweitert → Externe MQTT-Messwerte** on earlier versions.
+The paired HTTPS lab profile disables external inputs.
 Choose a measurement and an input ID of 1–18 lowercase ASCII letters or
 digits. Each Core accepts up to four distinct IDs. The source selector
 in an automation rule shows each configured source as `mqtt/ID`.

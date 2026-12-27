@@ -79,6 +79,12 @@ automatically. Use a separate port for each sensor, including two of the
 same model. Select **Add to dashboard** on an individual reading to keep
 both readings in view. Existing automation rules keep their assigned ports.
 
+Founder .576 adds distance in millimetres from a VL53L0X. A third-party
+board using a supported chip and address follows the same setup after
+checking voltage and pinout. For an external sensor on an MQTT gateway,
+open **Sensors → Add sensor via MQTT** and choose an ID and measurement.
+[Supported chips and external readings](docs/i2c-discovery.md#founder-esp32-s3)
+
 ## Built around real hardware
 
 The current GROVA Core platform uses an **ESP32-S3**, with **16 MB flash** and
@@ -122,7 +128,8 @@ frozen reference target.
 The first 10-piece hardware run is on the bench and running live validation. **6 spare Founder units** are currently available for builders who want to test GROVA Core in real setups (grow cabinets, terrariums, greenhouses) and share feedback.
 
 * **What's included:** Assembled GROVA Core ESP32-S3 in its 3D-printed enclosure + an **SHT41** temp/humidity sensor, plus optional **VEML7700** (light) and **VL53L0X** (distance) sensors *(SCD40/SCD41 CO₂ sensors available upon explicit request)*.
-  The current Founder firmware has no VL53L0X distance driver.
+  VL53L0X discovery and ranging have passed simulated tests. Verification
+  on the actual Core and distance module is pending.
 * **How to join:** Visit **[grovahome.com](https://grova.carrd.co/)** to sign up for updates or reach out directly via GitHub Discussions / Reddit (`u/dein-username`) with what you plan to automate.
 
 ## Development branches

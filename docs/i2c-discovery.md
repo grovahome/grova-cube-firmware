@@ -15,6 +15,14 @@ Live electrical hot-plugging is still unverified.
 | Pressure | BMP280 | Pressure and temperature |
 | Light | VEML7700 | Illuminance in lux |
 | UV | LTR390 | UV index |
+| Distance | VL53L0X | Distance in mm |
+
+For **VL53L0X**, use one sensor per port at its default address
+`0x29`. The Core checks the chip ID, calibrates the sensor and reports
+**Distance**. A missing target or a rejected range leaves the value
+unavailable. The firmware accepts 30–2000 mm with good device status.
+This filter does not guarantee that range on a particular surface or in
+bright light. Optical performance and board timing still need bench tests.
 
 The sensor count in the navigation shows identified sources, including
 those waiting for their first reading. When the dashboard sees a change,
@@ -30,10 +38,30 @@ If **Readings blocked** appears, use **Review sensor assignment**.
 The [replacement check](api.md#sensor-replacement) protects rules when
 the Core detects a different SHT4x or SCD4x serial at that location.
 
-The [Founder catalogue](../src/controller/sensor_catalog.h) describes
-supported chips and measurements. Discovery uses the chip protocol
-and bus position. It cannot identify an arbitrary new GROVA board by
-brand or load a new driver. See [how to extend the catalogue](architecture.md#adding-a-founder-sensor).
+### Add a third-party sensor
+
+**Same chip and address as a supported sensor** · Check the module's
+voltage, pinout and I²C address. If compatible, connect it as above.
+The [catalogue](../src/controller/sensor_catalog.h) matches chips
+independently of the board manufacturer.
+
+**Sensor on an MQTT gateway** · Connect the Core and gateway to the same
+broker and set both clocks. On the regular or signed Founder profile,
+
+1. Open **Sensors → Add sensor via MQTT**.
+2. Enter an ID such as `room1`, select the measurement and add the input.
+3. Use the displayed topic and JSON format at the gateway. Send each
+   reading with its own measurement time and Retain off.
+
+The reading appears under **Sensors**. Choose **Add to dashboard** to
+keep it in view. The source `mqtt/room1` is available for rules and history.
+Up to four inputs can carry temperature, humidity, pressure, CO₂ or
+illuminance. The paired HTTPS lab profile disables external inputs.
+[Gateway format and limits](api.md#external-mqtt-sensor-inputs)
+
+**New I²C protocol** · The Core needs a matching driver to read the
+chip. An address alone cannot identify its data format. See
+[adding a driver](architecture.md#adding-a-founder-sensor).
 
 ## Legacy PCB v1
 

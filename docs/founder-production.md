@@ -16,6 +16,11 @@ access and signed build. The signed target retains the standard
 `firmware_build_env` value for compatibility. Verify its publisher pin
 using [the signed release procedure](founder-signing.md).
 
+Include the [VL53L0X notices](third-party/VL53L0X.txt) with any binary
+distribution containing the driver. The first-flash package includes
+them in `README.txt`. The OTA workflow includes a copy beside the channel
+archive. Keep the notices with separately distributed signed images too.
+
 Keep the entire [paired build](founder-https.md) private, including its
 ELF, object files and caches. The release tools reject the `access-lab.`
 version prefix and scan the application independently for the EC private

@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .576 · Detect VL53L0X modules and show [distance in millimetres](docs/i2c-discovery.md#founder-esp32-s3)
+  in the dashboard, rules and history. Add an [external sensor](docs/i2c-discovery.md#add-a-third-party-sensor)
+  from the Sensors page and pin its MQTT reading to the dashboard.
+  New single-value I²C drivers share port selection and retry logic.
+
 - Founder .575 · Show the sensor count, the source port for overlapping
   readings and a shortcut to a sensor that appeared or went missing.
   Distinguish initial detection, waiting for data and a blocked replacement.

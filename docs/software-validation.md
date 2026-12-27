@@ -1,5 +1,78 @@
 # Software validation
 
+## Founder .576 distance and external sensors
+
+27 December 2026 · Local builds and simulated sensors. No board was
+flashed. The last documented physical firmware remains .562.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 139052 | 2400960 |
+| `grova_founder_s3_access` | 137720 | 2501296 |
+| `grova_founder_s3_signed` | 139240 | 2515104 |
+
+PlatformIO Core 6.1.19 built all three targets. Each used 1392 additional
+bytes of static RAM compared with .575. The image verifier identified
+both standard and signed-receiver builds as `founder-dev.20261227.576`
+and excluded the private HTTPS lab image. Temporary qualification builds
+and credentials were removed. The standard first-flash package matched
+the application digest and included the [driver notices](third-party/VL53L0X.txt).
+
+The [VL53L0X tests](../tests/controller/vl53l0x_test.cpp) check all
+three identification bytes before configuration, reference detector
+selection, both calibrations, every range status, boundary values,
+timeout and timer wrap. Injecting a failure at each transfer in turn
+required a new successful initialization before publishing. The driver
+also passed the address and undefined behavior sanitizers. A separate
+comparison against Pololu 1.3.1 on the same simulated module matched
+119 ordered register writes through the first measurement, excluding
+page selection between steps.
+
+The [device integration test](../tests/controller/devices_test.cpp)
+put two VL53L0X modules at address `0x29` on ports 6 and 7 alongside a
+climate sensor. An unknown chip received no configuration writes.
+A rejected result retired the prior distance. A stuck conversion left
+the other port and climate sensor available. The test then restored the
+sensor and checked that a direct-bus device masks that address on the mux.
+The [recovery checker](../tools/check_sensor_recovery.py) rejects zero,
+fractional millimetres and out-of-range values as recovery evidence.
+
+The [exact signal test](../tests/controller/app_test.cpp) checked the
+selected status field, exact port, missing and stale readings, a rule
+with primary and reserve sources and a history gap. The external MQTT
+input contract remains limited to its five existing quantities.
+The complete native controller suite passed. In a separate upgrade
+check the .575 host executable saved the `bound-sensor`, `auto`, `fan`,
+`backup` and `reboot` fixtures. The .576 executable loaded all five
+in fresh processes.
+
+The [inventory fixture](../tests/controller/full_inventory.cpp) covered
+all nine addresses on each of eight mux channels. It produced 72 sources
+and 144 readings with BME280 or 128 readings with BMP280. The combined
+fixture used 90,004 bytes for status and 38,071 bytes for the signals
+snapshot. Under contention, 16 simulated failures and 16 recoveries
+kept the peak local response at 90,203 bytes with 40,869 bytes to spare.
+The host test measures serialized capacity, not physical bus loading.
+
+The [browser setup checks](../tests/controller/check_setup_ui.cjs)
+exercised the VL53L0X card, source selection and history in German and
+English at 320, 390 and 1440 pixels. MQTT coverage included the five unit
+examples, clock and broker readiness, a valid zero, pinned readings,
+changed bindings, stale data and connection loss. Paired mode hid the
+input setup for all roles. Previewing a message sent no commands.
+The standard binary contained the tested 201,091-byte gzip dashboard.
+The [layout test](../tests/controller/check_core_layout.cjs) disables
+automatic polling. It now refreshes status at each viewport so a slow run
+cannot silently switch a live layout check into the offline state. Live,
+stale and offline checks passed in Chromium, Firefox and WebKit.
+
+The full Python run passed 865 tests. A follow-up run including the
+new VL53L0X recovery case passed 24 recovery and dashboard source tests.
+
+These are software checks. Verify reference distances, target loss,
+optical interference, bus timing and recovery with the physical modules
+before relying on a distance rule. See [sensor setup](i2c-discovery.md#founder-esp32-s3).
+
 ## Founder .575 automatic sensor discovery
 
 27 December 2026 · Local builds and simulated sensors. No board was

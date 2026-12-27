@@ -94,7 +94,7 @@ undetected. Drivers without serials retain their position-based behavior.
 | Resource | Writer | Readers and dependency direction |
 | --- | --- | --- |
 | Physical samples and same-device air values | `founderDevices` updates the device cache after sampling through a scoped bus transaction. | `readInstance` resolves an exact source and quantity. `readClimate` returns the cached air values for one device. Both report age from the original sample. |
-| Six selected signal aliases | Founder startup initializes the registry. Only the device service publishes a selected value or invalidates it. | OLED and status read the registry. Automatic climate preview accepts the selected temperature and humidity only when both belong to the same source. |
+| Seven selected signal aliases | Founder startup initializes the registry. Only the device service publishes a selected value or invalidates it. | OLED and status read the registry. Automatic climate preview accepts the selected temperature and humidity only when both belong to the same source. |
 | Explicit temperature and humidity pair | `founderDevices::readClimatePair` resolves both sources at the caller's timestamp. | The preview and named climate nodes use the same resolver. A single-device pair reads its cached result. A mixed pair uses the older input time and checks quality and sample skew. |
 | Named virtual values | `founderVirtualSensors` refreshes its bounded cache in validated dependency order. | Rule evaluation reads a named source by ID and quantity. History enumerates physical and named series. Profile candidates read source quality from each owner. |
 | Equipment rule input | `founderAutomation::read` dispatches the stored binding to a named virtual value, per-device air VPD or exact physical measurement. | Equipment evaluates the returned reading and owns normal actuator demand. A change of selected alias leaves the rule bound to its original physical source. |
@@ -812,13 +812,14 @@ status response arrives. Changing views only affects browser navigation.
 
 Native candidates currently ported from the previous line: SHT4x at 0x44/0x45
 (serial/measurement CRC checked), AHT20 at 0x38, BME280/BMP280 at 0x76/0x77,
-VEML7700 at 0x10, SCD41 at 0x62 and LTR390 UV at 0x53. A device ACK alone is not
-an active measurement; the driver must initialize and obtain valid data.
+VEML7700 at 0x10, SCD41 at 0x62, LTR390 UV at 0x53 and VL53L0X at 0x29.
+Each driver must initialize and obtain valid data before publishing a value.
 Exact identity validation depends on the chip's identification protocol.
 LTR390 UV uses the previous fixed conversion divisor, not a new calibration.
 
 Discovery checks ready locations about every ten seconds and retries unready
-locations about once a second. Sampling is staggered. The previous successful
+locations about once a second. Sampling is staggered. For the climate and
+light sensors, the previous successful
 reading keeps its timestamp after a disconnect, CRC failure or short read
 and becomes stale at ten seconds.
 Selected-signal aliases continue applying that boundary during a root
@@ -844,6 +845,17 @@ VEML7700 writes shutdown, power-save and active configuration on
 separate passes, then verifies the configuration on a fourth pass.
 The first illuminance read waits for two integration cycles.
 
+The [VL53L0X driver](../src/controller/vl53l0x_sensor.h) verifies the
+three identification bytes at 0xC0 before changing registers. It reads
+the factory reference detector map, applies the default tuning and runs
+both reference calibrations across short steps. Each asynchronous wait
+has a one-second timeout. The Core interleaves those steps with ordinary
+discovery and releases the mux between steps. A single-shot measurement
+uses the request time. Only a completed range with device status 11 and
+30–2000 mm supplies `distance.mm`. Rejected results and detected disconnects
+clear the last reading. A missing target must never look like zero distance.
+[Driver notices](third-party/VL53L0X.txt)
+
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.
@@ -867,14 +879,24 @@ and history. The dashboard reads each source's signal list.
    add its candidate. Preserve existing source names, order for tied
    priorities and serial slots. A new serial slot requires reviewing the
    [persisted binding format](../src/controller/sensor_binding.h).
-2. For a new protocol, implement identification, initialization,
-   sampling and recovery in the [device service](../src/controller/devices.cpp).
-   Release the bus between conversion steps. An address response alone
-   must never produce a usable sample. Keep the original sample timestamp.
+2. For a new single-value chip, implement [SingleSensor](../src/controller/single_sensor.h)
+   and include the header in the catalogue. Give the driver a static
+   `Address` and register it once in `Candidates`. For example,
+   `single<Vl53l0xSensor>("VL53L0X", SIGNAL_DISTANCE_MM)`.
+   The catalogue allocates independent state per port and checks names
+   and address collisions. The device loop already handles bus selection,
+   retries, publication and expiry. Return `Ready` after identification,
+   `Waiting` while `pending()` is true, `Sample` with the original timestamp,
+   `Invalid` for a rejected result and `Failed` to re-probe. Keep
+   `reset()` local so it also works after bus loss.
 3. Reuse an existing quantity where its semantics and unit match. The
    current cache holds temperature, humidity and one additional quantity
-   per source. A new quantity requires reviewing signal IDs, stored rule
-   and history formats, units, limits, translations and integrations.
+   per source. For new quantities review the registry, status alias,
+   units, limits, translations and integrations. The first six physical
+   quantities keep their numeric IDs. Rules and history use
+   [tagged IDs](../src/controller/automation_policy.h) for later physical
+   quantities so existing virtual and output slots keep their meaning.
+   Portable profiles and external MQTT input types retain their own schemas.
 4. Update the independent [recovery tool](../tools/check_sensor_recovery.py)
    and run the [native controller suite](../tests/controller/run_tests.py).
    It compares both full Bosch inventories with the host model, address
@@ -936,7 +958,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .575
+The [separate lab profile](founder-access.md#paired-lab-profile) in .576
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots
@@ -972,7 +994,7 @@ for control. The provisioning interface returns 403 before serializing
 operational data or dispatching a command.
 
 GET `/api/v1/status` (alias `/api/status`) returns neutral capabilities,
-per-instance device data, six abstract signals, fan status and generic outputs.
+per-instance device data, seven abstract signals, fan status and generic outputs.
 POST `/api/v1/control` requires JSON and is disabled on the setup interface.
 From `.203`, control and the three JSON POST previews reject a nonempty
 browser Origin from a different scheme, host or port before reading the body.
