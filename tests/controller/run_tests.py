@@ -12,7 +12,9 @@ p.add_argument('--check-ha-discovery', action='store_true', help='Render Home As
 a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests'))
+sys.path.insert(0, str(root / 'tools'))
 from host_build import build_directory
+from history_archive_cases import check_history_checkpoint
 
 with build_directory('grova-founder-tests-') as temp:
     intent_binary = Path(temp) / 'operation_intent_tests.exe'
@@ -215,20 +217,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--history-median-condition'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--weekly-temperature-reference'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-allocation-failures'], cwd=root, check=True)
-    sys.path.insert(0, str(root / 'tools'))
-    from archive_history import configure, ingest
-    checkpoint = Path(temp) / 'history.dat'
-    snapshot = Path(temp) / 'history.json'
-    ledger = Path(temp) / 'history.sqlite'
-    subprocess.run([str(api_binary), '--history-checkpoint', checkpoint], cwd=root, check=True)
-    with snapshot.open('wb') as stream:
-        subprocess.run([str(api_binary), '--history-checkpoint-load', checkpoint], cwd=root, stdout=stream, check=True)
-    now = 1800004000
-    configure(ledger, 'bench', 1, now)
-    selection = [('SHT4x@ch1/0x44', 'climate.temperature_c')]
-    assert ingest(ledger, snapshot, 'bench', selection, now)['inserted'] == 120
-    assert ingest(ledger, snapshot, 'bench', selection, now)['existing'] == 120
-    print('History checkpoint: 120 observed points survived a fresh process, SQLite import and retry')
+    check_history_checkpoint(root, api_binary, temp)
     for mode in ('--history-retention', '--history-retention-load'):
         subprocess.run([str(api_binary), mode, Path(temp) / 'retention-nvs.bin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-fragmentation'], cwd=root, check=True)
