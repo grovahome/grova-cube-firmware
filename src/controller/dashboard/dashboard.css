@@ -190,6 +190,33 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #operationState[data-paused=true] #lockState{background:var(--pause)}
 .live-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 @media(max-width:740px){header{grid-template-columns:1fr auto;padding-bottom:9px}header #operationState{grid-column:1/-1;justify-content:space-between}header .pill{justify-self:end}#signals .metric{line-height:1.1}}
+/* Keep the overview compact on short phones without shrinking touch targets. */
+@media(max-width:990px) and (max-height:680px){
+ main{padding-top:8px;padding-inline:12px}
+ header{gap:6px;padding-bottom:6px}
+ .app-layout{margin-top:6px}
+ #view-overview>.heading{margin:0 0 6px}
+ #view-overview>.heading h2{font-size:25px}
+ .overview-stack,#signals{gap:6px}
+ #signals .card{padding:7px}
+ #signals h3{font-size:14px}
+ #signals .metric{font-size:24px;margin-top:3px;line-height:1.1}
+ .next-action{padding:7px 10px}
+}
+@media(min-width:600px) and (max-width:990px) and (max-height:480px){
+ header{grid-template-columns:auto auto minmax(0,1fr)}
+ header #operationState{grid-column:auto;justify-content:flex-end}
+ header h1{font-size:19px}
+ #operationState #lockState{font-size:14px}
+ #signals{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .app-layout{gap:10px}
+}
+@media(max-width:990px) and (orientation:landscape){
+ main{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+}
+@media(max-width:740px) and (orientation:landscape){
+ nav{padding-left:max(4px,env(safe-area-inset-left));padding-right:max(4px,env(safe-area-inset-right))}
+}
 #view-history,#trendHistory,#historyPlot,#trendHistory>*{min-width:0}
 #view-history>.heading{margin:12px 0}
 #trendPeriods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-bottom:10px;background:var(--panel);border-radius:12px;padding:4px}

@@ -28,6 +28,20 @@ test('suite names and filenames select only requested checks, without forwarding
   assert.deepEqual(selected.forwarded, [...blank, ...gzip]);
 });
 
+test('only the core layout suite supports engine selection', () => {
+  for (const engine of ['chromium', 'firefox', 'webkit']) {
+    const selection = parseArgs([...blank, '--suite', 'core_layout', '--engine', engine]);
+    assert.deepEqual(selection.suites, ['check_core_layout.cjs']);
+    assert.deepEqual(selection.forwarded, [...blank, '--engine', engine]);
+  }
+  const firefox = [...blank, '--engine', 'firefox'];
+  assert.throws(() => parseArgs(firefox), /core_layout/);
+  assert.throws(() => parseArgs([...firefox, '--suite', 'ui']), /core_layout/);
+  assert.throws(() => parseArgs([...firefox, '--suite', 'core_layout', '--suite', 'ui']), /core_layout/);
+  assert.throws(() => parseArgs([...blank, '--suite', 'core_layout', '--engine', 'chrome']), /single/);
+  assert.throws(() => parseArgs([...firefox, '--suite', 'core_layout', '--engine', 'webkit']), /single/);
+});
+
 test('invalid inputs never silently select the full set of suites', () => {
   for (const argv of [
     [], ['--blank'], ['--blank', __filename + '.missing'],

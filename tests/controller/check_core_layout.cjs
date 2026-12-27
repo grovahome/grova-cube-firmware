@@ -6,6 +6,7 @@ const args = {};
 for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i]] = process.argv[i + 1];
 const playwright = require(args['--playwright'] || 'playwright');
 const engine = args['--engine'] || 'chromium';
+assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine: '+engine);
 
 (async () => {
   const html = require('./dashboard_source.cjs').loadDashboard(args['--page'] || undefined);
@@ -36,7 +37,14 @@ const engine = args['--engine'] || 'chromium';
   Object.assign(status.virtual_climate,{quality:'OK',source:status.signals[0].source,air_vpd_kpa:1.06,dew_point_c:16,absolute_humidity_g_m3:13.3,wet_bulb_estimated_c:18.7});
   const browser=await playwright[engine].launch({headless:true,executablePath:args['--browser']});
   try{
-    const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'light',isMobile:true,hasTouch:true});
+    // Firefox supports touch and narrow viewports but not mobile viewport emulation.
+    const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'light',isMobile:engine!=='firefox',hasTouch:true});
+    // This fixture refreshes explicitly. Avoid aborting a background status
+    // request during reload, which WebKit reports as a page error.
+    await page.addInitScript(()=>{
+      const interval=window.setInterval.bind(window);
+      window.setInterval=(callback,...args)=>callback.name==='pollStatus'?0:interval(callback,...args);
+    });
     const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
     const errors=[],writes=[];let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
@@ -149,7 +157,32 @@ const engine = args['--engine'] || 'chromium';
         await page.click('#nav-'+view);await fits();
       }
     }
-    for(const lang of ['de','en'])for(const width of [320,390,1440])await dailyOverview(lang,width);
+    async function compactOverview(lang){
+      await chooseLanguage(lang);
+      // Include both sides of the transition from bottom to side navigation.
+      for(const [width,height] of [[320,568],[360,640],[640,360],[740,360],[741,320],[844,390]]){
+        const label=engine+' '+lang+' '+width+'x'+height;
+        await page.setViewportSize({width,height});
+        await page.evaluate(()=>window.scrollTo(0,0));
+        const nav=await page.locator('nav').boundingBox();
+        const bottom=width<=740?nav.y:height;
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Horizontal overflow '+label);
+        assert(nav.y>=0&&nav.y+nav.height<=height,'Navigation outside '+label);
+        for(const selector of ['#signals','.next-action','#rest']){
+          const box=await page.locator(selector).boundingBox();
+          assert(box.height>0&&box.y>=0&&box.y+box.height<=bottom,selector+' outside '+label);
+        }
+        assert(await page.locator('nav button,#rest').evaluateAll(nodes=>nodes.length===6&&nodes.every(node=>{
+          const box=node.getBoundingClientRect();
+          return box.height>=44&&box.width>=44;
+        })),'Small touch target '+label);
+        await capture('compact-'+lang+'-'+width);
+      }
+    }
+    for(const lang of ['de','en']){
+      for(const width of [320,390,1440])await dailyOverview(lang,width);
+      if(!args['--page'])await compactOverview(lang);
+    }
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
     await page.setViewportSize({width:390,height:844});
     await chooseLanguage('de');
@@ -381,6 +414,6 @@ const engine = args['--engine'] || 'chromium';
     assert.match(await cards.nth(0).innerText(),/Reading stale/);
     assert.match(await cards.nth(1).innerText(),/No current reading/);
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
-    console.log('Core layout passed: 320/390/820/1440, status, history, empty, stale, offline, read-only navigation and details.');
+    console.log(engine+' core layout passed: compact portrait and landscape, desktop, status, history, empty, stale, offline, read-only navigation and details.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

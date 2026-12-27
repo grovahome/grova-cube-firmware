@@ -29,6 +29,11 @@ function parseArgs(argv) {
     } else if (key === '--jobs') {
       if (!/^[1-4]$/.test(value)) throw new Error('--jobs must be an integer from 1 to 4');
       jobs = Number(value);
+    } else if (key === '--engine') {
+      if (options[key] || !['chromium', 'firefox', 'webkit'].includes(value)) {
+        throw new Error('Choose a single --engine: chromium, firefox or webkit');
+      }
+      options[key] = value;
     } else if (paths.has(key)) {
       options[key] = path.resolve(value);
     } else {
@@ -39,6 +44,9 @@ function parseArgs(argv) {
     throw new Error('Provide --blank with a fixture from tests/controller/run_tests.py --blank-output');
   }
   const transport = 'check_dashboard_transport.cjs';
+  if (options['--engine'] && (selected.size !== 1 || !selected.has('check_core_layout.cjs'))) {
+    throw new Error('--engine requires --suite core_layout alone');
+  }
   if (selected.has(transport) && !options['--dashboard-gzip']) {
     throw new Error('dashboard_transport requires --dashboard-gzip');
   }
