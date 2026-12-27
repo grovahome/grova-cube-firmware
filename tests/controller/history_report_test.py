@@ -1,0 +1,175 @@
+"""Exercise UTC rollups, board-bound journal comparisons and standalone reports."""
+
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
+sys.path.insert(0, str(TOOLS))
+from archive_history import configure
+from cycle_journal import initialize, observe, change_phase, finish
+from history_report import DAY, period_report, cycle_report
+from history_storage import read_snapshot, selected_points
+
+
+CUBE = "grova-core-112233aabbcc"
+OTHER = "grova-core-123456abcdef"
+SOURCE = "SHT4x@ch2/0x44"
+TEMP = (SOURCE, "climate.temperature_c")
+HUM = (SOURCE, "climate.humidity_pct")
+MONDAY = 1704067200  # 2024-01-01 00:00:00 UTC
+NOW = MONDAY + 10 * DAY
+
+
+class HistoryReportTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.archive = self.root / "archive.sqlite"
+        configure(self.archive, "private label", 14, NOW)
+
+    def put(self, rows, key=TEMP, unit="C", cube=CUBE):
+        with closing(sqlite3.connect(self.archive)) as db, db:
+            db.executemany("INSERT INTO points VALUES(?,?,?,?, 'sensor', 5, ?, NULL, ?, ?)",
+                           ((epoch, *key, unit, value, cube, "ab"*8 if cube else None) for epoch, value in rows))
+
+    def test_calendar_boundaries_zero_null_and_empty_periods(self):
+        self.put([(MONDAY - 1, -3), (MONDAY, 0), (MONDAY + 10, 4), (MONDAY + 20, None),
+                  (MONDAY + 2 * DAY, None), (MONDAY + 3 * DAY, 10)])
+        self.put([(MONDAY + 12, 123)], cube=OTHER)
+        self.put([(MONDAY + 13, 456)], cube=None)
+        before = self.archive.read_bytes()
+        args = (self.archive, CUBE, [TEMP, TEMP], NOW)
+        daily, = period_report(*args, until=MONDAY + 3 * DAY)["series"]
+        self.assertEqual(len(daily["periods"]), 4)
+        sunday, monday, tuesday, wednesday = daily["periods"]
+        self.assertEqual(sunday["mean"], -3)
+        self.assertEqual(monday, dict(start_epoch_s=MONDAY, count=2, missing=1, min=0, max=4, mean=2))
+        self.assertIsNone(tuesday["mean"])
+        self.assertEqual((tuesday["missing"], wednesday["missing"]), (0, 1))
+        first, second = period_report(*args, interval="week")["series"][0]["periods"]
+        self.assertEqual((first["start_epoch_s"], second["start_epoch_s"]), (MONDAY - 7 * DAY, MONDAY))
+        self.assertAlmostEqual(second["mean"], 14 / 3)
+        self.assertEqual(self.archive.read_bytes(), before)
+
+    def test_retention_and_future_and_reject_mixed_units(self):
+        cutoff = NOW - 14 * DAY
+        self.put([(cutoff - 1, 100), (cutoff, 0), (NOW, 1), (NOW + 1, 200)])
+        args = self.archive, CUBE, [TEMP], NOW
+        rows = period_report(*args, start=0, until=NOW + 2)["series"][0]["periods"]
+        self.assertEqual(sum(r["count"] for r in rows), 2)
+        self.put([(NOW - 30, 42)], unit="F")
+        with self.assertRaisesRegex(ValueError, "unit"):
+            period_report(*args)
+        with self.assertRaises(ValueError):
+            period_report(*args, start=NOW + 1)
+
+    def test_interrupted_series_query_releases_temporary_selection(self):
+        self.put([(MONDAY, 22)])
+        self.put([(MONDAY, 55)], HUM, "%")
+        with read_snapshot(self.archive) as db:
+            with closing(selected_points(db, [TEMP, HUM], MONDAY, NOW, CUBE)) as rows:
+                self.assertEqual(next(rows)[0][6], 22)
+            self.assertEqual([p[6] for p, _ in selected_points(db, [HUM, TEMP], MONDAY, NOW, CUBE)], [55, 22])
+            with self.assertRaises(sqlite3.IntegrityError):
+                list(selected_points(db, [TEMP, TEMP], MONDAY, NOW, CUBE))
+            self.assertEqual(len(list(selected_points(db, [TEMP, HUM], MONDAY, NOW, CUBE))), 2)
+
+    def journal(self, name, start, cube=CUBE):
+        path = self.root / name
+        initialize(path, "private title", start, cube, [("A", 10), ("B", 0)])
+        change_phase(path, "pause", start + 5, 0)
+        change_phase(path, "resume", start + 95, 1)
+        change_phase(path, "next", start + 100, 2)
+        observe(path, start + 60, "watering", "hidden text", "hidden.jpg")
+        observe(path, start + 100, "watering", "")
+        observe(path, start + 120, "opening", "")
+        finish(path, start + 120)
+        return path
+
+    def cycles(self, *journals):
+        return cycle_report(self.archive, journals, NOW, temperature_source=SOURCE, humidity_source=SOURCE)
+
+    def test_phase_boundaries_pauses_journal_privacy_and_comparison(self):
+        a = self.journal("a", MONDAY)
+        b = self.journal("b", MONDAY + DAY)
+        self.put([(MONDAY - 1, 5), (MONDAY + 70, 18), (MONDAY + 100, 20), (MONDAY + 120, 25),
+                  (MONDAY + 121, 55), (MONDAY + DAY, 24)])
+        self.put([(MONDAY + 99, 99)], cube=OTHER)
+        self.put([(MONDAY, 40), (MONDAY + 110, 50), (MONDAY + DAY, None)], HUM, "%")
+        report = self.cycles(a, b)
+        first, second = report["cycles"]
+        grow, finish_phase = first["phases"]
+        self.assertEqual((grow["active_s"], finish_phase["active_s"]), (10, 20))
+        self.assertEqual((grow["watering_events"], finish_phase["watering_events"]), (1, 1))
+        self.assertEqual((grow["temperature"]["count"], finish_phase["temperature"]["count"]), (1, 2))
+        self.assertEqual(first["temperature"]["mean"], 21)
+        self.assertEqual(first["humidity"]["mean"], 45)
+        self.assertEqual(second["difference_from_first"], dict(duration_s=0, watering_events=0,
+                                                               temperature_mean=3, humidity_mean=None))
+        for text in ("hidden", "private", CUBE, "ab" * 8):
+            self.assertNotIn(text, json.dumps(report))
+
+    def test_legacy_journal_without_plan_and_partial_retention(self):
+        cutoff = NOW - 14 * DAY
+        path = self.root / "no-plan"
+        initialize(path, "title", cutoff - 60, CUBE)
+        finish(path, cutoff + 60)
+        self.put([(cutoff - 30, 11), (cutoff, 22), (MONDAY, 30)])
+        old, recent = self.cycles(path, self.journal("new", MONDAY))["cycles"]
+        self.assertTrue(old["retention_clipped"])
+        self.assertEqual((old["temperature"]["mean"], old["phases"]), (22, []))
+        self.assertIsNone(recent["difference_from_first"]["temperature_mean"])
+
+    def test_open_unbound_future_or_corrupt_journal_cannot_supply_a_comparison(self):
+        bad = self.journal("broken", MONDAY)
+        with closing(sqlite3.connect(bad)) as db, db:
+            db.execute("UPDATE phase_changes SET active_s=1 WHERE revision=1")
+        active = self.root / "active"
+        initialize(active, "title", MONDAY, CUBE)
+        for path in (bad, active, self.journal("future", NOW), self.journal("unbound", MONDAY, None)):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.cycles(path)
+
+    def test_duplicate_links_cannot_multiply_watering_totals_or_survive_restore(self):
+        path = self.journal("bad-links", MONDAY)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE observation_ids(event_id TEXT PRIMARY KEY, observation_id INTEGER)")
+            db.execute("INSERT INTO observation_ids VALUES ('a',1),('b',1)")
+        with self.assertRaisesRegex(ValueError, "unique observation"):
+            self.cycles(path)
+        dest = self.root / "restored"
+        result = subprocess.run([sys.executable, TOOLS / "cycle_journal.py", "restore", path, dest],
+                                capture_output=True)
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertFalse(dest.exists())
+
+    def test_cli_writes_self_contained_html_exclusively_and_escapes_labels(self):
+        key = ("</script><img src=x>", TEMP[1])
+        self.put([(int(time.time()) - 30, 23)], key)
+        target = self.root / "report.html"
+        args = [sys.executable, TOOLS / "history_report.py", "periods", self.archive,
+                "--cube-id", CUBE, "--series", *key]
+        report = json.loads(subprocess.check_output(args))
+        self.assertEqual(report["series"][0]["periods"][0]["mean"], 23)
+        self.assertEqual(subprocess.check_output([*args, "--html", target]), b"")
+        html = target.read_text(encoding="utf-8")
+        self.assertNotIn(key[0], html)
+        self.assertIn(r"\u003c/script>", html)
+        self.assertNotIn("private label", html)
+        self.assertNotIn("<script src=", html)
+        for dest in (target, self.archive):
+            failed = subprocess.run([*args, "--html", dest], capture_output=True)
+            self.assertEqual((failed.returncode, failed.stdout), (1, b""))
+        self.assertEqual(target.read_text(encoding="utf-8"), html)
+
+
+if __name__ == "__main__":
+    unittest.main()

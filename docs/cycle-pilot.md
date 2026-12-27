@@ -30,6 +30,10 @@ python tools/cycle_journal.py review-share $journal $datei
 
 ## Journal sichern und wiederherstellen
 
+Für den [Vergleich abgeschlossener Zyklen](history-reports.md#abgeschlossene-zyklen-vergleichen)
+genügen zwei Journale. Ein zusätzliches Messarchiv ermöglicht die Auswertung
+von Temperatur und Luftfeuchte je Phase.
+
 Für beide Schritte einen neuen Dateinamen wählen. Die Sicherung enthält
 alle bestätigten Änderungen einschließlich Notizen, Ereignis-IDs und
 privater Dateiverweise. Die verknüpften Dateien selbst separat sichern.

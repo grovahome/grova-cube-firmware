@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GROVA · Messbericht</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#123b36;--muted:#526a65;--edge:#d6e0d9;--green:#006451;--tint:#dff3e8}
+body{margin:0;color:var(--ink);background:#f3f5ef;font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header{width:min(1120px,93%);margin:auto}
+header,.row,.brand,nav,.key{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid var(--edge)}
+.brand{font-weight:780;letter-spacing:.14em;font-size:20px}
+header span,.tag{font-weight:650;font-size:12px;letter-spacing:.07em;color:var(--green)}
+h1{font-size:clamp(28px,4vw,46px);letter-spacing:-.045em;line-height:1.15;margin:30px 0 7px}
+h2{font-size:20px;letter-spacing:-.02em;margin:0}
+p{margin:0 0 18px;color:var(--muted);max-width:83ch;overflow-wrap:anywhere}
+.panel{padding:clamp(12px,2.4vw,28px);margin:18px 0;background:white;border:1px solid var(--edge);border-radius:18px}
+select,button{font:inherit;min-height:42px;border:1px solid #9db4ab;border-radius:9px;color:var(--ink);background:white;cursor:pointer}
+select{max-width:100%;padding:7px 12px}
+label{font-weight:600;min-width:0;max-width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:14px}
+button{min-width:42px}
+button:hover:enabled{background:var(--tint)}
+button:disabled{opacity:.42;cursor:default}
+:focus-visible{outline:3px solid #b04700;outline-offset:2px}
+#filters{align-items:flex-end}
+[hidden]{display:none!important}
+#summary{background:#123d36;border-radius:12px;margin:18px 0;padding:16px 21px;color:white}
+#numbers{display:flex;gap:9px 36px;flex-wrap:wrap;margin-top:8px}
+#numbers span{display:grid;font-size:13px;color:#c1dfd4}
+#numbers b{font-size:clamp(19px,2.8vw,30px);color:white;overflow-wrap:anywhere;letter-spacing:-.025em}
+#selected{font-weight:650;overflow-wrap:anywhere;color:#cbf98f}
+.key{color:var(--muted);font-size:13px;flex-wrap:wrap}
+.key i{background:var(--green);height:10px;width:10px;border-radius:50%}
+.key em{background:#9cd8c1;width:7px;height:18px;border-radius:5px}
+#chart{display:flex;height:224px;margin:16px 0 20px}
+.axis{min-width:46px;max-width:25%;display:flex;flex-direction:column;justify-content:space-between;line-height:1;padding-right:10px;text-align:right;font-size:12px;overflow-wrap:anywhere;color:var(--muted)}
+#plot{display:flex;flex:1;min-width:0;background:repeating-linear-gradient(to bottom,var(--edge) 0 1px,transparent 1px 25%);border-bottom:1px solid var(--edge)}
+#plot button{position:relative;flex:1;border:0;min-width:0;max-width:100%;background:transparent;padding:0;border-radius:4px}
+#plot button:is(:hover,[aria-pressed=true]){background:#dff3e891}
+#plot button>*{position:absolute;left:50%;transform:translateX(-50%)}
+#plot i{background:#9cd8c1;border-radius:20px;width:min(17px,60%)}
+#plot b{background:var(--green);height:14px;width:14px;border:2px solid white;margin-bottom:-7px;border-radius:50%}
+#plot button[aria-pressed=true] b{box-shadow:0 0 0 2px var(--green)}
+#plot span{font-size:12px;bottom:-24px;white-space:nowrap;max-width:100%;text-overflow:ellipsis;overflow:hidden}
+#plot em{top:43%;color:var(--muted)}
+.scroll{overflow:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{text-align:right;padding:10px;border-bottom:1px solid var(--edge)}
+th:first-child,td:first-child{text-align:left}
+thead{color:var(--muted)}
+tbody tr.active{background:var(--tint)}
+tbody tr:last-child>*{border-bottom:0}
+#page{font-size:13px;min-width:76px;text-align:center}
+.hint{font-size:14px;margin:10px 0}
+footer{padding:4px 0 24px}
+@media(max-width:560px){#filters label{width:100%}#numbers{display:grid;grid-template-columns:1fr 1fr;gap:10px}#summary{padding:14px}header{gap:4px}.brand{font-size:17px}header span{font-size:10px}nav{width:100%;justify-content:space-between}}
+</style>
+<header>
+  <div class="brand"><svg aria-hidden="true" width="31" height="31" viewBox="0 0 32 32" fill="#006451"><path d="M2 4Q16 3 15 17Q2 17 2 4M30 2Q16 3 17 16Q30 16 30 2M2 17Q16 16 15 30Q2 30 2 17M30 16Q16 16 17 30Q30 29 30 16"/></svg>GROVA</div>
+  <span>LOKAL &nbsp; / &nbsp; UTC</span>
+</header>
+<main>
+<h1 id="title"></h1>
+<p id="intro"></p>
+<section class="panel" id="comparison" hidden>
+  <h2>Zyklen im Überblick</h2>
+  <p class="hint">Änderungen in Klammern beziehen sich auf Zyklus 1. Bei Luftfeuchte sind es Prozentpunkte. Ein Strich bedeutet fehlende Vergleichsdaten.</p>
+  <div class="scroll" tabindex="0"><table id="cycles"></table></div>
+  <p class="hint" id="clipped" hidden>* Der Archivzeitraum deckt diesen Zyklus nur teilweise oder gar nicht ab. Der Vergleich der Mittelwerte entfällt.</p>
+</section>
+<section class="panel">
+  <div class="row" id="filters">
+    <label id="scopeLabel" hidden>Ansicht<select id="scope"></select></label>
+    <label>Messreihe<select id="metric"></select></label>
+    <nav aria-label="Zeitraum"><button id="prev" aria-label="Vorherige Einträge">←</button><span id="page"></span><button id="next" aria-label="Nächste Einträge">→</button></nav>
+  </div>
+  <div id="summary" aria-live="polite"><div id="selected"></div><div id="numbers"></div></div>
+  <div class="key"><i></i>Mittelwert <em></em>Minimum bis Maximum <span>× &nbsp; Keine Messwerte</span></div>
+  <div id="chart"><div id="axis" class="axis"></div><div id="plot" role="group" aria-label="Messpunkt auswählen"></div></div>
+</section>
+<section class="panel">
+  <h2>Messwerte im Überblick</h2>
+  <div class="scroll" tabindex="0"><table id="values"></table></div>
+</section>
+<footer><p class="hint">Alle Zeitangaben in UTC. Jeder vorhandene Zahlenwert zählt einmal. Fehlwerte sind gespeicherte Einträge ohne Messwert. Für Zeiträume ohne Aufzeichnung werden keine Werte ergänzt.</p></footer>
+</main>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+'use strict';
+const data = JSON.parse(document.getElementById('data').textContent);
+const byId = id => document.getElementById(id);
+const isCycle = data.type === 'cycles';
+const metric = byId('metric'), scope = byId('scope');
+const number = new Intl.NumberFormat('de-DE',{maximumFractionDigits:2});
+const fmt = value => value == null ? '–' : number.format(value);
+const date = epoch => new Date(epoch*1000).toISOString().slice(0,10).split('-').reverse().join('.');
+const delta = (value, difference, unit='') => fmt(value) + (difference === undefined ? '' :
+  ' (' + (difference>0?'+':'') + fmt(difference) + (difference==null?'':unit) + ')');
+function add(parent,tag,text) {
+  const node=document.createElement(tag);
+  node.textContent=text;
+  parent.append(node);
+  return node;
+}
+function table(id,headers,rows) {
+  const element=byId(id);
+  element.replaceChildren();
+  const head=element.createTHead().insertRow();
+  for(const name of headers) add(head,'th',name).scope='col';
+  const body=element.createTBody();
+  for(const cells of rows) {
+    const row=body.insertRow();
+    cells.forEach((v,i)=>add(row,i?'td':'th',v));
+  }
+}
+function setup() {
+  byId('title').textContent=isCycle?'Zyklusauswertung':data.interval==='day'?'Tagesverlauf':'Wochenverlauf';
+  document.title=byId('title').textContent+' · GROVA';
+  if(!isCycle) {
+    byId('intro').textContent=date(data.from_epoch_s)+' bis '+date(data.until_epoch_s-1)+
+      (data.interval==='week'?' · Wochenbeginn am Montag':'')+' · Nach Erfassungszeit';
+    const names={'climate.temperature_c':'Temperatur','climate.humidity_pct':'Luftfeuchte'};
+    data.series.forEach((s,i)=>metric.add(new Option((names[s.signal]??s.signal)+' · '+s.source,i)));
+    return;
+  }
+  byId('intro').textContent='Bewässerungen sind gezählte Journaleinträge. Die Messwerte schließen Pausen ein. Die Aktivzeit zählt nur laufende Phasen.';
+  byId('scopeLabel').hidden=byId('comparison').hidden=false;
+  scope.add(new Option('Ganze Zyklen','all'));
+  metric.add(new Option('Temperatur · '+data.temperature_source,'temperature'));
+  metric.add(new Option('Luftfeuchte · '+data.humidity_source,'humidity'));
+  data.cycles.forEach((c,i)=>{
+    if(c.phases.length) scope.add(new Option('Phasen · Zyklus '+(i+1),i));
+    if(c.retention_clipped) byId('clipped').hidden=false;
+  });
+  table('cycles',['Zyklus','Beginn','Dauer (h)','Bewässerungen','Ø °C','Ø %'],data.cycles.map((c,i)=>{
+    const d=c.difference_from_first;
+    return [String(i+1)+(c.retention_clipped?' *':''),date(c.start),delta(c.duration_s/3600,d&&d.duration_s/3600),
+      delta(c.watering_events,d?.watering_events),delta(c.temperature.mean,d?.temperature_mean),
+      delta(c.humidity.mean,d?.humidity_mean,' Pp.')];
+  }));
+}
+let rows=[],unit='',selected=0,start=0;
+const size=()=>window.innerWidth<560?5:12;
+function update() {
+  if(isCycle) {
+    const all=scope.value==='all';
+    unit=metric.value==='temperature'?'°C':'%';
+    rows=(all?data.cycles:data.cycles[Number(scope.value)].phases).map((c,i)=>({
+      label:all?'Zyklus '+(i+1):c.name,short:(all?'Z':'P')+(i+1),stats:c[metric.value],
+      extra:[date(c.start),fmt(c.watering_events),fmt((c.active_s??c.duration_s)/3600)]
+    }));
+  } else {
+    const s=data.series[Number(metric.value)];
+    unit=s.unit==='C'?'°C':s.unit||'';
+    rows=s.periods.map(p=>({label:date(p.start_epoch_s),short:date(p.start_epoch_s).slice(0,5),stats:p,extra:[]}));
+  }
+  selected=rows.length-1;
+  render();
+}
+function choose(index) {
+  selected=index;
+  const row=rows[index], s=row.stats;
+  byId('selected').textContent=row.label+(unit?' · '+unit:'');
+  const box=byId('numbers');
+  box.replaceChildren();
+  for(const [name,value] of [['Mittelwert',s.mean],['Minimum',s.min],['Maximum',s.max],['Messwerte',s.count]])
+    add(add(box,'span',name),'b',fmt(value));
+  [...byId('plot').children].forEach((el,i)=>el.setAttribute('aria-pressed',String(start+i===index)));
+  [...byId('values').tBodies[0].rows].forEach((el,i)=>el.classList.toggle('active',start+i===index));
+}
+function render() {
+  start=Math.floor(selected/size())*size();
+  const part=rows.slice(start,start+size());
+  byId('page').textContent=(start+1)+'–'+(start+part.length)+' / '+rows.length;
+  byId('prev').disabled=start===0;
+  byId('next').disabled=start+part.length===rows.length;
+  const valid=part.map(r=>r.stats).filter(s=>s.count);
+  let min=valid.length?Math.min(...valid.map(s=>s.min)):0;
+  let max=valid.length?Math.max(...valid.map(s=>s.max)):1;
+  const pad=max===min?Math.max(1,Math.abs(min)*0.05):(max-min)*0.1;
+  min-=pad;max+=pad;
+  const pct=v=>100*(v-min)/(max-min);
+  const axis=byId('axis'),plot=byId('plot');
+  axis.replaceChildren();plot.replaceChildren();
+  if(valid.length) for(let i=4;i>=0;i--) add(axis,'span',fmt(min+i*(max-min)/4));
+  part.forEach(({label,short,stats:s},i)=>{
+    const button=add(plot,'button','');
+    button.title=label+' · '+(s.count?fmt(s.mean)+' '+unit:'Keine Messwerte');
+    button.setAttribute('aria-label',button.title);
+    button.onclick=()=>choose(start+i);
+    if(s.count) {
+      const band=add(button,'i','');
+      band.style.bottom=pct(s.min)+'%';
+      band.style.height=(pct(s.max)-pct(s.min))+'%';
+      add(button,'b','').style.bottom=pct(s.mean)+'%';
+    } else add(button,'em','×');
+    add(button,'span',short);
+  });
+  const extra=isCycle?['Beginn','Bewässerungen',scope.value==='all'?'Dauer (h)':'Aktiv (h)']:[];
+  table('values',[isCycle?'Eintrag':'Ab UTC','Ø '+unit,'Min.','Max.','Messwerte','Fehlwerte',...extra],
+    part.map(({label,stats:s,extra})=>[label,...[s.mean,s.min,s.max,s.count,s.missing].map(fmt),...extra]));
+  choose(selected);
+}
+byId('prev').onclick=()=>{selected=start-1;render()};
+byId('next').onclick=()=>{selected=start+size();render()};
+scope.onchange=metric.onchange=update;
+window.addEventListener('resize',render);
+setup();
+update();
+</script>
+</html>

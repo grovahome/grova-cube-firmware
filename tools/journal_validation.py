@@ -1,5 +1,6 @@
 """Validate journal entries and replay the recorded phase clock without executing any actions."""
 
+from bisect import bisect_right
 import re
 from soak_schema import CUBE_ID, SHA256_HEX
 
@@ -66,13 +67,30 @@ def phase_periods(db, phases, start, end):
     return periods
 
 
-def journal_details(db):
-    """Read one consistent journal. Keep private observations and attachment references out of the result."""
-    objects = dict(db.execute("SELECT name,type FROM sqlite_schema WHERE type!='index' AND name NOT GLOB 'sqlite_*'"))
-    allowed = {"cycle", "observations", "observation_ids", "phases", "phase_changes", "phase_profile"}
-    if (set(objects) - allowed or any(t != "table" for t in objects.values())
+def journal_tables(db):
+    """Require the keys that keep observation retries and phase changes unique after a restore."""
+    objects = dict(db.execute("SELECT name,type FROM sqlite_schema "
+                              "WHERE type!='index' AND name NOT GLOB 'sqlite_*'"))
+    keys = {"cycle": "id", "observations": "id", "observation_ids": "event_id",
+            "phases": "position", "phase_changes": "revision"}
+    if (set(objects) - keys.keys() - {"phase_profile"} or any(t != "table" for t in objects.values())
             or ("phases" in objects) != ("phase_changes" in objects)):
         raise ValueError("Unexpected cycle journal schema")
+    for table in keys.keys() & objects.keys():
+        primary = [name for name, in db.execute("SELECT name FROM pragma_table_info(?) WHERE pk>0", (table,))]
+        if primary != [keys[table]]:
+            raise ValueError("Missing or invalid journal primary key")
+    if "observation_ids" in objects:
+        indexes = db.execute("SELECT name FROM pragma_index_list('observation_ids') WHERE [unique]=1 AND partial=0")
+        if not any(db.execute("SELECT name FROM pragma_index_info(?)", row).fetchall() == [("observation_id",)]
+                   for row in indexes):
+            raise ValueError("Missing unique observation ID link")
+    return objects
+
+
+def journal_details(db):
+    """Read one consistent journal. Keep private observations and attachment references out of the result."""
+    objects = journal_tables(db)
     cycles = db.execute("SELECT id,title,start,end,cube_id FROM cycle").fetchmany(2)
     if len(cycles) != 1 or cycles[0][0] != 1:
         raise ValueError("Expected one cycle record")
@@ -92,6 +110,9 @@ def journal_details(db):
                 or not SHA256_HEX.fullmatch(profile[0][2])):
             raise ValueError("Invalid phase profile")
     periods = phase_periods(db, phases, start, end)
+    starts = [period["start"] for period in periods]
+    for period in periods:
+        period["watering_events"] = 0
     with_ids = "observation_ids" in objects
     if with_ids and db.execute("SELECT 1 FROM observation_ids i LEFT JOIN observations o ON o.id=i.observation_id "
                                "WHERE o.id IS NULL OR i.event_id IS NULL LIMIT 1").fetchone():
@@ -105,4 +126,6 @@ def journal_details(db):
         if epoch < start or (end is not None and epoch > end):
             raise ValueError("Observation outside cycle")
         counts[kind] += 1
+        if kind == "watering" and periods:
+            periods[bisect_right(starts, epoch) - 1]["watering_events"] += 1
     return dict(start=start, end=end, cube_id=cube, phases=periods, counts=counts)

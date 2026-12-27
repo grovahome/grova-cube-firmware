@@ -216,6 +216,26 @@ def summary(path, *, share=False):
         return result
 
 
+def compare_cycles(paths):
+    """Compare duration and counts even when no archive or board was recorded."""
+    cycles = []
+    for path in paths:
+        item = summary(path, share=True)
+        if item["state"] != "closed":
+            raise ValueError("Compare only completed cycles")
+        row = dict(duration_s=item["duration_s"], counts=item["counts"])
+        if cycles:
+            baseline = cycles[0]
+            row["difference_from_first"] = {
+                "duration_s": row["duration_s"] - baseline["duration_s"],
+                "counts": {kind: row["counts"][kind] - baseline["counts"][kind] for kind in KINDS},
+            }
+        cycles.append(row)
+    if len(cycles) < 2:
+        raise ValueError("Select at least two completed journals")
+    return {"cycles": cycles}
+
+
 def review_share(path, candidate):
     """Review the exact local file proposed for sharing without displaying its contents."""
     expected = summary(path, share=True)
@@ -246,6 +266,9 @@ def main():
     add = commands.add_parser("observe")
     end = commands.add_parser("finish")
     export = commands.add_parser("summary")
+    compare = commands.add_parser("compare", help="Compare durations and counts against a completed cycle")
+    compare.add_argument("baseline", type=Path)
+    compare.add_argument("journals", type=Path, nargs="+")
     review = commands.add_parser("review-share", help="Compare a proposed local file with summary --share")
     phase = commands.add_parser("phase", help="Explicitly change the phase cursor in this local journal")
     phase.add_argument("--expected-revision", type=int, required=True)
@@ -285,6 +308,8 @@ def main():
             print(json.dumps(change_phase(args.journal, args.action, args.epoch, args.expected_revision)))
         elif args.command == "finish":
             finish(args.journal, args.epoch)
+        elif args.command == "compare":
+            print(json.dumps(compare_cycles([args.baseline, *args.journals])))
         elif args.command == "review-share":
             print(json.dumps(review_share(args.journal, args.candidate)))
         else:

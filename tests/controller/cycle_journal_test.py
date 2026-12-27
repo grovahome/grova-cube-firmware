@@ -254,6 +254,24 @@ class CycleJournalTest(unittest.TestCase):
         self.assertEqual(json.loads(shared)["counts"]["watering"], 2)
         self.assertNotIn("private-42", shared)
 
+    def test_compare_completed_journals_without_an_archive_or_private_metadata(self):
+        baseline = self.path
+        self.cli("start", "--title", "Private baseline", "--epoch", "100")
+        self.cli("observe", "watering", "--epoch", "101")
+        self.cli("finish", "--epoch", "130")
+        self.path = baseline.with_name("second.sqlite")
+        self.cli("start", "--title", "Private recent", "--epoch", "500")
+        self.cli("compare", baseline, success=False)
+        self.cli("observe", "note", "--epoch", "505", "--note", "Private message")
+        self.cli("finish", "--epoch", "510")
+        recent, self.path = self.path, baseline
+        text = self.cli("compare", recent)
+        self.assertNotIn("Private", text)
+        first, second = json.loads(text)["cycles"]
+        self.assertEqual(first["duration_s"], 30)
+        self.assertEqual(second["difference_from_first"], {
+            "duration_s": -20, "counts": {"opening": 0, "watering": -1, "note": 1}})
+
     def test_restore_keeps_private_data_phase_clock_and_retry_ids(self):
         source = self.path
         backup = source.with_name("copy.sqlite")

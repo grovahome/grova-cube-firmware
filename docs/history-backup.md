@@ -953,6 +953,9 @@ Recording and retention use host storage.
 
 #### Inspect a local archive
 
+To compare measurements across days, weeks or journal phases, see
+[offline reports](history-reports.md). The examples run without a board.
+
 ```sh
 python tools/archive_history.py inspect board1.sqlite
 ```

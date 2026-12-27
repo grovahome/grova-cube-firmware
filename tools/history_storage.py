@@ -105,3 +105,40 @@ def read_snapshot(path):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         yield db
+
+
+def selected_points(db, keys, first, stop, cube_id=None, boot=None):
+    """Stream validated points in selection order, then by UTC capture time."""
+    version = archive_version(db)
+    if cube_id is not None and version < POINTS_VERSION:
+        return  # Legacy archives contain no identified samples.
+    table = "points"
+    filters = "epoch>=? AND epoch<?"
+    order = "epoch"
+    parameters = [first, stop]
+    if len(keys) == 1:
+        filters += " AND source=? AND signal=?"
+        parameters.extend(keys[0])
+    else:
+        db.execute("CREATE TEMP TABLE selected(source TEXT,signal TEXT,position INTEGER,"
+                   "PRIMARY KEY(source,signal)) WITHOUT ROWID")
+    try:
+        if len(keys) > 1:
+            db.executemany("INSERT INTO selected VALUES(?,?,?)",
+                           ((source, signal, i) for i, (source, signal) in enumerate(keys)))
+            # Scan the time range once; probe the temporary selection for each point.
+            table = "points CROSS JOIN selected USING(source,signal)"
+            order = "position,epoch"
+        if cube_id is not None:
+            filters += " AND cube_id=?"
+            parameters.append(cube_id)
+        if boot is not None:
+            filters += " AND boot_session_id=?"
+            parameters.append(boot)
+        query = f"SELECT {point_columns(version)} FROM {table} WHERE {filters} ORDER BY {order}"
+        with closing(db.execute(query, parameters)) as points:
+            for point in points:
+                yield point, validate_stored_point(*point)
+    finally:
+        if len(keys) > 1:
+            db.execute("DROP TABLE temp.selected")

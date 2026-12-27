@@ -22,7 +22,7 @@ from local_sqlite import new_database, sqlite_files
 from history_inventory import DEFAULT_GAP_S, inspect_archive
 from history_storage import (AGE_COLUMN, APPLICATION_ID, POINTS_VERSION, SIZE_LIMIT_VERSION, apply_page_limit,
                              apply_saved_limit, archive_settings, archive_version, migrate_points, point_columns,
-                             read_snapshot, validate_controller, validate_retention, validate_stored_point)
+                             read_snapshot, selected_points, validate_controller, validate_retention, validate_stored_point)
 
 
 EXPORT_FORMATS = ("jsonl", "influx", "csv")
@@ -299,33 +299,7 @@ def write_export_snapshot(path, keys, start, end, now, output, cube_id, boot, ou
             controller = controller_alias
         first = max(start if start is not None else 0, now - days * 86400)
         stop = min(end if end is not None else now + 1, now + 1)
-        version = archive_version(db)
-        if cube_id is not None and version < POINTS_VERSION:
-            return  # Legacy archives contain no identified samples.
-        table = "points"
-        filters = "epoch>=? AND epoch<?"
-        order = "epoch"
-        parameters = [first, stop]
-        if len(keys) == 1:
-            filters += " AND source=? AND signal=?"
-            parameters.extend(keys[0])
-        else:
-            db.execute("CREATE TEMP TABLE selected(source TEXT,signal TEXT,position INTEGER,"
-                       "PRIMARY KEY(source,signal)) WITHOUT ROWID")
-            db.executemany("INSERT INTO selected VALUES(?,?,?)",
-                           ((source, signal, i) for i, (source, signal) in enumerate(keys)))
-            # Scan the time range once; probe the temporary selection for each point.
-            table = "points CROSS JOIN selected USING(source,signal)"
-            order = "position,epoch"
-        if cube_id is not None:
-            filters += " AND cube_id=?"
-            parameters.append(cube_id)
-        if boot is not None:
-            filters += " AND boot_session_id=?"
-            parameters.append(boot)
-        points = db.execute(f"SELECT {point_columns(version)} FROM {table} WHERE {filters} ORDER BY {order}", parameters)
-        for point in points:
-            capture = validate_stored_point(*point)
+        for point, capture in selected_points(db, keys, first, stop, cube_id, boot):
             # Filter and validate the recorded identity before omitting it from every format.
             if controller_alias is not None:
                 capture = None
