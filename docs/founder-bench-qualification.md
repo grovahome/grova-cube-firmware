@@ -239,6 +239,34 @@ weder die Herkunft noch den Zeitpunkt einer Festlegung. Unabhängiger
 Pumpenschutz, manuelle Betriebsfreigabe und Hardwareabnahme bleiben
 separate Nachweise.
 
+### Mehrere Fehler im selben Archiv finden
+
+Für die Fehlersuche nach dem Versuch können alle neun Abschnitte in
+einem Durchgang ausgewertet werden.
+
+```sh
+python tools/check_founder_bench.py "$ARCHIV" --board-id "$BOARD" \
+  --diagnose --expect-plan-sha256 "$PLAN_SHA256"
+```
+
+Die Diagnose prüft zuerst die gemeinsamen Angaben zu Plan, Aufbau,
+Anwendung und Board. Bei einer Abweichung bricht sie vor der Auswertung
+ab. Ist ein einzelnes Protokoll ungültig, erhalten die anderen trotzdem
+ein Ergebnis. Unter `unresolved` stehen die betroffenen Versuche.
+
+| Feld unter `stages` | Bedeutung |
+| --- | --- |
+| `verdict: MISSING` | Der Versuchsordner fehlt. Mit `--checklist` die erwarteten Dateien ermitteln. |
+| `verdict: INVALID` | `error` nennt den ersten Fehler dieses Abschnitts. Die Originalbelege prüfen. |
+| `verdict: CONFLICT` | Zwei Versuche beanspruchen dieselbe Messung oder sind zeitlich unvereinbar. Beide bleiben offen, auch bei `individual_verdict: PASS`. |
+| `review` | Je nach Versuch erscheinen die betroffenen Messpunkte, Grenzwerte, Ausgänge oder der Grund für eine unsichere Zuordnung. |
+
+Die Diagnose liefert Exit 2 bei offenen Punkten oder ungültigen
+Grunddaten. Exit 0 bedeutet, dass es keine solchen Hinweise gibt.
+Sie vergibt kein Gesamturteil. Für das vollständige Ergebnis die
+reguläre Auswertung ohne `--diagnose` verwenden. Die Hardwareabnahme
+bleibt in beiden Fällen offen.
+
 ### USB-Versorgung und manuelle Wiederherstellung
 
 Die [Hinweise zu H2, U10 und GPIO46](board-bringup.md#1-power-and-boot)

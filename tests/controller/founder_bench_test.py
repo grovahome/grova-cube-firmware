@@ -199,6 +199,10 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(report["physical_acceptance"], "OPEN")
         self.assertTrue(report["stages"]["ota"]["sender_log_requires_review"])
         self.assertEqual(report["stages"]["ota"]["outcome"], "previous_image_running")
+        diagnostics = self.cli(0, "--diagnose", "--expect-plan-sha256", self.digest)
+        self.assertEqual(diagnostics["unresolved"], [])
+        self.assertNotIn("evidence_verdict", diagnostics)
+        self.assertEqual(diagnostics["physical_acceptance"], "OPEN")
         self.manual("0.4")
         self.assertEqual(self.cli(2)["evidence_verdict"], "INCONCLUSIVE")
         self.power("0")
@@ -207,6 +211,60 @@ class BenchTest(unittest.TestCase):
         (self.root / "ota" / "backup.zip").write_bytes(b"unfinished")
         self.assertEqual(bench.checklist(self.root, BOARD)["checklist_status"], "FILES_PRESENT")
         self.assertIsNone(self.cli(2))
+
+    def test_diagnostics_collect_multiple_unrelated_errors_without_discarding_measurements(self):
+        self.power("0")
+        self.manual(rom=ROM * 2)
+        self.rtc()
+        self.patch("rtc", power_off_ms=3600000)
+        self.interruption("sensor", 20, 0)
+        self.interruption("bus", 40, 0)
+        self.fan("FAN1")
+        self.patch("FAN1", instrument="")
+        self.fan("FAN2")
+        self.patch("FAN2", plan_sha256="0" * 64)
+        self.assertIsNone(self.cli(2))
+        self.assertIsNone(self.cli(2, "--diagnose", "--expect-plan-sha256", "0" * 64))
+        self.assertIsNone(self.cli(2, "--diagnose", "--checklist"))
+        report = self.cli(2, "--diagnose")
+        self.assertEqual(report["unresolved"], [name for name in bench.STAGES if name != "sensor"])
+        stages = report["stages"]
+        self.assertEqual(stages["power"]["review"]["3V3"]["verdict"], "FAIL")
+        self.assertEqual(stages["manual"]["review"], {"rom_download_recognized": False})
+        self.assertEqual(stages["rtc"]["review"]["power_off_range_ms"], [3599800, 3600200])
+        self.assertFalse(stages["bus"]["review"]["bus_change_observed"])
+        self.assertEqual(stages["reset"], {"verdict": "MISSING"})
+        self.assertEqual(stages["FAN1"]["verdict"], "INVALID")
+        self.assertIn("instrument", stages["FAN1"]["error"])
+        self.assertIn("test plan", stages["FAN2"]["error"])
+
+    def test_diagnostics_flag_both_members_of_each_conflict_and_keep_strict_checks(self):
+        self.interruption("sensor", 20, 1)
+        self.interruption("bus", 20, 1)
+        self.reset()
+        self.ota()
+        self.patch("ota", trace_sha256=self.off_trace("ota"))
+        report = self.cli(2, "--diagnose")
+        for name in ("reset", "ota", "sensor", "bus"):
+            self.assertEqual(report["stages"][name]["verdict"], "CONFLICT")
+            self.assertEqual(report["stages"][name]["individual_verdict"], "PASS")
+            self.assertIn(name, report["unresolved"])
+        with self.assertRaisesRegex(ValueError, "distinct loss observations"):
+            self.check()
+
+    def test_diagnostics_name_measured_trace_channel_and_missed_recovery_limit(self):
+        self.reset()
+        path = self.root / "reset" / "outputs.csv"
+        trace = path.read_bytes().replace(b"100,0,0", b"100,5,0")
+        self.patch("reset", trace_sha256=save(path, trace))
+        self.interruption("sensor", 20, 1)
+        self.patch("sensor", reconnect_uptime_ms=[25800, 25900])
+        self.interruption("bus", 23, 1)
+        stages = self.cli(2, "--diagnose")["stages"]
+        self.assertEqual(stages["reset"]["review"]["trace_reason"], "energized_sample")
+        self.assertEqual(list(stages["reset"]["review"]["channels"]), [self.channels[0]])
+        self.assertEqual(stages["sensor"]["review"]["reconnect_to_sample_ms"]["limit"], 1750)
+        self.assertTrue(stages["bus"]["review"]["prior_recovery_order_uncertain"])
 
     def test_checklist_keeps_independent_gaps_visible_without_writing(self):
         self.plan["bus"] = dict(self.plan["bus"], source="AHT20@ch0/0x38")

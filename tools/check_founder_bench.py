@@ -277,30 +277,84 @@ def checklist(root, board, *, expected_plan_sha256=None):
             **inventory(root, plan, STAGES)}
 
 
-def check(root, board, *, expected_plan_sha256=None):
-    plan, digest, image, expected = load_plan(root, board, expected_plan_sha256=expected_plan_sha256)
-    stages = {}
-    for name in STAGES:
-        try:
-            stages[name] = check_stage(root / name, plan, digest, expected)
-        except ARCHIVE_ERRORS as error:
-            raise ValueError(f"{name}: {error}") from error
+def independent_runs(stages):
+    """Flag ambiguous ordering and report each pair of conflicting originals."""
+    conflicts = []
     sensor, bus = stages["sensor"], stages["bus"]
     if "uptime_s" in sensor and "uptime_s" in bus and sensor["boot_session_id"] == bus["boot_session_id"]:
         earlier, later = sorted((sensor, bus), key=lambda run: run["uptime_s"][1])
         recovery = recovered_uptime_ms(earlier)
         next_loss = later["uptime_s"][1] * 1000
         if recovery >= next_loss + 999:
-            raise ValueError("Sensor and bus runs need distinct loss observations separated by recovery")
-        if recovery >= next_loss:
+            conflicts.append((("sensor", "bus"), "Sensor and bus runs need distinct loss observations separated by recovery"))
+        elif recovery >= next_loss:
             # The second loss could precede recovery within this uptime second.
             later.update(prior_recovery_order_uncertain=True, verdict=verdict(later["verdict"], "INCONCLUSIVE"))
     if "trace_sha256" in stages["ota"] and stages["ota"]["trace_sha256"] == stages["reset"].get("trace_sha256"):
-        raise ValueError("Reset and OTA need independent traces")
+        conflicts.append((("reset", "ota"), "Reset and OTA need independent traces"))
     first, second = [stages[key].get("controller") for key in ("FAN1", "FAN2")]
     if (first and second and first["boot_session_id"] == second["boot_session_id"]
             and max(first["uptime_s"][0], second["uptime_s"][0]) < min(first["uptime_s"][-1], second["uptime_s"][-1])):
-        raise ValueError("Two simultaneous fan runs cannot establish separate stall responses")
+        conflicts.append((("FAN1", "FAN2"), "Two simultaneous fan runs cannot establish separate stall responses"))
+    return conflicts
+
+
+def findings(stage):
+    """Point to the measurements behind a negative or uncertain local verdict."""
+    review = {}
+    for pin, reading in stage.get("readings", {}).items():
+        if reading["verdict"] != "PASS":
+            review[pin] = reading
+    for key in ("rom_download_recognized", "bus_change_observed", "new_scan_after_loss"):
+        if stage.get(key) is False:
+            review[key] = False
+    for key in ("loss_to_sample_ms", "reconnect_to_sample_ms"):
+        if key in stage and stage[key]["max"] > stage[key]["limit"]:
+            review[key] = stage[key]
+    if "interval_verdict" in stage and stage["verdict"] != "PASS":
+        for key in ("interval_verdict", "signed_error_ms", "max_error_ms", "power_off_range_ms", "min_duration_ms",
+                    "before_to_boot_sample_lower_bound_ms"):
+            review[key] = stage[key]
+    for key in ("prior_recovery_order_uncertain", "post_reset_commands", "timing", "alignment"):
+        if stage.get(key) and stage[key] != "consistent":
+            review[key] = stage[key]
+    trace = stage.get("trace", stage)
+    if trace.get("electrical_verdict") in ("FAIL", "INCONCLUSIVE"):
+        review["trace_reason"] = trace["reason"]
+        if "channels" in trace:
+            review["channels"] = {port: row for port, row in trace["channels"].items()
+                                  if row["confirmed_on_samples"] or row["ambiguous_samples"]}
+    return review
+
+
+def check(root, board, *, expected_plan_sha256=None, diagnose=False):
+    plan, digest, image, expected = load_plan(root, board, expected_plan_sha256=expected_plan_sha256)
+    stages = {}
+    for name in STAGES:
+        try:
+            stages[name] = check_stage(root / name, plan, digest, expected)
+        except ARCHIVE_ERRORS as error:
+            if not diagnose:
+                raise ValueError(f"{name}: {error}") from error
+            stages[name] = {"verdict": "INVALID", "error": str(error)}
+    conflicts = independent_runs(stages)
+    if diagnose:
+        affected = {stage: reason for pair, reason in conflicts for stage in pair}
+        details = {}
+        for name, stage in stages.items():
+            row = {"verdict": stage["verdict"]}
+            if name in affected:
+                row.update(verdict="CONFLICT", individual_verdict=stage["verdict"], error=affected[name])
+            if "error" in stage:
+                row["error"] = stage["error"]
+            if review := findings(stage):
+                row["review"] = review
+            details[name] = row
+        return {**expected, "plan_sha256": digest, "scope": "local_founder_bench_diagnostics",
+                "stages": details, "physical_acceptance": "OPEN",
+                "unresolved": [name for name, row in details.items() if row["verdict"] != "PASS"]}
+    if conflicts:
+        raise ValueError(conflicts[0][1])
     grades = [row["verdict"] for row in stages.values()]
     outcome = ("FAIL" if "FAIL" in grades else "INCOMPLETE" if "MISSING" in grades
                else "READY_FOR_REVIEW" if verdict(*grades) == "PASS" else "INCONCLUSIVE")
@@ -314,17 +368,25 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("--board-id", required=True)
     parser.add_argument("--expect-plan-sha256", help="Require the exact plan digest saved at preflight")
-    parser.add_argument("--checklist", action="store_true",
-                        help="List unfinished plan fields and missing files only. Do not grade evidence.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--checklist", action="store_true",
+                      help="List unfinished plan fields and missing files only. Do not grade evidence.")
+    mode.add_argument("--diagnose", action="store_true",
+                      help="Collect issues across all submitted stages without granting a dossier verdict.")
     args = parser.parse_args()
     try:
-        evaluate = checklist if args.checklist else check
-        report = evaluate(args.folder, args.board_id, expected_plan_sha256=args.expect_plan_sha256)
+        if args.checklist:
+            report = checklist(args.folder, args.board_id, expected_plan_sha256=args.expect_plan_sha256)
+        else:
+            report = check(args.folder, args.board_id, expected_plan_sha256=args.expect_plan_sha256,
+                           diagnose=args.diagnose)
     except ARCHIVE_ERRORS as error:
         parser.exit(2, f"Invalid bench archive: {error}\n")
     print(json.dumps(report, indent=2))
     if args.checklist:
         return 0 if report["checklist_status"] == "FILES_PRESENT" else 2
+    if args.diagnose:
+        return 2 if report["unresolved"] else 0
     return {"READY_FOR_REVIEW": 0, "FAIL": 1}.get(report["evidence_verdict"], 2)
 
 
