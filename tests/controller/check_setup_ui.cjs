@@ -38,7 +38,7 @@ async function exercise(browser,width,lang,before=false){
  const history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples,
   series:[{kind:'sensor',source:sensor,signal:'climate.temperature_c',unit:'C',values:[22,22.5,23]},
           {kind:'output',source:'OUT5_1',signal:'actuation.percent',unit:'%',values:[0,0,0]}]};
- let offline=false,previewCalls=0;
+ let offline=false,previewCalls=0,role;
  let holdReadback=false,mismatch=false,releaseReadback;
  const waitReadback=new Promise(resolve=>{releaseReadback=resolve;});
 
@@ -62,7 +62,7 @@ async function exercise(browser,width,lang,before=false){
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
   if(offline)return route.abort('connectionfailed');
   if(url.pathname==='/api/v1/status'&&holdReadback&&writes.length)await waitReadback;
-  if(url.pathname==='/api/v1/status')return route.fulfill({json:d});
+  if(url.pathname==='/api/v1/status')return route.fulfill({json:d,headers:role?{'X-GROVA-Role':role}:{}});
   if(url.pathname==='/api/v1/automation/preview'&&url.search==='?slot=5'){
    previewCalls++;
    // The firmware simulates demand without evaluating interlocks.
@@ -346,6 +346,104 @@ async function exercise(browser,width,lang,before=false){
   d.devices=[bound];await refresh(page);await click('#nav-overview');
   await click('#dismissSensorChange');
   assert.deepEqual(await layout(),initialLayout);
+
+  // A distance chip uses the same inventory, rule picker and history as other physical sensors.
+  const source='VL53L0X@ch3/0x29',signal='distance.mm',unit='mm',distanceKey=source+'|'+signal;
+  const reading={source,id:signal,unit,value:214,valid:true,quality:'OK',age_ms:300};
+  const label=de?/Abstand/:/Distance/;
+  d.devices.push({source,type:'VL53L0X',channel:3,address:41,ready:true,valid:true,signals:[reading]});
+  d.signals=[...signals,reading];
+  history.series.push({kind:'sensor',source,signal,unit,values:[208,211,214]});
+  await refresh(page);await idle();await page.evaluate(()=>refreshHistory());
+  assert.match(await notice.innerText(),label);
+  assert.match(await loc('#signals').innerText(),/214 mm/);
+  assert.match(await page.evaluate(k=>new Map(sensorOptions()).get(k),distanceKey),label);
+  await click('#openSensorChange');
+  const card=loc('#sensorList [data-sensor-source="'+source+'"]');
+  assert.match(await card.innerText(),label);
+  assert.match(await card.innerText(),/VL53L0X.*0x29.*214 mm/s);
+  await click('#sensorRedundancy > summary');
+  await loc('#redundancySignal').selectOption(signal);
+  assert.equal(await loc('#redundancySources option').textContent(),source);
+  await card.locator('[data-series]').click();
+  assert.equal(await loc('#trendSeries').inputValue(),distanceKey);
+  assert.match(await loc('#trendSeries option:checked').textContent(),label);
+  d.devices.pop();d.signals=signals;history.series.pop();
+
+  // An external sensor uses the existing MQTT form. A preview must never post a reading.
+  const {mqtt,time_synced}=d;
+  d.mqtt={...mqtt,inputs_ok:true,connected:false};d.time_synced=false;
+  await refresh(page);await click('#nav-sensors');await fits();
+  await click('#addMqttSensor');
+  const status=loc('#mqttInputStatus'),id=loc('#mqttInputId'),example=loc('#mqttInputExample');
+  assert(await id.isVisible());assert(await id.evaluate(n=>n===document.activeElement));
+  assert.match(await status.innerText(),/MQTT[- ]broker/i);
+  await click('#mqttInputBroker');
+  assert(await loc('#mqttHost').evaluate(n=>n===document.activeElement));
+  await id.fill('room/1');assert(await example.isHidden());
+  await id.fill('room1');assert(await example.isVisible());
+  assert.equal(await loc('#mqttInputSource').innerText(),'mqtt/room1');
+  assert.equal(await loc('#mqttInputTopic').innerText(),'grova/v1/cubes/'+d.cube_id+'/input/room1');
+  const select=loc('#mqttInputSignal');
+  assert.equal(await select.locator('option').count(),5);
+  assert.equal(await select.locator('[value="distance.mm"]').count(),0);
+  for(const [quantity,expected] of [['climate.temperature_c','C'],['climate.humidity_pct','%'],
+   ['climate.pressure_hpa','hPa'],['climate.co2_ppm','ppm'],['light.lux','lx']]){
+   await select.selectOption(quantity);
+   const payload=JSON.parse(await loc('#mqttInputPayload').innerText());
+   assert.equal(payload.unit,expected);assert.equal(payload.v,1);
+   assert(Number.isInteger(payload.epoch_s)&&Number.isFinite(payload.value));
+  }
+  await fits();
+  d.mqtt.connected=true;await refresh(page);assert.match(await status.innerText(),de?/Uhrzeit/:/clock/);
+  d.time_synced=true;await refresh(page);assert.match(await status.innerText(),de?/MQTT verbunden/:/MQTT connected/);
+  const external={source:'mqtt/room1',signal:'light.lux',unit:'lx'};
+  history.series.push({...external,kind:'sensor',values:[1,3,0]});
+  d.mqtt.inputs=[{...external,id:'room1',quality:'OK',value:0}];
+  await click('#nav-overview');await idle();await page.evaluate(()=>refreshHistory());
+  await click('#nav-sensors');await refresh(page);
+  const feeds=loc('#mqttSensorList'),feedKey='mqtt/room1|light.lux';
+  const pinned=loc('#signals article').filter({hasText:'mqtt/room1'});
+  assert.match(await feeds.innerText(),/mqtt\/room1.*0 lx/s);
+  assert.equal(await pinned.count(),0);
+  await feeds.locator('[data-card-key]').click();
+  assert.deepEqual(await layout(),{...initialLayout,sourceCards:[feedKey]});
+  await fits();await feeds.getByRole('link').click();
+  assert.equal(await loc('#trendSeries').inputValue(),feedKey);
+  await click('#nav-overview');
+  assert.match(await pinned.innerText(),/0 lx/);
+  assert.equal(await count(),'1','MQTT must not change the physical inventory');
+  const readingState=loc('#signals [data-series="'+feedKey+'"]');
+  assert.equal(await readingState.count(),1);
+  // A stale or changed binding must never borrow a sample from another sensor.
+  const input=d.mqtt.inputs[0];
+  d.mqtt.inputs=[{...input,quality:'STALE'}];await refresh(page);
+  assert.match(await pinned.innerText(),de?/veraltet/:/stale/);
+  assert.doesNotMatch(await pinned.innerText(),/0 lx/);
+  d.mqtt.inputs=[{...input,signal:'climate.humidity_pct',unit:'%',value:64},
+   {...input,id:'room2',source:'mqtt/room2',value:55}];
+  await refresh(page);assert.equal(await pinned.locator('.metric').innerText(),'—');
+  d.mqtt.inputs=[input];d.mqtt.connected=false;await refresh(page);
+  assert.equal(await pinned.locator('.metric').innerText(),'—');
+  await click('#nav-sensors');
+  assert.match(await feeds.innerText(),de?/kein gültiger Messwert/:/no valid reading/);
+  assert.doesNotMatch(await feeds.innerText(),/0 lx/);
+  d.mqtt.connected=true;await refresh(page);
+  assert.equal(await pinned.locator('.metric').textContent(),'0 lx');
+  offline=true;await refresh(page);assert(await feeds.isHidden());
+  assert.equal(await pinned.locator('.metric').textContent(),'—');
+  assert(await example.evaluate(n=>n.hidden));
+  assert.doesNotMatch(await status.textContent(),de?/MQTT verbunden/:/MQTT connected/);
+  history.series.pop();
+  offline=false;d.mqtt=mqtt;d.time_synced=time_synced;await refresh(page);
+  assert(await feeds.isHidden());
+  assert.equal(await pinned.locator('.metric').textContent(),'—');
+  await click('#nav-overview');await click('#editLayout');
+  // Removing the orphaned card also removes its checkbox.
+  await click('#dashboardCardChoices input[value="'+feedKey+'"]:not([data-width])');
+  await page.keyboard.press('Escape');
+  assert.equal(await pinned.count(),0);
+  assert.deepEqual(await layout(),initialLayout);
   assert.deepEqual(writes,[]);
  }
  await click('#nav-settings');await click('#systemSetup');
@@ -522,6 +620,24 @@ async function exercise(browser,width,lang,before=false){
  assert.equal(writes.length,4);
  assert(writes.every(w=>w.cmd==='configure_equipment'&&w.start_plans===false));
  assert.equal(d.rest_mode.enabled,true);
+ // Paired firmware never subscribes to unsigned readings, even for an administrator.
+ d.mqtt={...d.mqtt,connected:true,inputs_ok:true,inputs:['a','b'].map(id=>({
+  id,signal:'light.lux',unit:'lx',quality:'OK',value:55
+ }))};d.time_synced=true;
+ await loc('#mqttInputs').evaluate(n=>n.open=true);
+ for(role of ['viewer','operator','admin']){
+  await refresh(page);
+  for(const name of ['addMqttSensor','mqttInputForm','mqttRestoreControls','mqttSensorPanel','mqttInputExample'])
+   assert(await loc('#'+name).evaluate(n=>n.hidden),role+' '+name);
+  assert.match(await loc('#mqttInputStatus').textContent(),de?/Kopplung/:/paired Core/);
+  assert.equal(await loc('#mqttInputList li').count(),2);
+  assert.doesNotMatch(await loc('#mqttInputList').textContent(),/55 lx/);
+  assert.equal(await loc('#mqttInputList button').count(),0);
+  assert.equal(await loc('#downloadMqttInputs').isEnabled(),role==='admin');
+ }
+ d.mqtt.inputs.pop();await refresh(page);
+ assert.equal(await loc('#mqttInputList button').count(),1);
+ assert.equal(writes.length,4);
  assert.deepEqual(errors,[]);
  await page.close();
 }

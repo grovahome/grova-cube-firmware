@@ -83,6 +83,7 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
       const de=lang==='de';
       await page.setViewportSize({width,height:width===1440?900:844});
       await chooseLanguage(lang);
+      if(!args['--page'])await refreshFixture();
       const top=()=>page.evaluate(()=>window.scrollTo(0,0));
       const fits=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),
         'Overview overflow '+lang+' '+width);
@@ -163,6 +164,9 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
       for(const [width,height] of [[320,568],[360,640],[640,360],[740,360],[741,320],[844,390]]){
         const label=engine+' '+lang+' '+width+'x'+height;
         await page.setViewportSize({width,height});
+        // Polling is disabled here. Keep this a live layout test even when
+        // resizing across all viewports outlasts the status freshness window.
+        await refreshFixture();
         await page.evaluate(()=>window.scrollTo(0,0));
         const nav=await page.locator('nav').boundingBox();
         const bottom=width<=740?nav.y:height;
@@ -295,6 +299,7 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
     await page.getByRole('button',{name:'Abbrechen',exact:true}).click();
     for(const width of [320,820,1440]){
       await page.setViewportSize({width,height:width===820?1180:width===320?844:900});
+      await refreshFixture();
       const columns=width===1440?4:2;
       for(const selector of ['#signals','#virtualClimateValues']){
         const tracks=await page.locator(selector).evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length);

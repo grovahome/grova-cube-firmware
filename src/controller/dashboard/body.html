@@ -30,8 +30,8 @@
 <div class="actions">
 <button type="button" id="onboardingDevice" class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button>
 <button type="button" id="onboardingMonitor" data-ui="monitorOnly" onclick="useAsMonitor()" hidden></button>
-<button type="button" id="onboardingProfile" onclick="openOnboardingSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
-<button type="button" id="onboardingTime" onclick="openOnboardingSetting('manualClock')" hidden>Uhrzeit einstellen</button>
+<button type="button" id="onboardingProfile" onclick="openSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
+<button type="button" id="onboardingTime" onclick="openSetting('manualClock')" hidden>Uhrzeit einstellen</button>
 <button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
 <button id="onboardingOverview" type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
@@ -293,14 +293,18 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()" data-ui="editCancel">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)" data-ui="editBack">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden data-ui="editRemove">Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></fieldset></section>
-<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div>
+<fieldset data-admin><button type="button" id="addMqttSensor" hidden data-ui="bindingSensor" onclick="openSetting('mqttInputId')">Sensor per MQTT hinzufügen</button></fieldset></div>
+<section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div>
+<div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList"></div></div></section>
 <fieldset data-admin>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
 <label><span data-ui="redSignal">Messgröße</span><select id="redundancySignal" onchange="refreshRedundancySources()">
 <option value="climate.temperature_c" data-ui="redTemp">Temperatur (°C)</option><option value="climate.humidity_pct" data-ui="redHumidity">Luftfeuchte (%)</option>
 <option value="climate.co2_ppm" data-ui="redCO2">CO₂ (ppm)</option><option value="climate.pressure_hpa" data-ui="redPressure">Luftdruck (hPa)</option>
-<option value="light.lux" data-ui="redLux">Beleuchtungsstärke (lx)</option><option value="light.uv_index" data-ui="redUv">UV-Index</option></select></label>
+<option value="light.lux" data-ui="redLux">Beleuchtungsstärke (lx)</option><option value="light.uv_index" data-ui="redUv">UV-Index</option>
+<option value="distance.mm" data-ui="redDistance">Abstand (mm)</option></select></label>
 <datalist id="redundancySources"></datalist>
 <label><span data-ui="redPrimary">Hauptquelle</span><input id="redundancyPrimary" list="redundancySources" maxlength="39" required></label>
 <label><span data-ui="redFallback">Ersatzquelle</span><input id="redundancyFallback" list="redundancySources" maxlength="39" required></label>
@@ -516,18 +520,29 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <p id="otaPrefixFault" role="status" hidden></p>
 <button type="submit" id="saveOtaPrefix" disabled></button></form></details>
 <details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary data-ui="bindings">Externe MQTT-Messwerte</summary>
+<p class="sub" id="mqttInputStatus" role="status"></p>
+<button type="button" id="mqttInputBroker" onclick="openSetting('mqttHost')" data-ui="brokerSetup">MQTT-Verbindung</button>
 <ul id="mqttInputList"></ul>
-<form onsubmit="event.preventDefault();saveMqttInput()">
-<label><span data-ui="bindingId">Eingangskennung</span><input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" required></label>
+<form id="mqttInputForm" hidden onsubmit="event.preventDefault();saveMqttInput()" oninput="previewMqttInput()">
+<label><span data-ui="bindingId">Eingangskennung</span><input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" placeholder="room1" autocapitalize="none" spellcheck="false" aria-describedby="mqttInputHelp" required></label>
+<small id="mqttInputHelp" data-ui="bindingHelp"></small>
 <label><span data-ui="bindingSignal">Messgröße</span><select id="mqttInputSignal">
-<option value="climate.temperature_c" data-ui="bindingTemp">Temperatur (°C)</option><option value="climate.humidity_pct" data-ui="bindingHumidity">Luftfeuchtigkeit (%)</option>
-<option value="climate.pressure_hpa" data-ui="bindingPressure">Luftdruck (hPa)</option><option value="climate.co2_ppm">CO₂ (ppm)</option>
-<option value="light.lux" data-ui="bindingLux">Beleuchtungsstärke (lx)</option></select></label>
-<button type="submit" data-ui="bindingAdd">Eingang hinzufügen</button></form>
+<option value="climate.temperature_c" data-unit="C" data-example="21.5" data-ui="bindingTemp">Temperatur (°C)</option>
+<option value="climate.humidity_pct" data-unit="%" data-example="47.5" data-ui="bindingHumidity">Luftfeuchtigkeit (%)</option>
+<option value="climate.pressure_hpa" data-unit="hPa" data-example="1013" data-ui="bindingPressure">Luftdruck (hPa)</option>
+<option value="climate.co2_ppm" data-unit="ppm" data-example="450">CO₂ (ppm)</option>
+<option value="light.lux" data-unit="lx" data-example="300" data-ui="bindingLux">Beleuchtungsstärke (lx)</option></select></label>
+<button type="submit" data-ui="bindingAdd">Eingang hinzufügen</button>
+<div id="mqttInputExample" hidden>
+<span data-ui="source">Messquelle</span> · <code id="mqttInputSource"></code>
+<div>Topic</div><pre id="mqttInputTopic"></pre>
+<div>JSON</div><pre id="mqttInputPayload"></pre>
+<small data-ui="bindingPublish"></small></div>
+</form>
 <button type="button" id="downloadMqttInputs" disabled onclick="downloadMqttInputs()" data-ui="bindingBackup">Zuweisungen sichern</button>
-<label><span data-ui="bindingFile">Zuweisungen aus Sicherung prüfen</span><input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
+<div id="mqttRestoreControls" hidden><label><span data-ui="bindingFile">Zuweisungen aus Sicherung prüfen</span><input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
 <p id="mqttInputRestoreReview" role="status"></p>
-<button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()" data-ui="bindingApply">Geprüfte Zuweisungen in Pause übernehmen</button></details>
+<button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()" data-ui="bindingApply">Geprüfte Zuweisungen in Pause übernehmen</button></div></details>
 </fieldset>
 <details><summary id="diagnosticsTitle"></summary>
 <div id="bootLanguageBar">

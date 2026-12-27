@@ -36,7 +36,7 @@ function gateMqttRestore(){
   mqttRestoreDraft=null;
   uiNote('mqttInputRestoreReview','bindingChanged');
  }
- el('restoreMqttInputs').disabled=!mqttRestoreDraft||busy||!confirmedPause(state);
+ el('restoreMqttInputs').disabled=!!dashboardRole||!mqttRestoreDraft||busy||!confirmedPause(state);
 }
 function downloadMqttInputs(){
  const live=liveMqttBindings();
@@ -94,10 +94,32 @@ async function restoreMqttInputs(){
  el('mqttInputRestoreReview').textContent='';
  await send({cmd:'restore_mqtt_inputs',boot_session_id:boot,expected_inputs:expected,backup});
 }
+function previewMqttInput(){
+ const mqtt=state?.mqtt,id=el('mqttInputId'),example=el('mqttInputExample');
+ const live=!dashboardRole&&freshSetupStatus()&&mqtt&&mqtt.inputs_ok!==false&&!!liveMqttBindings(false);
+ const broker=live&&(mqtt.connected??state.mqtt_connected);
+ const status=el('mqttInputStatus'),text=uiText(dashboardRole?'bindingPaired':!live?'bindingMissing':!broker?'bindingConnect':
+  !state.time_synced?'bindingClock':'bindingReady');
+ if(status.textContent!==text)status.textContent=text;
+ el('mqttInputBroker').hidden=!live||broker;
+ example.hidden=!live||!id.validity.valid;
+ if(example.hidden)return;
+ const option=el('mqttInputSignal').selectedOptions[0];
+ const signature=JSON.stringify([state.cube_id,id.value,option.value]);
+ if(example.dataset.signature===signature)return;
+ example.dataset.signature=signature;
+ const {unit,example:value}=option.dataset;
+ // An example timestamp stays in the past so a copied sample cannot look fresh.
+ const payload={v:1,epoch_s:1704067200,unit,value:Number(value)};
+ el('mqttInputSource').textContent='mqtt/'+id.value;
+ el('mqttInputTopic').textContent='grova/v1/cubes/'+state.cube_id+'/input/'+id.value;
+ el('mqttInputPayload').textContent=JSON.stringify(payload);
+}
 function renderMqttInputs(){
+ previewMqttInput();
  const list=el('mqttInputList'),inputs=liveMqttBindings(false)?(state.mqtt.inputs||[]):null;
  const notes=inputs?mqttInputNotes(inputs):[];
- const signature=JSON.stringify([uiLanguage,inputs?.map(({id,signal,unit,value})=>[id,signal,unit,value]),notes]);
+ const signature=JSON.stringify([uiLanguage,!!dashboardRole,inputs?.map(({id,signal,unit,value})=>[id,signal,unit,value]),notes]);
  if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
  if(mqttRestoreDraft)el('mqttInputRestoreReview').querySelector('[data-ui-note]')?.translateNote();
@@ -109,7 +131,7 @@ function renderMqttInputs(){
  for(const [index,input] of inputs.entries()){
   const item=document.createElement('li'),name=document.createElement('span');
   name.textContent=input.id+' · '+uiSignal(input.signal)+' · '+
-   (Number.isFinite(input.value)?uiMeasure(input.value,input.unit):uiText('bindingUnavailable'));
+   (!dashboardRole&&Number.isFinite(input.value)?uiMeasure(input.value,input.unit):uiText('bindingUnavailable'));
   item.append(name);
   if(notes[index]){
    const hint=document.createElement('p');
@@ -117,7 +139,8 @@ function renderMqttInputs(){
    hint.textContent=notes[index];
    item.append(hint);
   }
-  button(item,uiText('vRemove'),()=>{
+  // Paired firmware can only clear the entire inherited bank.
+  if(!dashboardRole||inputs.length===1)button(item,uiText('vRemove'),()=>{
    const expected=liveMqttBindings(false);
    if(!expected)return uiNote('message','bindingMissing');
    send({cmd:'set_mqtt_inputs',expected_inputs:expected,inputs:expected.filter(row=>row.id!==input.id)});
@@ -126,6 +149,7 @@ function renderMqttInputs(){
  }
 }
 function saveMqttInput(){
+ if(dashboardRole)return;
  const id=el('mqttInputId').value,signal=el('mqttInputSignal').value,expected=liveMqttBindings(false);
  if(!expected)return uiNote('message','bindingMissing');
  if(expected.length>=4||expected.some(row=>row.id===id)){

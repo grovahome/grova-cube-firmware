@@ -17,7 +17,7 @@ const eventEnglish={
   BROWNOUT:'Supply voltage too low',SDIO:'SDIO reset'},
  quality:{OK:'Valid reading',unknown_sample_time:'Unknown sample time',VALID:'Valid reading',MISSING:'Sensor unavailable',INVALID:'Invalid reading',STALE:'Reading too old'},
  signals:{'climate.temperature_c':'Temperature','climate.humidity_pct':'Relative humidity','climate.pressure_hpa':'Air pressure',
-  'climate.co2_ppm':'CO₂','light.lux':'Illuminance','light.uv_index':'UV index',[airVpdQuantity]:'Air VPD',
+  'climate.co2_ppm':'CO₂','light.lux':'Illuminance','light.uv_index':'UV index','distance.mm':'Distance',[airVpdQuantity]:'Air VPD',
   'climate.dew_point_c':'Dew point','climate.wet_bulb_estimated_c':'Estimated wet-bulb temperature',
   'climate.temperature_difference_k':'Temperature difference','climate.humidity_difference_pp':'Relative humidity difference',
   'climate.co2_difference_ppm':'CO₂ difference','climate.drying_potential_g_kg':'Drying potential',

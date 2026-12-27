@@ -164,13 +164,28 @@ function closeOnboarding(){
  showView('overview');
  el('appContent').focus({preventScroll:true});
 }
-function openOnboardingSetting(field){
+function openSetting(field){
  showView('settings');
- if(currentView==='settings')el(field).focus();
+ if(currentView!=='settings')return;
+ const target=el(field);
+ for(let parent=target.parentElement;parent;parent=parent.parentElement){
+  if(parent.tagName==='DETAILS')parent.open=true;
+ }
+ target.focus();
 }
 function updateOnboarding(){
  updateClimateHelp();
  const panel=el('onboarding'),fresh=freshSetupStatus();
+ // Paired firmware reports a role on every status and never subscribes to unsigned inputs.
+ el('addMqttSensor').hidden=!fresh||!!dashboardRole;
+ el('mqttInputForm').hidden=el('mqttRestoreControls').hidden=!!dashboardRole||!controlCore;
+ if(!fresh){
+  if(!el('mqttSensorPanel').hidden){
+   el('mqttSensorPanel').hidden=true;
+   renderReadingCards(state);
+  }
+  if(el('mqttInputs').open)previewMqttInput();
+ }
  if(state&&!freshReadingStatus()){
   disconnectedDevices();
   el('signalConnectionNotice').hidden=el('signals').childElementCount===0;

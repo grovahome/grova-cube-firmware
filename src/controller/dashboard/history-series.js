@@ -180,7 +180,7 @@ async function refreshHistory(){
   syncClimateScore();
   updateCardTrends();
   const keys=new Set(h.series.map(seriesKey));
-  for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series],#deviceState [data-series]')){
+  for(const link of document.querySelectorAll('#signals [data-series],#sensorCard [data-series],#deviceState [data-series]')){
    link.hidden=!keys.has(link.dataset.series);
   }
   if(!trendHistoryTier())showLiveHistory();

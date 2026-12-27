@@ -86,9 +86,11 @@ dialog{max-width:min(480px,calc(100% - 24px));color:var(--text);background:var(-
 dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 @media(max-width:740px){.app-layout{display:block}nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}nav button{text-align:center;padding:7px 2px;font-size:13px}}
 @media(max-width:520px){main{padding:12px}.controller-layout{grid-template-columns:minmax(0,1fr)}.map-ports{grid-template-columns:repeat(2,minmax(0,1fr))}.map-ports button{padding:6px}.card{padding:12px}}
-#sensorList .sensor-reading{align-items:baseline;flex-wrap:wrap;gap:4px 12px}
-#sensorList .sensor-reading > :last-child{text-align:end;margin-inline-start:auto}
-#sensorList .sensor-reading a{margin-inline-start:10px}
+#mqttInputExample{margin-top:12px;overflow-wrap:anywhere}
+#mqttInputExample pre{margin:2px 0 8px;color:var(--accent);user-select:all}
+#sensorCard .sensor-reading{align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+#sensorCard .sensor-reading > :last-child{text-align:end;margin-inline-start:auto}
+#sensorCard .sensor-reading a{margin-inline-start:10px}
 .dashboard-card-toggle{margin:4px 0 8px;font-size:14px}
 #sensorList .sensor-uses{margin:4px 0 10px}
 #signals .card-wide{grid-column:1/-1}

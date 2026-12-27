@@ -1,3 +1,23 @@
+function sensorHistoryLink(key,title){
+ const link=document.createElement('a');
+ link.href='#trendSeries';link.textContent=uiText('history');
+ link.setAttribute('aria-label',uiText('history')+': '+title);
+ link.dataset.series=key;
+ link.hidden=!historyData?.series.some(series=>seriesKey(series)===key);
+ link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+ return link;
+}
+// Only exact MQTT bindings are card candidates. They never supply physical aliases.
+function mqttSensorSignals(d){
+ const mqtt=d.mqtt;
+ if(dashboardRole||!freshSetupStatus()||!mqtt?.inputs?.length||!liveMqttBindings(false))return [];
+ const receiving=mqtt.inputs_ok!==false&&(mqtt.connected??d.mqtt_connected)&&d.time_synced;
+ return mqtt.inputs.map(({id,signal,value,unit,quality})=>{
+  const source='mqtt/'+id;
+  return {id:seriesKey({source,signal}),source,quantity:signal,exact:true,value,unit,quality,
+   valid:receiving&&quality==='OK'&&Number.isFinite(value),label:uiSignal(signal)+' · '+source};
+ });
+}
 function renderReadingCards(d){
  const cards=el('signals');
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
@@ -12,19 +32,21 @@ function renderReadingCards(d){
   ...reading,source:device.source,quantity:reading.id,id:seriesKey({source:device.source,signal:reading.id}),exact:true,
   label:physicalCardLabel(reading.id,device.source)
  })));
- const detectedKeys=new Set(physicalSignals.map(signal=>signal.id));
+ const externalSignals=mqttSensorSignals(d);
+ const detectedKeys=new Set([...physicalSignals,...externalSignals].map(signal=>signal.id));
  const sourceCounts=new Map();
  for(const {quantity} of physicalSignals)sourceCounts.set(quantity,(sourceCounts.get(quantity)||0)+1);
  for(const key of visibleSourceCards){
   if(detectedKeys.has(key)||key.startsWith('virtual/'))continue;
   const [source,quantity]=key.split('|');
   if(!source||!quantity)continue;
-  physicalSignals.push({id:key,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
+  const signals=source.startsWith('mqtt/')?externalSignals:physicalSignals;
+  signals.push({id:key,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
  }
- const signals=[...d.signals,...physicalSignals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+ const signals=[...d.signals,...physicalSignals,...externalSignals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
  for(const alias of signals){
   if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
-  const pinned=dashboardCardSources.get(alias.id);
+  const pinned=alias.exact?null:dashboardCardSources.get(alias.id);
   const device=pinned&&d.devices.find(candidate=>candidate.source===pinned);
   const sample=device?.signals?.find(reading=>reading.id===alias.id);
   const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
@@ -49,12 +71,7 @@ function renderReadingCards(d){
     origin.className='metric-age';origin.textContent=sensorName(signal.source);box.append(origin);
    }
    const key=seriesKey({source:signal.source,signal:signal.quantity||signal.id});
-   const link=document.createElement('a');
-   link.href='#trendSeries';link.textContent=uiText('history');
-   link.setAttribute('aria-label',uiText('history')+': '+title.textContent);
-   link.dataset.series=key;
-   link.hidden=!historyData?.series.some(s=>seriesKey(s)===key);
-   link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+   const link=sensorHistoryLink(key,title.textContent);
    box.append(link);
    const trend=document.createElement('small');
    trend.className='metric-age metric-trend';trend.dataset.trend=key;trend.hidden=true;
@@ -81,7 +98,7 @@ function renderReadingCards(d){
  updateCardTargets();
  focusTarget?.focus({preventScroll:true});
  renderDashboardChoices(signals,d.devices);
- if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||virtualSignals.length)?
+ if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||externalSignals.length||virtualSignals.length)?
   uiText('noCards'):
   uiText('noReadings');
 }
@@ -258,7 +275,24 @@ function sensorUses(d){
  }
  return [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]];
 }
+function renderMqttSensors(d){
+ const panel=el('mqttSensorPanel'),list=el('mqttSensorList');
+ const focus=list.contains(document.activeElement)?document.activeElement.dataset:null;
+ list.replaceChildren();
+ const inputs=mqttSensorSignals(d);
+ panel.hidden=!inputs.length;
+ for(const {id,label,value,unit,valid,quality} of inputs){
+  const text=valid?uiMeasure(value,unit):uiText(quality==='STALE'?'stale':'bindingUnavailable');
+  const measurement=row(list,label,text),link=sensorHistoryLink(id,label);
+  measurement.classList.add('sensor-reading');
+  measurement.lastElementChild.append(link);
+  const toggle=dashboardCardToggle(list,id,label);
+  if(!link.hidden&&link.dataset.series===focus?.series)link.focus({preventScroll:true});
+  if(toggle.dataset.cardKey===focus?.cardKey)toggle.focus({preventScroll:true});
+ }
+}
 function renderSensorList(d){
+ renderMqttSensors(d);
  const usesByType=sensorUses(d);
  const list=el('sensorList');
  const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
@@ -295,7 +329,7 @@ function renderSensorList(d){
  }
  if(!d.devices.length&&!missing.size){
   const mux=d.i2c_root_scan?.mux_state;
-  list.textContent=uiText(mux==='unknown'||mux==='isolation_required'||mux==='absent'?'sensorPortsUnavailable':'noneDetected');
+  list.textContent=(el('mqttSensorPanel').hidden?'':'I²C · ')+uiText(mux==='unknown'||mux==='isolation_required'||mux==='absent'?'sensorPortsUnavailable':'noneDetected');
  }
  for(const sensor of [...d.devices,...missing.values()]){
   const absent=!!sensor.source&&!presentSources.has(sensor.source);
@@ -352,13 +386,7 @@ function renderSensorList(d){
      note.textContent=uiText(label)+' · '+[...names].join(', ');
      group.append(note);
     }
-    const link=document.createElement('a');
-    link.href='#trendSeries';
-    link.textContent=uiText('history');
-    link.setAttribute('aria-label',uiText('history')+': '+title);
-    link.dataset.series=key;
-    link.hidden=!historyData?.series.some(series=>seriesKey(series)===key);
-    link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+    const link=sensorHistoryLink(key,title);
     measurement.lastElementChild.append(link);
     if(!link.hidden&&key===focusedSensorSeries)sensorFocusTarget=link;
     if(!absent||visibleSourceCards.has(key)){
