@@ -7,11 +7,13 @@
 #include <cassert>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <vector>
 
 #include "controller/i2c_bus.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/sensor_binding.h"
+#include "controller/sensor_catalog.h"
 #include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
@@ -419,6 +421,76 @@ static void checkLtr390() {
   std::cout << "Founder LTR390 reset, control readback, short transfers, 20-bit range and recovery passed\n";
 }
 
+static void checkSensorCatalog() {
+  using namespace founderDevices;
+  bool addresses[128] = {};
+  for (const auto& candidate : catalog::Candidates) {
+    assert(candidate.address < 128 && !addresses[candidate.address]);
+    addresses[candidate.address] = true;
+    assert(candidate.type < std::size(catalog::Models));
+    // These physical identities are already saved in deployed controllers.
+    const auto slot = candidate.address == 0x44 ? 0 : candidate.address == 0x45 ? 1 :
+                      candidate.address == 0x62 ? 2 : catalog::NoBinding;
+    assert(candidate.bindingSlot == slot);
+  }
+  for (const auto* lane : {"root0", "ch7"}) {
+    const auto probe = [lane](const char* type, const char* address, SignalId signal) {
+      const auto source = std::string(type) + "@" + lane + "/" + address;
+      return supportsReference({source.c_str(), signal});
+    };
+    for (const auto* address : {"0x76", "0x77"}) {
+      for (const auto* type : {"BME280", "BMP280"}) {
+        assert(probe(type, address, SIGNAL_CLIMATE_TEMPERATURE_C));
+        assert(probe(type, address, SIGNAL_CLIMATE_PRESSURE_HPA));
+        assert(probe(type, address, SIGNAL_CLIMATE_HUMIDITY_PCT) == !strcmp(type, "BME280"));
+      }
+    }
+    assert(probe("SHT4x", "0x45", SIGNAL_CLIMATE_HUMIDITY_PCT));
+    assert(probe("LTR390", "0x53", SIGNAL_LIGHT_UV_INDEX));
+    assert(!probe("VEML7700", "0x53", SIGNAL_LIGHT_LUX));
+    assert(!probe("SHT4x", "0x44", SIGNAL_COUNT));
+  }
+}
+
+static void checkClimatePriority() {
+  // Keep the installed light, pressure and climate probes, then add a
+  // higher-priority source at the last mux channel without a restart.
+  Wire.sht[0] = Wire.sht[1] = Wire.sht[3] = false;
+  Wire.shtSerial[7] = 0xA1234567;
+  Wire.sht[7] = Wire.scd = true;
+  const auto selected = [](SignalId id, const char* source) {
+    const auto alias = signalRegistry_read(id);
+    const auto exact = founderDevices::readInstance({source, id});
+    assert(alias.valid && !strcmp(alias.source, source));
+    assert(exact.quality == grovaSignal::Quality::Valid && alias.value == exact.value &&
+           alias.updatedAtMs == exact.sampledAtMs);
+  };
+  const auto climate = [&](const char* source) {
+    advance(15000);
+    selected(SIGNAL_CLIMATE_TEMPERATURE_C, source);
+    selected(SIGNAL_CLIMATE_HUMIDITY_PCT, source);
+    selected(SIGNAL_CLIMATE_PRESSURE_HPA, "BME280@ch5/0x76");
+    selected(SIGNAL_LIGHT_LUX, "VEML7700@ch0/0x10");
+    selected(SIGNAL_LIGHT_UV_INDEX, "LTR390@ch3/0x53");
+  };
+  climate("SHT4x@ch7/0x44");
+  assert(testNvs::data.count("founder-app/sensor-24"));
+  assert(founderDevices::SensorBinding{}.bind(24, Wire.shtSerial[7]));
+  const auto writes = testNvs::writeAttempts;
+  selected(SIGNAL_CLIMATE_CO2_PPM, "SCD41@ch2/0x62");
+  Wire.sht[7] = false;
+  climate("AHT20@ch4/0x38");
+  Wire.aht = false;
+  climate("SCD41@ch2/0x62");
+  Wire.scd = Wire.scdDataReady = false;  // Prevent a final simulated read while waiting for the address probe.
+  climate("BME280@ch5/0x76");
+  assert(!signalRegistry_read(SIGNAL_CLIMATE_CO2_PPM).valid);
+  Wire.sht[7] = true;
+  climate("SHT4x@ch7/0x44");
+  assert(testNvs::writeAttempts == writes);
+  std::cout << "Founder sensor catalog: last channel, reconnect, alias priority and independent readings passed\n";
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "replacement")) {
     checkReplacementAtBoot();
@@ -432,6 +504,7 @@ int main(int argc, char** argv) {
     checkCommissionedPair(argv[1], argc == 3 ? argv[2] : nullptr);
     return 0;
   }
+  checkSensorCatalog();
   checkBindingStorage();
   testSharedRuleInputs();
   auto& inputs = founderMqttInputs::bank();
@@ -917,6 +990,7 @@ int main(int argc, char** argv) {
   const auto pressure = readInstance(bmePressure);
   assert(pressure.quality == Quality::Valid && pressure.value == 1012.0f && Wire.bmeSamples > 0);
   checkLtr390();
+  checkClimatePriority();
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";

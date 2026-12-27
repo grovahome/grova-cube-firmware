@@ -9,28 +9,23 @@
 
 #include "controller/bme280_sensor.h"
 #include "controller/i2c_bus.h"
-#include "controller/ltr390_sensor.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/sensor_binding.h"
+#include "controller/sensor_catalog.h"
 #include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
 #include "modules/sensors.h"
 #include "modules/signal_registry.h"
 namespace founderDevices {
-enum Type { SHT, AHT, BOSCH, VEML, SCD, LTR };
+using catalog::CandidateCount;
+using catalog::Candidates;
 enum class AhtPhase : uint8_t { Idle, Reset, Calibration, Measurement };
 enum class VemlPhase : uint8_t { Idle, PowerSave, Enable, Verify };
-struct Candidate {
-  Type type;
-  uint8_t address;
-};
-static const Candidate candidates[] = {{SHT, 0x44},   {SHT, 0x45},  {AHT, 0x38}, {BOSCH, 0x76},
-                                       {BOSCH, 0x77}, {VEML, 0x10}, {SCD, 0x62}, {LTR, ltr390::Address}};
 struct Device {
   int lane;
   Type type;
-  uint8_t address;
+  uint8_t address, bindingSlot;
   bool present = false, ready = false, valid = false;
   uint32_t sampled = 0, probeAt = 0, vemlStarted = 0, scdPolledAt = 0;
   bool probed = false, isBmp = false;
@@ -46,7 +41,7 @@ struct Device {
   Adafruit_BMP280* bmp = nullptr;
   SensirionI2cScd4x* scd = nullptr;
 };
-static Device devices[72];
+static Device devices[catalog::DeviceCount];
 // Each lane has two possible SHT addresses and one SCD address.
 struct Descriptor {
   uint64_t serial = 0;
@@ -54,13 +49,12 @@ struct Descriptor {
   bool known = false;
   SensorBinding binding;
 };
-static Descriptor descriptors[9][3];
+static Descriptor descriptors[catalog::LaneCount][catalog::BindingsPerLane];
 
-static bool hasSerial(const Device& d) { return d.type == SHT || d.type == SCD; }
-static unsigned serialIndex(const Device& d) { return d.type == SCD ? 2 : d.address - 0x44; }
-static unsigned position(const Device& d) { return 3 * (d.lane + 1) + serialIndex(d); }
+static bool hasSerial(const Device& d) { return d.bindingSlot != catalog::NoBinding; }
+static unsigned position(const Device& d) { return catalog::BindingsPerLane * (d.lane + 1) + d.bindingSlot; }
 static Descriptor& descriptor(const Device& device) {
-  return descriptors[device.lane + 1][serialIndex(device)];
+  return descriptors[device.lane + 1][device.bindingSlot];
 }
 static bool bound(const Device& d) {
   return !hasSerial(d) || (descriptor(d).known && descriptor(d).binding.allows(descriptor(d).serial));
@@ -86,7 +80,6 @@ static bool root[128] = {};
 static bool rootInventoryKnown = false;
 static uint32_t refreshed = 0;
 static unsigned cursor = 0;
-static constexpr unsigned CandidateCount = sizeof(candidates) / sizeof(candidates[0]);
 static unsigned rootProbe = CandidateCount;
 static bool rootScan[CandidateCount] = {};
 static RootScanStatus scanStatus;
@@ -94,25 +87,11 @@ static RootScanStatus scanStatus;
 RootScanStatus rootScanStatus() {
   return scanStatus;
 }
-static const char* name(const Device& d) {
-  switch (d.type) {
-    case SHT:
-      return "SHT4x";
-    case AHT:
-      return "AHT20";
-    case BOSCH:
-      return d.isBmp ? "BMP280" : "BME280";
-    case VEML:
-      return "VEML7700";
-    case SCD:
-      return "SCD41";
-    case LTR:
-      return "LTR390";
-  }
-  return "unknown";
+static const catalog::Model& model(const Device& d) {
+  return d.isBmp ? catalog::Bmp280 : catalog::Models[d.type];
 }
 static void formatSource(const Device& d, char (&source)[SourceIdBytes]) {
-  snprintf(source, sizeof(source), "%s@%s%d/0x%02X", name(d),
+  snprintf(source, sizeof(source), "%s@%s%d/0x%02X", model(d).name,
            d.lane < 0 ? "root" : "ch", d.lane < 0 ? 0 : d.lane, d.address);
 }
 static uint8_t crc(const uint8_t* b) {
@@ -456,17 +435,15 @@ static bool hasSample(const Device& d, uint32_t now) {
 static bool usable(const Device& d, uint32_t now) {
   return d.valid && !d.expired && sampleAgeMs(d, now) < founderAutomation::InputMaxAgeMs;
 }
+static float measurement(const Device& d, SignalId id) {
+  if (id == SIGNAL_CLIMATE_TEMPERATURE_C) return d.temperature;
+  if (id == SIGNAL_CLIMATE_HUMIDITY_PCT) return d.humidity;
+  return id != SIGNAL_COUNT && model(d).extra == id ? d.extra : NAN;
+}
 static void publish() {
   const uint32_t now = millis();
-  const Device* bestT = nullptr;
-  const Device* bestH = nullptr;
-  const Device* pressure = nullptr;
-  const Device* co2 = nullptr;
-  const Device* lux = nullptr;
-  const Device* uv = nullptr;
-  auto rank = [](const Device& d) {
-    return d.type == SHT ? 0 : d.type == AHT ? 1 : d.type == SCD ? 2 : 3;
-  };
+  const Device* selected[SIGNAL_COUNT] = {};
+  uint8_t bestTemperature = catalog::NoClimate, bestHumidity = catalog::NoClimate;
   for (Device& d : devices) {
     if (!d.valid) continue;
     if (sampleAgeMs(d, now) >= founderAutomation::InputMaxAgeMs) {
@@ -474,52 +451,41 @@ static void publish() {
     } else if (d.expired) {
       d.valid = false;
     } else {
-      if (isfinite(d.temperature) && (!bestT || rank(d) < rank(*bestT))) {
-        bestT = &d;
+      const auto& spec = model(d);
+      if (spec.climateRank < bestTemperature && isfinite(d.temperature)) {
+        selected[SIGNAL_CLIMATE_TEMPERATURE_C] = &d;
+        bestTemperature = spec.climateRank;
       }
-      if (isfinite(d.humidity) && (!bestH || rank(d) < rank(*bestH))) {
-        bestH = &d;
+      if (spec.humidity && spec.climateRank < bestHumidity && isfinite(d.humidity)) {
+        selected[SIGNAL_CLIMATE_HUMIDITY_PCT] = &d;
+        bestHumidity = spec.climateRank;
       }
-      if (d.type == BOSCH && !pressure) {
-        pressure = &d;
-      }
-      if (d.type == SCD && !co2) {
-        co2 = &d;
-      }
-      if (d.type == VEML && !lux) {
-        lux = &d;
-      }
-      if (d.type == LTR && !uv) {
-        uv = &d;
-      }
+      if (spec.extra != SIGNAL_COUNT && !selected[spec.extra]) selected[spec.extra] = &d;
     }
   }
-  auto signal = [](SignalId id, const Device* d, float value) {
+  for (int n = 0; n < SIGNAL_COUNT; ++n) {
+    const auto id = static_cast<SignalId>(n);
+    const auto* d = selected[n];
     if (!d) {
       signalRegistry_invalidate(id);
-      return;
+      continue;
     }
     // Do not make an old sample look fresh by publishing it on every loop.
-    SignalValue current = signalRegistry_read(id);
+    const auto current = signalRegistry_read(id);
     if (current.source != d->source || current.updatedAtMs != d->sampled) {
-      signalRegistry_publishAt(id, value, d->source, d->sampled);
+      signalRegistry_publishAt(id, measurement(*d, id), d->source, d->sampled);
     }
-  };
-  signal(SIGNAL_CLIMATE_TEMPERATURE_C, bestT, bestT ? bestT->temperature : NAN);
-  signal(SIGNAL_CLIMATE_HUMIDITY_PCT, bestH, bestH ? bestH->humidity : NAN);
-  signal(SIGNAL_CLIMATE_PRESSURE_HPA, pressure, pressure ? pressure->extra : NAN);
-  signal(SIGNAL_CLIMATE_CO2_PPM, co2, co2 ? co2->extra : NAN);
-  signal(SIGNAL_LIGHT_LUX, lux, lux ? lux->extra : NAN);
-  signal(SIGNAL_LIGHT_UV_INDEX, uv, uv ? uv->extra : NAN);
+  }
 }
 void begin() {
   int i = 0;
-  for (int lane = -1; lane < 8; ++lane) {
-    for (const Candidate& c : candidates) {
+  for (int lane = -1; lane < catalog::ChannelCount; ++lane) {
+    for (const auto& c : Candidates) {
       Device& d = devices[i++];
       d.lane = lane;
       d.type = c.type;
       d.address = c.address;
+      d.bindingSlot = c.bindingSlot;
     }
   }
   refreshed = millis() - 10000;
@@ -534,7 +500,7 @@ static void scanRootAddress() {
     return;
   }
   using founderBus::ProbeResult;
-  const auto result = founderBus::probeAddress(candidates[rootProbe].address);
+  const auto result = founderBus::probeAddress(Candidates[rootProbe].address);
   if (result == ProbeResult::Failed) {
     ++scanStatus.transportFailures;
     rootProbe = CandidateCount;
@@ -542,7 +508,7 @@ static void scanRootAddress() {
   }
   rootScan[rootProbe] = result == ProbeResult::Present;
   if (++rootProbe == CandidateCount) {
-    for (unsigned n = 0; n < CandidateCount; ++n) root[candidates[n].address] = rootScan[n];
+    for (unsigned n = 0; n < CandidateCount; ++n) root[Candidates[n].address] = rootScan[n];
     rootInventoryKnown = true;
     ++scanStatus.completed;
     scanStatus.completedAtMs = millis();
@@ -561,7 +527,7 @@ void loop() {
     publish();
     return;
   }
-  Device& d = devices[cursor++ % 72];
+  Device& d = devices[cursor++ % catalog::DeviceCount];
   if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
     if (d.present) disconnect(d);
     publish();
@@ -613,30 +579,8 @@ void loop() {
   loadBinding(d);
   publish();
 }
-static float measurement(const Device& d, SignalId id) {
-  if (id == SIGNAL_CLIMATE_TEMPERATURE_C) {
-    return d.temperature;
-  }
-  if (id == SIGNAL_CLIMATE_HUMIDITY_PCT) {
-    return d.humidity;
-  }
-  if ((id == SIGNAL_CLIMATE_PRESSURE_HPA && d.type == BOSCH) ||
-      (id == SIGNAL_CLIMATE_CO2_PPM && d.type == SCD) ||
-      (id == SIGNAL_LIGHT_LUX && d.type == VEML) ||
-      (id == SIGNAL_LIGHT_UV_INDEX && d.type == LTR)) {
-    return d.extra;
-  }
-  return NAN;
-}
 static bool supported(const Device& d, SignalId id) {
-  return (id == SIGNAL_CLIMATE_TEMPERATURE_C &&
-          (d.type == SHT || d.type == AHT || d.type == BOSCH || d.type == SCD)) ||
-         (id == SIGNAL_CLIMATE_HUMIDITY_PCT &&
-          (d.type == SHT || d.type == AHT || (d.type == BOSCH && !d.isBmp) || d.type == SCD)) ||
-         (id == SIGNAL_CLIMATE_PRESSURE_HPA && d.type == BOSCH) ||
-         (id == SIGNAL_CLIMATE_CO2_PPM && d.type == SCD) ||
-         (id == SIGNAL_LIGHT_LUX && d.type == VEML) ||
-         (id == SIGNAL_LIGHT_UV_INDEX && d.type == LTR);
+  return model(d).supports(id);
 }
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
@@ -650,16 +594,17 @@ bool supportsReference(SignalRef ref) {
   Device candidate{};
   if (!strncmp(lane, "@root0/", 7)) {
     candidate.lane = -1;
-  } else if (!strncmp(lane, "@ch", 3) && lane[3] >= '0' && lane[3] <= '7' && lane[4] == '/') {
+  } else if (!strncmp(lane, "@ch", 3) && lane[3] >= '0' && lane[3] < '0' + catalog::ChannelCount && lane[4] == '/') {
     candidate.lane = lane[3] - '0';
   } else {
     return false;
   }
   char source[SourceIdBytes];
-  for (const auto& model : candidates) {
-    candidate.type = model.type;
-    candidate.address = model.address;
-    candidate.isBmp = model.type == BOSCH && !strncmp(ref.source, "BMP280@", 7);
+  for (const auto& probe : Candidates) {
+    candidate.type = probe.type;
+    candidate.address = probe.address;
+    candidate.isBmp = probe.type == BOSCH &&
+                      !strncmp(ref.source, catalog::Bmp280.name, strlen(catalog::Bmp280.name));
     if (!supported(candidate, ref.quantity)) continue;
     formatSource(candidate, source);
     if (!strcmp(ref.source, source)) return true;
@@ -804,7 +749,7 @@ bool confirmReplacement(const char* source, const char* previous, const char* cu
 
 bool matchesSerial(const char* source, const char* serial) {
   for (const auto& d : devices) {
-    if (!d.present || !d.ready || (d.type != SHT && d.type != SCD) || !descriptor(d).known ||
+    if (!d.present || !d.ready || !hasSerial(d) || !descriptor(d).known ||
         strcmp(d.source, source)) continue;
     char current[17];
     serialText(d, current);
@@ -876,7 +821,7 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
   json += ",\"items\":[";
   bool comma = false;
   for (const auto& d : devices) {
-    if (!d.present || !d.ready || (d.type != SHT && d.type != SCD)) continue;
+    if (!d.present || !d.ready || !hasSerial(d)) continue;
     const auto& info = descriptor(d);
     if (!info.known) continue;
     char serial[17];
@@ -942,7 +887,7 @@ bool appendJson(String& output, uint32_t now) {
       }
       comma = true;
       j += "{\"type\":\"";
-      j += name(d);
+      j += model(d).name;
       j += "\",\"channel\":";
       j += d.lane;
       j += " ,\"address\":";

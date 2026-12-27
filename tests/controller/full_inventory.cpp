@@ -3,31 +3,41 @@
 #include "controller/devices.cpp"
 
 #include <cassert>
+#include <cstring>
 #include <iostream>
 
 unsigned long millis() { return 4000000000UL; }
 void delay(unsigned long) { assert(false); }
 
-int main() {
+int main(int argc, char** argv) {
   using namespace founderDevices;
+  const bool bmp = argc == 2 && !std::strcmp(argv[1], "bmp");
+  if (argc != 1 && !bmp) return 2;
   begin();
   unsigned count = 0;
   for (auto& device : devices) {
     // A device on the root bus would mask its address on every mux channel.
     if (device.lane < 0) continue;
     device.present = true;
+    if (bmp && device.type == BOSCH) device.bmp = new Adafruit_BMP280(&Wire);
     markReady(device);
+    for (int n = 0; n < SIGNAL_COUNT; ++n) {
+      const auto signal = static_cast<SignalId>(n);
+      assert(supportsReference({device.source, signal}) == supported(device, signal));
+    }
     if (hasSerial(device)) {
       rememberSerial(device, count + 1);
       loadBinding(device);
     }
-    const bool climate = supported(device, SIGNAL_CLIMATE_TEMPERATURE_C);
+    const bool temperature = supported(device, SIGNAL_CLIMATE_TEMPERATURE_C);
+    const bool humidity = supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT);
     const float extra = device.type == BOSCH ? 1013.25f : device.type == SCD ? 1234.0f :
                         device.type == VEML ? 12345.67f : device.type == LTR ? 4.21f : NAN;
-    saveSample(device, climate ? 23.56f : NAN, climate ? 64.78f : NAN, extra, millis() - 1234);
+    saveSample(device, temperature ? 23.56f : NAN, humidity ? 64.78f : NAN, extra, millis() - 1234);
     ++count;
   }
   String catalog;
   assert(count == 64 && appendJson(catalog));
+  for (auto& device : devices) release(device);
   std::cout << catalog.c_str();
 }

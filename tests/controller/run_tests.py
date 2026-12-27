@@ -477,6 +477,10 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(inventory_binary)], cwd=root, stdout=output, check=True)
     check_native_inventory(inventory)
     subprocess.run([str(api_binary), "--status-capacity-inventory", str(inventory)], cwd=root, check=True)
+    bmp_inventory = Path(temp) / "device_catalog_bmp.json"
+    with bmp_inventory.open("wb") as output:
+        subprocess.run([str(inventory_binary), "bmp"], cwd=root, stdout=output, check=True)
+    check_native_inventory(bmp_inventory, bmp=True)
 
     wifi_binary=Path(temp)/'founder_wifi_tests.exe'
     wifi_command=[a.compiler]+(['c++'] if a.zig else [])

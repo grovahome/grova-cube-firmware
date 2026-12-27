@@ -43,14 +43,27 @@ def descriptor(sample):
                             reference_readings=[reading])])
 
 
-def check_native_inventory(path):
-    """Check every physical type and unit emitted by the full host inventory."""
+def check_native_inventory(path, *, bmp=False):
+    """Verify every mux address, model, quantity and unit against the host tool."""
     devices = json.loads("{" + path.read_text(encoding="utf-8") + "}")["devices"]
+    signal_models = {kind for _, kinds in recovery.PHYSICAL_SIGNALS.values() for kind in kinds}
+    assert signal_models == recovery.ADDRESSES.keys(), signal_models ^ recovery.ADDRESSES.keys()
+    # Bosch sensors share the same two addresses, so each pass selects one variant.
+    excluded = "BME280" if bmp else "BMP280"
+    expected_sources = {f"{kind}@ch{channel}/0x{address:02X}"
+                        for kind, addresses in recovery.ADDRESSES.items() if kind != excluded
+                        for address in addresses for channel in range(8)}
+    observed_sources = {row["source"] for row in devices}
+    assert len(devices) == len(observed_sources) == 64
+    assert observed_sources == expected_sources, observed_sources ^ expected_sources
+    capture = dict(devices=devices, uptime_s=4_000_000)  # full_inventory.cpp millis()
     for row in devices:
         expected = {signal: unit for signal, (unit, kinds) in recovery.PHYSICAL_SIGNALS.items()
                     if row["type"] in kinds}
         observed = {s["id"]: s["unit"] for s in row["signals"]}
         assert expected and observed == expected and len(observed) == len(row["signals"]), row["source"]
+        for signal in expected:
+            assert recovery.reading(capture, row["source"], signal)[0] == "OK", (row["source"], signal)
 
 
 def check_native(blank, capture, fault):
