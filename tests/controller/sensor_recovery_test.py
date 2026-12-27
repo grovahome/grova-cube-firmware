@@ -54,7 +54,7 @@ def check_native_inventory(path, *, bmp=False):
                         for kind, addresses in recovery.ADDRESSES.items() if kind != excluded
                         for address in addresses for channel in range(8)}
     observed_sources = {row["source"] for row in devices}
-    assert len(devices) == len(observed_sources) == 64
+    assert len(devices) == len(observed_sources) == 72
     assert observed_sources == expected_sources, observed_sources ^ expected_sources
     capture = dict(devices=devices, uptime_s=4_000_000)  # full_inventory.cpp millis()
     for row in devices:
@@ -81,6 +81,21 @@ def check_native(blank, capture, fault):
 class RecoveryTest(unittest.TestCase):
     def setUp(self):
         self.first, self.lost, self.last = status(20), dict(status(24), devices=[]), status(28)
+
+    def test_distance_recovery_requires_a_real_range_on_the_selected_port(self):
+        source, signal = "VL53L0X@ch7/0x29", "distance.mm"
+        for sample, channel, distance in ((self.first, 7, 30), (self.lost, 6, 78), (self.last, 7, 2000)):
+            row = status(sample["uptime_s"])["devices"][0]
+            row.update(type="VL53L0X", channel=channel, address=0x29, source=f"VL53L0X@ch{channel}/0x29")
+            row["signals"][0].update(id=signal, unit="mm", value=distance)
+            sample["devices"].append(row)
+        # A live sensor on another channel cannot satisfy the missing one.
+        args = self.first, self.lost, self.last, BOARD, source, signal
+        self.assertEqual(recovery.compare(*args)["loss"], "ABSENT")
+        for invalid in (0, 29, 250.5, 2001, 8191):
+            self.last["devices"][-1]["signals"][0]["value"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "VL53L0X"):
+                recovery.compare(*args)
 
     def test_absence_and_reappearance_across_timer_wrap(self):
         for start in (20, 4294967 - 5):

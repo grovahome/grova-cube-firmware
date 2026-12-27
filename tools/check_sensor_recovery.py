@@ -16,7 +16,7 @@ from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, I2C_SCAN_COUNTERS, UINT32_MA
 FRESH_MS = 10000
 SOURCE = re.compile(r"([A-Za-z0-9]+)@(root0|ch[0-7])/0x([0-7][0-9A-F])")
 ADDRESSES = {"SHT4x": (0x44, 0x45), "SCD41": (0x62,), "AHT20": (0x38,), "BMP280": (0x76, 0x77),
-             "BME280": (0x76, 0x77), "VEML7700": (0x10,), "LTR390": (0x53,)}
+             "BME280": (0x76, 0x77), "VEML7700": (0x10,), "LTR390": (0x53,), "VL53L0X": (0x29,)}
 # Physical devices.cpp capabilities and signal_registry.cpp wire units.
 PHYSICAL_SIGNALS = {
     "climate.temperature_c": ("C", ("SHT4x", "SCD41", "AHT20", "BMP280", "BME280")),
@@ -25,6 +25,7 @@ PHYSICAL_SIGNALS = {
     "climate.co2_ppm": ("ppm", ("SCD41",)),
     "light.lux": ("lx", ("VEML7700",)),
     "light.uv_index": ("index", ("LTR390",)),
+    "distance.mm": ("mm", ("VL53L0X",)),
 }
 
 
@@ -99,6 +100,8 @@ def reading(status, source, signal):
         if (target.get("ready") is not True or target.get("valid") is not True or sample.get("valid") is not True
                 or age >= FRESH_MS or type(value) not in (float, int) or not math.isfinite(value)):
             raise ValueError("Expected a fresh, valid observation")
+        if target["type"] == "VL53L0X" and (not 30 <= value <= 2000 or value != int(value)):
+            raise ValueError("Expected a VL53L0X result in whole millimetres from 30 to 2000")
     elif (quality not in ("STALE", "INVALID") or sample.get("valid") is not False or value is not None
           or (quality == "STALE" and target.get("valid") is not False)
           or (quality == "STALE") != (age >= FRESH_MS)):

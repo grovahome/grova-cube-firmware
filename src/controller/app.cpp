@@ -1167,7 +1167,8 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["rtc"]["last_read_ok"] = rtc_lastReadOk();
   j["rtc"]["last_write_ok"] = rtc_lastWriteOk();
   static constexpr const char* keys[] = {"temperature_c", "humidity_pct", "pressure_hpa",
-                                         "co2_ppm", "lux", "uv_index"};
+                                         "co2_ppm", "lux", "uv_index", "distance_mm"};
+  static_assert(sizeof(keys) / sizeof(keys[0]) == SIGNAL_COUNT, "Missing environment key");
   JsonArray signals = j["signals"].to<JsonArray>();
   JsonObject environment = j["environment"].to<JsonObject>();
   for (int n = 0; n < SIGNAL_COUNT; ++n) {
@@ -1310,7 +1311,7 @@ int exactSignal(const String& source, const String& quantity, String& output) {
     row["age_ms"] = nullptr;
     if (sample.ageMs != UINT32_MAX) {
       row["age_upper_bound_ms"] = sample.ageMs;
-      const auto* input = founderMqttInputs::bank().find({source.c_str(), static_cast<SignalId>(id)});
+      const auto* input = founderMqttInputs::bank().find({source.c_str(), founderAutomation::physicalSignalId(id)});
       if (input && sample.quality == grovaSignal::Quality::Valid) row["sample_epoch_s"] = input->epoch;
     }
   } else {

@@ -8,9 +8,6 @@
 #include "controller/virtual_sensors.h"
 #include "modules/signal_registry.h"
 namespace founderAutomation {
-static_assert(SIGNAL_COUNT == PhysicalSignalCount, "Physical sensor IDs must match");
-
-
 using founderVirtualSensors::Quantity;
 static Quantity virtualQuantity(unsigned signal) {
   switch (signal) {
@@ -35,17 +32,22 @@ static Quantity virtualQuantity(unsigned signal) {
 const char* quantityName(unsigned signal) {
   return isVirtualQuantity(signal)
              ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).id
-             : signalRegistry_name(static_cast<SignalId>(signal));
+             : signalRegistry_name(physicalSignalId(signal));
 }
 
 const char* quantityUnit(unsigned signal) {
   return isVirtualQuantity(signal)
              ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).unit
-             : signalRegistry_unit(static_cast<SignalId>(signal));
+             : signalRegistry_unit(physicalSignalId(signal));
 }
 bool quantityId(const char* name, unsigned& id) {
   if (!name) return false;
-  for (id = 0; id < PhysicalSignalCount || isVirtualQuantity(id); ++id) {
+  SignalId physical;
+  if (signalRegistry_idFromName(name, physical)) {
+    id = physicalQuantityId(physical);
+    return true;
+  }
+  for (id = AirVpdSignal; isVirtualQuantity(id); ++id) {
     if (!strcmp(name, quantityName(id))) return true;
   }
   return false;
@@ -145,7 +147,7 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
       }
       SignalId quantity;
       if (!founderApp::readSourcePolicy(item["source_policy"].as<JsonObjectConst>(), quantity, *policy) ||
-          unsigned(quantity) != signal || strcmp(source, policy->sources[0])) return fail();
+          physicalQuantityId(quantity) != signal || strcmp(source, policy->sources[0])) return fail();
       // Rules retain immutable selections; identical validated policies can share their source table.
       r.sourcePolicy = policy;
       for (unsigned i = 0; i + 1 < next.count; ++i) {
@@ -833,8 +835,8 @@ founderDevices::SignalSample readSample(unsigned id, const char* source, uint32_
     sample.quality = climate.quality;
     return sample;
   }
-  return id < PhysicalSignalCount ? founderDevices::readInstance({source, static_cast<SignalId>(id)}, now)
-                                  : founderDevices::SignalSample{};
+  return isPhysicalQuantity(id) ? founderDevices::readInstance({source, physicalSignalId(id)}, now)
+                                : founderDevices::SignalSample{};
 }
 Reading ReadingAt::operator()(unsigned id, const char* source) const {
   const auto sample = readSample(id, source, now);

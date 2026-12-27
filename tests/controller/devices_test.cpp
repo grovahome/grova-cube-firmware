@@ -344,8 +344,10 @@ static void checkLtr390() {
   assert(sensor.resets && !sensor.enabled);
   sensor.resetStuck = false;
   sensor.wrongMode = true;
-  advance(5000);
-  assert(sensor.enabled && !sensor.polls && current().quality == Quality::Missing);
+  // Finish a failed enable before injecting the reset NACK. A fixed delay
+  // can land between a successful reset and the following enable attempt.
+  for (unsigned ms = 0; ms < 5000 && sensor.control != 0x02; ms += 5) advance(5);
+  assert(sensor.enabled && sensor.control == 0x02 && !sensor.polls && current().quality == Quality::Missing);
 
   // The reset itself can cause a NACK. The next probe must verify standby.
   const unsigned resets = sensor.resets;
@@ -423,11 +425,16 @@ static void checkLtr390() {
 
 static void checkSensorCatalog() {
   using namespace founderDevices;
+  static_assert(!catalog::validModelName("Bad@name") && !catalog::validModelName("") &&
+                !catalog::validModelName("ABCDEFGHIJKLMNOPQRSTUVWXYZ123"));
+  static_assert(!catalog::sensorAddress(0x70) && !catalog::sensorAddress(0x51) &&
+                !catalog::sensorAddress(0x3C) && !catalog::sensorAddress(0x3D));
   bool addresses[128] = {};
   for (const auto& candidate : catalog::Candidates) {
     assert(candidate.address < 128 && !addresses[candidate.address]);
     addresses[candidate.address] = true;
-    assert(candidate.type < std::size(catalog::Models));
+    assert((candidate.type == SINGLE) == bool(candidate.onLane));
+    assert(candidate.model.name && *candidate.model.name);
     // These physical identities are already saved in deployed controllers.
     const auto slot = candidate.address == 0x44 ? 0 : candidate.address == 0x45 ? 1 :
                       candidate.address == 0x62 ? 2 : catalog::NoBinding;
@@ -447,9 +454,79 @@ static void checkSensorCatalog() {
     }
     assert(probe("SHT4x", "0x45", SIGNAL_CLIMATE_HUMIDITY_PCT));
     assert(probe("LTR390", "0x53", SIGNAL_LIGHT_UV_INDEX));
+    assert(probe("VL53L0X", "0x29", SIGNAL_DISTANCE_MM));
+    assert(!probe("VL53L0X", "0x29", SIGNAL_LIGHT_LUX));
+    assert(!probe("VL53L0X", "0x53", SIGNAL_DISTANCE_MM));
     assert(!probe("VEML7700", "0x53", SIGNAL_LIGHT_LUX));
     assert(!probe("SHT4x", "0x44", SIGNAL_COUNT));
   }
+  assert(!supportsReference({"mqtt/room", SIGNAL_DISTANCE_MM}));
+}
+
+static void checkDistance() {
+  using namespace founderDevices;
+  using grovaSignal::Quality;
+  const SignalRef first{"VL53L0X@ch6/0x29", SIGNAL_DISTANCE_MM};
+  const SignalRef second{"VL53L0X@ch7/0x29", SIGNAL_DISTANCE_MM};
+  const SignalRef direct{"VL53L0X@root0/0x29", SIGNAL_DISTANCE_MM};
+  founderBus::begin();
+  signalRegistry_begin();
+  begin();
+  Wire.vl6 = Wire.vl7 = Wire.sht[1] = true;
+  Wire.vl.model = 0xAB;
+  Wire.vl2.range = 648;
+  advance(5000);
+  assert(Wire.mask == 0 && !Wire.vl.writes && !knowsInstance(first));
+  String inventory;
+  assert(appendJson(inventory));
+  JsonDocument status;
+  assert(!deserializeJson(status, std::string("{") + inventory.c_str() + "}"));
+  const auto devices = status["devices"].as<JsonArrayConst>();
+  assert(devices.size() == 2 && devices[1]["source"] == second.source);
+  assert(devices[1]["signals"][0]["id"] == "distance.mm" && devices[1]["signals"][0]["unit"] == "mm");
+  assert(readInstance(second).value == 648 && Wire.vl2.reads && Wire.shtReads);
+  assert(!strcmp(signalRegistry_read(first.quantity).source, second.source));
+  Wire.vl.model = 0xEE;
+  Wire.vl.range = 514;
+  advance(4000);
+  const auto good = readInstance(first);
+  assert(good.quality == Quality::Valid && good.value == 514 && good.ageMs > 0);
+  assert(signalRegistry_read(first.quantity).updatedAtMs == good.sampledAtMs);
+  assert(!strcmp(signalRegistry_read(first.quantity).source, first.source));
+  assert(readInstance(second).value == 648);
+
+  // An out-of-range result immediately retires the old reading, even if it
+  // would otherwise be fresh. Other ports remain usable and independent.
+  Wire.vl.status = 4;
+  advance(3000);
+  assert(readInstance(first).quality == Quality::Missing);
+  assert(!strcmp(signalRegistry_read(first.quantity).source, second.source));
+  const auto reads = Wire.shtReads;
+  Wire.vl.stuck = true;
+  advance(5000);
+  assert(readInstance(first).quality != Quality::Valid && Wire.shtReads > reads);
+  assert(readInstance(second).quality == Quality::Valid && Wire.mask == 0);
+  Wire.vl6 = false;
+  advance(12000);
+  assert(readInstance(first).quality != Quality::Valid);
+  Wire.vl6 = true;
+  Wire.vl.stuck = false;
+  Wire.vl.status = 11;
+  Wire.vl.range = 501;
+  advance(5000);
+  assert(readInstance(first).value == 501 && readInstance(second).value == 648);
+  assert(Wire.mask == 0);
+
+  // Direct-bus ownership masks the same address downstream on the next scan.
+  Wire.vl6 = false;
+  Wire.vlRoot = true;
+  Wire.vl.range = 725;
+  advance(23000);
+  assert(readInstance(direct).value == 725 && readInstance(direct).quality == Quality::Valid);
+  assert(readInstance(first).quality != Quality::Valid && readInstance(second).quality != Quality::Valid);
+  assert(!strcmp(signalRegistry_read(first.quantity).source, direct.source));
+  assert(Wire.mask == 0);
+  std::cout << "Founder VL53L0X: identification, two ports, quality, retries and direct bus passed\n";
 }
 
 static void checkClimatePriority() {
@@ -492,6 +569,10 @@ static void checkClimatePriority() {
 }
 
 int main(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "distance")) {
+    checkDistance();
+    return 0;
+  }
   if (argc == 2 && !strcmp(argv[1], "replacement")) {
     checkReplacementAtBoot();
     return 0;
@@ -580,7 +661,7 @@ int main(int argc, char** argv) {
   const unsigned initialRootProbes = Wire.rootProbes;
   founderDevices::loop();
   assert(Wire.rootProbes == initialRootProbes);
-  for (unsigned i = 1; i <= 8; ++i) {
+  for (unsigned i = 1; i <= founderDevices::catalog::CandidateCount; ++i) {
     founderDevices::loop();
     assert(Wire.rootProbes == initialRootProbes + i);
     assert(Wire.mask == 0);

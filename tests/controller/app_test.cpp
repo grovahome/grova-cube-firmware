@@ -853,7 +853,7 @@ static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
   const size_t signalBytes = server.body.length();
   if (inventory) {
     const auto rows = signals["devices"].as<JsonArrayConst>();
-    assert(rows.size() == 64 && rows == combined["devices"].as<JsonArrayConst>());
+    assert(rows.size() == 72 && rows == combined["devices"].as<JsonArrayConst>());
     unsigned samples = 0;
     for (auto row : rows) {
       assert(row["ready"] == true && row["valid"] == true);
@@ -862,7 +862,7 @@ static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
         ++samples;
       }
     }
-    assert(samples == 136);
+    assert(samples == 144);
     // Host regression budgets with spare room for additional diagnostics.
     // These are serialized object lengths, not total allocator consumption.
     constexpr size_t localBudget = 128 * 1024, signalBudget = 48 * 1024;
@@ -913,7 +913,7 @@ static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
     assert(peak >= combinedBytes && peak * 5 <= localBudget * 4);
     std::cout << "Full inventory under contention: 16 bounded failures, 16 recoveries, " << peak
               << " peak local bytes, " << localBudget - peak << " spare, fixed PSRAM allocations\n";
-    std::cout << "Full inventory: 64 sensors, " << samples << " readings, " << strlen(inventory) << " bytes\n";
+    std::cout << "Full inventory: " << rows.size() << " sensors, " << samples << " readings, " << strlen(inventory) << " bytes\n";
   }
   const auto readings = signals["mqtt_inputs"].as<JsonArrayConst>();
   assert(readings.size() == founderMqttInputs::Capacity && readings == combined["mqtt"]["inputs"].as<JsonArrayConst>());
@@ -1007,6 +1007,9 @@ static bool isSecondClimate(SignalRef ref) {
 }
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
+  if (ref.quantity == SIGNAL_DISTANCE_MM) {
+    return !strcmp(ref.source, "VL53L0X@ch0/0x29") || !strcmp(ref.source, "VL53L0X@ch1/0x29");
+  }
   if (ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C || ref.quantity == SIGNAL_CLIMATE_HUMIDITY_PCT) {
     return !strncmp(ref.source, "SHT4x@ch", 8) && ref.source[8] >= '0' && ref.source[8] <= '7' &&
            !strcmp(ref.source + 9, "/0x44");
@@ -4170,12 +4173,16 @@ int main(int argc, char** argv) {
   }
   if (!strcmp(mode, "--exact-signal")) {
     constexpr char climate[] = "SHT4x@ch0/0x44";
+    constexpr char distance[] = "VL53L0X@ch0/0x29";
     const uint32_t stamp = UINT32_MAX - 100;
     nowMs = 10;
     signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 25, climate, stamp);
     signalRegistry_publishAt(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climate, stamp);
+    signalRegistry_publishAt(SIGNAL_DISTANCE_MM, 321, distance, stamp);
     assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Room","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
     const auto state = statusJson();
+    assert(state["environment"]["distance_mm"] == 321 &&
+           state["signals"][unsigned(SIGNAL_DISTANCE_MM)]["id"] == "distance.mm");
     const auto named = state["virtual_sensors"]["items"][0]["source"].as<std::string>();
     assert(!named.empty());
     founderWeb::begin();
@@ -4188,6 +4195,25 @@ int main(int argc, char** argv) {
       if (code == 200) assert(sample["source"] == source && sample["signal"] == signal);
     };
     const auto before = testNvs::data;
+    read(distance, "distance.mm");
+    assert(sample["value"] == 321 && sample["unit"] == "mm" && sample["age_ms"] == 111);
+    read("VL53L0X@ch1/0x29", "distance.mm");
+    assert(sample["quality"] == "MISSING" && sample["value"].isNull());
+    {
+      using namespace founderAutomation;
+      JsonDocument input, saved;
+      assert(!deserializeJson(input, R"({"rules":[{"signal":"distance.mm","source":"VL53L0X@ch0/0x29",
+        "target":300,"direction":"lower","source_policy":{"signal":"distance.mm","quorum":1,
+        "max_spread":20,"sources":["VL53L0X@ch0/0x29","VL53L0X@ch1/0x29"]}}]})"));
+      Config config;
+      String error;
+      assert(parse(input.as<JsonVariantConst>(), config, true, false, 0, error));
+      const auto selected = resolveRule(config.rules[0], ReadingAt{uint32_t(nowMs)});
+      assert(selected.selected == 0 && selected.input.valid && selected.input.value == 321);
+      append(saved.to<JsonObject>(), config);
+      assert(saved["automation"]["rules"][0]["signal"] == "distance.mm");
+      assert(saved["automation"]["rules"][0]["source_policy"]["signal"] == "distance.mm");
+    }
     read(climate, "climate.temperature_c");
     assert(sample["value"] == 25 && sample["unit"] == "C" && sample["quality"] == "OK");
     assert(sample["sampled_at_ms"] == stamp && sample["age_ms"] == 111);
@@ -4200,6 +4226,8 @@ int main(int argc, char** argv) {
     read("SHT4x@ch7/0x44", "climate.temperature_c");
     assert(sample["quality"] == "MISSING" && sample["value"].isNull() && sample["age_ms"].isNull());
     nowMs = stamp + founderAutomation::InputMaxAgeMs;
+    read(distance, "distance.mm");
+    assert(sample["quality"] == "STALE" && sample["value"].isNull());
     read(named.c_str(), "climate.air_vpd_kpa");
     assert(sample["quality"] == "STALE" && sample["value"].isNull());
     read(climate, "climate.temperature_c");
@@ -4238,6 +4266,7 @@ int main(int argc, char** argv) {
     server.arguments = {{"source", climate}};
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 400 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNAL_QUERY");
+    signalRegistry_publishAt(SIGNAL_DISTANCE_MM, 456, distance, uint32_t(nowMs - 37));
     founderHistory::begin();
     founderHistory::loop();
     nowMs += 30000;
@@ -4250,6 +4279,12 @@ int main(int argc, char** argv) {
     assert(series["values"][0].is<float>() && series["values"][0] == 0 && series["values"][1].isNull());
     assert(series["sample_age_ms"].size() == 2 && series["sample_age_ms"][0].isNull() &&
            series["sample_age_ms"][1].isNull());
+    server.arguments = {{"source", distance}, {"signal", "distance.mm"}, {"sample_ages", "1"}};
+    readJsonRoute(server, "/api/v1/history");
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    const auto range = sample["series"][0];
+    assert(range["kind"] == "sensor" && range["signal"] == "distance.mm" && range["unit"] == "mm");
+    assert(range["values"][0] == 456 && range["sample_age_ms"][0] == 37 && range["values"][1].isNull());
     assert(testNvs::data == before && restMode_isEnabled());
     return 0;
   }
@@ -11153,7 +11188,9 @@ int main(int argc, char** argv) {
   JsonDocument status;
   String body = founderApp::status();
   assert(!deserializeJson(status, body));
-  assert(status["signals"].size() == 6 && status["outputs"].size() == 5);
+  assert(status["signals"].size() == SIGNAL_COUNT && status["outputs"].size() == 5);
+  assert(status["signals"][unsigned(SIGNAL_DISTANCE_MM)]["id"] == "distance.mm");
+  assert(status["signals"][unsigned(SIGNAL_DISTANCE_MM)]["value"].isNull());
   assert(status["signals"][0]["value"].as<float>() == 22);
   assert(status["signals"][1]["value"].isNull());
   assert(status["environment"]["temperature_c"].as<float>() == 22);

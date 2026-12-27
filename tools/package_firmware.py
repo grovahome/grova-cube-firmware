@@ -10,6 +10,7 @@ from firmware_image import (check_image_revision, chip_revision_range, parse_app
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, verify_manifest_signature
 
 ROOT=Path(__file__).resolve().parents[1]
+SENSOR_NOTICE = ROOT / "docs" / "third-party" / "VL53L0X.txt"
 ENV='grova_founder_s3'
 SIGNED_ENV='grova_founder_s3_signed'
 TARGET = {"environment": ENV, "chip": "esp32s3", "module": "ESP32-S3-WROOM-1-N16R8"}
@@ -351,7 +352,8 @@ def assemble_package(package, packages, *, signed_profile=False):
     (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     verify_package(package)
     if not signed_profile:
-        (package / "README.txt").write_text(PACKAGE_README, encoding="utf-8")
+        notice = SENSOR_NOTICE.read_text(encoding="utf-8")
+        (package / "README.txt").write_text(PACKAGE_README + "\n" + notice, encoding="utf-8")
     return manifest["factory_image"]["sha256"]
 
 

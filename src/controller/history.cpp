@@ -44,7 +44,11 @@ static DailyRecorder* daily = nullptr;
 static WeeklyRecorder* weekly = nullptr;
 static MonthlyRecorder* monthly = nullptr;
 // Keep the seven existing output and fan metrics in their established slots.
-static constexpr unsigned FirstVirtualMetric = SIGNAL_COUNT + 7;
+static constexpr unsigned FirstOutputMetric = founderAutomation::OriginalPhysicalCount;
+static constexpr unsigned FirstVirtualMetric = FirstOutputMetric + 7;
+static constexpr bool isOutputMetric(unsigned metric) {
+  return metric >= FirstOutputMetric && metric < FirstVirtualMetric;
+}
 static constexpr size_t LiveResponseMaxBytes = 384 * 1024;
 static constexpr size_t BucketResponseMaxBytes = 192 * 1024;
 // Keep large JSON construction separate from the socket send budget.
@@ -148,7 +152,8 @@ static int historyResult(HistoryResponse& response, String& output) {
   return 503;
 }
 using founderVirtualSensors::Quantity;
-static_assert(FirstVirtualMetric + unsigned(Quantity::Count) <= 256, "History metric must fit in a byte");
+static_assert(FirstVirtualMetric + unsigned(Quantity::Count) <= founderAutomation::PhysicalTag,
+              "History metrics must not overlap tagged physical IDs");
 template<class T>
 static T* allocateHistoryStorage() {
   void* storage = heap_caps_malloc(sizeof(T), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -247,7 +252,8 @@ void begin() {
   cachedWindows = nextWindow = 0;
 }
 static void collect(const char* source, SignalId signal, const founderDevices::SignalSample& sample) {
-  history.put(source, unsigned(signal), sample.quality == grovaSignal::Quality::Valid ? sample.value : NAN,
+  history.put(source, founderAutomation::physicalQuantityId(signal),
+              sample.quality == grovaSignal::Quality::Valid ? sample.value : NAN,
               sample.sampleTimeKnown ? sample.ageMs : UINT32_MAX);
 }
 void loop() {
@@ -257,11 +263,11 @@ void loop() {
   cachedWindows = nextWindow = 0;
   history.start(now, isTimeSynced() ? getEpochSeconds() : 0);
   for (unsigned n = 0; n < 5; ++n) {
-    history.put(founderEquipment::channels()[n].id, SIGNAL_COUNT + n,
+    history.put(founderEquipment::channels()[n].id, FirstOutputMetric + n,
                 founderOutputs::ready() ? founderOutputs::applied(n) : NAN);
   }
-  history.put("FAN1", SIGNAL_COUNT + 5, getFanPercent());
-  history.put("FAN2", SIGNAL_COUNT + 6, getFan2Percent());
+  history.put("FAN1", FirstOutputMetric + 5, getFanPercent());
+  history.put("FAN2", FirstOutputMetric + 6, getFan2Percent());
   founderDevices::forEachSignal(now, collect);
   founderDevices::forEachAirVpd(now, [](const char* source, float value, uint32_t ageMs) {
     history.put(source, FirstVirtualMetric + unsigned(Quantity::AirVpd), value, ageMs);
@@ -303,15 +309,14 @@ void appendCaptureTiming(JsonDocument& status) {
   timing["max_capture_us"] = maxCaptureUs;
 }
 static const char* metricName(unsigned metric) {
-  if (metric >= FirstVirtualMetric) {
-    return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).id;
-  }
-  return metric < SIGNAL_COUNT ? founderAutomation::quantityName(metric) : "actuation.percent";
+  if (founderAutomation::isPhysicalQuantity(metric)) return founderAutomation::quantityName(metric);
+  if (isOutputMetric(metric)) return "actuation.percent";
+  return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).id;
 }
 
 static const Series* sensorSeries(const char* source, const char* signal) {
   for (const auto& series : history.series) {
-    if (series.used && (series.metric < SIGNAL_COUNT || series.metric >= FirstVirtualMetric) &&
+    if (series.used && !isOutputMetric(series.metric) &&
         !strcmp(series.source, source) && !strcmp(metricName(series.metric), signal)) return &series;
   }
   return nullptr;
@@ -647,10 +652,9 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
 }
 
 static const char* metricUnit(unsigned metric) {
-  if (metric >= FirstVirtualMetric) {
-    return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).unit;
-  }
-  return metric < SIGNAL_COUNT ? founderAutomation::quantityUnit(metric) : "%";
+  if (founderAutomation::isPhysicalQuantity(metric)) return founderAutomation::quantityUnit(metric);
+  if (isOutputMetric(metric)) return "%";
+  return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).unit;
 }
 
 template<unsigned Count, uint32_t Interval>
@@ -838,7 +842,7 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
         row["source"] = static_cast<const char*>(entry.source);
         row["signal"] = metricName(entry.metric);
         row["unit"] = metricUnit(entry.metric);
-        row["kind"] = entry.metric >= SIGNAL_COUNT && entry.metric < FirstVirtualMetric ? "output" : "sensor";
+        row["kind"] = isOutputMetric(entry.metric) ? "output" : "sensor";
         out.object(row, false);
       }
     }
@@ -1007,7 +1011,7 @@ int summaryJson(const String& source, const String& signal, const String& minute
     output = "{\"error\":\"HISTORY_SERIES_NOT_FOUND\"}";
     return 404;
   }
-  if (withSpikes && selected->metric >= SIGNAL_COUNT && selected->metric < FirstVirtualMetric) {
+  if (withSpikes && isOutputMetric(selected->metric)) {
     output = "{\"error\":\"INVALID_HISTORY_SELECTION\"}";
     return 400;
   }
@@ -1401,9 +1405,7 @@ static int writeLiveHistory(String& output, const char* cubeId, const char* boot
     comma = true;
     JsonDocument meta;
     meta["source"] = s.source;
-    const bool physical = s.metric < SIGNAL_COUNT;
-    const bool derived = s.metric >= FirstVirtualMetric;
-    meta["kind"] = physical || derived ? "sensor" : "output";
+    meta["kind"] = isOutputMetric(s.metric) ? "output" : "sensor";
     meta["signal"] = metricName(s.metric);
     meta["unit"] = metricUnit(s.metric);
     out.object(meta, true);

@@ -25,7 +25,7 @@ enum class VemlPhase : uint8_t { Idle, PowerSave, Enable, Verify };
 struct Device {
   int lane;
   Type type;
-  uint8_t address, bindingSlot;
+  uint8_t address, bindingSlot, catalogIndex;
   bool present = false, ready = false, valid = false;
   uint32_t sampled = 0, probeAt = 0, vemlStarted = 0, scdPolledAt = 0;
   bool probed = false, isBmp = false;
@@ -40,6 +40,17 @@ struct Device {
   Bme280Sensor* bme = nullptr;
   Adafruit_BMP280* bmp = nullptr;
   SensirionI2cScd4x* scd = nullptr;
+
+  void configure(unsigned index) {
+    catalogIndex = index;
+    const auto& c = Candidates[index];
+    type = c.type;
+    address = c.address;
+    bindingSlot = c.bindingSlot;
+  }
+  SingleSensor& sensor() const { return Candidates[catalogIndex].onLane(lane + 1); }
+  // An ACK from another chip at the same address is not identification.
+  bool listed() const { return present && (type != SINGLE || ready); }
 };
 static Device devices[catalog::DeviceCount];
 // Each lane has two possible SHT addresses and one SCD address.
@@ -80,6 +91,7 @@ static bool root[128] = {};
 static bool rootInventoryKnown = false;
 static uint32_t refreshed = 0;
 static unsigned cursor = 0;
+static bool stepsPending = false;
 static unsigned rootProbe = CandidateCount;
 static bool rootScan[CandidateCount] = {};
 static RootScanStatus scanStatus;
@@ -88,7 +100,7 @@ RootScanStatus rootScanStatus() {
   return scanStatus;
 }
 static const catalog::Model& model(const Device& d) {
-  return d.isBmp ? catalog::Bmp280 : catalog::Models[d.type];
+  return d.isBmp ? catalog::Bmp280 : Candidates[d.catalogIndex].model;
 }
 static void formatSource(const Device& d, char (&source)[SourceIdBytes]) {
   snprintf(source, sizeof(source), "%s@%s%d/0x%02X", model(d).name,
@@ -144,13 +156,17 @@ static bool readVeml(const Device& d, uint8_t reg, uint16_t& value) {
   return true;
 }
 static void release(Device& d) {
+  if (d.type == SINGLE) {
+    d.sensor().reset();
+    d.valid = false;  // A lost target or sensor must retire the previous range.
+  }
   delete d.bme;
   delete d.bmp;
   delete d.scd;
   d.bme = nullptr;
   d.bmp = nullptr;
   d.scd = nullptr;
-  // Keep the last successful sample through transient failures/reinitialization.
+  // Other drivers keep their last sample through transient failures/reinitialization.
   // Its original timestamp bounds reuse; neither failure nor probe refreshes it.
   d.ready = false;
   d.shtPending = false;
@@ -214,8 +230,9 @@ static bool init(Device& d) {
       if (ok) rememberSerial(d, uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 |
                                uint32_t(bytes[3]) << 8 | bytes[4]);
       break;  // Serial number + CRC identifies supported protocol.
+    case SINGLE:
     case AHT:
-      return false;  // Initialized cooperatively by serviceAht().
+      return false;  // Serviced separately by the cooperative loop.
     case BOSCH: {
       Wire.beginTransmission(d.address);
       Wire.write(uint8_t(0xD0));
@@ -361,6 +378,7 @@ static bool sample(Device& d) {
         h = constrain(-6.0f + 125.0f * uint16_t((b[3] << 8) | b[4]) / 65535.0f, 0.0f, 100.0f);
       }
     } break;
+    case SINGLE:
     case AHT:
       return false;
     case BOSCH:
@@ -480,12 +498,10 @@ static void publish() {
 void begin() {
   int i = 0;
   for (int lane = -1; lane < catalog::ChannelCount; ++lane) {
-    for (const auto& c : Candidates) {
+    for (unsigned n = 0; n < CandidateCount; ++n) {
       Device& d = devices[i++];
       d.lane = lane;
-      d.type = c.type;
-      d.address = c.address;
-      d.bindingSlot = c.bindingSlot;
+      d.configure(n);
     }
   }
   refreshed = millis() - 10000;
@@ -514,6 +530,50 @@ static void scanRootAddress() {
     scanStatus.completedAtMs = millis();
   }
 }
+// Interleave short conversion steps with the normal scan. Even a stuck
+// sensor cannot starve the other ports. Each pass still opens just one scope.
+static Device& nextDevice() {
+  static unsigned pendingCursor = 0;
+  static bool regularTurn = false;
+  if (stepsPending && !regularTurn) {
+    for (unsigned n = 0; n < catalog::DeviceCount; ++n) {
+      auto& device = devices[pendingCursor++ % catalog::DeviceCount];
+      if (device.type == SINGLE && device.sensor().pending()) {
+        regularTurn = true;
+        return device;
+      }
+    }
+    stepsPending = false;
+  }
+  regularTurn = false;
+  return devices[cursor++ % catalog::DeviceCount];
+}
+
+static void serviceSingle(Device& d) {
+  using Progress = SingleSensor::Progress;
+  float value = NAN;
+  uint32_t at = 0;
+  switch (d.sensor().step(millis(), value, at)) {
+    case Progress::Waiting: stepsPending = true; return;
+    case Progress::Ready: markReady(d); return;
+    case Progress::Sample: {
+      if (!d.ready || !isfinite(value)) {
+        d.valid = false;
+        return;
+      }
+      const auto quantity = model(d).extra;
+      saveSample(d, quantity == SIGNAL_CLIMATE_TEMPERATURE_C ? value : NAN,
+                 quantity == SIGNAL_CLIMATE_HUMIDITY_PCT ? value : NAN, value, at);
+      return;
+    }
+    case Progress::Invalid:
+      d.valid = false;
+      d.sampled = millis();  // Pace the retry even when the object is out of range.
+      return;
+    case Progress::Failed: release(d); return;
+  }
+}
+
 void loop() {
   if (rootProbe < CandidateCount) {
     scanRootAddress();
@@ -527,7 +587,7 @@ void loop() {
     publish();
     return;
   }
-  Device& d = devices[cursor++ % catalog::DeviceCount];
+  Device& d = nextDevice();
   if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
     if (d.present) disconnect(d);
     publish();
@@ -535,12 +595,13 @@ void loop() {
   }
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
   const bool sampleDue = samplingDue(d);
+  const bool singleDue = d.type == SINGLE && (d.sensor().pending() || sampleDue || (!d.ready && probeDue));
   const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
   const bool bmeDue = d.bme && d.bme->pollDue(millis());
   const bool vemlDue = d.type == VEML && (d.vemlPhase != VemlPhase::Idle || (!d.ready && probeDue));
   const bool ahtDue = d.type == AHT &&
       (ahtPollDue(d) || (d.ahtPhase == AhtPhase::Idle && (sampleDue || (!d.ready && probeDue))));
-  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || bmeDue || vemlDue) {
+  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || bmeDue || vemlDue || singleDue) {
     founderBus::Scope bus(d.lane);
     if (probeDue) {
       d.probed = true;
@@ -549,6 +610,8 @@ void loop() {
     }
     if (!bus || !d.present) {
       disconnect(d);
+    } else if (d.type == SINGLE) {
+      if (singleDue) serviceSingle(d);
     } else if (d.type == AHT) {
       if (ahtDue && !serviceAht(d)) release(d);
     } else if (d.type == VEML) {
@@ -600,10 +663,9 @@ bool supportsReference(SignalRef ref) {
     return false;
   }
   char source[SourceIdBytes];
-  for (const auto& probe : Candidates) {
-    candidate.type = probe.type;
-    candidate.address = probe.address;
-    candidate.isBmp = probe.type == BOSCH &&
+  for (unsigned n = 0; n < CandidateCount; ++n) {
+    candidate.configure(n);
+    candidate.isBmp = candidate.type == BOSCH &&
                       !strncmp(ref.source, catalog::Bmp280.name, strlen(catalog::Bmp280.name));
     if (!supported(candidate, ref.quantity)) continue;
     formatSource(candidate, source);
@@ -631,7 +693,7 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
     visitor(input.source, input.signal, inputs.sample(input, now));
   }
   for (const auto& d : devices) {
-    if (!d.present || !*d.source) {
+    if (!d.listed() || !*d.source) {
       continue;
     }
     for (int n = 0; n < SIGNAL_COUNT; ++n) {
@@ -715,7 +777,7 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   }
   const auto signal = static_cast<SignalId>(id);
   for (const auto& device : devices) {
-    if (!device.present || !*device.source || !supported(device, signal)) continue;
+    if (!device.listed() || !*device.source || !supported(device, signal)) continue;
     const char* quality = airVpd
         ? (cachedClimate(device, now).quality == grovaSignal::Quality::Valid ? "OK" : "UNAVAILABLE")
         : grovaSignal::label(readMeasurement(device, signal, now).quality);
@@ -881,7 +943,7 @@ bool appendJson(String& output, uint32_t now) {
   j += "\"devices\":[";
   bool comma = false;
   for (const Device& d : devices) {
-    if (d.present) {
+    if (d.listed()) {
       if (comma) {
         j += ',';
       }

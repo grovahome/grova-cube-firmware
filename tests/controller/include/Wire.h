@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#include "../vl53l0x/fake_vl53l0x.h"
 #define I2C_BUFFER_LENGTH 128
 unsigned long millis();
 struct FakeWire {
@@ -22,6 +23,12 @@ struct FakeWire {
   uint8_t timedOutMask = 0;
   unsigned downstreamTimeouts = 0;
   bool veml = false, scd = false;
+  FakeVl53l0x vl, vl2;
+  bool vlRoot = false, vl6 = false, vl7 = false;
+  FakeVl53l0x* distanceChip() {
+    if (vlRoot || (vl6 && mask == 0x40)) return &vl;
+    return vl7 && mask == 0x80 ? &vl2 : nullptr;
+  }
   struct {
     bool present = false, resetNack = false, resetStuck = false, wrongMode = false;
     uint8_t id = 0xB2, control = 0, status = 0x08;
@@ -110,6 +117,10 @@ struct FakeWire {
         mask = tx[0];
       }
       return 0;
+    }
+    if (address == 0x29) {
+      auto* chip = distanceChip();
+      return chip ? chip->endTransmission(tx) : 2;
     }
     if (address == 0x53) {
       if (!ltr.present || mask != 8) return 2;
@@ -211,6 +222,11 @@ struct FakeWire {
       cursor = 0;
       rx.clear();
       return 0;
+    }
+    if (a == 0x29) {
+      cursor = 0;
+      auto* chip = distanceChip();
+      return chip ? chip->requestFrom(tx, count, rx) : 0;
     }
     if (a == 0x53) {
       if (!ltr.present || mask != 8 || tx.size() != 1) return 0;

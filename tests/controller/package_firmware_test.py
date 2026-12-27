@@ -244,6 +244,8 @@ class PackageFirmwareTest(unittest.TestCase):
                             package_firmware.assemble_package(stage, packages)
                     else:
                         package_firmware.assemble_package(stage, packages)
+                        self.assertIn(package_firmware.SENSOR_NOTICE.read_text(encoding="utf-8"),
+                                      (stage / "README.txt").read_text(encoding="utf-8"))
                         self.assertEqual((stage / "firmware.bin").read_bytes(), (self.package / "firmware.bin").read_bytes())
                         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
                         self.assertEqual(manifest["application_identity"], {"firmware_elf_sha256": hashlib.sha256(b"test ELF").hexdigest()})

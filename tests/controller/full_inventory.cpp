@@ -32,12 +32,13 @@ int main(int argc, char** argv) {
     const bool temperature = supported(device, SIGNAL_CLIMATE_TEMPERATURE_C);
     const bool humidity = supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT);
     const float extra = device.type == BOSCH ? 1013.25f : device.type == SCD ? 1234.0f :
-                        device.type == VEML ? 12345.67f : device.type == LTR ? 4.21f : NAN;
+                        device.type == VEML ? 12345.67f : device.type == LTR ? 4.21f :
+                        model(device).extra == SIGNAL_DISTANCE_MM ? 425.0f : NAN;
     saveSample(device, temperature ? 23.56f : NAN, humidity ? 64.78f : NAN, extra, millis() - 1234);
     ++count;
   }
   String catalog;
-  assert(count == 64 && appendJson(catalog));
+  assert(count == catalog::ChannelCount * catalog::CandidateCount && appendJson(catalog));
   for (auto& device : devices) release(device);
   std::cout << catalog.c_str();
 }

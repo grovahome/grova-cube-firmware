@@ -57,6 +57,9 @@ const char* signalRegistry_name(SignalId id) {
     case SIGNAL_CLIMATE_CO2_PPM: return "climate.co2_ppm";
     case SIGNAL_LIGHT_LUX: return "light.lux";
     case SIGNAL_LIGHT_UV_INDEX: return "light.uv_index";
+#if defined(GROVA_FOUNDER_APP) || !defined(ARDUINO)
+    case SIGNAL_DISTANCE_MM: return "distance.mm";
+#endif
     default: return "unknown";
   }
 }
@@ -69,6 +72,9 @@ const char* signalRegistry_unit(SignalId id) {
     case SIGNAL_CLIMATE_CO2_PPM: return "ppm";
     case SIGNAL_LIGHT_LUX: return "lx";
     case SIGNAL_LIGHT_UV_INDEX: return "index";
+#if defined(GROVA_FOUNDER_APP) || !defined(ARDUINO)
+    case SIGNAL_DISTANCE_MM: return "mm";
+#endif
     default: return "";
   }
 }

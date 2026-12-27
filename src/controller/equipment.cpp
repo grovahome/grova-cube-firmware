@@ -1730,8 +1730,8 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
     const bool supported = rule.signal == founderAutomation::AirVpdSignal
         ? founderDevices::supportsReference({rule.source, SIGNAL_CLIMATE_TEMPERATURE_C}) &&
           founderDevices::supportsReference({rule.source, SIGNAL_CLIMATE_HUMIDITY_PCT})
-        : rule.signal < founderAutomation::PhysicalSignalCount &&
-          founderDevices::supportsReference({rule.source, static_cast<SignalId>(rule.signal)});
+        : founderAutomation::isPhysicalQuantity(rule.signal) &&
+          founderDevices::supportsReference({rule.source, founderAutomation::physicalSignalId(rule.signal)});
     if (!supported) ++unsupported;
   }
   return unsupported;

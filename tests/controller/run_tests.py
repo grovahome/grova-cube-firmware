@@ -452,6 +452,13 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     print('Blank boot, unavailable/corrupt storage and fresh-process restart passed')
 
+    ranging_binary = Path(temp) / 'founder_vl53l0x.exe'
+    ranging_command = [a.compiler] + (['c++'] if a.zig else [])
+    ranging_command += ['-std=c++17', '-Wall', '-Wextra', '-Itests/controller/vl53l0x', '-Isrc',
+                        'tests/controller/vl53l0x_test.cpp', '-o', str(ranging_binary)]
+    subprocess.run(ranging_command, cwd=root, check=True)
+    subprocess.run([str(ranging_binary)], cwd=root, check=True)
+
     device_binary=Path(temp)/'founder_device_tests.exe'
     device_command=[a.compiler]+(['c++'] if a.zig else [])
     device_command+=['-I.pio/libdeps/grova_founder_s3/ArduinoJson/src']
@@ -460,6 +467,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(device_binary)],cwd=root,check=True)
     subprocess.run([str(device_binary), 'rollover'],cwd=root,check=True)
     subprocess.run([str(device_binary), 'replacement'],cwd=root,check=True)
+    subprocess.run([str(device_binary), 'distance'],cwd=root,check=True)
     from sensor_recovery_test import check_native, check_native_inventory
     for fault in ("stale", "channels", "mux"):
         capture = Path(temp) / (fault + ".jsonl")

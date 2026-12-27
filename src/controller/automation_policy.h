@@ -7,10 +7,25 @@
 #include <memory>
 
 #include "modules/signal_quality.h"
+#include "modules/signal_registry.h"
 namespace founderAutomation {
 constexpr unsigned MaxRules = 6;
-constexpr uint8_t PhysicalSignalCount = 6;
-constexpr uint8_t AirVpdSignal = PhysicalSignalCount;
+// Rules and history use the first six registry IDs directly. Both already
+// use the following slots, so tag later physical quantities in the high bit.
+constexpr unsigned OriginalPhysicalCount = 6;
+constexpr unsigned PhysicalTag = 0x80;
+static_assert(SIGNAL_COUNT <= PhysicalTag, "Physical IDs must fit below the tag");
+constexpr unsigned physicalQuantityId(SignalId signal) {
+  return unsigned(signal) < OriginalPhysicalCount ? unsigned(signal) : PhysicalTag + unsigned(signal);
+}
+constexpr bool isPhysicalQuantity(unsigned id) {
+  return id < OriginalPhysicalCount ||
+         (id >= PhysicalTag + OriginalPhysicalCount && id < PhysicalTag + SIGNAL_COUNT);
+}
+constexpr SignalId physicalSignalId(unsigned id) {
+  return isPhysicalQuantity(id) ? static_cast<SignalId>(id & ~PhysicalTag) : SIGNAL_COUNT;
+}
+constexpr uint8_t AirVpdSignal = OriginalPhysicalCount;
 constexpr uint8_t DewPointSignal = AirVpdSignal + 1;
 constexpr uint8_t AbsoluteHumiditySignal = DewPointSignal + 1;
 constexpr uint8_t SaturationVaporPressureSignal = AbsoluteHumiditySignal + 1;
@@ -27,6 +42,7 @@ constexpr uint8_t TemperatureDifferenceSignal = Co2DifferenceSignal + 1;
 constexpr uint8_t HumidityDifferenceSignal = TemperatureDifferenceSignal + 1;
 constexpr uint8_t DryingPotentialSignal = HumidityDifferenceSignal + 1;
 constexpr uint8_t EstimatedDryingPotentialSignal = DryingPotentialSignal + 1;
+static_assert(EstimatedDryingPotentialSignal < PhysicalTag, "Virtual and physical IDs must remain separate");
 constexpr bool isDryingQuantity(unsigned id) {
   return id == DryingPotentialSignal || id == EstimatedDryingPotentialSignal;
 }
@@ -235,7 +251,9 @@ inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime)
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
     if ((!r.curveCount && (r.curveHysteresis || r.curveSlew)) ||
-        (r.curveCount && (!analog || pulse || !validCurve(r))) || !*r.source || r.signal > EstimatedDryingPotentialSignal || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
+        (r.curveCount && (!analog || pulse || !validCurve(r))) || !*r.source ||
+        (!isPhysicalQuantity(r.signal) && !isVirtualQuantity(r.signal)) ||
+        !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
         !isfinite(r.hysteresis) || r.hysteresis < 0 || r.hysteresis > r.band ||
         r.delaySeconds > 300 || (r.hasMinimum && (!isfinite(r.minimum) || r.minimum >= r.target)) ||
         (r.hasMaximum && (!isfinite(r.maximum) || r.maximum <= r.target)) ||

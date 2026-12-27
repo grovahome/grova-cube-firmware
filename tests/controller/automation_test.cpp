@@ -111,6 +111,15 @@ static void checkPidPolicy() {
 }
 
 int main() {
+  static_assert(AirVpdSignal == 6 && EstimatedDryingPotentialSignal == 19, "Stable virtual IDs");
+  static_assert(SIGNAL_LIGHT_UV_INDEX == 5 && SIGNAL_DISTANCE_MM == 6, "Append new registry IDs");
+  for (int n = 0; n < SIGNAL_COUNT; ++n) {
+    const auto id = physicalQuantityId(static_cast<SignalId>(n));
+    assert(isPhysicalQuantity(id) && !isVirtualQuantity(id) && physicalSignalId(id) == n);
+    if (n <= SIGNAL_LIGHT_UV_INDEX) assert(id == unsigned(n));
+  }
+  assert(physicalSignalId(AirVpdSignal) == SIGNAL_COUNT);
+  assert(!isPhysicalQuantity(physicalQuantityId(SIGNAL_COUNT)));
   checkPidPolicy();
   checkDemandArbitration();
   using grovaSignal::Quality;
