@@ -876,7 +876,11 @@ defines probe order, I²C addresses, serial slots and the model name,
 climate priority and physical signals. The scan covers the direct bus
 and eight ports. Storage and the scan cursor use the same derived count.
 The catalogue feeds source validation, measurement selection, status
-and history. The dashboard reads each source's signal list.
+and history. The dashboard reads each source's signal list. From .578
+the [I²C guide](api.md#physical-signal-references) gets its model, address
+and signal combinations from this same catalogue. Registering a new
+single-value driver also makes it searchable. The on-demand descriptor
+request reads cached and static data and performs no bus I/O.
 
 1. For a compatible chip at another address, check for collisions and
    add its candidate. Preserve existing source names, order for tied
@@ -961,7 +965,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .577
+The [separate lab profile](founder-access.md#paired-lab-profile) in .578
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots

@@ -1158,6 +1158,15 @@ the signal missing. The field disappears on recovery or driver reset.
 
 ### Physical signal references
 
+From .578, `GET /api/v1/sensors/descriptors` includes `i2c_drivers` even
+on a Core with no sensors attached. Each entry describes one supported
+model and 7-bit address, with its signal IDs. For example,
+`{"model":"VL53L0X","address":41,"signals":["distance.mm"]}` represents
+address `0x29`. A model can have several addresses. A shared probe can
+identify different models at one address, such as BME280 and BMP280.
+The list describes the installed firmware. Check `devices` in the status
+response for the current inventory, identification and readiness.
+
 From Founder `.208`, the selected `signals` rows, climate preview and
 physical inventory use one monotonic reference time per status response.
 A stale selected signal reports `quality: "STALE"` with its source and

@@ -2,6 +2,11 @@
 
 ## Founder ESP32-S3
 
+**Sensors → Which I²C sensors work?** searches the drivers installed on
+the connected Core. Try `SHT41`, `distance` or `0x76`. One address can
+match several chips. Check the marking on the board to distinguish, for
+example, a BME280 with humidity sensing from a BMP280 without it.
+
 With the Core **powered off**, plug each supported GROVA sensor into
 its own free I²C port. Power up and open **Sensors**. The Core starts
 measuring automatically. There is no address, driver or pairing step.
@@ -34,12 +39,26 @@ same quantity, the overview shows which port supplies the reading.
 Use **Add to dashboard** on the other sensor's reading to compare them.
 **Create virtual sensor** combines existing measurements.
 
+Open **I²C ports** and select the sensor on one of the eight ports to
+see its measurements. Each identified source has its own entry, even
+when two sensors share a port. **No sensor detected** means the Core has
+no recognized sensor there. An unsupported module could still be attached.
+The system bus has separate sensor cards outside this port map.
+
 Select **Add name** to give a sensor a display name of up to 32 characters.
 Choose **Rename** and save an empty field to reset it. This browser stores
 names separately for each Core. A physical name follows the chip model and
 port, so replacing a module with the same model there keeps the name. An
 MQTT name follows the input ID and measurement. Renaming leaves source IDs,
-rules and backups unchanged.
+rules and controller backups unchanged.
+
+To copy local names, open **Transfer sensor names → Save names to file**.
+In the other browser on the same Core, choose **Review file** and then
+**Apply selection**. Check a box to replace an existing name. The file
+includes only named, ready physical sensors with no pending replacement
+and named, configured MQTT inputs on unpaired Cores. Unavailable sources
+are skipped. The browser reads the file locally and leaves the Core's
+settings untouched.
 
 If a sensor disappears, the Core retries automatically. Check the cable
 with power off and reconnect it at the **same port**. Moving it to a
@@ -67,6 +86,12 @@ broker and set both clocks. On the regular or signed Founder profile,
 
 The reading appears under **Sensors**. Choose **Add to dashboard** to
 keep it in view. The source `mqtt/room1` is available for rules and history.
+Each card shows what depends on that reading. If data stops arriving,
+check the connection and clock hints on the card. Open **Topic and example**
+to compare the gateway's topic, unit and payload with the expected format.
+Replace the example timestamp with the actual measurement time. The
+reported age is an upper bound at the last status update.
+
 Up to four inputs can carry temperature, humidity, pressure, CO₂,
 illuminance, UV index or distance. The paired HTTPS lab profile disables
 external inputs.

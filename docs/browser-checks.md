@@ -28,10 +28,13 @@ npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --
 
 ```sh
 npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_names --suite sensor_file --suite setup_ui
+npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_guide --suite sensor_ports
+npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_name_backup --suite mqtt_guidance
 ```
 
-Die Tests prüfen lokale Namen, die Hinweise zum VL53L0X und den Import
-von Sensordateien in beiden Sprachen. Für die sieben Dateibeispiele ruft
+Die Tests prüfen die Treibersuche, die acht I²C-Anschlüsse, die Übertragung
+lokaler Namen, die Hinweise zum VL53L0X und die MQTT-Einrichtung in
+beiden Sprachen. Für die sieben Dateibeispiele ruft
 `sensor_file` lokal das Python-Werkzeug mit `describe` auf. Dafür genügen
 Python und die Standardbibliothek. Ein Broker ist nicht erforderlich.
 

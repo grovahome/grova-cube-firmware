@@ -73,14 +73,19 @@ and environmental measurements relate.
 
 ### Connect a GROVA sensor
 
+Open **Sensors → Which I²C sensors work?** to search the current Core's
+driver list by chip, measurement or address. For example, search for
+`VL53L0X` or `0x29`.
+
 With the Core powered off, plug a [supported sensor](docs/i2c-discovery.md#founder-esp32-s3)
 into a free I²C port. Power up and open **Sensors**. Readings appear
 automatically. Use a separate port for each sensor, including two of the
 same model. Select **Add to dashboard** on an individual reading to keep
 both readings in view. Existing automation rules keep their assigned ports.
 
-Use **Add name** to label a sensor in this browser, for example
-“Tank level”. The VL53L0X shows distance in millimetres and suggests
+Open **I²C ports** to jump to the right sensor. Use **Add name** to label
+it in this browser and **Transfer sensor names** to copy names to another
+browser on the same Core. The VL53L0X shows distance in millimetres and suggests
 what to check if it cannot get a reliable reading.
 
 A third-party board with a supported chip and address follows the same

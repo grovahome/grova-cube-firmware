@@ -1,5 +1,52 @@
 # Software validation
 
+## Founder .578 sensor discovery and diagnostics
+
+28 December 2026 · Simulated hardware, browser fixtures and local builds.
+The last documented physical firmware remains .562.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 139052 | 2443136 |
+| `grova_founder_s3_access` | 137720 | 2543456 |
+| `grova_founder_s3_signed` | 139240 | 2557280 |
+
+PlatformIO Core 6.1.19 built all three targets. Static RAM use stayed
+unchanged from .577. All three applications contained the same 210,051-byte
+gzip dashboard. The standard first-flash package matched the verified
+application. The standard and signed-receiver versions were
+`founder-dev.20261228.578`. The verifier excluded the private HTTPS lab
+build. Temporary lab images and credentials were removed.
+
+The [native device checks](../tests/controller/devices_test.cpp) compared
+each advertised signal against exact source validation and rejected a
+truncated descriptor. A separate local capture fed the native driver
+list and simulated devices into the compiled dashboard. It grouped
+11 model and address combinations into eight models. Searching for
+`0x29` found the VL53L0X. The port grid distinguished 384 mm on port 6
+from 648 mm on port 7. Selecting the second port focused the right card
+without sending any control commands.
+
+The native suite and 868 Python tests passed. The .578 host executable
+loaded .577 sensor bindings, automation, fan, backup and restart fixtures.
+Plan and journal fixtures passed in both directions. Three simulated failed
+boots returned to the previous reader. The local paired test covered
+simultaneous HTTPS sessions and control permissions in mobile Chromium.
+
+All 25 Chromium suites passed. Firefox and WebKit also passed the
+overview layout checks. The [sensor guide](../tests/controller/check_sensor_guide.cjs) and
+[port overview](../tests/controller/check_sensor_ports.cjs) checks cover
+shared addresses, blocked sensors, changed sessions, stale status and
+keyboard navigation. The [name transfer test](../tests/controller/check_sensor_name_backup.cjs)
+uses separate browser contexts and checks explicit replacement, concurrent
+changes, storage failures and invalid files. The [MQTT checks](../tests/controller/check_mqtt_guidance.cjs)
+cover a valid zero, disconnected broker, invalid clock, expired data,
+reassigned inputs and preservation of an unsaved draft.
+
+Check physical port numbering, real ranging targets, electrical compatibility
+and gateway recovery on the board before relying on these readings. The
+driver guide cannot determine a third-party module's wiring or voltage.
+
 ## Founder .577 sensor setup
 
 28 December 2026 · Local builds, simulated sensors and loopback tests.

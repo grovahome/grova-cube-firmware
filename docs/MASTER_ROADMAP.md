@@ -2,6 +2,27 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .578 · 28. Dezember 2026 · Sensoren finden und prüfen
+
+**115/117 entwickelt · 42/117 final validiert.** Die letzte dokumentierte
+Messung am Board bleibt auf .562.
+
+- **SENS-001 bis SENS-003** · Unter **Sensoren → Welche I²C-Sensoren passen?**
+  nach Chip, Messgröße oder Adresse suchen. Die Liste stammt aus dem
+  Treiberkatalog der laufenden Firmware. **I²C-Anschlüsse** zeigt alle
+  acht Ports und führt zur jeweiligen Sensorkarte.
+- **UI-004** · Über **Sensornamen übertragen** lassen sich die lokalen
+  Namen für denselben Core sichern, prüfen und in einem zweiten Browser
+  übernehmen. Vorhandene Namen müssen einzeln zum Ersetzen ausgewählt werden.
+- **MQTT-005 und MESH-002** · Die Sensorkarte nennt mögliche Ursachen
+  für fehlende Werte und zeigt abhängige Regeln. **Topic und Beispiel**
+  hilft beim Abgleich mit dem Gateway.
+- **Hardware offen** · Portnummern am Gehäuse, Erkennung zweier baugleicher
+  Module, VL53L0X-Messungen und die Wiederverbindung mit dem Gateway am
+  echten Core prüfen. Bis zur Freigabe nur stromlos umstecken.
+
+[Softwareprüfungen für .578](software-validation.md#founder-578-sensor-discovery-and-diagnostics)
+
 ### Founder .577 · 28. Dezember 2026 · Sensoren benennen und einrichten
 
 **115/117 entwickelt · 42/117 final validiert.** Letzte dokumentierte

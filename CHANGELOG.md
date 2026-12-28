@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .578 · Search the installed I²C drivers by chip, measurement
+  or address. Use the [eight-port overview](docs/i2c-discovery.md#founder-esp32-s3)
+  to open a sensor's readings. Transfer selected names between browsers
+  for the same Core. External readings show connection and clock guidance,
+  dependent rules, the gateway topic and a sample payload.
+
 - Founder .577 · Name sensors in this browser and see what to check when
   a VL53L0X rejects a measurement. Add [external readings](docs/i2c-discovery.md#add-a-third-party-sensor)
   from a gateway description or by hand. MQTT inputs now accept UV index
