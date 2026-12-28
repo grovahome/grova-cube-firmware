@@ -345,10 +345,10 @@ function renderDashboardChoices(signals,devices){
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  const sourceOptions=ids.map(id=>{
   const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
-   .map(device=>[device.source,device.type+' · '+(device.channel<0?uiText('bus'):uiText('channel')+device.channel)+
-    ' · 0x'+device.address.toString(16).toUpperCase()]);
+   .map(device=>[device.source,sourceWithName(device.source,device.type+' · '+(device.channel<0?uiText('bus'):uiText('channel')+device.channel)+
+    ' · 0x'+device.address.toString(16).toUpperCase())]);
   const pinned=dashboardCardSources.get(id);
-  if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,pinned+uiText('undetected')]);
+  if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,displaySignalSource(pinned)+uiText('undetected')]);
   return options;
  });
  const signature=JSON.stringify([uiLanguage,ids,labels,sourceOptions]);
@@ -427,7 +427,7 @@ function physicalCardLabel(quantity,source){
  const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
  const connection=match?(match[2]==='root0'?uiText('bus'):uiText('channel')+match[2][2]):'';
  const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
- return (uiSignal(quantity))+' · '+location;
+ return uiSignal(quantity)+' · '+sourceWithName(source,location,quantity);
 }
 function toggleMoreSignals(){
  const expanded=el('signals').classList.toggle('expanded');

@@ -256,7 +256,7 @@ function periodMeasure(value,unit){
 function periodLabel(series){
  if(periodLanguage==='de')return seriesLabel(series);
  const {source,signal}=series;
- if(series.kind==='sensor')return (Object.hasOwn(eventEnglish.signals,signal)?eventEnglish.signals[signal]:signal)+' · '+displaySignalSource(source);
+ if(series.kind==='sensor')return (Object.hasOwn(eventEnglish.signals,signal)?eventEnglish.signals[signal]:signal)+' · '+displaySignalSource(source,signal);
  const port=state?.output_capabilities?.find(c=>c.id===source);
  const label=port?portLabel(port,'Output'):/^FAN[12]$/.test(source)?'PWM fan '+source.at(-1):source;
  return label+' · Commanded output';

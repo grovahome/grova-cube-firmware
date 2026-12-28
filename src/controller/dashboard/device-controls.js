@@ -211,7 +211,7 @@ function controllerReason(e,p,note){
 function automationText(e){
  const a=e.automation_status||{},rule=e.automation?.rules?.[a.winning_rule],selected=a.rules?.[a.winning_rule];
  const name=rule?uiSignal(rule.signal)+' · '+(selected?.selection_reason&&!selected.selected_source
-  ?deviceText('noSource'):displaySignalSource(selected?.selected_source||rule.source)):'';
+  ?deviceText('noSource'):displaySignalSource(selected?.selected_source||rule.source,rule.signal)):'';
  const label=Object.hasOwn(deviceCaptions,a.reason)?deviceText(a.reason):a.reason||'';
  return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?deviceText('cooldown',a.cooldown_remaining_s)+' · ':'')+
   label+(name?' · '+name:'')+(a.warning_mask&&!['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · '+deviceText('warning'):'');

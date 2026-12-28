@@ -19,7 +19,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   replayRule.translateNote=()=>{
    for(const option of replayRule.options){
     const n=Number(option.value);
-    option.textContent=n?uiText('wRule')+' '+n+' · '+displaySignalSource(rules[n-1].source):uiText('simNoDetails');
+    option.textContent=n?uiText('wRule')+' '+n+' · '+displaySignalSource(rules[n-1].source,rules[n-1].signal):uiText('simNoDetails');
    }
   };
   replayRule.translateNote();
@@ -55,7 +55,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    const input=numberField(details,'draftReading'+inputs.size,'','',-1e9,1e9,'any');
    const caption=document.createElement('span');
    input.before(caption);
-   translatedNote(caption,()=>new Map(sensorOptions(true)).get(key)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source));
+   translatedNote(caption,()=>new Map(sensorOptions(true)).get(key)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source,rule.signal));
    input.addEventListener('input',()=>{result.textContent='';condition?.showVerdicts();});
    inputs.set(key,input);
   }
@@ -333,7 +333,7 @@ function renderAutomationReplay(container,report,profile,condition){
   const selection=frame.source_selection,policy=report.source_policy;
   if(selection){
    const [index,reason,quality]=selection;
-   const source=index===null?uiText('simNoSource'):displaySignalSource(policy.sources[index]);
+   const source=index===null?uiText('simNoSource'):displaySignalSource(policy.sources[index],policy.signal);
    row.textContent+=' · '+uiText('wRule')+' '+policy.priority+': '+source+' · '+
     sourceSelectionText({selection_reason:reason,primary_quality:quality},eventLanguages[uiLanguage]);
   }
@@ -401,7 +401,7 @@ function drawDiagnostics(content,e,p,applied){
   title.textContent=uiFormat('rPriority',{n:n+1})+' · '+uiSignal(d.signal)+
    (d===selected?' · '+uiText('dxWinner'):'');
   box.append(title);
-  row(box,'Sensor',d.selection_reason&&!d.selected_source?uiText('simNoSource'):displaySignalSource(d.selected_source||d.source));
+  row(box,'Sensor',d.selection_reason&&!d.selected_source?uiText('simNoSource'):displaySignalSource(d.selected_source||d.source,d.signal));
   if(d.selection_reason)row(box,uiText('dxSource'),sourceSelectionText(d,eventLanguages[uiLanguage]));
   row(box,uiText('rReading'),reading(d.input_state==='OK'?d.value:null,d.unit));
   row(box,uiText('dxAge'),isUint32(d.age_ms)?uiMeasure(d.age_ms/1000,'s'):uiText('condUnknown'));

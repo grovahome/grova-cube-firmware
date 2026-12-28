@@ -85,7 +85,7 @@ function eventText(e,language=eventLanguages.de){
  if(e.input_state)parts.push(lookup(language.quality,e.input_state));
  if(e.name)parts.push(e.name);
  if(e.priority)parts.push(language.priority+' '+e.priority);
- if(e.source)parts.push(lookup(language.signals,e.signal),displaySignalSource(e.source));
+ if(e.source)parts.push(lookup(language.signals,e.signal),displaySignalSource(e.source,e.signal));
  if(e.value!==null&&e.value!==undefined)parts.push(eventMeasure(e.value,e.unit,language));
  if(e.limit!==undefined)parts.push(language.limit+': '+eventMeasure(e.limit,e.unit,language));
  if(e.percent!==undefined)parts.push(e.percent===0?language.off:e.percent===100?language.on:eventMeasure(e.percent,'%',language));

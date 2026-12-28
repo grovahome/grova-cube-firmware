@@ -1,3 +1,90 @@
+// A name belongs to a port and chip on one Core. For an MQTT input the
+// quantity is also part of the identity, since an ID can be reused.
+const sensorNames=new Map();
+function sensorNameKey(source,signal){
+ if(!state?.cube_id||coreChanged||typeof source!=='string'||!source||source.startsWith('virtual/'))return '';
+ const mqtt=source.startsWith('mqtt/');
+ if(mqtt&&!signal)return '';
+ return 'grova.sensor-name.v1:'+state.cube_id+':'+(mqtt?seriesKey({source,signal}):source);
+}
+function validSensorName(name){
+ return name.length<=32&&!/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name);
+}
+function localSensorName(source,signal){
+ const key=sensorNameKey(source,signal);
+ if(!key)return '';
+ if(!sensorNames.has(key)){
+  let name='';
+  try{name=localStorage.getItem(key)||'';}catch{}
+  sensorNames.set(key,validSensorName(name)?name.trim():'');
+ }
+ return sensorNames.get(key);
+}
+function sourceWithName(source,label,signal){
+ const name=localSensorName(source,signal);
+ return name?name+' · '+label:label;
+}
+function sensorNameButton(parent,source,signal){
+ const name=localSensorName(source,signal);
+ const edit=button(parent,uiText(name?'sensorRename':'sensorNameAdd'),()=>editSensorName(source,signal));
+ edit.type='button';edit.className='sensor-name';
+ edit.disabled=!sensorNameKey(source,signal);
+ edit.dataset.nameSource=signal?seriesKey({source,signal}):source;
+ edit.setAttribute('aria-label',edit.textContent+' · '+sourceWithName(source,source,signal));
+}
+function focusSensorName(key){
+ if(!key)return;
+ const edit=[...el('sensorCard').querySelectorAll('[data-name-source]')].find(node=>node.dataset.nameSource===key);
+ (edit||el('view-sensors')).focus({preventScroll:true});
+}
+function editSensorName(source,signal){
+ const key=sensorNameKey(source,signal);
+ if(!key)return;
+ // Live updates rebuild the sensor cards. Keep the editor and draft separate.
+ const dialog=document.createElement('dialog'),form=document.createElement('form');
+ const label=document.createElement('label'),input=document.createElement('input');
+ const help=document.createElement('p'),error=document.createElement('p'),actions=document.createElement('div');
+ dialog.lang=uiLanguage;dialog.className='sensor-name-editor';
+ dialog.setAttribute('aria-label',uiText('sensorNameTitle'));
+ input.value=localSensorName(source,signal);
+ input.maxLength=32;input.autocomplete='off';input.autofocus=true;
+ label.textContent=uiText('sensorNameTitle')+' · '+source+(signal?' · '+uiSignal(signal):'');
+ label.append(input);
+ help.id='sensorNameHelp';help.className='sub';help.textContent=uiText(signal?'sensorInputNameHint':'sensorPortNameHint');
+ input.setAttribute('aria-describedby',help.id);
+ error.setAttribute('role','alert');error.hidden=true;
+ actions.className='actions';
+ button(actions,uiText('vSave'),null).className='primary';
+ button(actions,uiText('editCancel'),()=>dialog.close()).type='button';
+ form.append(label,help,error,actions);
+ form.onsubmit=event=>{
+  event.preventDefault();
+  const fail=message=>{error.textContent=uiText(message);error.hidden=false;};
+  const name=input.value.trim();
+  if(!validSensorName(name))return fail('sensorNameInvalid');
+  if(key!==sensorNameKey(source,signal)||(signal&&!mqttSensorSignals(state).some(s=>s.source===source&&s.quantity===signal)))
+   return fail('sensorNameChanged');
+  try{
+   if(name)localStorage.setItem(key,name);
+   else localStorage.removeItem(key);
+  }catch{return fail('sensorNameStorage');}
+  sensorNames.set(key,name);
+  dialog.close();
+  renderSensors(state);
+  refreshSensorOptions();
+  renderVirtualClimate(state.virtual_climate);
+  const catalog=trendCatalog();
+  if(catalog.length)renderTrendSeries(catalog);
+ };
+ dialog.onclose=()=>{
+  dialog.remove();
+  focusSensorName(signal?seriesKey({source,signal}):source);
+ };
+ dialog.append(form);
+ document.body.append(dialog);
+ dialog.showModal();
+ input.select();
+}
 function sensorHistoryLink(key,title){
  const link=document.createElement('a');
  link.href='#trendSeries';link.textContent=uiText('history');
@@ -15,7 +102,7 @@ function mqttSensorSignals(d){
  return mqtt.inputs.map(({id,signal,value,unit,quality})=>{
   const source='mqtt/'+id;
   return {id:seriesKey({source,signal}),source,quantity:signal,exact:true,value,unit,quality,
-   valid:receiving&&quality==='OK'&&Number.isFinite(value),label:uiSignal(signal)+' · '+source};
+   valid:receiving&&quality==='OK'&&Number.isFinite(value),label:physicalCardLabel(signal,source)};
  });
 }
 function renderReadingCards(d){
@@ -66,7 +153,7 @@ function renderReadingCards(d){
   if(signal.source){
    const bound=signal.id==='climate.humidity_pct'?d.virtual_climate?.humidity_source:
     signal.id==='climate.temperature_c'?d.virtual_climate?.temperature_source:null;
-   if((bound&&bound!==signal.source)||(valid&&sourceCounts.get(signal.id)>1)){
+   if((bound&&bound!==signal.source)||(valid&&!signal.exact&&(sourceCounts.get(signal.id)>1||localSensorName(signal.source)))){
     const origin=document.createElement('small');
     origin.className='metric-age';origin.textContent=sensorName(signal.source);box.append(origin);
    }
@@ -113,6 +200,8 @@ function sensorStatus(sensor){
  if(!sensor.source)return 'sensorIdentifying';
  if(!sensor.ready)return 'sensorUnavailable';
  if(sensor.valid&&sensor.signals?.some(r=>r.valid&&r.quality!=='STALE'&&Number.isFinite(r.value)))return 'sensorReady';
+ if(sensor.reading_issue==='out_of_range')return 'rangeOutside';
+ if(sensor.reading_issue==='invalid_range')return 'rangeRejected';
  return sensor.signals?.some(r=>r.quality==='STALE')?'stale':'waitReading';
 }
 // Compare two received inventories, never a language change or a layout redraw.
@@ -158,7 +247,7 @@ function renderSensorChange(fresh,introVisible){
  const current=state.devices.find(s=>s.source===source);
  const sensor=current||rememberedPhysicalSensors.get(source);
  if(!sensor){panel.hidden=true;return;}
- const heading=single?uiText(label)+' · '+sensorPort(sensor):uiFormat('sensorChanges',{n:sensorChanges.length});
+ const heading=single?uiText(label)+' · '+sourceWithName(source,sensorPort(sensor)):uiFormat('sensorChanges',{n:sensorChanges.length});
  const details=single?sensorQuantities(sensor):[uiText('sensorTitle')];
  if(single&&current)details.push(uiText(sensorStatus(current)));
  panel.lang=uiLanguage;
@@ -281,17 +370,21 @@ function renderMqttSensors(d){
  list.replaceChildren();
  const inputs=mqttSensorSignals(d);
  panel.hidden=!inputs.length;
- for(const {id,label,value,unit,valid,quality} of inputs){
+ for(const {id,label,value,unit,valid,quality,source,quantity} of inputs){
   const text=valid?uiMeasure(value,unit):uiText(quality==='STALE'?'stale':'bindingUnavailable');
   const measurement=row(list,label,text),link=sensorHistoryLink(id,label);
   measurement.classList.add('sensor-reading');
   measurement.lastElementChild.append(link);
-  const toggle=dashboardCardToggle(list,id,label);
+  const actions=document.createElement('div');
+  actions.className='actions';list.append(actions);
+  const toggle=dashboardCardToggle(actions,id,label);
+  sensorNameButton(actions,source,quantity);
   if(!link.hidden&&link.dataset.series===focus?.series)link.focus({preventScroll:true});
   if(toggle.dataset.cardKey===focus?.cardKey)toggle.focus({preventScroll:true});
  }
 }
 function renderSensorList(d){
+ const focusedName=document.activeElement?.dataset.nameSource;
  renderMqttSensors(d);
  const usesByType=sensorUses(d);
  const list=el('sensorList');
@@ -344,8 +437,8 @@ function renderSensorList(d){
    continue;
   }
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
-  const quantities=sensorQuantities(sensor);
-  row(box,quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
+  const quantities=sensorQuantities(sensor),name=localSensorName(sensor.source);
+  row(box,name||quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
   if(!absent&&sensor.binding_required){
    const review=document.createElement('button');
    review.type='button';
@@ -359,17 +452,22 @@ function renderSensorList(d){
   }
   const location=document.createElement('p');
   location.className='sub';
-  location.textContent=(quantities.length?sensor.type+' · ':'')+sensorPort(sensor)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
-  box.append(location);
-  if(status==='sensorUnavailable'||status==='removedSensor'||status==='configuredOnly'){
+  location.textContent=(name||quantities.length?sensor.type+' · ':'')+sensorPort(sensor)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
+  const details=document.createElement('div');
+  details.className='actions sensor-location';details.append(location);
+  sensorNameButton(details,sensor.source);
+  box.append(details);
+  const rejected=status==='rangeOutside'||status==='rangeRejected';
+  if(rejected||status==='sensorUnavailable'||status==='removedSensor'||status==='configuredOnly'){
    const note=document.createElement('p');
-   note.className='sub';note.textContent=uiText('sensorRetry');box.append(note);
+   note.className='sub';note.textContent=uiText(status==='rangeOutside'?'rangeCheckTarget':
+    status==='rangeRejected'?'rangeCheckView':'sensorRetry');box.append(note);
   }
   for(const reading of sensor.signals||[]){
    const valid=!absent&&!sensor.binding_required&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
    const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
    const value=absent?uiText('missing'):sensor.binding_required?uiText('sensorBindingHeld'):valid?uiMeasure(reading.value,reading.unit)+age
-    :reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
+    :rejected?'—':reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
    const title=uiSignal(reading.id);
    const group=document.createElement('div');
    group.className='sensor-measurement';
@@ -398,4 +496,5 @@ function renderSensorList(d){
   list.append(box);
  }
  sensorFocusTarget?.focus({preventScroll:true});
+ focusSensorName(focusedName);
 }

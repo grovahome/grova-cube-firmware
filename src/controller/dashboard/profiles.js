@@ -280,7 +280,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
    if(isSensor)role.candidates.forEach((row,index)=>{
     const option=select.options[index+1];
     option.dataset.uiNote='';
-    option.translateNote=()=>option.textContent=displaySignalSource(row.source)+' · '+
+    option.translateNote=()=>option.textContent=displaySignalSource(row.source,role.quantity)+' · '+
      (row.quality==='OK'?uiText('pfOk'):sensorQuality(row.quality));
     option.translateNote();
    });
@@ -468,7 +468,7 @@ function renderProfileChanges(parent,profile,preview,approve){
    const row=document.createElement('li');
    const unit=profileRuleUnit(rule);
    const profile=device.profile?setupProfile(device.profile):{connection:'pwm'};
-   translatedNote(row,()=>ruleDescription(rule,device,profile).statement+' '+displaySignalSource(rule.source)+
+   translatedNote(row,()=>ruleDescription(rule,device,profile).statement+' '+displaySignalSource(rule.source,rule.signal)+
     ' · '+uiText('pfTarget')+' '+uiMeasure(rule.target,unit)+' · '+uiText(rule.direction==='raise'?'pfRaise':'pfLower'));
    details.append(row);
   }

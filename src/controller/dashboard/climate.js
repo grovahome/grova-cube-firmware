@@ -9,10 +9,11 @@ function climateSourceOptions(select,id,selected){
  const options=[['',uiText('selectSource')]];
  for(const sensor of state.devices){
   if(sensor.source&&sensor.signals?.some(signal=>signal.id===id)){
-   options.push([sensor.source,sensor.type+' · '+(sensor.channel<0?uiText('bus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16)]);
+   const location=sensor.type+' · '+(sensor.channel<0?uiText('bus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
+   options.push([sensor.source,sourceWithName(sensor.source,location)]);
   }
  }
- if(selected&&!options.some(([source])=>source===selected))options.push([selected,uiText('disconnected')+selected]);
+ if(selected&&!options.some(([source])=>source===selected))options.push([selected,uiText('disconnected')+displaySignalSource(selected)]);
  const signature=JSON.stringify(options);
  if(select.dataset.options!==signature){
   select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));
@@ -34,9 +35,9 @@ async function saveClimateInputs(mode){
 }
 function sensorName(source){
  const sensor=state?.devices.find(s=>s.source===source);
- if(sensor?.name)return sensor.name;
+ if(sensor?.name)return sourceWithName(source,sensor.name);
  if(sensor?.channel>=0&&!state.devices.some(s=>s!==sensor&&s.channel===sensor.channel))
-  return uiText('channel')+sensor.channel;
+  return sourceWithName(source,uiText('channel')+sensor.channel);
  return displaySignalSource(source);
 }
 function sensorCard(source){
@@ -103,8 +104,8 @@ function renderVirtualClimate(climate){
  const settings=el('climateSourceControls');
  climate=climate||{};
  settings.hidden=!climate.input_mode;
- source.textContent=climate.source||(climate.temperature_source&&climate.humidity_source
-  ? uiText('temperature')+climate.temperature_source+uiText('humidity')+climate.humidity_source
+ source.textContent=displaySignalSource(climate.source)||(climate.temperature_source&&climate.humidity_source
+  ? uiText('temperature')+displaySignalSource(climate.temperature_source)+uiText('humidity')+displaySignalSource(climate.humidity_source)
   : uiText('waitClimate'));
  if(!settings.hidden){
   const temp=el('climateTemperatureSource'),humidity=el('climateHumiditySource');

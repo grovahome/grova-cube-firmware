@@ -362,6 +362,21 @@ async function exercise(browser,width,lang,before=false){
   const card=loc('#sensorList [data-sensor-source="'+source+'"]');
   assert.match(await card.innerText(),label);
   assert.match(await card.innerText(),/VL53L0X.*0x29.*214 mm/s);
+  const device=d.devices.at(-1);
+  device.valid=false;
+  Object.assign(reading,{value:null,valid:false,quality:'MISSING'});
+  for(const [issue,advice] of [['out_of_range',de?/Messbereichs.*30 bis 2\.000 mm/s:/Out of range.*30 to 2,000 mm/s],
+   ['invalid_range',de?/Abstand nicht messbar.*freie Sicht/s:/No reliable distance.*clear view/s]]){
+   device.reading_issue=issue;
+   await refresh(page);
+   assert.match(await card.innerText(),advice);
+   assert.doesNotMatch(await card.innerText(),/214 mm|Warte auf Messwert|Waiting for a reading/);
+  }
+  device.valid=true;delete device.reading_issue;
+  Object.assign(reading,{value:214,valid:true,quality:'OK'});
+  await refresh(page);
+  assert.match(await card.innerText(),/214 mm/);
+  assert.doesNotMatch(await card.innerText(),/freie Sicht|clear view/);
   await click('#sensorRedundancy > summary');
   await loc('#redundancySignal').selectOption(signal);
   assert.equal(await loc('#redundancySources option').textContent(),source);
@@ -385,10 +400,10 @@ async function exercise(browser,width,lang,before=false){
   assert.equal(await loc('#mqttInputSource').innerText(),'mqtt/room1');
   assert.equal(await loc('#mqttInputTopic').innerText(),'grova/v1/cubes/'+d.cube_id+'/input/room1');
   const select=loc('#mqttInputSignal');
-  assert.equal(await select.locator('option').count(),5);
-  assert.equal(await select.locator('[value="distance.mm"]').count(),0);
+  assert.equal(await select.locator('option').count(),7);
   for(const [quantity,expected] of [['climate.temperature_c','C'],['climate.humidity_pct','%'],
-   ['climate.pressure_hpa','hPa'],['climate.co2_ppm','ppm'],['light.lux','lx']]){
+   ['climate.pressure_hpa','hPa'],['climate.co2_ppm','ppm'],['light.uv_index','index'],
+   ['distance.mm','mm'],['light.lux','lx']]){
    await select.selectOption(quantity);
    const payload=JSON.parse(await loc('#mqttInputPayload').innerText());
    assert.equal(payload.unit,expected);assert.equal(payload.v,1);

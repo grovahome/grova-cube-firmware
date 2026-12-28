@@ -33,7 +33,7 @@ function conditionSummary(condition,rules){
  const operatorLabels=new Map([...leaves,...groups]);
  function ruleLabel(index){
   const rule=rules[index];
-  return uiText('wRule')+' '+(index+1)+' ('+uiSignal(rule.signal)+' · '+displaySignalSource(rule.source)+')';
+  return uiText('wRule')+' '+(index+1)+' ('+uiSignal(rule.signal)+' · '+displaySignalSource(rule.source,rule.signal)+')';
  }
  function describe(node){
   if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+uiText(operatorLabels.get(node.op))+' ')+')';
@@ -89,7 +89,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
    for(const option of select.options){
     const rule=rules[Number(option.value)];
     option.textContent=uiText('wRule')+' '+(Number(option.value)+1)+' · '+
-     (names.get(rule.source+'|'+rule.signal)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source));
+     (names.get(rule.source+'|'+rule.signal)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source,rule.signal));
    }
   };
   select.translateNote();

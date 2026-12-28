@@ -93,6 +93,10 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 #sensorCard .sensor-reading a{margin-inline-start:10px}
 .dashboard-card-toggle{margin:4px 0 8px;font-size:14px}
 #sensorList .sensor-uses{margin:4px 0 10px}
+#sensorCard .sensor-name{margin:0;padding:5px 9px;font-size:14px;color:var(--accent);background:transparent}
+#sensorCard .sensor-location{justify-content:space-between}
+#sensorCard .sensor-location p{margin:0;overflow-wrap:anywhere}
+#signals .metric-age,#virtualClimateSource,.sensor-name-editor label{overflow-wrap:anywhere}
 #signals .card-wide{grid-column:1/-1}
 #setupIntro{margin:0 0 16px;border-color:var(--line)}
 #setupIntro .actions,#onboarding .actions{gap:8px}

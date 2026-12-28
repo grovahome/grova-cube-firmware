@@ -111,8 +111,9 @@ function readPlan(id,p){const enabled=el(id+'_plan_enabled').checked,slots=[];
  return {enabled,slots,...catchUp};
 }
 let operationEditors={};
-function displaySignalSource(source){
- return state?.virtual_sensors?.items.find(item=>item.source===source)?.name||source;
+function displaySignalSource(source,signal){
+ if(!source)return source;
+ return state?.virtual_sensors?.items?.find(item=>item.source===source)?.name||sourceWithName(source,source,signal);
 }
 const vaporPressureQuantities=['climate.saturation_vapor_pressure_kpa','climate.vapor_pressure_kpa'];
 const leafVpdQuantities=['climate.leaf_vpd_kpa','climate.leaf_vpd_estimated_kpa'];
@@ -144,14 +145,15 @@ function sensorOptions(allowClimateSignals=false){
  const options=new Map();
  for(const input of Array.isArray(state?.mqtt?.inputs)?state.mqtt.inputs:[]){
   if(!input||typeof input.id!=='string'||typeof input.signal!=='string')continue;
-  options.set('mqtt/'+input.id+'|'+input.signal,uiSignal(input.signal)+' ['+uiUnit(input.unit)+'] · MQTT '+input.id+
+  const source='mqtt/'+input.id;
+  options.set(source+'|'+input.signal,uiSignal(input.signal)+' ['+uiUnit(input.unit)+'] · '+sourceWithName(source,'MQTT '+input.id,input.signal)+
    (Number.isFinite(input.value)?'':' · '+uiText('rNoValue')));
  }
  for(const sensor of state?.devices||[]){
   if(!sensor.source)continue;
   const location=sensor.type+' · '+(sensor.channel<0?(uiLanguage==='en'?'System bus':'Systembus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
   const add=(id,unit,valid)=>options.set(sensor.source+'|'+id,
-    uiSignal(id)+' ['+uiUnit(unit)+'] · '+location+(valid?'':' · '+uiText('rNoValue')));
+    uiSignal(id)+' ['+uiUnit(unit)+'] · '+sourceWithName(sensor.source,location)+(valid?'':' · '+uiText('rNoValue')));
   for(const value of sensor.signals||[])add(value.id,value.unit,value.valid);
   if(allowClimateSignals&&sensor.air_vpd_kpa!==undefined)add(airVpdQuantity,'kPa',Number.isFinite(sensor.air_vpd_kpa));
  }
@@ -168,7 +170,7 @@ function sensorOptions(allowClimateSignals=false){
  }
  return [...options];
 }
-function refreshSensorOptions(){for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=sensorOptions(select.dataset.climateSignals==='1');if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,uiText('rDisconnected')+' · '+source+' · '+uiSignal(signal)]);}if(!selected)options.unshift(['',uiText('rSelect')]);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
+function refreshSensorOptions(){for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=sensorOptions(select.dataset.climateSignals==='1');if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,uiText('rDisconnected')+' · '+displaySignalSource(source,signal)+' · '+uiSignal(signal)]);}if(!selected)options.unshift(['',uiText('rSelect')]);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
 function makeSensorEditor(parent,id,p,initial={}){
  const box=document.createElement('fieldset');box.id=id+'_sensor_fields';parent.append(box);const legend=document.createElement('legend');editorCaption(legend,'rTitle');box.append(legend);
  const hint=document.createElement('p');hint.className='sub';editorCaption(hint,'rHint');box.append(hint);
@@ -183,7 +185,7 @@ function makeSensorEditor(parent,id,p,initial={}){
  const rows=document.createElement('div');rows.id=id+'_sensor_rules';box.append(rows);
  function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');row.append(order);
   const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
-  const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,uiText('rDisconnected')+' · '+rule.source+' · '+uiSignal(rule.signal)]);if(!options.length)options.push(['',uiText('rNone')]);
+  const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,uiText('rDisconnected')+' · '+displaySignalSource(rule.source,rule.signal)+' · '+uiSignal(rule.signal)]);if(!options.length)options.push(['',uiText('rNone')]);
   const source=selectField(row,'','',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
   source.before(uiFragment('rSource'));
   const preview=confirmedRedundancy?.board===state?.cube_id?confirmedRedundancy?.policy:null;

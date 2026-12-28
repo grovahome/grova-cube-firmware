@@ -8,7 +8,7 @@ const available = [
   'check_diagnostics_ui.cjs', 'check_warnings_ui.cjs', 'check_boot_evidence_ui.cjs', 'check_events_ui.cjs', 'check_fan_ui.cjs',
   'check_history_ui.cjs', 'check_history_view.cjs', 'check_mobile_history.cjs', 'check_schedule_ui.cjs',
   'check_core_layout.cjs', 'check_setup_ui.cjs', 'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
-  'check_dashboard_transport.cjs',
+  'check_sensor_names.cjs', 'check_sensor_file.cjs', 'check_dashboard_transport.cjs',
 ];
 const paths = new Set(['--blank', '--browser', '--playwright', '--dashboard-gzip']);
 

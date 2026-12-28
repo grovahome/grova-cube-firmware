@@ -523,16 +523,23 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <p class="sub" id="mqttInputStatus" role="status"></p>
 <button type="button" id="mqttInputBroker" onclick="openSetting('mqttHost')" data-ui="brokerSetup">MQTT-Verbindung</button>
 <ul id="mqttInputList"></ul>
-<form id="mqttInputForm" hidden onsubmit="event.preventDefault();saveMqttInput()" oninput="previewMqttInput()">
+<form id="mqttInputForm" hidden onsubmit="event.preventDefault();saveMqttInput()" oninput="if(event.target.type!=='file')editMqttInput()">
+<button type="button" id="openMqttSensor" data-ui="bindingReadFile" disabled onclick="el('mqttSensorFile').click()">Sensordatei öffnen</button>
+<input type="file" id="mqttSensorFile" accept=".json,application/json" hidden onchange="const file=this.files[0];this.value='';readMqttSensor(file)">
+<small data-ui="bindingFileHelp"></small>
+<p id="mqttSensorReview" class="sub" role="status" hidden></p>
 <label><span data-ui="bindingId">Eingangskennung</span><input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" placeholder="room1" autocapitalize="none" spellcheck="false" aria-describedby="mqttInputHelp" required></label>
 <small id="mqttInputHelp" data-ui="bindingHelp"></small>
 <label><span data-ui="bindingSignal">Messgröße</span><select id="mqttInputSignal">
-<option value="climate.temperature_c" data-unit="C" data-example="21.5" data-ui="bindingTemp">Temperatur (°C)</option>
-<option value="climate.humidity_pct" data-unit="%" data-example="47.5" data-ui="bindingHumidity">Luftfeuchtigkeit (%)</option>
-<option value="climate.pressure_hpa" data-unit="hPa" data-example="1013" data-ui="bindingPressure">Luftdruck (hPa)</option>
-<option value="climate.co2_ppm" data-unit="ppm" data-example="450">CO₂ (ppm)</option>
-<option value="light.lux" data-unit="lx" data-example="300" data-ui="bindingLux">Beleuchtungsstärke (lx)</option></select></label>
-<button type="submit" data-ui="bindingAdd">Eingang hinzufügen</button>
+<option value="climate.temperature_c" data-unit="C" data-min="-80" data-max="150" data-suffix="t" data-example="21.5" data-ui="bindingTemp">Temperatur (°C)</option>
+<option value="climate.humidity_pct" data-unit="%" data-min="0" data-max="100" data-suffix="h" data-example="47.5" data-ui="bindingHumidity">Luftfeuchtigkeit (%)</option>
+<option value="climate.pressure_hpa" data-unit="hPa" data-min="100" data-max="1300" data-suffix="p" data-example="1013" data-ui="bindingPressure">Luftdruck (hPa)</option>
+<option value="climate.co2_ppm" data-unit="ppm" data-min="0" data-max="1000000" data-suffix="c" data-example="450">CO₂ (ppm)</option>
+<option value="light.lux" data-unit="lx" data-min="0" data-max="200000" data-suffix="l" data-example="300" data-ui="bindingLux">Beleuchtungsstärke (lx)</option>
+<option value="light.uv_index" data-unit="index" data-min="0" data-max="100" data-suffix="u" data-example="3.5" data-ui="redUv">UV-Index</option>
+<option value="distance.mm" data-unit="mm" data-min="0" data-max="100000" data-suffix="d" data-example="350" data-ui="redDistance">Abstand (mm)</option></select></label>
+<p id="mqttInputHint" class="sub" role="status" hidden></p>
+<button type="submit" id="addMqttInput" disabled data-ui="bindingAdd">Eingang hinzufügen</button>
 <div id="mqttInputExample" hidden>
 <span data-ui="source">Messquelle</span> · <code id="mqttInputSource"></code>
 <div>Topic</div><pre id="mqttInputTopic"></pre>

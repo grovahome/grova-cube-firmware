@@ -25,6 +25,7 @@ function canonicalMqttBindings(rows){
  return rows.map(({id,signal})=>({id,signal})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 }
 function gateMqttRestore(){
+ if(el('mqttInputs').open)previewMqttInput();
  const live=liveMqttBindings();
  el('downloadMqttInputs').disabled=!live||busy;
  const draft=mqttRestoreDraft;
@@ -94,17 +95,82 @@ async function restoreMqttInputs(){
  el('mqttInputRestoreReview').textContent='';
  await send({cmd:'restore_mqtt_inputs',boot_session_id:boot,expected_inputs:expected,backup});
 }
+function mqttInputTopic(id){
+ return 'grova/v1/cubes/'+state.cube_id+'/input/'+id;
+}
+let mqttSensorDraft=null;
+function editMqttInput(){
+ mqttSensorDraft=null;
+ previewMqttInput();
+}
+function parseMqttSensor(text){
+ const data=JSON.parse(text);
+ // V1 has exactly eleven scalar fields and no colons in values. Reject repeated
+ // keys too, since JSON.parse would silently keep only their last value.
+ if(!data||Object.keys(data).length!==11||text.split(':').length!==12||data.v!==1||
+  typeof data.node_id!=='string'||!/^[0-9A-F]{12}$/.test(data.node_id)||
+  data.timeout_ms!==10000||data.min_publish_interval_ms!==2000)throw Error();
+ const option=Array.from(el('mqttInputSignal').options).find(o=>o.value===data.signal);
+ if(!option)throw Error();
+ const {unit,min,max,suffix}=option.dataset;
+ if(data.unit!==unit||data.minimum!==Number(min)||data.maximum!==Number(max)||
+  data.input_id!=='n'+data.node_id.toLowerCase()+suffix)throw Error();
+ return data;
+}
+async function readMqttSensor(file){
+ if(!file||busy||dashboardRole||!freshSetupStatus()||!liveMqttBindings())return;
+ const draft={cube:state.cube_id,boot:state.boot_session_id,key:'bindingNodeReading'};
+ mqttSensorDraft=draft;
+ previewMqttInput();
+ try{
+  if(file.size>2048)draft.key='bindingSize';
+  else{
+   const bytes=await file.arrayBuffer();
+   if(mqttSensorDraft!==draft)return; // A manual edit or a newer file takes precedence.
+   const data=parseMqttSensor(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+   if(draft.cube!==state?.cube_id||draft.boot!==state?.boot_session_id||!liveMqttBindings()||
+    !freshSetupStatus()||dashboardRole)draft.key='bindingChanged';
+   else if(data.cube_id!==draft.cube)draft.key='bindingNodeWrong';
+   else if(data.topic!==mqttInputTopic(data.input_id))draft.key='bindingNodeInvalid';
+   else{
+    el('mqttInputId').value=data.input_id;
+    el('mqttInputSignal').value=data.signal;
+    draft.key='bindingNodeReview';
+    draft.node=data.node_id;
+   }
+  }
+ }catch{draft.key='bindingNodeInvalid';}
+ previewMqttInput();
+}
+function mqttInputIssue(bindings,id,signal){
+ const existing=bindings.find(row=>row.id===id.value);
+ if(existing)return existing.signal===signal?'bindingExists':'bindingConflict';
+ if(bindings.length>=4)return 'bindingFull';
+ return id.value&&!id.validity.valid?'bindingBadId':'';
+}
 function previewMqttInput(){
  const mqtt=state?.mqtt,id=el('mqttInputId'),example=el('mqttInputExample');
- const live=!dashboardRole&&freshSetupStatus()&&mqtt&&mqtt.inputs_ok!==false&&!!liveMqttBindings(false);
+ const live=!dashboardRole&&freshSetupStatus()&&mqtt&&mqtt.inputs_ok!==false&&liveMqttBindings(false);
  const broker=live&&(mqtt.connected??state.mqtt_connected);
  const status=el('mqttInputStatus'),text=uiText(dashboardRole?'bindingPaired':!live?'bindingMissing':!broker?'bindingConnect':
   !state.time_synced?'bindingClock':'bindingReady');
  if(status.textContent!==text)status.textContent=text;
  el('mqttInputBroker').hidden=!live||broker;
- example.hidden=!live||!id.validity.valid;
- if(example.hidden)return;
  const option=el('mqttInputSignal').selectedOptions[0];
+ const review=el('mqttSensorReview'),hint=el('mqttInputHint'),draft=mqttSensorDraft;
+ if(draft&&(draft.cube!==state?.cube_id||draft.boot!==state?.boot_session_id))draft.key='bindingChanged';
+ const blocked=draft&&draft.key!=='bindingNodeReview';
+ const issue=live&&!blocked?mqttInputIssue(live,id,option?.value):'';
+ review.hidden=!draft||!!issue;
+ const description=draft?uiFormat(draft.key,{node:draft.node}):'';
+ if(review.textContent!==description)review.textContent=description;
+ hint.hidden=!issue;
+ if(issue&&hint.textContent!==uiText(issue))hint.textContent=uiText(issue);
+ const ready=live&&option&&id.validity.valid&&!blocked;
+ el('openMqttSensor').disabled=!live||busy||!liveMqttBindings();
+ el('addMqttInput').disabled=!ready||!!issue||busy;
+ example.hidden=!ready||!!issue&&issue!=='bindingExists';
+ if(example.hidden)return;
  const signature=JSON.stringify([state.cube_id,id.value,option.value]);
  if(example.dataset.signature===signature)return;
  example.dataset.signature=signature;
@@ -112,7 +178,7 @@ function previewMqttInput(){
  // An example timestamp stays in the past so a copied sample cannot look fresh.
  const payload={v:1,epoch_s:1704067200,unit,value:Number(value)};
  el('mqttInputSource').textContent='mqtt/'+id.value;
- el('mqttInputTopic').textContent='grova/v1/cubes/'+state.cube_id+'/input/'+id.value;
+ el('mqttInputTopic').textContent=mqttInputTopic(id.value);
  el('mqttInputPayload').textContent=JSON.stringify(payload);
 }
 function renderMqttInputs(){
@@ -149,12 +215,10 @@ function renderMqttInputs(){
  }
 }
 function saveMqttInput(){
- if(dashboardRole)return;
+ previewMqttInput();
+ if(el('addMqttInput').disabled)return;
  const id=el('mqttInputId').value,signal=el('mqttInputSignal').value,expected=liveMqttBindings(false);
  if(!expected)return uiNote('message','bindingMissing');
- if(expected.length>=4||expected.some(row=>row.id===id)){
-  return uiNote('message','bindingLimit');
- }
  send({cmd:'set_mqtt_inputs',expected_inputs:expected,inputs:[...expected,{id,signal}]});
 }
 async function saveMqtt(){
