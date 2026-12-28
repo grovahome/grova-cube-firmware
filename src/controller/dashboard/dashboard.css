@@ -236,7 +236,8 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
  .next-action{padding:7px 10px}
 }
 /* Wider system fonts can wrap both the signal label and bottom navigation. */
-@media(max-width:360px) and (max-height:600px){
+@media(max-width:360px) and (max-height:600px),
+      (min-width:600px) and (max-width:990px) and (max-height:480px){
  #signals .card{padding:5px 6px}
  #signals h3,.next-action h3,.next-action p{line-height:1.2}
  .next-action{padding-block:5px;row-gap:2px}

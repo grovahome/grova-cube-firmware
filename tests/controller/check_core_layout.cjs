@@ -174,26 +174,23 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
         assert(nav.y>=0&&nav.y+nav.height<=height,'Navigation outside '+label);
         for(const selector of ['#signals','.next-action','#rest']){
           const box=await page.locator(selector).boundingBox();
-          assert(box.height>0&&box.y>=0&&box.y+box.height<=bottom,selector+' outside '+label);
+          assert(box.height>0&&box.y>=0&&box.y+box.height<=bottom,selector+' outside '+label+' '+JSON.stringify({box,bottom}));
         }
         assert(await page.locator('nav button,#rest').evaluateAll(nodes=>nodes.length===6&&nodes.every(node=>{
           const box=node.getBoundingClientRect();
           return box.height>=44&&box.width>=44;
         })),'Small touch target '+label);
-        if(width===320){
-          // CI and local browsers differ in system-ui metrics. Exercise a wide
-          // fallback font too, keeping the navigation and touch targets intact.
-          const fit=await page.evaluate(()=>{
-            const saved=document.body.style.fontFamily;
+        // Wide system fonts can also wrap the four-column landscape labels.
+        const fit=await page.evaluate(bottomNav=>{
+          const saved=document.body.style.fontFamily;
+          try{
             document.body.style.fontFamily='"DejaVu Sans",system-ui,sans-serif';
-            const bottom=sel=>document.querySelector(sel).getBoundingClientRect().bottom;
-            const nav=document.querySelector('nav').getBoundingClientRect().top;
-            const result={nav,last:Math.max(...['#rest','#signals','.next-action'].map(bottom))};
-            document.body.style.fontFamily=saved;
-            return result;
-          });
-          assert(fit.last<=fit.nav,'Wide font '+label+' '+JSON.stringify(fit));
-        }
+            const box=sel=>document.querySelector(sel).getBoundingClientRect();
+            return {limit:bottomNav?box('nav').top:innerHeight,
+             last:Math.max(...['#rest','#signals','.next-action'].map(sel=>box(sel).bottom))};
+          }finally{document.body.style.fontFamily=saved;}
+        },width<=740);
+        assert(fit.last<=fit.limit,'Wide font '+label+' '+JSON.stringify(fit));
         await capture('compact-'+lang+'-'+width);
       }
     }
