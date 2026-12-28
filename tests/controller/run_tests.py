@@ -15,6 +15,7 @@ sys.path.insert(0, str(root / 'tests'))
 sys.path.insert(0, str(root / 'tools'))
 from host_build import build_directory
 from history_archive_cases import check_history_checkpoint
+from virtual_core_cases import check_virtual_core
 
 with build_directory('grova-founder-tests-') as temp:
     intent_binary = Path(temp) / 'operation_intent_tests.exe'
@@ -108,6 +109,7 @@ with build_directory('grova-founder-tests-') as temp:
     api_binary=Path(temp)/'founder_app_tests.exe'
     api_command = app_command(root, temp, api_binary, a.compiler, a.zig)
     subprocess.run(api_command,cwd=root,check=True)
+    check_virtual_core(root, api_binary)
     identity, compressed = (Path(temp) / name for name in ("dashboard.html", "dashboard.html.gz"))
     headers = Path(temp) / 'dashboard.headers'
     subprocess.run([str(api_binary), '--dashboard-transfer', str(identity), str(compressed), str(headers)],

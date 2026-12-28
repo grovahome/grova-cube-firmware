@@ -43,13 +43,35 @@ def failed_boot(previous, candidate, directory):
         print(f"Failed boot and return to previous reader passed for {fixture}", flush=True)
 
 
+def sensor_exchange(writer, reader, directory):
+    """Only the unchanged named source may resume the automatic fan."""
+    snapshot = directory / "bound-sensor"
+    run(writer, "--bound-sensor-save", snapshot)
+    check_snapshot(snapshot)
+    for mode in ("load", "changed", "legacy"):
+        run(reader, f"--bound-sensor-{mode}", snapshot)
+        print(f"bound sensor {mode} passed", flush=True)
+
+    # A restore can fail before the target write or after it reached storage.
+    # Both versions must keep outputs paused on restart until explicit release.
+    for scope in ("equipment", "virtual"):
+        for fault in ("operation", "readback"):
+            restored = directory / f"{scope}-{fault}-restore"
+            run(writer, "--bound-sensor-restore", snapshot, scope, fault, restored)
+            check_snapshot(restored)
+            run(reader, "--bound-sensor-restored", restored, scope, fault)
+            print(f"{scope} restore with {fault} failure passed", flush=True)
+
+
 def exchange(writer, reader, directory):
-    for mode in ("plan", "plan-paused", "plan-reserved", "plan-history"):
+    for mode in ("plan", "plan-paused", "plan-reserved", "plan-history", "auto", "fan", "backup"):
         snapshot = directory / mode
         run(writer, f"--{mode}-save", snapshot)
         check_snapshot(snapshot)
         run(reader, f"--{mode}-load", snapshot)
         print(f"{mode} passed", flush=True)
+
+    sensor_exchange(writer, reader, directory)
 
     partial, wrapped = directory / "partial", directory / "wrapped"
     run(writer, "--event-journal-save", partial, wrapped)

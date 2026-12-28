@@ -11,13 +11,30 @@ they are not duplicate folders and are required by the continuous integration wo
 
 ## Hardware-free checks
 
+Run `python tests/controller/virtual_core.py` to simulate seven physical
+quantities and two analog outputs using the Founder application. The
+[example session](../docs/virtual-core.md) includes Pause, stale data and
+recovery. The controller suite also runs this fixture automatically.
+Use `python tools/generate_physical_signals.py --check` to compare the
+firmware and dashboard definitions against the gateway contract.
+
 ### Dashboard assembly and history load
 
-The [dashboard index](../src/controller/dashboard/index.json) orders 35
+The [dashboard index](../src/controller/dashboard/index.json) orders the
 UTF-8 fragments. List every HTML, CSS and JavaScript file exactly once.
 The generator normalizes line endings to LF and adds no separators.
 The result is a single page with one inline script. Both HTTP variants
 are generated at build time. `tools/preview_web.py` uses the same source.
+To try the sensor assistant, generate an offline HTML file from a
+synthetic blank status. The preview includes a simulated VL53L0X and
+a slider. It has no controller connection or output control.
+
+```sh
+python tests/controller/run_tests.py --blank-output .cache/blank.json
+python tools/preview_web.py --blank-status .cache/blank.json --sensor-demo --output .cache/sensor-demo.html
+```
+
+Omit `--sensor-demo` to open the empty test board instead.
 Run `python tests/controller/check_web.py` to compare the Python and Node
 loaders and check script syntax. Browser comparisons with `--before` or
 `--page` accept the index or an archived `page.h` through .569.
@@ -364,6 +381,8 @@ name or the listed filename to select several checks.
 npm run test:browser -- --list
 npm run test:browser -- --blank blank.json --jobs 2 --suite diagnostics_ui --suite fan_ui
 npm run test:browser -- --blank blank.json --suite sensor_names --suite sensor_file
+npm run test:browser -- --blank blank.json --suite rule_sources --suite sensor_assistant
+npm run test:browser -- --blank blank.json --suite distance_monitor --suite gateway_units --suite sensor_health
 node --test tests/controller/browser_runner_test.cjs
 ```
 

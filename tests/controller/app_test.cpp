@@ -1341,6 +1341,7 @@ static std::string controlPost(const std::string& body) {
 #include "pause_cases.h"
 #include "pause_recovery_cases.h"
 #include "stop_cases.h"
+#include "virtual_core.h"
 
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
@@ -3599,6 +3600,7 @@ int main(int argc, char** argv) {
   if (repairWriteFault || rtcRepairFault) testNvs::failWrites = true;
   if (fanRepair && !strcmp(argv[4], "rest")) testNvs::failKey = "vgrow-rest/enabled";
   founderApp::finishBootAcceptance();
+  if (!strcmp(mode, "--virtual-core")) return virtualCore::runSession();
   if (repairWriteFault) {
     testNvs::failWrites = false;
     assert(statusJson()["pause_save_failed"] == true);

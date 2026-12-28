@@ -137,7 +137,8 @@ revision use its retained native `founder_app_tests` binary.
 
 Pass the two trusted local host executables to
 [`check_settings_upgrade.py`](../tests/controller/check_settings_upgrade.py).
-Both must implement the plan and manual journal fixture commands. Run
+Both must implement the plan, manual journal, automation, fan, backup,
+bound sensor and interrupted restore fixture commands. Run
 from the project root. The test writes temporary synthetic snapshots,
 never device data.
 
@@ -145,15 +146,18 @@ never device data.
 python tests/controller/check_settings_upgrade.py .cache/host/433.exe .cache/host/438.exe
 ```
 
-This exercises six states in both directions. It does not authorize a
-downgrade of a real controller. In particular, the older reader ignores
-new recovery metadata.
+Each direction exercises 14 synthetic snapshots with 16 read cases.
+The sensor cases distinguish the original binding, a changed identity and
+legacy data. Equipment and virtual sensor restore tests interrupt a write
+or its readback and check that outputs remain paused after restart.
+An older reader may ignore new recovery metadata. This comparison alone
+cannot establish that downgrading an installed Core is safe.
 
 ### Automated comparison with Founder .572
 
 The PlatformIO workflow retains the current native application from the
-controller suite and builds the reference harness once. It checks six
-snapshot cases in each direction and three failed boots. CI fetches the
+controller suite and builds the reference harness once. It checks all
+16 read cases in each direction and three failed boots. CI fetches the
 full Git history without persisting its checkout credentials. The
 [reference builder](../tests/controller/check_settings_baseline.py)
 exports only local sources from the reviewed Founder .572 commit
