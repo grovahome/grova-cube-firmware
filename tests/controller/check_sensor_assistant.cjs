@@ -128,6 +128,33 @@ async function exercise(browser,width,lang){
    assert.deepEqual(await page.evaluate(()=>state.fan_ports[0].automation),oldConfig);
   }
  }
+ // A full rule set or a positional condition cannot be extended implicitly.
+ // Explicitly replacing inactive rules is still possible after reviewing the loss.
+ const guarded={...oldConfig,condition:{op:'time_window',start_minute:480,end_minute:1200}};
+ const full={...oldConfig,rules:Array.from({length:6},(_,i)=>({...oldConfig.rules[0],source:'SHT4x@ch'+i+'/0x44'}))};
+ for(const config of [guarded,full]){
+  d.fan_ports[0].automation=config;d.equipment_revision++;
+  await refresh(page);
+  await target.selectOption('FAN1');
+  assert.equal(await prior.inputValue(),'');
+  assert(await prior.locator('option[value="keep"]').evaluate(option=>option.disabled));
+  assert(await loc('#assistantRule').isDisabled());
+  const reason=config===guarded?/Zusatzbedingung|condition/:/sechs Regeln|six rules/;
+  assert.match(await loc('#assistantNote').innerText(),reason);
+  await prior.selectOption('only');
+  await click('#assistantRule');
+  await loc('#port_FAN1_sensor_rules .rule-target').fill('350');
+  await click('#wizardNext');
+  assert.match(await loc('#wizardReview').innerText(),reason);
+  const draft=await page.evaluate(()=>equipmentPayload().fan_ports[0].automation);
+  assert.deepEqual(draft.rules.map(r=>r.source),[laser.source]);
+  assert.equal(draft.condition,undefined);
+  await click('#wizardCancel');await click('#nav-sensors');
+  assert.deepEqual(await page.evaluate(()=>state.fan_ports[0].automation),config);
+ }
+ d.fan_ports[0].automation=oldConfig;d.equipment_revision++;
+ await refresh(page);
+ assert(!(await prior.locator('option[value="keep"]').evaluate(option=>option.disabled)));
  await click('#assistantClose');
  await refresh(page);assert(await panel.isHidden());
  await click(setup(chip.source));

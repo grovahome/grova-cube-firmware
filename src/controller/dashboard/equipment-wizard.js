@@ -287,6 +287,8 @@ function describeWizard(payload){
   if(wizard.replaceRules){
    const note=document.createElement('p');note.className='notice';
    review.append(editorCaption(note,'assistantReplaceRules'));
+   const reason=assistantAppendBlock(portDevice(wizard.id));
+   if(reason)review.append(editorCaption(document.createElement('p'),reason));
   }
   if(wizard.sensorDraft){
    const missing=document.createElement('p');missing.className='notice';

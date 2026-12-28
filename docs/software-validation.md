@@ -4,8 +4,8 @@
 
 28 December 2026 · Software checkpoint on the Founder development branch.
 The standard ESP32-S3 application uses 138,668 bytes of static RAM and
-2,494,293 bytes of flash according to PlatformIO. The generated application
-file is 2,494,656 bytes. Runtime heap headroom still requires a board test.
+2,495,637 bytes of flash according to PlatformIO. The generated application
+file is 2,496,000 bytes. Runtime heap headroom still requires a board test.
 
 - [Control scenarios](../tests/controller/automation_runtime_cases.h) cover
   a missing reading during Pause, recovery delays, achievable quorums and

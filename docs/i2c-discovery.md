@@ -88,7 +88,9 @@ overlap, the browser asks before replacing the other tab's name.
   keep them or use only the new sensor. Check any missing readings and
   the fallback shown in the review. Using only the new sensor resets the
   fallback to off and keeps pulse and cooldown settings. Cancelling
-  leaves the saved configuration unchanged.
+  leaves the saved configuration unchanged. When all six rules are in use
+  or a condition is attached, the assistant can only replace the inactive
+  set, including its condition. Edit the device directly to keep those rules.
 - **Check backup source** appears for two live local sources of the same
   measurement. Check the proposed order and maximum difference. Requiring
   one valid source permits failover. Requiring two blocks operation on a

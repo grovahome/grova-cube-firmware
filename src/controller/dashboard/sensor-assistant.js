@@ -45,12 +45,18 @@ function assistantOptions(id,options,preferred){
  select.value=options.some(([value])=>value===preferred)?preferred:options[0][0];
  return select.value;
 }
+function assistantAppendBlock(device){
+ const automation=device?.automation;
+ if(automation?.condition)return 'assistantHasCondition';
+ if(automation?.rules?.length>=6)return 'assistantFull';
+ return '';
+}
 function assistantDevices(){
  const options=[['',uiText('assistantChoose')]];
  for(const id of outputIds()){
   const device=portDevice(id);
   if(!device||device.output&&device.output!==id||device.profile==='light_pwm_12v'||
-     device.automation?.condition||device.automation?.rules?.length>=6)continue;
+     (device.mode==='automatic'&&assistantAppendBlock(device)))continue;
   options.push([id,device.name+' · '+mapPortName(id)]);
  }
  if(availablePorts().length)options.push(['new',uiText('assistantNew')]);
@@ -115,6 +121,9 @@ function updateSensorAssistant(){
  if(sensorAssistant.choiceFor!==choiceFor)prior.value='';
  sensorAssistant.choiceFor=choiceFor;
  prior.parentElement.hidden=!inactive;
+ const appendBlock=inactive&&assistantAppendBlock(recipient);
+ prior.querySelector('option[value="keep"]').disabled=!!appendBlock;
+ if(appendBlock&&prior.value==='keep')prior.value='';
  el('assistantRule').disabled=editing||!target||!reading||busy||!state.settings_ok||!state.equipment_settings_ok||
   (!!inactive&&!prior.value);
  const notes=changeMode?[uiText('assistantChange')]:[];
@@ -122,6 +131,7 @@ function updateSensorAssistant(){
   const profile=recipient.profile?setupProfile(recipient.profile):{connection:'pwm'};
   const value=demandText(recipient.automation.fallback_percent,recipient,profile);
   notes.push(uiFormat('assistantFallback',{n:inactive,value}),missingRuleReadings(recipient.automation.rules));
+  if(appendBlock)notes.push(uiText(appendBlock));
   if(prior.value==='only')notes.push(uiText('assistantReplaceRules'));
  }
  el('assistantNote').textContent=editing?uiText('assistantExisting'):notes.filter(Boolean).join(' ');
