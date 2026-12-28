@@ -115,6 +115,12 @@ function displaySignalSource(source,signal){
  if(!source)return source;
  return state?.virtual_sensors?.items?.find(item=>item.source===source)?.name||sourceWithName(source,source,signal);
 }
+const physicalSignals=Object.fromEntries(Array.from(el('mqttInputSignal').options,o=>[o.value,o.dataset]));
+function ruleLimits(source,signal){
+ if(signal==='distance.mm'&&source.startsWith('VL53L0X@'))return {min:30,max:2000,unit:'mm'};
+ if(source.startsWith('mqtt/'))return physicalSignals[signal];
+ return null;
+}
 const vaporPressureQuantities=['climate.saturation_vapor_pressure_kpa','climate.vapor_pressure_kpa'];
 const leafVpdQuantities=['climate.leaf_vpd_kpa','climate.leaf_vpd_estimated_kpa'];
 const namedRuleQuantities=[airVpdQuantity,'climate.dew_point_c','climate.wet_bulb_estimated_c',
@@ -142,35 +148,67 @@ function refreshSourcePolicy(select){
  }
 }
 function sensorOptions(allowClimateSignals=false){
- const options=new Map();
- for(const input of Array.isArray(state?.mqtt?.inputs)?state.mqtt.inputs:[]){
-  if(!input||typeof input.id!=='string'||typeof input.signal!=='string')continue;
-  const source='mqtt/'+input.id;
-  options.set(source+'|'+input.signal,uiSignal(input.signal)+' ['+uiUnit(input.unit)+'] · '+sourceWithName(source,'MQTT '+input.id,input.signal)+
-   (Number.isFinite(input.value)?'':' · '+uiText('rNoValue')));
+ const options=new Map(),fresh=freshSetupStatus();
+ const recent=age=>age===undefined||isUint32(age)&&age<10000;
+ function add(source,id,unit,location,valid){
+  const key=seriesKey({source,signal:id}),available=!!(fresh&&valid);
+  const label=uiSignal(id)+' ['+uiUnit(unit)+'] · '+location+(available?'':' · '+uiText('rNoValue'));
+  options.set(key,[key,label,available]);
  }
+ // Prefer a live local reading. Keep offline choices visible for deliberate configuration.
  for(const sensor of state?.devices||[]){
-  if(!sensor.source)continue;
-  const location=sensor.type+' · '+(sensor.channel<0?(uiLanguage==='en'?'System bus':'Systembus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
-  const add=(id,unit,valid)=>options.set(sensor.source+'|'+id,
-    uiSignal(id)+' ['+uiUnit(unit)+'] · '+sourceWithName(sensor.source,location)+(valid?'':' · '+uiText('rNoValue')));
-  for(const value of sensor.signals||[])add(value.id,value.unit,value.valid);
-  if(allowClimateSignals&&sensor.air_vpd_kpa!==undefined)add(airVpdQuantity,'kPa',Number.isFinite(sensor.air_vpd_kpa));
+  if(typeof sensor?.source!=='string'||!sensor.source||!Number.isInteger(sensor.address)||!Number.isInteger(sensor.channel))continue;
+  const location=sourceWithName(sensor.source,sensor.type+' · '+(sensor.channel<0?uiText('bus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16));
+  const ready=(sensor.ready===undefined||sensor.ready===true)&&(sensor.valid===undefined||sensor.valid===true)&&
+   !sensor.binding_required&&recent(sensor.age_ms);
+  for(const reading of sensor.signals||[]){
+   if(!reading?.id||!Object.hasOwn(physicalSignals,reading.id))continue;
+   const unit=physicalSignals[reading.id].unit;
+   add(sensor.source,reading.id,unit,location,ready&&reading.valid===true&&Number.isFinite(reading.value)&&
+    (reading.unit===undefined||reading.unit===unit)&&(reading.quality===undefined||reading.quality==='OK')&&recent(reading.age_ms));
+  }
+  if(allowClimateSignals&&sensor.air_vpd_kpa!==undefined)
+   add(sensor.source,airVpdQuantity,'kPa',location,ready&&Number.isFinite(sensor.air_vpd_kpa));
+ }
+ // Share the Sensors page's checks for pairing, input identity, clock and broker.
+ for(const input of state?mqttSensorSignals(state):[]){
+  const {source,quantity,unit,valid}=input;
+  add(source,quantity,physicalSignals[quantity]?.unit||unit,sourceWithName(source,'MQTT '+source.slice('mqtt/'.length),quantity),valid);
  }
  if(allowClimateSignals){
   for(const item of state?.virtual_sensors?.items||[]){
    if(!item.source)continue;
-   const signals=item.signals||[{id:airVpdQuantity,unit:'kPa',quality:Number.isFinite(item.air_vpd_kpa)?'OK':'MISSING'}];
+   const signals=item.signals||[{id:airVpdQuantity,unit:'kPa',quality:'OK',value:item.air_vpd_kpa}];
    for(const signal of signals){
     if(!namedRuleQuantities.includes(signal.id))continue;
-    options.set(item.source+'|'+signal.id,uiSignal(signal.id)+' ['+uiUnit(signal.unit)+'] · '+item.name+' ('+uiText('rVirtual')+')'
-     +(signal.quality==='OK'?'':' · '+uiText('rNoValue')));
+    add(item.source,signal.id,signal.unit,item.name+' ('+uiText('rVirtual')+')',
+     signal.quality==='OK'&&Number.isFinite(signal.value)&&recent(signal.age_ms));
    }
   }
  }
- return [...options];
+ return [...options.values()];
 }
-function refreshSensorOptions(){for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=sensorOptions(select.dataset.climateSignals==='1');if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,uiText('rDisconnected')+' · '+displaySignalSource(source,signal)+' · '+uiSignal(signal)]);}if(!selected)options.unshift(['',uiText('rSelect')]);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
+function ruleSourceOptions(allowClimateSignals,selected){
+ const options=sensorOptions(allowClimateSignals);
+ // Only a new rule can get a default. Refresh must preserve even an explicit blank.
+ if(selected===undefined)selected=options.find(([,,available])=>available)?.[0]||'';
+ if(!selected)options.unshift(['',uiText(options.length?'rSelect':'rNone')]);
+ else if(!options.some(([key])=>key===selected)){
+  const [source,signal]=selected.split('|');
+  options.push([selected,uiText('rDisconnected')+' · '+displaySignalSource(source,signal)+' · '+uiSignal(signal)]);
+ }
+ return {options,selected};
+}
+function refreshSensorOptions(){
+ for(const select of document.querySelectorAll('.rule-source')){
+  const {options,selected}=ruleSourceOptions(select.dataset.climateSignals==='1',select.value);
+  const signature=JSON.stringify(options);
+  if(select.dataset.options===signature)continue;
+  select.dataset.options=signature;
+  select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+  select.value=selected;
+ }
+}
 function makeSensorEditor(parent,id,p,initial={}){
  const box=document.createElement('fieldset');box.id=id+'_sensor_fields';parent.append(box);const legend=document.createElement('legend');editorCaption(legend,'rTitle');box.append(legend);
  const hint=document.createElement('p');hint.className='sub';editorCaption(hint,'rHint');box.append(hint);
@@ -185,7 +223,7 @@ function makeSensorEditor(parent,id,p,initial={}){
  const rows=document.createElement('div');rows.id=id+'_sensor_rules';box.append(rows);
  function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');row.append(order);
   const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
-  const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,uiText('rDisconnected')+' · '+displaySignalSource(rule.source,rule.signal)+' · '+uiSignal(rule.signal)]);if(!options.length)options.push(['',uiText('rNone')]);
+  const {options,selected}=ruleSourceOptions(allowClimateSignals,rule.source?rule.source+'|'+rule.signal:undefined);
   const source=selectField(row,'','',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
   source.before(uiFragment('rSource'));
   const preview=confirmedRedundancy?.board===state?.cube_id?confirmedRedundancy?.policy:null;
@@ -208,10 +246,14 @@ function makeSensorEditor(parent,id,p,initial={}){
    signalOf(key)==='climate.humidity_difference_pp'?['',10,2]:
    signalOf(key)==='climate.co2_difference_ppm'?['',400,50]:
    ['climate.absolute_humidity_g_m3','climate.drying_potential_g_kg','climate.drying_potential_estimated_g_kg'].includes(signalOf(key))?['',2,.2]:
-   key.endsWith('humidity_pct')?[65,10,2]:key.endsWith('co2_ppm')?[800,400,50]:key.endsWith('lux')?[10000,5000,500]:[24,4,.5];
+   signalOf(key)==='distance.mm'?[300,50,5]:signalOf(key)==='light.uv_index'?['',1,.1]:
+   signalOf(key)==='climate.pressure_hpa'?['',10,1]:signalOf(key)==='climate.temperature_c'?[24,4,.5]:
+   key.endsWith('humidity_pct')?[65,10,2]:key.endsWith('co2_ppm')?[800,400,50]:key.endsWith('lux')?[10000,5000,500]:['',4,.5];
   const defaults=defaultsFor(selected);
   function field(cls,label,value,step=isPressureRule(selected)?'.01':'.1'){const i=editorInput(row,'',label,value,'number');i.className=cls;i.step=step;i.oninput=markEquipmentDirty;return i;}
   const target=field('rule-target','rTarget',rule.target??defaults[0]);
+  const rangeHint=document.createElement('small');
+  target.after(rangeHint);
   const limits=document.createElement('details'),limitsTitle=document.createElement('summary');
   editorCaption(limitsTitle,'rLimits');limits.className='rule-limits';limits.open=!wizard;
   limits.append(limitsTitle);row.append(limits);
@@ -279,21 +321,33 @@ function makeSensorEditor(parent,id,p,initial={}){
    model.onchange=()=>{demandModel();markEquipmentDirty();};
    demandModel();
   }
+  function updateLimits(){
+   const limits=ruleLimits(...source.value.split('|'));
+   for(const input of [target,minimum,maximum]){
+    if(limits){input.min=limits.min;input.max=limits.max;}
+    else{input.removeAttribute('min');input.removeAttribute('max');}
+   }
+   rangeHint.hidden=!limits;
+   if(limits)uiNote(rangeHint,'rSensorBounds',{min:limits.min,max:limits.max,unit:uiUnit(limits.unit)});
+  }
+  updateLimits();
   let previousQuantity=signalOf(selected);
   source.onchange=()=>{
    const nextQuantity=signalOf(source.value);
-   if(nextQuantity!==previousQuantity&&
-      (namedRuleQuantities.includes(nextQuantity)||namedRuleQuantities.includes(previousQuantity))){
+   if(nextQuantity!==previousQuantity){
     const [,defaultBand,defaultHysteresis]=defaultsFor(source.value);
     for(const input of [target,minimum,maximum,band,hys])input.step=isPressureRule(source.value)?'.01':'.1';
     for(const input of [target,minimum,maximum,low,high])input.value='';
     band.value=defaultBand;
     hys.value=defaultHysteresis;
+    const policy=row.querySelector('.rule-source-policy');
+    if(policy)policy.value='';
+    if(curveFields){
+     for(const input of curveFields.querySelectorAll('.curve-input'))input.value='';
+     row.querySelector('.curve-hysteresis').value='0';
+    }
    }
-   if(curveFields&&nextQuantity!==previousQuantity){
-    for(const input of curveFields.querySelectorAll('.curve-input'))input.value='';
-    row.querySelector('.curve-hysteresis').value='0';
-   }
+   updateLimits();
    previousQuantity=nextQuantity;
    markEquipmentDirty();
   };
@@ -331,6 +385,11 @@ function makeSensorEditor(parent,id,p,initial={}){
     }
     if(deadband.valueAsNumber>0)r.curve_hysteresis=deadband.valueAsNumber;
     if(slew.valueAsNumber>0)r.curve_slew_pct_s=slew.valueAsNumber;
+   }
+   const bounds=ruleLimits(r.source,r.signal);
+   if(bounds&&[r.target,r.minimum,r.maximum,...(r.curve||[]).map(point=>point.input)]
+     .some(value=>value!==undefined&&(value<bounds.min||value>bounds.max))){
+    throw editorError('rSensorBounds',{min:bounds.min,max:bounds.max,unit:uiUnit(bounds.unit)});
    }
    const selection=row.querySelector('.rule-source-policy');
    if(selection?.value){

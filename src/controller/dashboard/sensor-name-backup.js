@@ -38,8 +38,9 @@ function gateSensorNameBackup(){
  if(el('sensorNameAvailability').textContent!==hint)el('sensorNameAvailability').textContent=hint;
  const draft=sensorNameDraft;
  if(draft){
-  if(!names||draft.cube!==state.cube_id||draft.boot!==state.boot_session_id||
-     draft.changes.some(change=>names.get(change.id)?.name!==change.name)){
+  const changed=draft.changes.find(change=>names?.get(change.id)?.name!==change.name);
+  if(!names||draft.cube!==state.cube_id||draft.boot!==state.boot_session_id||changed){
+   if(changed&&names?.has(changed.id))reason='sensorNamesReviewChanged';
    clearSensorNameDraft(panel.open?reason:null);
   }else el('applySensorNames').disabled=!draft.changes.some(change=>change.check.checked);
  }

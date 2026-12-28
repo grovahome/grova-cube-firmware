@@ -1,22 +1,27 @@
 // A name belongs to a port and chip on one Core. For an MQTT input the
 // quantity is also part of the identity, since an ID can be reused.
 const sensorNames=new Map();
+function sensorNamePrefix(){return 'grova.sensor-name.v1:'+state.cube_id+':';}
 function sensorNameKey(source,signal){
  if(!state?.cube_id||coreChanged||typeof source!=='string'||!source||source.startsWith('virtual/'))return '';
  const mqtt=source.startsWith('mqtt/');
  if(mqtt&&!signal)return '';
- return 'grova.sensor-name.v1:'+state.cube_id+':'+(mqtt?seriesKey({source,signal}):source);
+ return sensorNamePrefix()+(mqtt?seriesKey({source,signal}):source);
 }
 function validSensorName(name){
  return name.length<=32&&!/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name);
+}
+function storedSensorName(key){
+ const name=localStorage.getItem(key)||'';
+ return validSensorName(name)?name.trim():'';
 }
 function localSensorName(source,signal){
  const key=sensorNameKey(source,signal);
  if(!key)return '';
  if(!sensorNames.has(key)){
   let name='';
-  try{name=localStorage.getItem(key)||'';}catch{}
-  sensorNames.set(key,validSensorName(name)?name.trim():'');
+  try{name=storedSensorName(key);}catch{}
+  sensorNames.set(key,name);
  }
  return sensorNames.get(key);
 }
@@ -45,6 +50,19 @@ function refreshSensorNames(){
  if(catalog.length)renderTrendSeries(catalog);
  gateSensorNameBackup();
 }
+let reviewSensorName=null,sensorNameRefresh=null;
+window.addEventListener('storage',event=>{
+ if(!state?.cube_id||coreChanged||event.storageArea!==localStorage)return;
+ if(event.key===null)sensorNames.clear();
+ else if(event.key.startsWith(sensorNamePrefix()))sensorNames.delete(event.key);
+ else return;
+ // Recheck the open draft immediately. Batch rendering when a file changes many names.
+ reviewSensorName?.();
+ if(sensorNameRefresh===null)sensorNameRefresh=setTimeout(()=>{
+  sensorNameRefresh=null;
+  if(state?.cube_id&&!coreChanged)refreshSensorNames();
+ },0);
+});
 function editSensorName(source,signal){
  const key=sensorNameKey(source,signal);
  if(!key)return;
@@ -54,7 +72,9 @@ function editSensorName(source,signal){
  const help=document.createElement('p'),error=document.createElement('p'),actions=document.createElement('div');
  dialog.lang=uiLanguage;dialog.className='sensor-name-editor';
  dialog.setAttribute('aria-label',uiText('sensorNameTitle'));
- input.value=localSensorName(source,signal);
+ const original=localSensorName(source,signal);
+ let reviewed=original;
+ input.value=original;
  input.maxLength=32;input.autocomplete='off';input.autofocus=true;
  label.textContent=uiText('sensorNameTitle')+' · '+source+(signal?' · '+uiSignal(signal):'');
  label.append(input);
@@ -62,25 +82,45 @@ function editSensorName(source,signal){
  input.setAttribute('aria-describedby',help.id);
  error.setAttribute('role','alert');error.hidden=true;
  actions.className='actions';
- button(actions,uiText('vSave'),null).className='primary';
+ const save=button(actions,uiText('vSave'),null);
+ save.className='primary';
+ const replace=button(actions,uiText('sensorNameOverwrite'),()=>saveName(reviewed));
+ replace.type='button';replace.hidden=true;
  button(actions,uiText('editCancel'),()=>dialog.close()).type='button';
  form.append(label,help,error,actions);
- form.onsubmit=event=>{
-  event.preventDefault();
-  const fail=message=>{error.textContent=uiText(message);error.hidden=false;};
+ const fail=message=>{error.textContent=uiText(message);error.hidden=false;};
+ reviewSensorName=()=>{
+  const current=localSensorName(source,signal);
+  if(current===reviewed)return;
+  reviewed=current;
+  save.disabled=save.hidden=current!==original;
+  replace.hidden=error.hidden=current===original;
+  error.textContent=current?uiFormat('sensorNameConflict',{name:current}):uiText('sensorNameCleared');
+ };
+ form.onsubmit=event=>{event.preventDefault();saveName(original);};
+ function saveName(expected){
   const name=input.value.trim();
   if(!validSensorName(name))return fail('sensorNameInvalid');
   if(key!==sensorNameKey(source,signal)||(signal&&!mqttSensorSignals(state).some(s=>s.source===source&&s.quantity===signal)))
    return fail('sensorNameChanged');
   try{
+   // The storage event might still be queued when the user confirms.
+   const current=storedSensorName(key);
+   if(current!==expected){
+    sensorNames.set(key,current);
+    reviewSensorName();
+    refreshSensorNames();
+    return;
+   }
    if(name)localStorage.setItem(key,name);
    else localStorage.removeItem(key);
   }catch{return fail('sensorNameStorage');}
   sensorNames.set(key,name);
   dialog.close();
   refreshSensorNames();
- };
+ }
  dialog.onclose=()=>{
+  reviewSensorName=null;
   dialog.remove();
   focusSensorName(signal?seriesKey({source,signal}):source);
  };

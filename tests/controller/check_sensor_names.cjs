@@ -22,10 +22,11 @@ async function exercise(browser,width,lang){
   samples:[0,30000,60000].map(uptime_ms=>({uptime_ms,epoch_s:null})),
   series:[{kind:'sensor',source:sensor,signal:temperature,unit:'C',values:[22,22.5,23]},
    {kind:'sensor',source:input.source,signal:input.signal,unit:'lx',values:[1,3,0]}]};
- const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
- page.setDefaultTimeout(6000);
- page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/*',route=>{
+ const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
+ context.setDefaultTimeout(6000);
+ context.on('page',tab=>tab.on('pageerror',e=>errors.push(e.message)));
+ const page=await context.newPage();
+ await context.route('**/*',route=>{
   const req=route.request(),url=new URL(req.url());
   if(req.method()!=='GET'||url.pathname==='/api/v1/control'){
    writes.push(url.pathname);return route.abort();
@@ -36,10 +37,10 @@ async function exercise(browser,width,lang){
   return route.fulfill({status:404,json:{}});
  });
  const loc=selector=>page.locator(selector);
- const open=async()=>{
-  await page.goto('http://grova.test/');
-  await page.waitForFunction(()=>connected&&!busy&&!statusBusy&&!historyBusy);
-  await loc('#nav-sensors').click();
+ const open=async(tab=page)=>{
+  await tab.goto('http://grova.test/');
+  await tab.waitForFunction(()=>connected&&!busy&&!statusBusy&&!historyBusy);
+  await tab.locator('#nav-sensors').click();
  };
  const edit=key=>loc('[data-name-source="'+key+'"]');
  const pin=key=>loc('[data-card-key="'+key+'"]').click();
@@ -59,7 +60,9 @@ async function exercise(browser,width,lang){
    assert(label.includes(origin),label);
   }
  };
- await page.addInitScript(language=>localStorage.setItem('grova.uiLanguage',language),lang);
+ await context.addInitScript(language=>{
+  if(location.origin==='http://grova.test')localStorage.setItem('grova.uiLanguage',language);
+ },lang);
  await open();
  const name='Kräuter <b>Nord</b>',mqttName='M'.repeat(32);
  await pin(physical);await pin(feed);
@@ -113,6 +116,59 @@ async function exercise(browser,width,lang){
  assert(!(await loc('#mqttSensorList').innerText()).includes(mqttName));
  d.cube_id=core;await open();await edit(sensor).click();
  assert.equal(await field.inputValue(),name);
+ // Two tabs may edit the same sensor. Preserve the draft, require explicit
+ // confirmation for a conflict, and reflect deletion or clear without polling.
+ const tab=await context.newPage();await open(tab);
+ const rename=async value=>{
+  await tab.bringToFront();
+  await tab.locator('[data-name-source="'+sensor+'"]').click();
+  const editor=tab.locator('dialog:modal input');
+  await editor.fill(value);await editor.press('Enter');await editor.waitFor({state:'detached'});
+  await page.bringToFront();
+ };
+ const conflict=dialog.getByRole('alert');
+ const overwrite=dialog.getByRole('button',{name:de?'Meinen Entwurf übernehmen':'Apply my draft'});
+ await field.fill('Draft');
+ await rename('East');
+ await conflict.filter({hasText:'East'}).waitFor();
+ assert.equal(await field.inputValue(),'Draft');
+ await field.press('Enter');
+ assert.equal(await page.evaluate(source=>localStorage.getItem(sensorNameKey(source)),sensor),'East');
+ await rename('');
+ await conflict.filter({hasText:de?/gelöscht/:/removed/}).waitFor();await fits();
+ assert.equal(await field.inputValue(),'Draft');
+ await overwrite.click();await dialog.waitFor({state:'detached'});
+ await tab.locator('[data-sensor-source="'+sensor+'"]').filter({hasText:'Draft'}).waitFor();
+ // Simulate a storage write immediately before save, before any storage event.
+ await edit(sensor).click();await field.fill('Stale');
+ await page.evaluate(source=>localStorage.setItem(sensorNameKey(source),'Other tab'),sensor);
+ await field.press('Enter');
+ await conflict.filter({hasText:'Other tab'}).waitFor();
+ assert.equal(await field.inputValue(),'Stale');
+ await field.press('Escape');
+ await tab.evaluate(()=>localStorage.clear());
+ await page.waitForFunction(()=>!el('sensorList').innerText.includes('Other tab')&&
+  !el('mqttSensorList').innerText.includes('M'.repeat(32)));
+ // Importing several names in another tab updates both types of sensor,
+ // and invalidates a file review that would overwrite the new name.
+ const reviewFile=async(tab,names)=>{
+  await tab.locator('#sensorNameBackup summary').click();
+  const file={format:'grova-sensor-names',version:1,cube_id:core,names};
+  await tab.locator('#sensorNameFile').setInputFiles({name:'names.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify(file))});
+  await tab.locator('#applySensorNames:enabled').waitFor();
+ };
+ await reviewFile(page,{[sensor]:'Draft import'});
+ await reviewFile(tab,{[sensor]:'New title',[feed]:'New feed'});
+ await tab.locator('#applySensorNames').click();
+ await page.bringToFront();
+ await card(sensor).filter({hasText:'New title'}).waitFor();
+ await loc('#mqttSensorList').filter({hasText:'New feed'}).waitFor();
+ assert(await loc('#applySensorNames').isDisabled());
+ assert.match(await loc('#sensorNameNotice').innerText(),de?/Anzeigename/:/display name/);
+ await tab.close();
+ await edit(sensor).click();await field.fill(name);await save();
+ await edit(sensor).click();
  await field.fill('   ');await save();await open();
  assert(!(await card(sensor).innerText()).includes(name));
  await edit(sensor).click();
@@ -125,7 +181,7 @@ async function exercise(browser,width,lang){
  await field.press('Escape');
  assert(!(await card(sensor).innerText()).includes('Draft'));
  assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
- await page.close();
+ await context.close();
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:args['--browser']});

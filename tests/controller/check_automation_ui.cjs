@@ -97,6 +97,44 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
+  const transitions=await page.evaluate(()=>{
+   const host=document.createElement('div'),source='VL53L0X@ch6/0x29',signal='distance.mm';
+   const editor=makeSensorEditor(host,'limits_test',{connection:'pwm'},{rules:[{source,signal}]});
+   const field=key=>host.querySelector('.rule-'+key);
+   const select=field('source');
+   const change=key=>{
+    if(!Array.from(select.options).some(option=>option.value===key))select.add(new Option(key,key));
+    select.value=key;
+    select.dispatchEvent(new Event('change'));
+   };
+   function read(){
+    try{return editor.read().rules[0].target;}catch(error){return error.uiKey;}
+   }
+   const result={initial:read()};
+   for(const target of [29,30,2000,2001]){
+    field('target').value=target;result[target]=read();
+   }
+   change('mqtt/yard|distance.mm');field('target').value=3000;
+   result.gateway=read();
+   change(source+'|'+signal);result.local=read();
+   change('SHT4x@ch0/0x44|climate.temperature_c');
+   for(const [key,value] of Object.entries({target:28,min:20,max:32,below:10,above:90}))field(key).value=value;
+   host.querySelector('.curve-input').value=23;
+   change('SHT4x@ch1/0x44|climate.temperature_c');
+   result.same=read();
+   change(source+'|'+signal);
+   result.changed=['target','min','max','below','above'].map(k=>field(k).value);
+   result.curve=host.querySelector('.curve-input').value;
+   result.beforeInput=read();
+   field('target').value='700';field('min').value='25';result.badLimit=read();
+   field('min').value='30';result.corrected=read();
+   return result;
+  });
+  assert.deepEqual(transitions,{initial:300,29:'rSensorBounds',30:30,2000:2000,2001:'rSensorBounds',
+   gateway:3000,local:'rSensorBounds',same:28,changed:['','','','',''],curve:'',
+   beforeInput:'rInvalidTarget',badLimit:'rSensorBounds',corrected:700});
+  // Source changes deliberately mark the editor dirty. Discard this simulated draft.
+  await page.reload();await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   const assignment=await page.evaluate(()=>{
    const policy={signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:4};
    confirmedRedundancy={board:state.cube_id,policy};
