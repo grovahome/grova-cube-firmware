@@ -24,17 +24,10 @@ inline bool validId(const char* label, size_t size) {
   return true;
 }
 
-struct Range { SignalId signal; int minimum, maximum; };
+using Range = physicalSignals::Range;
 inline const Range* limits(SignalId signal) {
-  static constexpr Range ranges[] = {
-    {SIGNAL_CLIMATE_TEMPERATURE_C, -80, 150}, {SIGNAL_CLIMATE_HUMIDITY_PCT, 0, 100},
-    {SIGNAL_CLIMATE_PRESSURE_HPA, 100, 1300}, {SIGNAL_CLIMATE_CO2_PPM, 0, 1000000},
-    {SIGNAL_LIGHT_LUX, 0, 200000}, {SIGNAL_LIGHT_UV_INDEX, 0, 100},
-    // Gateways may use a different ranging chip than the on-board VL53L0X driver.
-    {SIGNAL_DISTANCE_MM, 0, 100000},
-  };
-  for (const auto& range : ranges) if (range.signal == signal) return &range;
-  return nullptr;
+  const auto* definition = physicalSignals::find(signal);
+  return definition ? &definition->mqtt : nullptr;
 }
 
 class Bank {

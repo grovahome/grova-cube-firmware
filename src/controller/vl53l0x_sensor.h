@@ -3,6 +3,7 @@
 #include <Wire.h>
 
 #include "controller/single_sensor.h"
+#include "modules/physical_signals.h"
 
 namespace founderDevices {
 // The caller owns Wire and mux selection. Each pass performs one short batch
@@ -227,7 +228,8 @@ class Vl53l0xSensor final : public SingleSensor {
       return Progress::Invalid;
     }
     const uint16_t mm = (uint16_t(result[10]) << 8) | result[11];
-    if (mm < 30 || mm > 2000) {
+    const auto& bounds = physicalSignals::VL53L0XBounds;
+    if (mm < bounds.minimum || mm > bounds.maximum) {
       issue_ = Issue::OutOfRange;
       return Progress::Invalid;
     }

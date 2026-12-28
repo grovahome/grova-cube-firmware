@@ -4213,6 +4213,33 @@ int main(int argc, char** argv) {
       append(saved.to<JsonObject>(), config);
       assert(saved["automation"]["rules"][0]["signal"] == "distance.mm");
       assert(saved["automation"]["rules"][0]["source_policy"]["signal"] == "distance.mm");
+      JsonDocument draft;
+      assert(!deserializeJson(draft, R"({"equipment":[{"id":"dev1","name":"Lamp","profile":"light_0_10v",
+        "output":"0_10V_OUT_1","mode":"automatic","automation":{"rules":[{"signal":"distance.mm",
+        "source":"VL53L0X@ch0/0x29","direction":"lower","target":300}]}}]})"));
+      auto rule = draft["equipment"][0]["automation"]["rules"][0].as<JsonObject>();
+      const auto accepted = [&]() {
+        String message;
+        const bool ok = founderEquipment::configure(draft.as<JsonObjectConst>(), message, true);
+        assert(ok || message == "Rule target, limit or curve input outside sensor range");
+        assert(testNvs::data == before);
+        return ok;
+      };
+      rule["target"] = 30; assert(accepted());
+      rule["target"] = 2000; assert(accepted());
+      rule["target"] = 24; assert(!accepted());
+      rule["target"] = 300;
+      rule["minimum"] = 29; assert(!accepted());
+      rule["minimum"] = 30;
+      rule["maximum"] = 2001; assert(!accepted());
+      rule["maximum"] = 2000;
+      auto curve = rule["curve"].to<JsonArray>();
+      curve[0]["input"] = 30; curve[0]["percent"] = 0;
+      curve[1]["input"] = 2000; curve[1]["percent"] = 100;
+      assert(accepted());
+      curve[1]["input"] = 3000; assert(!accepted());
+      rule["source"] = "mqtt/yard"; assert(accepted());
+      curve[1]["input"] = 100001; assert(!accepted());
     }
     read(climate, "climate.temperature_c");
     assert(sample["value"] == 25 && sample["unit"] == "C" && sample["quality"] == "OK");

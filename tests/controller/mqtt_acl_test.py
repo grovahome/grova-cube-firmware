@@ -188,6 +188,52 @@ class FounderAclTest(unittest.TestCase):
             self.assertNotEqual(node.descriptor_topic, replacement.descriptor_topic)
             self.assertNotEqual(node.descriptor["topic"], replacement.descriptor["topic"])
 
+    def test_node_input_units(self):
+        for signal, raw_unit, low, sample, expected, high in [
+                ("climate.temperature_c", "F", -112, 77, 25, 302),
+                ("climate.pressure_hpa", "Pa", 10000, 101325, 1013.25, 130000),
+                ("climate.pressure_hpa", "kPa", 10, 101.3, 1013, 130),
+                ("distance.mm", "cm", 0, 35, 350, 10000),
+                ("distance.mm", "m", 0, 0.875, 875, 100)]:
+            with self.subTest(signal=signal, unit=raw_unit):
+                spec = (FIRST, "001122AA55FF", signal)
+                canonical = SensorNode(*spec)
+                node = SensorNode(*spec, input_unit=raw_unit)
+                self.assertEqual(node.descriptor, canonical.descriptor)
+                self.assertEqual(node.user, canonical.user)
+                calls = []
+
+                def publish(topic, payload, qos, retain):
+                    self.assertEqual((topic, qos, retain), (canonical.descriptor["topic"], 0, False))
+                    calls.append(json.loads(payload))
+                    return SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
+
+                client = SimpleNamespace(publish=publish)
+                row = dict(v=1, node_id=spec[1], signal=signal, unit=raw_unit, quality="OK", epoch_s=100, value=sample)
+                canonical.send(client, json.dumps(row).encode(), 100, 0)
+                unit, minimum, maximum = SIGNALS[signal]
+                for bad in [dict(unit=unit), dict(node_id="001122AA55FE"), dict(signal="light.lux"), dict(epoch_s=91),
+                            dict(quality="STALE"), dict(value=low - 0.01), dict(value=high + 0.01), dict(value=True),
+                            dict(value=float("nan")), dict(value=float("inf")), dict(value=10**340)]:
+                    node.send(client, json.dumps({**row, **bad}).encode(), 100, 0)
+                self.assertEqual(calls, [])
+                for tick, raw in [(0, low), (2, sample), (4, high)]:
+                    line = json.dumps({**row, "epoch_s": 100 + tick, "value": raw}).encode()
+                    node.send(client, line, 100 + tick, tick)
+                self.assertEqual(calls, [
+                    dict(v=1, epoch_s=100, unit=unit, value=minimum),
+                    dict(v=1, epoch_s=102, unit=unit, value=expected),
+                    dict(v=1, epoch_s=104, unit=unit, value=maximum)])
+
+    def test_node_unit_cli_rejects_mismatches_before_connecting(self):
+        tool = Path(__file__).resolve().parents[2] / "tools/founder_sensor_node.py"
+        for action, unit, error in [("describe", "cm", "only to run"), ("withdraw", "m", "only to run"),
+                                    ("run", "Pa", "mm, cm, m"), ("run", "CM", "mm, cm, m")]:
+            cmd = [sys.executable, "-S", str(tool), action, FIRST, "001122AA55FF", "distance.mm", "--input-unit", unit]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+
     def test_node_discovery_reading_and_withdrawal(self):
         spec = (FIRST, "001122AA55FF", "climate.humidity_pct")
         node = SensorNode(*spec)

@@ -616,6 +616,23 @@ static unsigned countMissingNamedSignals(const founderAutomation::Config& config
   return missing;
 }
 static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config);
+
+// Validate proposed settings separately from decoding an installed configuration.
+// Old devices must still boot with their saved rules after an upgrade.
+static bool inputsWithinRange(const founderAutomation::Config& config) {
+  for (unsigned i = 0; i < config.count; ++i) {
+    const auto& rule = config.rules[i];
+    const auto* bounds = physicalSignals::inputRange(rule.source, founderAutomation::physicalSignalId(rule.signal));
+    if (!bounds) continue;
+    const auto valid = [bounds](float v) { return v >= bounds->minimum && v <= bounds->maximum; };
+    if (!valid(rule.target) || (rule.hasMinimum && !valid(rule.minimum)) ||
+        (rule.hasMaximum && !valid(rule.maximum))) return false;
+    for (unsigned n = 0; n < rule.curveCount; ++n) {
+      if (!valid(rule.curve[n].input)) return false;
+    }
+  }
+  return true;
+}
 static constexpr size_t MaxAutomationPreviewBytes = 32 * 1024;
 
 static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
@@ -744,6 +761,8 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     if (missing) referenceError = "The selected virtual signal is not configured on this controller";
     else if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
       referenceError = "Unsupported physical rule reference in device backup";
+    } else if (!inputsWithinRange(config)) {
+      referenceError = "Rule target, limit or curve input outside sensor range";
     }
   };
   for (const auto& fan : nextFans) checkReferences(fan.automation);

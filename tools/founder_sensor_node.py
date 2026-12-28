@@ -9,14 +9,20 @@ from threading import Event
 import time
 
 from founder_mqtt_acl import validate_ids
-from founder_sensor_contract import SIGNALS, node_input_id, unique_fields
+from founder_sensor_contract import GATEWAY_CONVERSIONS, SIGNALS, node_input_id, unique_fields
 
 
 class SensorNode:
-    def __init__(self, cube, node, signal):
+    def __init__(self, cube, node, signal, input_unit=None):
         validate_ids([cube])
         sensor = node_input_id(node, signal)
         unit, low, high = SIGNALS[signal]
+        self.input_unit = unit if input_unit is None else input_unit
+        alternatives = GATEWAY_CONVERSIONS.get(signal, {})
+        self.conversion = alternatives.get(self.input_unit)
+        if self.input_unit != unit and self.conversion is None:
+            choices = ", ".join([unit, *alternatives])
+            raise ValueError(f"Choose one of these sampler units for {signal}: {choices}")
         base = f"grova/v1/cubes/{cube}"
         self.descriptor = {"v": 1, "cube_id": cube, "node_id": node, "input_id": sensor, "signal": signal,
                            "unit": unit, "minimum": low, "maximum": high, "timeout_ms": 10000,
@@ -40,9 +46,16 @@ class SensorNode:
             return
         epoch, value = row["epoch_s"], row["value"]
         if (type(row["v"]) is not int or row["v"] != 1 or row["quality"] != "OK" or
-                any(row[k] != desc[k] for k in ("node_id", "signal", "unit")) or
+                row["node_id"] != desc["node_id"] or row["signal"] != desc["signal"] or row["unit"] != self.input_unit or
                 type(epoch) is not int or not self.last_epoch < epoch <= min(now, 0xffffffff) or now - epoch >= 9 or
-                type(value) not in (int, float) or not desc["minimum"] <= value <= desc["maximum"]):
+                type(value) not in (int, float)):
+            return
+        if self.conversion:
+            try:
+                value = self.conversion.convert(value)
+            except OverflowError:  # A valid JSON integer can exceed the float range.
+                return
+        if not desc["minimum"] <= value <= desc["maximum"]:
             return
         data = json.dumps({"v": 1, "epoch_s": epoch, "unit": desc["unit"], "value": value}, allow_nan=False)
         info = client.publish(desc["topic"], data, qos=0, retain=False)
@@ -105,9 +118,14 @@ def main():
     parser.add_argument("--host")
     parser.add_argument("--port", type=int, default=8883)
     parser.add_argument("--ca")
+    alternatives = ", ".join(f"{signal} ({', '.join(units)})" for signal, units in GATEWAY_CONVERSIONS.items())
+    parser.add_argument("--input-unit", help="Sampler unit for run only. Defaults to the wire unit. "
+                        f"Supported alternatives: {alternatives}.")
     args = parser.parse_args()
+    if args.input_unit is not None and args.action != "run":
+        parser.error("--input-unit applies only to run")
     try:
-        sensor = SensorNode(args.cube, args.node, args.signal)
+        sensor = SensorNode(args.cube, args.node, args.signal, args.input_unit)
         if args.action == "describe":
             print(json.dumps(sensor.descriptor, indent=2))
             return
