@@ -1,7 +1,6 @@
 #pragma once
 
-static size_t dashboardBodySteps(size_t bytes) {
-  constexpr size_t chunk = 16 * 1024;
+static size_t dashboardBodySteps(size_t bytes, size_t chunk = 16 * 1024) {
   return (bytes + chunk - 1) / chunk;
 }
 
@@ -10,6 +9,8 @@ static void checkDashboardTransfer(int argc, char** argv) {
   founderWeb::begin();
   auto& server = *testWeb::started;
   std::string page;
+  constexpr size_t PartialWrite = 4096;
+  constexpr size_t WritesAfterEagain = 3;
   const auto fetch = [&](const char* offer) {
     testSocket::sent.clear();
     testSocket::attempts = 0;
@@ -20,7 +21,11 @@ static void checkDashboardTransfer(int argc, char** argv) {
     checkPageProtection(server);
     assert(server.responseHeaders.at("Vary") == "Accept-Encoding");
     assert(server.responseHeaders.at("Content-Type") == "text/html; charset=utf-8");
-    for (unsigned i = 0; i < 256; ++i) {
+    // The slowest client needs one header write and a partial write per
+    // body chunk, with EAGAIN before each group of successful writes.
+    const size_t writes = 1 + dashboardBodySteps(length, PartialWrite);
+    const size_t retries = (writes + WritesAfterEagain - 1) / WritesAfterEagain;
+    for (size_t i = 0; i < writes + retries; ++i) {
       const auto attempts = testSocket::attempts;
       const auto sent = testSocket::sent.size();
       founderWeb::loop();
@@ -51,11 +56,11 @@ static void checkDashboardTransfer(int argc, char** argv) {
   }
   testSocket::onSend = [](size_t length) {
     simulatedTimerOffsetUs += 37;
-    if (testSocket::attempts % 4 == 1) {
+    if (testSocket::attempts % (WritesAfterEagain + 1) == 1) {
       errno = EAGAIN;
       return -1;
     }
-    return int(std::min(length, size_t(4096)));
+    return int(std::min(length, size_t(PartialWrite)));
   };
   fetch("gzip");
   assert(page == gzip);
