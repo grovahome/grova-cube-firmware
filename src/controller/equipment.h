@@ -28,7 +28,7 @@ bool canSetLocalLevel(unsigned index, const LocalDevice& device);
 bool setLocalLevel(unsigned index, unsigned percent);
 bool cancelLocalOverride(unsigned index);
 bool stopLocalTimed(unsigned index);
-NextAction nextAction(const founderClock::CalendarTime& calendar);
+NextAction nextAction(const founderClock::CalendarTime& calendar, JsonObject perPort = {});
 void begin();
 bool settingsReady();
 void appendStorageChecks(JsonObject checks);

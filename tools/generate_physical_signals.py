@@ -21,6 +21,9 @@ def header():
     def with_founder_rows(rows):
         return "\n".join([*rows[:V1_COUNT], FOUNDER, *rows[V1_COUNT:], "#endif"])
 
+    environment = [s.environment_key for s in PHYSICAL_SIGNALS.values()]
+    if len(set(environment)) != len(environment):
+        raise ValueError("Duplicate environment key")
     ids, definitions = [], []
     for index, (name, spec) in enumerate(PHYSICAL_SIGNALS.items()):
         if index != spec.number:
@@ -55,6 +58,9 @@ $definitions
 }
 
 $founder
+constexpr const char* EnvironmentKeys[] = {$environment};
+static_assert(sizeof(EnvironmentKeys) / sizeof(EnvironmentKeys[0]) == SIGNAL_COUNT, "Missing environment key");
+
 $bounds
 inline const Range* inputRange(const char* source, SignalId id) {
   const auto* signal = find(id);
@@ -67,6 +73,7 @@ $models
 }  // namespace physicalSignals
 """)
     return NOTICE + template.substitute(ids=with_founder_rows(ids), definitions=with_founder_rows(definitions),
+                                        environment=", ".join(map(json.dumps, environment)),
                                         founder=FOUNDER, bounds="\n".join(bounds), models="\n".join(models))
 
 

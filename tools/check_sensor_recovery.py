@@ -38,7 +38,32 @@ def pause_counters(status):
     return idle_counters(status, live=True)
 
 
+def unconfirmed_slot(item):
+    """Reserve the bus address of a detected chip until identification succeeds."""
+    channel, address = item.get("channel"), item.get("address")
+    kind, samples = item.get("type"), item.get("signals")
+    if (type(channel) is not int or not -1 <= channel < 8 or type(address) is not int
+            or not isinstance(kind, str) or address not in ADDRESSES.get(kind, ())
+            or item.get("ready") is not False or item.get("valid") is not False
+            or item.get("age_ms", False) is not None or not isinstance(samples, list)
+            or any(not isinstance(s, dict) or s.get("quality") != "MISSING" or s.get("valid") is not False
+                   or any(s.get(k, False) is not None for k in ("value", "age_ms", "sampled_at_ms"))
+                   for s in samples)):
+        raise ValueError("Conflicting evidence for an unconfirmed sensor")
+    return channel, address
+
+
+def physical_slot(name):
+    match = SOURCE.fullmatch(name) if isinstance(name, str) else None
+    if not match:
+        raise ValueError("Malformed physical sensor source")
+    kind, lane, address = match.groups()
+    channel = -1 if lane == "root0" else int(lane[-1])
+    return kind, (channel, int(address, 16))
+
+
 def reading(status, source, signal):
+    _, selected = physical_slot(source)
     devices = status.get("devices")
     if not isinstance(devices, list):
         raise ValueError("Missing local sensor inventory")
@@ -46,12 +71,15 @@ def reading(status, source, signal):
     seen = set()
     for item in devices:
         name = item.get("source") if isinstance(item, dict) else None
-        match = SOURCE.fullmatch(name) if isinstance(name, str) else None
-        if not match:
-            raise ValueError("Malformed physical sensor source")
-        kind, lane, address = match.groups()
-        channel = -1 if lane == "root0" else int(lane[-1])
-        key = channel, int(address, 16)
+        if name == "":
+            key = unconfirmed_slot(item)
+            if key == selected:
+                raise ValueError("Selected sensor address is unconfirmed")
+            if key in seen:
+                raise ValueError("Ambiguous physical sensor address")
+            seen.add(key)
+            continue
+        kind, key = physical_slot(name)
         if (key in seen or key[1] not in ADDRESSES.get(kind, ()) or item.get("type") != kind
                 or type(item.get("channel")) is not int
                 or type(item.get("address")) is not int or (item["channel"], item["address"]) != key):

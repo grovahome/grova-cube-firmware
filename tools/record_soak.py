@@ -26,6 +26,7 @@ from soak_schema import (
     exact_zero_readings, output_ports, parse_controller_json, parse_timestamp,
     replay_identity_requirements, reported_analog_setpoints, reported_output_duties, reported_output_usage,
     reports_all_outputs_off, same_controller_boot, uint32_fields, unique_bench_fields,
+    SENSOR_FRESH_MS, SENSOR_SERIES_LIMIT, valid_sensor_series_evidence,
     valid_boot_session, valid_label, valid_elf_fingerprint, valid_uint32, wall_elapsed,
 )
 
@@ -46,8 +47,8 @@ from soak_metrics import (
 )
 from soak_report import (
     bench_fixture_checks, check_http_peaks, check_http_unavailable, check_inventory_floors,
-    check_memory_floors, check_workload_gaps, elapsed_prefix, sensor_abort_report, summarize, summarize_rows,
-    workload_gap_checks,
+    check_memory_floors, check_workload_gaps, elapsed_prefix, mqtt_report_checks,
+    sensor_abort_report, summarize, summarize_rows, workload_gap_checks,
 )
 
 MQTT_WORKER_LIMITS = (
@@ -196,7 +197,7 @@ def sensor_series_evidence(raw, fixture):
     rows, samples = data.get("series"), data.get("samples")
     if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or
             (rows[0].get("source"), rows[0].get("signal"), rows[0].get("kind")) != (source, signal, "sensor") or
-            not isinstance(samples, list) or not 0 < len(samples) <= 120):
+            not isinstance(samples, list) or not 0 < len(samples) <= SENSOR_SERIES_LIMIT):
         raise ValueError("sensor_series_selection")
     values, ages = rows[0].get("values"), rows[0].get("sample_age_ms")
     if (not isinstance(values, list) or not isinstance(ages, list) or len(values) != len(samples) or len(ages) != len(samples)):
@@ -211,12 +212,15 @@ def sensor_series_evidence(raw, fixture):
         previous = tick
         if value is None and age is None:
             continue
-        if type(value) not in (int, float) or not -3.4028235e38 <= value <= 3.4028235e38 or type(age) is not int or not 0 <= age < 10000:
+        if type(value) not in (int, float) or not -3.4028235e38 <= value <= 3.4028235e38 or type(age) is not int or not 0 <= age < SENSOR_FRESH_MS:
             raise ValueError("sensor_series_sample")
         observed.append(age)
     if not observed:
         raise ValueError("sensor_series_no_observations")
-    return {"capture_count": len(samples), "measured_samples": len(observed), "max_age_ms": max(observed)}
+    evidence = {"capture_count": len(samples), "measured_samples": len(observed), "max_age_ms": max(observed)}
+    if not valid_sensor_series_evidence(evidence):
+        raise ValueError("sensor_series_evidence")
+    return evidence
 
 
 def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False, sensor_fixture=None):
@@ -870,85 +874,7 @@ def main():
                 advance is not None and advance >= uptime_floor,
             }
             required_checks.append(report["controller_uptime_check"]["passed"])
-        mqtt_checks = {}
-        for field, limit, minimum in mqtt_limits:
-            measured = report[field]
-            within_limit = measured is not None and measured < UINT32_MAX
-            if within_limit:
-                within_limit = measured >= limit if minimum else measured <= limit
-            mqtt_checks[field] = {
-                "measured": measured, "required_min" if minimum else "required_max": limit,
-                "passed": within_limit,
-            }
-        for kind, limit in publish_limits.items():
-            field, timing = MQTT_PUBLISH_METRICS[kind]
-            counts = report["mqtt_snapshot_publish_counts"][kind] or {}
-            observed = (counts.get("delta") or {}).get(field, 0)
-            measured = report[f"{timing}_peaks_since_boot"].get("max_send_us")
-            mqtt_checks[f"{kind}_publish"] = {
-                "measured_us": measured, "required_max_us": limit, "publishes_observed": observed,
-                "samples_with_evidence": counts.get("samples", 0),
-                "passed": counts.get("samples") == report["samples"] and observed > 0 and
-                measured is not None and measured <= limit,
-            }
-        if args.require_full_mqtt_status:
-            field = MQTT_PUBLISH_METRICS["status"][0]
-            total = report["mqtt_snapshot_publish_counts"]["status"] or {}
-            compact = report["mqtt_compact_status_counts"] or {}
-            total_delta = (total.get("delta") or {}).get(field)
-            compact_delta = (compact.get("delta") or {}).get(MQTT_COMPACT_STATUS_COUNT)
-            mqtt_checks["full_status_publish"] = {
-                "publishes_observed": total_delta,
-                "compact_publishes_observed": compact_delta,
-                "passed": total.get("samples") == compact.get("samples") == report["samples"] and
-                total_delta is not None and total_delta > 0 and compact_delta == 0,
-            }
-        if args.require_no_mqtt_publish_failures:
-            for kind, (_, timing) in MQTT_PUBLISH_METRICS.items():
-                counts = report[f"{timing}_counts"] or {}
-                delta = counts.get("delta")
-                observed = counts.get("samples", 0)
-                mqtt_checks[f"{kind}_publish_failures"] = {
-                    "observed_deltas": delta, "samples_with_counters": observed,
-                    "passed": observed == report["samples"] and delta is not None and not any(delta.values()),
-                }
-        if args.require_no_mqtt_transport_failures:
-            for group, field in (
-                ("mqtt_transport_counts", "transport_write_failures"),
-                ("mqtt_service_counts", "receive_budget_disconnects"),
-                ("mqtt_receive_frame_counts", "receive_frame_disconnects"),
-            ):
-                counts = report[group] or {}
-                observed = counts.get("samples", 0)
-                delta = (counts.get("delta") or {}).get(field)
-                mqtt_checks[field] = {
-                    "new_failures": delta, "samples_with_counter": observed,
-                    "passed": observed == report["samples"] and delta == 0,
-                }
-        if args.require_mqtt_connected:
-            observed = report["mqtt_connected_samples"]
-            mqtt_checks["connected"] = {"samples_connected": observed, "passed": observed > 0}
-        if args.require_mqtt_tls_throughout:
-            observed = report["mqtt_tls_connected_samples"]
-            mqtt_checks["tls_throughout"] = {"samples_tls_connected": observed, "samples": report["samples"],
-                                            "passed": observed > 0 and observed == report["samples"]}
-        if args.require_mqtt_connected_throughout:
-            observed = report["mqtt_connected_samples"]
-            sampled = report["samples"]
-            mqtt_checks["connected_throughout"] = {
-                "samples_connected": observed, "samples_required": sampled,
-                "passed": observed == sampled and sampled > 0,
-            }
-        if args.require_no_mqtt_reconnects:
-            counts = report["mqtt_session_counts"] or {}
-            initial = (counts.get("first") or {}).get("mqtt_session_count", 0)
-            delta = (counts.get("delta") or {}).get("mqtt_session_count")
-            counted = counts.get("samples", 0)
-            connected = report["mqtt_connected_samples"]
-            mqtt_checks["no_reconnects"] = {
-                "new_sessions": delta, "samples_with_counter": counted, "samples_connected": connected,
-                "passed": initial > 0 and delta == 0 and counted == connected == report["samples"],
-            }
+        mqtt_checks = mqtt_report_checks(report, args, mqtt_limits, publish_limits)
         if mqtt_checks:
             report["mqtt_checks"] = mqtt_checks
             required_checks.extend(check["passed"] for check in mqtt_checks.values())

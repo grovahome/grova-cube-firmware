@@ -54,7 +54,7 @@ def check_native_inventory(path, *, bmp=False):
                         for kind, addresses in recovery.ADDRESSES.items() if kind != excluded
                         for address in addresses for channel in range(8)}
     observed_sources = {row["source"] for row in devices}
-    assert len(devices) == len(observed_sources) == 72
+    assert len(devices) == len(observed_sources) == len(expected_sources)
     assert observed_sources == expected_sources, observed_sources ^ expected_sources
     capture = dict(devices=devices, uptime_s=4_000_000)  # full_inventory.cpp millis()
     for row in devices:
@@ -187,6 +187,24 @@ class RecoveryTest(unittest.TestCase):
             last["devices"][0]["signals"][0].update(changes)
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 compare(self.first, self.lost, last)
+
+    def test_unconfirmed_neighbor_keeps_its_address_but_cannot_supply_a_reading(self):
+        missing = dict(id=SIGNAL, valid=False, quality="MISSING", value=None, age_ms=None, sampled_at_ms=None)
+        neighbor = dict(type="SHT4x", channel=0, address=68, source="", ready=False, valid=False,
+                        age_ms=None, signals=[missing])
+        expected = recovery.reading(self.first, SOURCE, SIGNAL)
+        other = self.first["devices"][0]
+        for devices in ([neighbor, other], [other, neighbor]):
+            self.assertEqual(recovery.reading(dict(self.first, devices=devices), SOURCE, SIGNAL), expected)
+        self.assertEqual(recovery.reading(dict(self.first, devices=[neighbor]), SOURCE, SIGNAL), ("ABSENT", None))
+        with self.assertRaisesRegex(ValueError, "unconfirmed"):
+            recovery.reading(dict(self.first, devices=[dict(neighbor, channel=3)]), SOURCE, SIGNAL)
+        with self.assertRaises(ValueError):
+            recovery.reading(dict(self.first, devices=[neighbor]), "", SIGNAL)
+        for change in (dict(ready=True), dict(valid=True), dict(age_ms=0), dict(channel=True), dict(address=42),
+                       dict(channel=3), dict(signals=[dict(missing, value=0)]), dict(signals=[dict(missing, valid=True)])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                recovery.reading(dict(self.first, devices=[other, dict(neighbor, **change)]), SOURCE, SIGNAL)
 
     def test_sensor_identity_and_missing_loss(self):
         for change in (dict(channel=1), dict(address=69), dict(source="SHT4x@ch2/0x44"), dict(type="SCD41"),

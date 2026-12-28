@@ -597,7 +597,23 @@ class RecordSoakTest(unittest.TestCase):
             self.assertTrue(requests[1].args[0].endswith(
                 "/api/v1/history?source=SHT4x%40ch0%2F0x44&signal=climate.temperature_c&sample_ages=1&identity=1"))
             reads = [row for row in rows if row["type"] == "history_request"]
-            self.assertEqual(reads[0]["sensor_series"], {"capture_count": 2, "measured_samples": 1, "max_age_ms": 25})
+            evidence = reads[0]["sensor_series"]
+            self.assertEqual(evidence, {"capture_count": 2, "measured_samples": 1, "max_age_ms": 25})
+            self.assertTrue(record_soak.summarize(path)["workload_checks_passed"])
+            for change in (None, {}, {"capture_count": 121}, {"measured_samples": 0}, {"measured_samples": 3},
+                           {"measured_samples": True}, {"max_age_ms": 10000}, {"max_age_ms": -1},
+                           {"max_age_ms": 15.5}, {"max_age_ms": 15000, "measured_samples": 0}):
+                with self.subTest(change=change):
+                    if change is None:
+                        reads[0].pop("sensor_series")
+                    else:
+                        reads[0]["sensor_series"] = {**evidence, **change} if change else {}
+                    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                    report = record_soak.summarize(path)
+                    self.assertFalse(report["workload_checks_passed"])
+            reads[0]["sensor_series"] = dict(capture_count=120, measured_samples=120, max_age_ms=9999)
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            self.assertTrue(record_soak.summarize(path)["workload_checks_passed"])
         for body, reason in [
             ({**snapshot, "capture": {"cube_id": first["cube_id"], "boot_session_id": "cd" * 8}}, "identity"),
             ({**snapshot, "series": [series, series]}, "selection"),

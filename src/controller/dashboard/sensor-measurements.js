@@ -12,6 +12,19 @@ function ruleLimits(source,signal){
  const limits=sensorBounds[source.split('@')[0]];
  return limits?.signal===signal?limits:null;
 }
+// MQTT v1 has an upper age bound, not the exact sample time used by a quorum.
+function achievableQuorum(policy){
+ return policy.quorum<=policy.sources.filter(source=>!source.startsWith('mqtt/')).length;
+}
+function ruleInputLimits(source,signal,policy){
+ const sources=policy&&policy.signal===signal&&policy.sources[0]===source?policy.sources:[source];
+ let result=null;
+ for(const id of sources){
+  const bounds=ruleLimits(id,signal);
+  if(bounds)result=result?{unit:bounds.unit,min:Math.max(result.min,bounds.min),max:Math.min(result.max,bounds.max)}:bounds;
+ }
+ return result;
+}
 const signalOf=key=>key.split('|')[1];
 const isPressureRule=key=>[airVpdQuantity,...vaporPressureQuantities,...leafVpdQuantities].includes(signalOf(key));
 function ruleDefaults(key){

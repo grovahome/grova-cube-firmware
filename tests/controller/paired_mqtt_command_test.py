@@ -43,7 +43,7 @@ class PairedCommandTest(unittest.TestCase):
 
     def test_sender_command_names_match_firmware_transport_policy(self):
         policy = (ROOT / "src/controller/access_policy.h").read_text()
-        names = re.findall(r'\{"(\w+)",\s*Role::\w+,\s*true\}', policy)
+        names = re.findall(r'\{"(\w+)",\s*Command::\w+,\s*Role::\w+,\s*true\}', policy)
         self.assertCountEqual(names, mqtt.MQTT_COMMANDS)
 
     def test_frame_includes_header_and_signature_in_byte_limit(self):

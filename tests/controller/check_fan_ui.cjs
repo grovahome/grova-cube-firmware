@@ -7,6 +7,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.fan1.commanded_usage_since_boot={on_ms:65000,starts:3};
  delete d.fan2.commanded_usage_since_boot;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26}]}];
+ d.schedule_changes={FAN1:{minute:600,days_ahead:0,percent:0}};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});

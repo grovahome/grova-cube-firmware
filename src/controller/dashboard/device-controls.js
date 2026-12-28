@@ -29,7 +29,7 @@ const deviceCaptions={
  override:['Manuell übersteuert · noch {n} min','Manual override · {n} min left'],
  daily:['Täglich','Daily'],every:['Alle ','Every '],from:[' ab ',' from '],durationFor:[' für ',' for '],
  clockWait:['Warte auf gültige Uhrzeit.','Waiting for a valid clock.'],pulse:['Impuls','Pulse'],
- continuousOn:['Plan: durchgehend eingeschaltet.','Schedule always on.'],continuousOff:['Plan: durchgehend aus.','Schedule always off.'],
+ afterTomorrow:['übermorgen','day after tomorrow'],
  next:['Nächster regulärer Termin: ','Next scheduled change: '],today:['heute','today'],tomorrow:['morgen','tomorrow'],
  scheduledOn:['Zeitplan · aktiv','Schedule active'],scheduledWait:['Zeitplan · warte auf Uhrzeit','Schedule waiting for the clock'],
  fanUsage:['PWM seit Neustart','PWM since restart'],active:['aktiv','active'],oneStart:['Start','start'],starts:['Starts','starts'],
@@ -135,7 +135,7 @@ function renderFanStates(d){
    config.override_remaining_s?overrideText(config.override_remaining_s):
    config.mode==='automatic'?controllerReason(config,{connection:'pwm'},note):config.plan?.enabled?
    deviceText(d.time_synced?'scheduledOn':'scheduledWait'):deviceReason('MANUAL');
-  if(config.mode!=='automatic'&&config.plan?.enabled)el('fan'+n+'_next').textContent=nextPlanAction(d,config,{connection:'0_10v',timed:false});
+  if(config.mode!=='automatic'&&config.plan?.enabled)el('fan'+n+'_next').textContent=nextPlanAction(d,'FAN'+n,{connection:'pwm',timed:false});
  }
 }
 function renderEquipmentStates(d){
@@ -159,7 +159,7 @@ function renderEquipmentStates(d){
    }
    el(e.id+'_history').textContent=text+' '+deviceText('flow');
   }
-  if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);
+  if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e.output,p);
   if(p.connection==='led_pwm_12v'){
    const slider=el(e.id+'_percent');
    const target=d.rest_mode.enabled||!d.healthy||e.reason==='OUTPUT_INIT'?0:e.requested_percent;

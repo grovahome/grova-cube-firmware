@@ -1007,6 +1007,7 @@ static bool isSecondClimate(SignalRef ref) {
 }
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
+  if (founderMqttInputs::isSource(ref.source)) return founderMqttInputs::supportsReference(ref);
   if (ref.quantity == SIGNAL_DISTANCE_MM) {
     return !strcmp(ref.source, "VL53L0X@ch0/0x29") || !strcmp(ref.source, "VL53L0X@ch1/0x29");
   }
@@ -1339,6 +1340,7 @@ static std::string controlPost(const std::string& body) {
 #include "journal_cases.h"
 #include "ota_cases.h"
 #include "pause_cases.h"
+#include "automation_runtime_cases.h"
 #include "pause_recovery_cases.h"
 #include "stop_cases.h"
 #include "virtual_core.h"
@@ -2980,6 +2982,17 @@ int main(int argc, char** argv) {
     command.remove("boot_session_id");
     command["expected_revision"] = currentRevision + 1;
     assert(submit() && restMode_isEnabled());
+    // Standard MQTT accepts targets and display geometry. Controller
+    // selection and setup commands stay local even with a valid deadline.
+    assert(run(R"({"cmd":"set_targets","cmd_id":"climate","expires_at_s":1800000010,
+                   "temperature_c":25,"humidity_pct":60})", true));
+    assert(run(R"({"cmd":"set_display_config","cmd_id":"screen","expires_at_s":1800000010,
+                   "rotation":1,"offset":80})", true));
+    assert(!run(R"({"cmd":"set_display_config","cmd_id":"model","expires_at_s":1800000010,
+                    "controller":"sh1107","rotation":2,"offset":96})", true));
+    assert(!run(R"({"cmd":"set_ota_hostname","cmd_id":"host","expires_at_s":1800000010,"prefix":"rack-1"})", true));
+    assert(run(R"({"cmd":"set_display_config","controller":"sh1107","rotation":2,"offset":96})"));
+    assert(run(R"({"cmd":"set_ota_hostname","prefix":"rack-1"})"));
     assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5},{"id":"dev2","profile":"switch","name":"Light","output":"OUT12_1","voltage":12},{"id":"dev3","profile":"fan_0_10v","name":"Analog fan","output":"0_10V_OUT_1"}],"fan_ports":[{"enabled":true,"name":"PWM fan"},{"enabled":false,"name":"Unused"}]})"));
     assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
     nowMs = 600000;
@@ -3600,6 +3613,18 @@ int main(int argc, char** argv) {
   if (repairWriteFault || rtcRepairFault) testNvs::failWrites = true;
   if (fanRepair && !strcmp(argv[4], "rest")) testNvs::failKey = "vgrow-rest/enabled";
   founderApp::finishBootAcceptance();
+  if (!strcmp(mode, "--policy-capability")) {
+    checkPolicyCapability();
+    return 0;
+  }
+  if (!strcmp(mode, "--pump-window")) {
+    checkPumpWindow();
+    return 0;
+  }
+  if (!strcmp(mode, "--rule-resume")) {
+    checkRuleResume();
+    return 0;
+  }
   if (!strcmp(mode, "--virtual-core")) return virtualCore::runSession();
   if (repairWriteFault) {
     testNvs::failWrites = false;
@@ -9676,6 +9701,9 @@ int main(int argc, char** argv) {
     assert(founderOutputs::applied(3) == 0);
     auto state = statusJson();
     assert(state["fan_ports"][0]["plan"]["slots"].size() == 2);
+    assert(state["schedule_changes"]["FAN1"]["minute"] == 540);
+    assert(state["schedule_changes"]["FAN1"]["percent"] == 0);
+    assert(state["schedule_changes"]["FAN2"].isNull());
     assert(state["fan_ports"][1]["mode"].as<std::string>() == "automatic");
     assert(state["equipment"][0]["mode"].as<std::string>() == "automatic");
     assert(!run(R"({"cmd":"set_fan_manual","fan":1,"percent":90})"));
@@ -9730,7 +9758,9 @@ int main(int argc, char** argv) {
     testNvs::failKey = "founder-devices/configuration";
     assert(!run(config));
     testNvs::failKey = "";
-    assert(statusJson()["fan_ports"][0]["plan"]["slots"][0]["percent"].as<unsigned>() == 35);
+    const auto paused = statusJson();
+    assert(paused["fan_ports"][0]["plan"]["slots"][0]["percent"].as<unsigned>() == 35);
+    assert(paused["schedule_changes"]["FAN1"]["minute"] == 540 && paused["next_action"].isNull());
     std::cout << "Fan plans: percent, midnight, cold restart, clock loss, pause, auto pending and "
                  "validation passed\n";
     return 0;
@@ -10075,6 +10105,8 @@ int main(int argc, char** argv) {
       minuteOfDay = 478;
       const auto state = statusJson();
       assert(state["next_action"]["minute"] == 481 && state["next_action"]["pulse"] == true);
+      const auto change = state["schedule_changes"]["OUT5_1"];
+      assert(change["minute"] == 481 && change["days_ahead"] == 0 && change["runtime_ms"] == 500);
       assert(testNvs::data.at("founder-devices/plan-ledger") == ledger && founderOutputs::applied(1) == 0);
       assert(founderSchedule::consumedWaitMinutes(founderSchedule::token(2029000, 480), 2028365, 479) == 1441);
       assert(founderSchedule::consumedWaitMinutes(founderSchedule::token(2029000, 480), 2028365, 481) == 1439);
@@ -10279,6 +10311,10 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (!strncmp(mode, "--plan-dst-", 11)) {
+#ifndef _WIN32
+      assert(setenv("TZ", founderClock::Timezones[0].posix, 1) == 0);
+      tzset();
+#endif
       const bool gap = strcmp(mode, "--plan-dst-fold") != 0;
       const bool catchUp = !strcmp(mode, "--plan-dst-catchup");
       // Berlin starts at 01:59 in spring and at the first 02:29 in autumn.
@@ -10300,7 +10336,18 @@ int main(int argc, char** argv) {
       nowMs = 600000;
       founderApp::loop();
       assert(gpio[pumpPin] == LOW);
-      assert(statusJson()["equipment"][1]["last_run"]["state"] == "NONE");
+      const auto beforeGap = statusJson();
+      assert(beforeGap["equipment"][1]["last_run"]["state"] == "NONE");
+#ifndef _WIN32
+      const auto forecast = beforeGap["schedule_changes"]["OUT5_1"];
+      assert(forecast["minute"] == (catchUp ? 180 : 150));
+      assert(forecast["days_ahead"] == (gap && !catchUp ? 1 : 0));
+      assert(forecast["runtime_ms"] == 500);
+      // With no catch-up the light at 08:00 today precedes tomorrow's pulse.
+      const auto firstPort = gap && !catchUp ? "OUT12_1" : "OUT5_1";
+      assert(beforeGap["next_action"]["minute"] == beforeGap["schedule_changes"][firstPort]["minute"]);
+      assert(beforeGap["next_action"]["days_ahead"] == beforeGap["schedule_changes"][firstPort]["days_ahead"]);
+#endif
 
       nowMs += 60000;
       testEpoch += 60;
@@ -10501,6 +10548,8 @@ int main(int argc, char** argv) {
       assert(tomorrow["time_synced"] == true && tomorrow["epoch_s"] == testEpoch);
       assert(tomorrow["next_action"]["minute"] == 480);
       assert(tomorrow["next_action"]["tomorrow"] == true);
+      assert(tomorrow["schedule_changes"]["OUT12_1"]["minute"] == 480);
+      assert(tomorrow["schedule_changes"]["OUT12_1"]["days_ahead"] == 1);
       clockReady = false;
       assert(!founderEquipment::nextAction(founderClock::calendar()).name);
       clockReady = true;
@@ -10822,6 +10871,9 @@ int main(int argc, char** argv) {
       auto state = statusJson();
       assert(state["equipment"][0]["override_remaining_s"] == 900);
       assert(state["next_action"]["minute"] == 540);
+      assert(state["schedule_changes"]["OUT12_1"]["minute"] == 540);
+      assert(state["schedule_changes"]["OUT5_1"]["minute"] == 480);
+      assert(state["schedule_changes"]["OUT5_1"]["days_ahead"] == 1);
       nowMs += 60000;
       assert(founderEquipment::setLocalLevel(0, 0));
       assert(statusJson()["equipment"][0]["override_remaining_s"] == 840);  // Edit does not extend it.

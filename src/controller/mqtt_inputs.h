@@ -30,6 +30,16 @@ inline const Range* limits(SignalId signal) {
   return definition ? &definition->mqtt : nullptr;
 }
 
+inline bool isSource(const char* source) {
+  return source && !strncmp(source, Prefix, sizeof(Prefix) - 1);
+}
+
+inline bool supportsReference(founderDevices::SignalRef ref) {
+  if (!isSource(ref.source)) return false;
+  const auto* id = ref.source + sizeof(Prefix) - 1;
+  return validId(id, strlen(id)) && limits(ref.quantity);
+}
+
 class Bank {
  public:
   Input entries[Capacity];

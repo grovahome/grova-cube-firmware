@@ -133,6 +133,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(transitions,{initial:300,29:'rSensorBounds',30:30,2000:2000,2001:'rSensorBounds',
    gateway:3000,local:'rSensorBounds',same:28,changed:['','','','',''],curve:'',
    beforeInput:'rInvalidTarget',badLimit:'rSensorBounds',corrected:700});
+  const mixed=await page.evaluate(()=>{
+   const evaluate=(quorum,target)=>{
+    const signal='distance.mm',source='mqtt/yard',host=document.createElement('div');
+    const source_policy={sources:[source,'VL53L0X@ch2/0x29'],signal,quorum,max_spread:50};
+    const editor=makeSensorEditor(host,'mixed',{connection:'pwm'},{rules:[{signal,source,target,source_policy}]});
+    const max=host.querySelector('.rule-target').max;
+    let verdict;
+    try{verdict=editor.read().rules[0].target;}catch(error){verdict=error.uiKey;}
+    const select=host.querySelector('.rule-source-policy');
+    select.value='';select.dispatchEvent(new Event('change'));
+    return [max,verdict,host.querySelector('.rule-target').max];
+   };
+   return [evaluate(2,350),evaluate(1,3000),evaluate(1,2000)];
+  });
+  assert.deepEqual(mixed,[['2000','rQuorumTime','100000'],['2000','rSensorBounds','100000'],['2000',2000,'100000']]);
   // Source changes deliberately mark the editor dirty. Discard this simulated draft.
   await page.reload();await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   const assignment=await page.evaluate(()=>{

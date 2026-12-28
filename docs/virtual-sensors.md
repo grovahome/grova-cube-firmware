@@ -316,6 +316,13 @@ lists. Example request for `POST /api/v1/sensors/redundancy/preview`:
 {"signal":"climate.temperature_c","sources":["SHT4x@ch0/0x44","SHT4x@ch1/0x44"],"quorum":1,"max_spread":2}
 ```
 
+The requested quorum must be reachable with sources capable of a precise
+measurement time. MQTT v1 supplies an age bound, so its sources cannot
+contribute to this count. Direct MQTT rules remain available. Local
+sensors count as capable even while disconnected. New assignments, draft
+previews and backup restores check targets, limits and curve inputs against
+every configured source range. Existing saved rules remain readable.
+
 The controller reads cached samples at one uptime. Missing, stale and invalid
 values do not count toward quorum. All valid samples must fit the existing
 2,000 ms alignment window and the supplied spread in the quantity's unit.

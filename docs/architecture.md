@@ -824,17 +824,29 @@ reading keeps its timestamp after a disconnect, CRC failure or short read
 and becomes stale at ten seconds.
 Selected-signal aliases continue applying that boundary during a root
 scan. Both alias and exact sensor reads use the elapsed sample age.
+An unplugged sensor leaves the live inventory immediately after detection.
+While its cached sample remains fresh, the history capture keeps both the
+raw measurements and the derived air VPD with their original age.
+
+SHT4x timestamps a sample at the measurement request. A reply received
+ten seconds or more later is discarded. The next pass can request a new
+conversion. This also preserves the real time difference used when
+pairing temperature with a separate humidity source.
 
 AHT20 reset, calibration and conversion advance on separate sensor passes.
 The mux scope is released between passes. A reading is timestamped at its
 conversion request, and a phase that still reports busy after 250 ms is
 retried through discovery. See the [AHT20 reference timings](https://www.aosong.com/userfiles/files/media/AHT20%20%E8%8B%B1%E6%96%87%E7%89%88%E8%AF%B4%E6%98%8E%E4%B9%A6%20A0%2020201222.pdf#page=8).
 
-BME280 reset, calibration transfer and measurement warm-up also run
-across separate passes. The driver verifies the chip ID and samples
-calibration in two checked register reads before configuring the sensor.
-An NVM-copy bit still set at 250 ms triggers the normal reprobe.
-The vendor compensation remains in use. [BME280 register reference](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf#page=27)
+The [Bosch 280 driver](../src/controller/bosch280_sensor.h) checks the
+BME280 or BMP280 chip ID before reset. Calibration, configuration and
+warm-up run across separate passes with the mux released between them.
+An NVM-copy bit still set at 250 ms triggers the normal reprobe. After
+configuration readback, both variants wait at least 120 ms for conversion.
+Each sample uses one checked burst starting at register 0xF7, eight bytes
+for the BME280 and six for the BMP280. Only complete transfers enter the
+Bosch floating-point compensation formulas. All channels in a burst share
+one fine temperature and timestamp. [BME280 register reference](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf#page=27)
 
 SCD41 checks for new periodic data at most once per second. A poll
 with data still pending keeps the existing sample timestamp. A failed
@@ -872,8 +884,8 @@ This does not certify live electrical hot-plugging or bus-short recovery.
 ### Adding a Founder sensor
 
 The [physical measurement definitions](../tools/founder_sensor_contract.py)
-own the stable numeric IDs, wire units, MQTT limits, node suffixes, sample
-values, input conversions and initial rule parameters. `SENSOR_BOUNDS`
+own stable numeric IDs, wire units, MQTT limits, node suffixes, sample
+values, input conversions, status environment keys and initial rule parameters. `SENSOR_BOUNDS`
 can narrow the range for a particular model. The same distance signal
 accepts 30–2000 mm on a VL53L0X and 0–100000 mm over MQTT. The dashboard
 and controller validate proposed targets, limits and curve inputs before
@@ -911,6 +923,9 @@ request reads cached and static data and performs no bus I/O.
    `Waiting` while `pending()` is true, `Sample` with the original timestamp,
    `Invalid` for a rejected result and `Failed` to re-probe. Keep
    `reset()` local so it also works after bus loss.
+   The [TestLux host profile](../tests/controller/sensor_extension_test.cpp)
+   demonstrates a second single-value driver in a temporary catalogue and
+   tests independent ports, sensor loss and recovery.
 3. Reuse an existing quantity where its semantics and unit match. The
    current cache holds temperature, humidity and one additional quantity
    per source. For new quantities review the registry, status alias,
@@ -980,7 +995,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .579
+The [separate lab profile](founder-access.md#paired-lab-profile) in .580
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots

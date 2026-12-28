@@ -40,14 +40,12 @@ function sensorName(source){
   return sourceWithName(source,uiText('channel')+sensor.channel);
  return displaySignalSource(source);
 }
-function sensorCard(source){
- return source&&[...el('sensorList').children].find(card=>card.dataset.sensorSource===source);
-}
 function openSensor(source){
- const card=sensorCard(source);
- if(!card)return;
+ if(!hasSensorCard(source))return;
  showView('sensors');
  if(currentView!=='sensors')return;
+ const card=[...el('sensorList').children].find(node=>node.dataset.sensorSource===source);
+ if(!card)return;
  card.focus({preventScroll:true});
  card.scrollIntoView({block:'center'});
 }
@@ -66,7 +64,7 @@ function climateIssue(climate){
   const input=sensor?.signals?.find(r=>r.id===quantity);
   const old=input?.quality==='STALE';
   if(old||input?.valid===false||['MISSING','INVALID'].includes(input?.quality)||
-     (!sensor&&climate.input_mode==='fixed'&&sensorCard(source))){
+     (!sensor&&climate.input_mode==='fixed'&&hasSensorCard(source))){
    return {text:uiFormat(old?stale:missing,{name:sensorName(source)}),source};
   }
  }
@@ -88,9 +86,9 @@ function updateClimateHelp(){
  if(label.textContent!==(issue?.text||''))label.textContent=issue?.text||'';
  el('climateNote').hidden=!!issue;
  el('virtualClimateValues').hidden=!freshReadingStatus()||climate.quality!=='OK';
- help.hidden=!issue||issue.waiting||!freshReadingStatus()||(!sensorCard(issue.source)&&!climate.input_mode);
+ help.hidden=!issue||issue.waiting||!freshReadingStatus()||(!hasSensorCard(issue.source)&&!climate.input_mode);
  if(help.hidden)return;
- const target=sensorCard(issue.source);
+ const target=hasSensorCard(issue.source);
  help.textContent=uiText(target?'seeSensor':'checkClimate');
  help.onclick=target?()=>openSensor(issue.source):()=>{
   const settings=el('climateInputSettings');

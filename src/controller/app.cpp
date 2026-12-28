@@ -17,6 +17,7 @@
 #include "boards/grova_core_s3.h"
 #include "device_identity.h"
 #include "firmware_info.h"
+#include "controller/access_policy.h"
 #include "controller/automation.h"
 #include "controller/clock.h"
 #include "controller/devices.h"
@@ -1124,7 +1125,8 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["schedule_run_enabled"] = intentActive;
   j["schedule_resume_error"] = resumeFailed;
-  const auto next = founderEquipment::nextAction(calendar);
+  const auto next = founderEquipment::nextAction(
+      calendar, view == StatusView::Local ? j["schedule_changes"].to<JsonObject>() : JsonObject{});
   if (next.name) {
     auto action = j["next_action"].to<JsonObject>();
     action["name"] = next.name;
@@ -1166,9 +1168,6 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["rtc"]["last_read_ok"] = rtc_lastReadOk();
   j["rtc"]["last_write_ok"] = rtc_lastWriteOk();
-  static constexpr const char* keys[] = {"temperature_c", "humidity_pct", "pressure_hpa",
-                                         "co2_ppm", "lux", "uv_index", "distance_mm"};
-  static_assert(sizeof(keys) / sizeof(keys[0]) == SIGNAL_COUNT, "Missing environment key");
   JsonArray signals = j["signals"].to<JsonArray>();
   JsonObject environment = j["environment"].to<JsonObject>();
   for (int n = 0; n < SIGNAL_COUNT; ++n) {
@@ -1187,7 +1186,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     else item["age_ms"] = nullptr;
     if (valid) item["value"] = reading.value;
     else item["value"] = nullptr;
-    environment[keys[n]] = item["value"];
+    environment[physicalSignals::EnvironmentKeys[n]] = item["value"];
   }
   auto climate = j["virtual_climate"].to<JsonObject>();
   const auto preview = climatePreview(now);
@@ -1600,8 +1599,9 @@ static bool pauseCommand(String& response, bool retry = false) {
                 "SETTINGS_STORAGE");
 }
 
-static bool operateDeviceCommand(JsonObjectConst j, String& response, const char* cmd, uint32_t commandEpoch, bool remote) {
-  if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {
+static bool operateDeviceCommand(JsonObjectConst j, String& response, bool stop,
+                                 uint32_t commandEpoch, bool remote) {
+  if (stop && founderEquipment::planEnabled(j["id"] | "")) {
     return pauseCommand(response);
   }
   founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
@@ -1740,28 +1740,29 @@ static bool confirmSensorCommand(JsonObjectConst j, String& response, bool opera
   return result(response, true, "Sensor replacement saved. Waiting for a new reading");
 }
 
-static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response, bool remote,
-                            bool operationChanged, uint32_t commandEpoch) {
+using founderAccess::Command;
+
+static bool dispatchLocalCommand(JsonObjectConst j, Command kind, String& response, bool operationChanged) {
   const auto bootField = j["boot_session_id"];
   const auto expectedRevision = j["expected_revision"];
   bool ok = false;
-  if (!strcmp(cmd, "set_dashboard_layout") && !remote) {
+  if (kind == Command::SetDashboardLayout) {
     if (const auto* error = founderDashboard::save(prefs, settingsReady, j["layout"], j["expected_layout_revision"])) {
       return result(response, false, error->message, error->code);
     }
     return result(response, true, "Dashboard layout saved");
-  } else if (!strcmp(cmd, "confirm_sensor_replacement") && !remote) {
+  } else if (kind == Command::ConfirmSensorReplacement) {
     return confirmSensorCommand(j, response, operationChanged);
-  } else if ((!strcmp(cmd, "set_sensor_offset") || !strcmp(cmd, "reset_sensor_offsets")) && !remote) {
+  } else if (kind == Command::SetSensorOffset || kind == Command::ResetSensorOffsets) {
     if (maintenanceBlocked(operationChanged))
       return result(response, false, "Confirm Pause before changing sensor display offsets", "PAUSE_REQUIRED");
-    const auto change = founderOffsets::change(prefs, j, !strcmp(cmd, "reset_sensor_offsets"));
+    const auto change = founderOffsets::change(prefs, j, kind == Command::ResetSensorOffsets);
     if (change == founderOffsets::Result::Storage)
       return result(response, false, "Sensor display offsets unconfirmed. Check status", "SETTINGS_STORAGE");
     if (change != founderOffsets::Result::Saved)
       return result(response, false, "Review sensor identity, reading, offset and revision", "SENSOR_OFFSET");
     return result(response, true, "Sensor display offsets saved");
-  } else if (!strcmp(cmd, "usage_meter") && !remote) {
+  } else if (kind == Command::UsageMeter) {
     if (maintenanceBlocked(operationChanged))
       return result(response, false, "Use saved Pause for usage meters", "PAUSE_REQUIRED");
     if (bootField.isUnbound()) return result(response, false, "Refresh usage meters", "BOOT_SESSION_REQUIRED");
@@ -1771,7 +1772,7 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (changed != founderUsage::Result::Saved)
       return result(response, false, "Check port, fixed load, rates and revisions", "USAGE_METER");
     return result(response, true, "Usage meter updated");
-  } else if (!strcmp(cmd, "profile_phase") && !remote) {
+  } else if (kind == Command::ProfilePhase) {
     if (maintenanceBlocked(operationChanged))
       return result(response, false, "Confirm Pause before changing the phase cursor", "PAUSE_REQUIRED");
     if (bootField.isUnbound()) return result(response, false, "Refresh the phase cursor", "BOOT_SESSION_REQUIRED");
@@ -1781,7 +1782,7 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (changed != founderPhases::Result::Saved)
       return result(response, false, "Check the phase, minimum time and revision", "PROFILE_PHASE");
     return result(response, true, "Phase cursor updated");
-  } else if (!strcmp(cmd, "set_history_retention") && !remote) {
+  } else if (kind == Command::SetHistoryRetention) {
     if (maintenanceBlocked(operationChanged))
       return result(response, false, "Confirm Pause before changing history retention", "PAUSE_REQUIRED");
     const size_t fields = 5 + optionalCommandFields(j);
@@ -1791,19 +1792,19 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (!founderHistory::saveRetention(prefs, j["limit"]))
       return result(response, false, "History setting unconfirmed. Check status", "SETTINGS_STORAGE");
     return result(response, true, "History limit saved. Check available tiers in status");
-  } else if (!strcmp(cmd, "reset_dashboard_layout") && !remote) {
+  } else if (kind == Command::ResetDashboardLayout) {
     if (const auto* error = founderDashboard::reset(prefs, settingsReady, j["expected_layout_revision"])) {
       return result(response, false, error->message, error->code);
     }
     return result(response, true, "Shared dashboard layout reset");
-  } else if (!strcmp(cmd, "repair_pump_budget") && !remote) {
+  } else if (kind == Command::RepairPumpBudget) {
     if (!pausedForMaintenance()) {
       return result(response, false, "Pause operation before repairing pump reservations", "PAUSE_REQUIRED");
     }
     String message;
     const bool repaired = founderEquipment::repairPumpBudget(j["expected_revision"], founderClock::epoch(), message);
     return result(response, repaired, message.c_str());
-  } else if (!strcmp(cmd, "reset_equipment") && !remote) {
+  } else if (kind == Command::ResetEquipment) {
     if (maintenanceBlocked(operationChanged))
       return result(response, false, "Confirm Pause before clearing assignments", "PAUSE_REQUIRED");
     const size_t fields = 4 + optionalCommandFields(j);
@@ -1817,28 +1818,82 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (!founderEquipment::resetAssignments(expectedRevision.as<uint32_t>(), message))
       return result(response, false, message.c_str(), "EQUIPMENT_RESET");
     return result(response, true, "Assignments cleared in Pause");
-  } else if (!strcmp(cmd, "reset_virtual_sensors") && !remote) {
+  } else if (kind == Command::ResetVirtualSensors) {
     if (!pausedForMaintenance()) {
       return result(response, false, "Pause operation before resetting virtual sensors", "PAUSE_REQUIRED");
     }
     String message;
     const bool cleared = founderVirtualSensors::reset(j["expected_revision"], message);
     return result(response, cleared, message.c_str());
-  } else if (!remote && (!strcmp(cmd, "restore_virtual_sensors") || !strcmp(cmd, "restore_equipment"))) {
-    return restoreRegistryCommand(j, response, !strcmp(cmd, "restore_equipment"));
-  } else if (!strcmp(cmd, "configure_equipment") && !remote) {
+  } else if (kind == Command::RestoreVirtualSensors || kind == Command::RestoreEquipment) {
+    return restoreRegistryCommand(j, response, kind == Command::RestoreEquipment);
+  } else if (kind == Command::ConfigureEquipment) {
     return configureEquipmentCommand(j, response);
-  } else if (!strcmp(cmd, "set_device") || !strcmp(cmd, "run_device") ||
-             !strcmp(cmd, "stop_device")) {
-    return operateDeviceCommand(j, response, cmd, commandEpoch, remote);
-  } else if (!strcmp(cmd, "test_output") && !remote && j["output"].is<const char*>()) {
+  } else if (kind == Command::TestOutput && j["output"].is<const char*>()) {
     founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
     if (j["state"].is<bool>()) {
       ok = founderOutputs::set(j["output"], j["state"].as<bool>() ? 100 : 0);
     } else if (j["percent"].is<float>()) {
       ok = founderOutputs::set(j["output"], j["percent"].as<float>());
     }
-  } else if (!strcmp(cmd, "set_fan_manual") && j["fan"].is<int>() && j["percent"].is<int>()) {
+  } else if (kind == Command::SaveVirtualSensor || kind == Command::DeleteVirtualSensor) {
+    String message;
+    // Recreating a missing sensor can restore the exact fingerprint of a hidden Run.
+    if (!applicationSettingsReady() || !restMode_settingsReady() || pauseWriteFailure)
+      return result(response, false, "Persist Pause before repairing virtual sensors", "PAUSE_REQUIRED");
+    const bool saved = founderVirtualSensors::change(j, kind == Command::DeleteVirtualSensor, message);
+    return result(response, saved, message.c_str());
+  } else if (kind == Command::SetClimateInputs) {
+    return setClimateInputsCommand(j, response);
+  } else if (kind == Command::RepairFanPolicy) {
+    const unsigned fan = j["fan"].as<unsigned>();
+    if (!j["fan"].is<unsigned>() || fan < 1 || fan > FAN_CHANNEL_COUNT || bootField.isUnbound() ||
+        !restMode_isEnabled() || founderOutputTest::running() || fanPolicy_channelReady(fan))
+      return result(response, false, "Check Pause, boot and affected fan", "FAN_POLICY_REPAIR");
+    // Revoke the release without trying to save the damaged fan policy.
+    pauseWriteFailure = pauseAndSave();
+    if (pauseWriteFailure || !fanPolicy_reset(fan))
+      return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
+    fan_applyPolicyConfig(fan);
+    return result(response, true, "Fan policy reset in Pause");
+  } else if (kind == Command::ResetClimateTargets) {
+    const auto expected = j["expected_targets"].as<JsonObjectConst>();
+    if (!pausedForMaintenance() || bootField.isUnbound() || !expected["temperature_c"].is<float>() ||
+        !expected["humidity_pct"].is<float>() || expected["temperature_c"].as<float>() != targets.temperature ||
+        expected["humidity_pct"].as<float>() != targets.humidity)
+      return result(response, false, "Check Pause and refresh the current climate targets", "TARGET_RESET");
+    if (!storeTargets(Targets{})) return result(response, false, "Could not save default targets", "SETTINGS_STORAGE");
+    return result(response, true, "Climate targets reset");
+  } else if (kind == Command::SetOtaHostname) {
+    const auto prefix = j["prefix"].as<JsonString>();
+    if (!pausedForMaintenance() || !prefix || strlen(prefix.c_str()) != prefix.size() ||
+        !wifiOTA_saveHostnamePrefix(prefix.c_str()))
+      return result(response, false, "Check Pause, hostname prefix and storage", "OTA_HOSTNAME");
+    return result(response, true, "Hostname saved for next boot");
+  } else if (kind == Command::SetScheduleTimezone) {
+    return setScheduleTimezoneCommand(j, response);
+  } else if (kind == Command::SetManualTime) {
+    return setManualTimeCommand(j, response);
+  } else if (kind == Command::RestoreMqttInputs) {
+    return restoreMqttInputsCommand(j, response);
+  } else if (kind == Command::SetMqttInputs) {
+    ok = founderNetwork::configureInputs(j["inputs"], j["expected_inputs"]);
+    if (!ok) return result(response, false, "Invalid MQTT inputs or storage unavailable", "MQTT_INPUTS");
+  } else if (kind == Command::SetMqttConfig) {
+    ok = founderNetwork::configure(j);
+    if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "MQTT_CONFIGURATION");
+  } else {
+    return result(response, false, "Unsupported command or invalid parameters", "COMMAND_VALIDATION");
+  }
+  return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
+}
+
+static bool dispatchCommand(JsonObjectConst j, Command kind, String& response, bool remote,
+                            bool operationChanged, uint32_t commandEpoch) {
+  bool ok = false;
+  if (kind == Command::SetDevice || kind == Command::RunDevice || kind == Command::StopDevice) {
+    return operateDeviceCommand(j, response, kind == Command::StopDevice, commandEpoch, remote);
+  } else if (kind == Command::SetFanManual && j["fan"].is<int>() && j["percent"].is<int>()) {
     int fan = j["fan"], percent = j["percent"];
     if (fan >= 1 && fan <= 2 && percent >= 0 && percent <= 100 &&
         (percent == 0 || (allSettingsReady() && founderEquipment::fanEnabled(fan)))) {
@@ -1851,22 +1906,11 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
         setRest(true);
       }
     }
-  } else if (!strcmp(cmd, "set_fan_auto") || !strcmp(cmd, "set_fan_policy")) {
+  } else if (kind == Command::SetFanAuto || kind == Command::SetFanPolicy) {
     return result(
         response, false,
         "Use per-device automation in hardware settings; legacy fan policies are disabled");
-  } else if ((!strcmp(cmd, "save_virtual_sensor") || !strcmp(cmd, "delete_virtual_sensor")) &&
-             !remote) {
-    String message;
-    // Recreating a missing sensor can restore the exact fingerprint of a hidden Run.
-    if (!applicationSettingsReady() || !restMode_settingsReady() || pauseWriteFailure)
-      return result(response, false, "Persist Pause before repairing virtual sensors", "PAUSE_REQUIRED");
-    const bool saved = founderVirtualSensors::change(j,
-                                                      !strcmp(cmd, "delete_virtual_sensor"), message);
-    return result(response, saved, message.c_str());
-  } else if (!strcmp(cmd, "set_climate_inputs") && !remote) {
-    return setClimateInputsCommand(j, response);
-  } else if (!strcmp(cmd, "set_targets") && j["temperature_c"].is<float>() &&
+  } else if (kind == Command::SetTargets && j["temperature_c"].is<float>() &&
              j["humidity_pct"].is<float>()) {
     Targets next;
     next.temperature = j["temperature_c"];
@@ -1874,26 +1918,7 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     if (!validTargets(next)) return result(response, false, "Rejected: check Rest, range or storage", "COMMAND_VALIDATION");
     ok = storeTargets(next);
     if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "SETTINGS_STORAGE");
-  } else if (!strcmp(cmd, "repair_fan_policy") && !remote) {
-    const unsigned fan = j["fan"].as<unsigned>();
-    if (!j["fan"].is<unsigned>() || fan < 1 || fan > FAN_CHANNEL_COUNT || bootField.isUnbound() ||
-        !restMode_isEnabled() || founderOutputTest::running() || fanPolicy_channelReady(fan))
-      return result(response, false, "Check Pause, boot and affected fan", "FAN_POLICY_REPAIR");
-    // Revoke the release without trying to save the damaged fan policy.
-    pauseWriteFailure = pauseAndSave();
-    if (pauseWriteFailure || !fanPolicy_reset(fan))
-      return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
-    fan_applyPolicyConfig(fan);
-    return result(response, true, "Fan policy reset in Pause");
-  } else if (!strcmp(cmd, "reset_climate_targets") && !remote) {
-    const auto expected = j["expected_targets"].as<JsonObjectConst>();
-    if (!pausedForMaintenance() || bootField.isUnbound() || !expected["temperature_c"].is<float>() ||
-        !expected["humidity_pct"].is<float>() || expected["temperature_c"].as<float>() != targets.temperature ||
-        expected["humidity_pct"].as<float>() != targets.humidity)
-      return result(response, false, "Check Pause and refresh the current climate targets", "TARGET_RESET");
-    if (!storeTargets(Targets{})) return result(response, false, "Could not save default targets", "SETTINGS_STORAGE");
-    return result(response, true, "Climate targets reset");
-  } else if (!strcmp(cmd, "set_display_config") && j["rotation"].is<unsigned>() &&
+  } else if (kind == Command::SetDisplayConfig && j["rotation"].is<unsigned>() &&
              j["offset"].is<unsigned>()) {
     const JsonVariantConst profile = j["controller"];
     if (profile.isUnbound()) {
@@ -1901,33 +1926,40 @@ static bool dispatchCommand(JsonObjectConst j, const char* cmd, String& response
     } else if (!remote && profile.is<const char*>()) {
       ok = founderDisplay::configure(j["rotation"], j["offset"], profile.as<const char*>());
     }
-  } else if (!strcmp(cmd, "set_ota_hostname") && !remote) {
-    const auto prefix = j["prefix"].as<JsonString>();
-    if (!pausedForMaintenance() || !prefix || strlen(prefix.c_str()) != prefix.size() ||
-        !wifiOTA_saveHostnamePrefix(prefix.c_str()))
-      return result(response, false, "Check Pause, hostname prefix and storage", "OTA_HOSTNAME");
-    return result(response, true, "Hostname saved for next boot");
-  } else if (!strcmp(cmd, "set_schedule_timezone") && !remote) {
-    return setScheduleTimezoneCommand(j, response);
-  } else if (!strcmp(cmd, "set_manual_time") && !remote) {
-    return setManualTimeCommand(j, response);
-  } else if (!strcmp(cmd, "set_rtc_config") && j["enabled"].is<bool>()) {
+  } else if (kind == Command::SetRtcConfig && j["enabled"].is<bool>()) {
     // Restoring clock storage must not reactivate an earlier schedule release.
     if (!time_settingsReady() && !setRest(true))
       return result(response, false, "Could not persist Pause before RTC repair", "SETTINGS_STORAGE");
     ok = rtc_setEnabled(j["enabled"]);
-  } else if (!strcmp(cmd, "restore_mqtt_inputs") && !remote) {
-    return restoreMqttInputsCommand(j, response);
-  } else if (!strcmp(cmd, "set_mqtt_inputs") && !remote) {
-    ok = founderNetwork::configureInputs(j["inputs"], j["expected_inputs"]);
-    if (!ok) return result(response, false, "Invalid MQTT inputs or storage unavailable", "MQTT_INPUTS");
-  } else if (!strcmp(cmd, "set_mqtt_config") && !remote) {
-    ok = founderNetwork::configure(j);
-    if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "MQTT_CONFIGURATION");
+  } else if (!remote) {
+    return dispatchLocalCommand(j, kind, response, operationChanged);
   } else {
     return result(response, false, "Unsupported command or invalid parameters", "COMMAND_VALIDATION");
   }
   return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
+}
+
+static bool validResetScope(JsonObjectConst j, Command kind) {
+  // Earlier local clients omit confirm. When supplied, confirmation
+  // must be affirmative and refer to the current boot. Never interpret
+  // a request that mixes reset scopes as a successful partial reset.
+  const char* resetField = nullptr;
+  if (kind == Command::ResetDashboardLayout) resetField = "expected_layout_revision";
+  else if (kind == Command::ResetVirtualSensors || kind == Command::RepairPumpBudget)
+    resetField = "expected_revision";
+  else if (kind == Command::RepairFanPolicy) resetField = "fan";
+  else if (kind == Command::ResetClimateTargets) resetField = "expected_targets";
+  if (resetField) {
+    const auto bootField = j["boot_session_id"];
+    const JsonVariantConst confirm = j["confirm"];
+    const size_t fields = 2 + !bootField.isUnbound() + !confirm.isUnbound() +
+                         optionalCommandFields(j);
+    if (j.size() != fields || j[resetField].isUnbound() ||
+        (!confirm.isUnbound() && (bootField.isUnbound() || !confirm.is<bool>() || !confirm.as<bool>())) ||
+        (kind == Command::ResetClimateTargets && j["expected_targets"].size() != 2))
+      return false;
+  }
+  return true;
 }
 
 static bool admitCommand(JsonObjectConst j, String& response, bool remote,
@@ -1946,16 +1978,18 @@ static bool admitCommand(JsonObjectConst j, String& response, bool remote,
   if (!cmd || strlen(cmd) != commandName.size()) {
     return result(response, false, "Invalid command JSON", "COMMAND_JSON");
   }
-  const bool restCommand = !strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>();
+  const auto* spec = founderAccess::commandSpec(cmd);
+  const Command kind = spec ? spec->kind : Command::Unknown;
+  const bool restCommand = kind == Command::SetRestMode && j["enabled"].is<bool>();
   const bool releaseRequested = restCommand && !j["enabled"].as<bool>();
-  const bool stopAllRequested = !strcmp(cmd, "stop_all");
-  const bool actionsRequested = !strcmp(cmd, "apply_actions");
-  const bool rawOutput = !strcmp(cmd, "test_output");
-  const bool timedOutput = !strcmp(cmd, "run_device");
-  const bool assignedDemand = timedOutput || !strcmp(cmd, "set_device");
+  const bool stopAllRequested = kind == Command::StopAll;
+  const bool actionsRequested = kind == Command::ApplyActions;
+  const bool rawOutput = kind == Command::TestOutput;
+  const bool timedOutput = kind == Command::RunDevice;
+  const bool assignedDemand = timedOutput || kind == Command::SetDevice;
   // A scheduled device stop pauses every output. Validate the complete
   // JSON value before matching a plan or consuming the command ID.
-  if (!strcmp(cmd, "stop_device") && !founderEquipment::validDeviceId(j["id"])) {
+  if (kind == Command::StopDevice && !founderEquipment::validDeviceId(j["id"])) {
     return result(response, false, "Invalid stop target", "COMMAND_VALIDATION");
   }
   if ((rawOutput || assignedDemand) &&
@@ -1973,19 +2007,18 @@ static bool admitCommand(JsonObjectConst j, String& response, bool remote,
   if (operationChanged) {
     const bool positive = (j["state"].is<bool>() && j["state"].as<bool>()) ||
                           (j["percent"].is<float>() && j["percent"].as<float>() > 0);
-    if (actionsRequested || releaseRequested || !strcmp(cmd, "run_device") ||
-        (!strcmp(cmd, "configure_equipment") && (j["start_plans"] | false)) ||
-        (positive && (!strcmp(cmd, "set_device") || !strcmp(cmd, "test_output") ||
-                      !strcmp(cmd, "set_fan_manual")))) {
+    if (actionsRequested || releaseRequested || timedOutput ||
+        (kind == Command::ConfigureEquipment && (j["start_plans"] | false)) ||
+        (positive && (kind == Command::SetDevice || rawOutput || kind == Command::SetFanManual))) {
       return result(response, false, "Operation changed during request. Review status before retrying", "CONTROL_CHANGED");
     }
   }
   const JsonVariantConst bootField = j["boot_session_id"];
   // Device setpoints depend on the configured output type. For an unbound stop, use stop_device.
   // RTC configuration can change the clock available to automation.
-  const bool positiveFan = !strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0;
+  const bool positiveFan = kind == Command::SetFanManual && j["percent"].as<int>() > 0;
   const bool requiresBoot = actionsRequested ||
-      (remote && (releaseRequested || assignedDemand || positiveFan || !strcmp(cmd, "set_rtc_config")));
+      (remote && (releaseRequested || assignedDemand || positiveFan || kind == Command::SetRtcConfig));
   if (bootField.isUnbound() && requiresBoot) {
     return result(response, false, "Command requires current boot_session_id; refresh status", "BOOT_SESSION_REQUIRED");
   }
@@ -1998,30 +2031,14 @@ static bool admitCommand(JsonObjectConst j, String& response, bool remote,
       return result(response, false, "Controller boot session changed; refresh status", "BOOT_SESSION_CHANGED");
     }
   }
-  // Earlier local clients omit confirm. When supplied, confirmation
-  // must be affirmative and refer to the current boot. Never interpret
-  // a request that mixes reset scopes as a successful partial reset.
-  const char* resetField = nullptr;
-  if (!strcmp(cmd, "reset_dashboard_layout")) resetField = "expected_layout_revision";
-  else if (!strcmp(cmd, "reset_virtual_sensors") || !strcmp(cmd, "repair_pump_budget"))
-    resetField = "expected_revision";
-  else if (!strcmp(cmd, "repair_fan_policy")) resetField = "fan";
-  else if (!strcmp(cmd, "reset_climate_targets")) resetField = "expected_targets";
-  if (resetField && !remote) {
-    const JsonVariantConst confirm = j["confirm"];
-    const size_t fields = 2 + !bootField.isUnbound() + !confirm.isUnbound() +
-                         optionalCommandFields(j);
-    if (j.size() != fields || j[resetField].isUnbound() ||
-        (!confirm.isUnbound() && (bootField.isUnbound() || !confirm.is<bool>() || !confirm.as<bool>())) ||
-        (!strcmp(cmd, "reset_climate_targets") && j["expected_targets"].size() != 2))
-      return result(response, false, "Confirm only the selected reset on this boot", "RESET_SCOPE");
-  }
+  if (!remote && !validResetScope(j, kind))
+    return result(response, false, "Confirm only the selected reset on this boot", "RESET_SCOPE");
   const JsonVariantConst expectedRevision = j["expected_revision"];
   // Equipment rules and named inputs can depend on each other. Check the
   // other registry before even requesting Pause for a paired restore.
   const JsonVariantConst dependency = j["expected_dependency_revision"];
-  if (!dependency.isUnbound() && (!strcmp(cmd, "restore_equipment") || !strcmp(cmd, "restore_virtual_sensors"))) {
-    const auto current = !strcmp(cmd, "restore_equipment") ? founderVirtualSensors::localRevision()
+  if (!dependency.isUnbound() && (kind == Command::RestoreEquipment || kind == Command::RestoreVirtualSensors)) {
+    const auto current = kind == Command::RestoreEquipment ? founderVirtualSensors::localRevision()
                                                           : founderEquipment::localRevision();
     if (bootField.isUnbound() || !dependency.is<uint32_t>() || dependency.as<uint32_t>() != current)
       return result(response, false, "Review both registries on this boot before restoring", "RESTORE_CONTEXT");
@@ -2069,7 +2086,7 @@ static bool admitCommand(JsonObjectConst j, String& response, bool remote,
     return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
   }
   if (actionsRequested) return applyActionsCommand(j, response, commandEpoch, expiry);
-  return dispatchCommand(j, cmd, response, remote, operationChanged, commandEpoch);
+  return dispatchCommand(j, kind, response, remote, operationChanged, commandEpoch);
 }
 
 static bool executeCommand(const String& body, String& response, bool remote, CommandReceipt* receipt,

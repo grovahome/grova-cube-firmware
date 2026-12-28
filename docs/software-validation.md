@@ -1,5 +1,33 @@
 # Software validation
 
+## Founder .580 control and sensor regressions
+
+28 December 2026 · Software checkpoint on the Founder development branch.
+The standard ESP32-S3 application uses 138,668 bytes of static RAM and
+2,494,293 bytes of flash according to PlatformIO. The generated application
+file is 2,494,656 bytes. Runtime heap headroom still requires a board test.
+
+- [Control scenarios](../tests/controller/automation_runtime_cases.h) cover
+  a missing reading during Pause, recovery delays, achievable quorums and
+  changes to the pump window. The interval comparison covers 129,600
+  combinations of date, anchor, period and time of day.
+- [Sensor tests](../tests/controller/devices_test.cpp) use simulated I²C
+  responses. A local comparison with the Adafruit BME280 implementation
+  used one calibration set and 321,516 synthetic input combinations. Largest
+  differences were below 0.014 °C, 0.004 hPa and 0.008 percentage points RH.
+- In a desktop Chromium simulation with 16 sensors, 32 overview updates
+  after warm-up created 58 elements per update, down from 338 in .579.
+  The hidden list contributed zero, down from 280. These counts describe
+  the fixture and browser. ESP32 timing requires board measurements.
+- The [replay tests](../tests/controller/record_soak_test.py) cover absent,
+  contradictory and complete measurement evidence. Old recordings without
+  evidence cannot certify a successful sensor series read.
+
+Before physical acceptance, retest actual PWM and 0–10 V recovery in Pause,
+verify Bosch startup and reconnection alongside other mux clients, and
+measure worst-case loop time and free heap under load. The last documented
+board run remains .562.
+
 ## Founder .579 sensor setup and measurements
 
 28 December 2026 · Local builds, browser tests and simulated sensors.

@@ -169,7 +169,8 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), scenario, reused], cwd=root, check=True)
     for fault in ('checksum', 'truncated', 'token', 'time'):
         subprocess.run([str(api_binary), '--auto-reuse-damaged', reused, fault], cwd=root, check=True)
-    subprocess.run([str(api_binary), '--plan-remap-minute'], cwd=root, check=True)
+    for scenario in ('--plan-remap-minute', '--rule-resume', '--policy-capability', '--pump-window'):
+        subprocess.run([str(api_binary), scenario], cwd=root, check=True)
     started_snapshot = Path(temp) / 'sensor-started.bin'
     subprocess.run([str(api_binary), '--auto-pump-started', started_snapshot], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-budget-started', started_snapshot, '0'], cwd=root, check=True)
@@ -476,13 +477,16 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(device_binary), fault, str(capture)], cwd=root, check=True)
         check_native(blank.stdout, capture, fault)
 
+    def compile_sensor_profile(source, binary, extra_includes=()):
+        command = [a.compiler] + (["c++"] if a.zig else [])
+        command += ["-std=c++17", "-Wall", "-Wextra", *extra_includes, "-I.pio/libdeps/grova_founder_s3/ArduinoJson/src",
+                    "-Itests/controller/include", "-Itests/host/include", "-Isrc", "-Iinclude", source,
+                    "src/controller/i2c_bus.cpp", "src/modules/signal_registry.cpp", "-o", binary]
+        subprocess.run(command, cwd=root, check=True)
+
     inventory_binary = Path(temp) / "founder_inventory.exe"
     inventory = Path(temp) / "device_catalog.json"
-    inventory_command = [a.compiler] + (["c++"] if a.zig else [])
-    inventory_command += ["-std=c++17", "-Wall", "-Wextra", "-I.pio/libdeps/grova_founder_s3/ArduinoJson/src",
-                          "-Itests/controller/include", "-Itests/host/include", "-Isrc", "-Iinclude", "tests/controller/full_inventory.cpp",
-                          "src/controller/i2c_bus.cpp", "src/modules/signal_registry.cpp", "-o", str(inventory_binary)]
-    subprocess.run(inventory_command, cwd=root, check=True)
+    compile_sensor_profile("tests/controller/full_inventory.cpp", inventory_binary)
     with inventory.open("wb") as output:
         subprocess.run([str(inventory_binary)], cwd=root, stdout=output, check=True)
     check_native_inventory(inventory)
@@ -491,6 +495,18 @@ with build_directory('grova-founder-tests-') as temp:
     with bmp_inventory.open("wb") as output:
         subprocess.run([str(inventory_binary), "bmp"], cwd=root, stdout=output, check=True)
     check_native_inventory(bmp_inventory, bmp=True)
+
+    # Add one driver in a temporary profile so a test sensor can never ship on the board.
+    profile = Path(temp) / "extra-sensor"
+    catalog = profile / "controller/sensor_catalog.h"
+    catalog.parent.mkdir(parents=True)
+    original = (root / "src/controller/sensor_catalog.h").read_text()
+    marker = "constexpr Candidate Candidates[] = {"
+    assert original.count(marker) == 1
+    catalog.write_text(original.replace(marker, marker + '\n    single<TestLux>("TestLux", SIGNAL_LIGHT_LUX),'))
+    extension_binary = profile / "test_extension.exe"
+    compile_sensor_profile("tests/controller/sensor_extension_test.cpp", extension_binary, ["-I", profile])
+    subprocess.run([extension_binary], cwd=root, check=True)
 
     wifi_binary=Path(temp)/'founder_wifi_tests.exe'
     wifi_command=[a.compiler]+(['c++'] if a.zig else [])

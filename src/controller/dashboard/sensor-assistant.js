@@ -56,6 +56,17 @@ function assistantDevices(){
  if(availablePorts().length)options.push(['new',uiText('assistantNew')]);
  return options;
 }
+function missingRuleReadings(rules){
+ const available=new Set(sensorOptions(true).filter(([,,valid])=>valid).map(([key])=>key));
+ const missing=new Set();
+ for(const rule of rules){
+  for(const source of rule.source_policy?.sources||[rule.source]){
+   if(!available.has(seriesKey({source,signal:rule.signal})))
+    missing.add(displaySignalSource(source,rule.signal)+' · '+uiSignal(rule.signal));
+  }
+ }
+ return missing.size?uiFormat('assistantUnavailable',{names:[...missing].join(', ')}):'';
+}
 function updateSensorAssistant(){
  const panel=el('sensorAssistant'),fresh=freshSetupStatus();
  const change=sensorChanges.length===1?sensorChanges[0]:null;
@@ -96,9 +107,24 @@ function updateSensorAssistant(){
  const devices=assistantDevices();
  const target=assistantOptions('assistantDevice',devices,el('assistantDevice').value);
  const editing=!!(wizard||equipmentSaving||pendingEquipment||equipmentDirty);
- el('assistantRule').disabled=editing||!target||!reading||busy||!state.settings_ok||!state.equipment_settings_ok;
- el('assistantNote').textContent=editing?uiText('assistantExisting'):
-  target&&target!=='new'&&portDevice(target).mode!=='automatic'?uiText('assistantChange'):'';
+ const recipient=target&&target!=='new'?portDevice(target):null;
+ const changeMode=recipient&&recipient.mode!=='automatic';
+ const inactive=changeMode&&recipient.automation?.rules?.length;
+ const prior=el('assistantPrior');
+ const choiceFor=inactive?JSON.stringify([target,selected,state.equipment_revision]):'';
+ if(sensorAssistant.choiceFor!==choiceFor)prior.value='';
+ sensorAssistant.choiceFor=choiceFor;
+ prior.parentElement.hidden=!inactive;
+ el('assistantRule').disabled=editing||!target||!reading||busy||!state.settings_ok||!state.equipment_settings_ok||
+  (!!inactive&&!prior.value);
+ const notes=changeMode?[uiText('assistantChange')]:[];
+ if(inactive){
+  const profile=recipient.profile?setupProfile(recipient.profile):{connection:'pwm'};
+  const value=demandText(recipient.automation.fallback_percent,recipient,profile);
+  notes.push(uiFormat('assistantFallback',{n:inactive,value}),missingRuleReadings(recipient.automation.rules));
+  if(prior.value==='only')notes.push(uiText('assistantReplaceRules'));
+ }
+ el('assistantNote').textContent=editing?uiText('assistantExisting'):notes.filter(Boolean).join(' ');
  el('assistantReserve').hidden=!!signal||!reading||!state.devices.some(other=>
   other.source!==source&&assistantReading(other.source,selected));
 }
@@ -114,7 +140,8 @@ function assistantAction(action){
  if(!canConfigure)return;
  if(action==='reserve'&&!el('assistantReserve').hidden)prepareBackup(source,selected);
  if(action==='rule'&&target===el('assistantDevice').value&&!el('assistantRule').disabled){
-  startWizard(target==='new'?undefined:target);
+  const replace=!!sensorAssistant.choiceFor&&el('assistantPrior').value==='only';
+  startWizard(target==='new'?undefined:target,replace);
   if(!wizard)return;
   wizard.sensorDraft={source,signal:selected};
   if(wizard.editing){

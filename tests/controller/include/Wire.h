@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 #include "../vl53l0x/fake_vl53l0x.h"
+#include "fake_bosch280.h"
 #define I2C_BUFFER_LENGTH 128
 unsigned long millis();
 struct FakeWire {
@@ -40,9 +41,8 @@ struct FakeWire {
   bool aht = false, ahtCalibrated = false, ahtStuckBusy = false, ahtShortRead = false;
   unsigned ahtResets = 0, ahtMeasurements = 0, ahtReads = 0;
   unsigned long ahtReadyAt = 0;
-  bool bme = false, bmeStuck = false, bmeShortCalibration = false;
-  unsigned bmeResets = 0, bmeSamples = 0;
-  unsigned long bmeResetAt = 0, bmeConfiguredAt = 0;
+  FakeBosch280 bosch;
+  uint8_t testLuxMask = 0;  // Temporary single-value extension profile.
   bool wrongVemlConfig = false;
   unsigned shtReads = 0, shtCommands = 0;
   std::array<unsigned long, 8> shtCommandAt{};
@@ -118,6 +118,7 @@ struct FakeWire {
       }
       return 0;
     }
+    if (address == 0x23) return (mask & testLuxMask) ? 0 : 2;
     if (address == 0x29) {
       auto* chip = distanceChip();
       return chip ? chip->endTransmission(tx) : 2;
@@ -168,13 +169,7 @@ struct FakeWire {
       return 0;
     }
     if (address == 0x76) {
-      if (!bme || mask != 32) return 2;
-      if (tx == std::vector<uint8_t>{0xE0, 0xB6}) {
-        ++bmeResets;
-        bmeResetAt = millis();
-        bmeConfiguredAt = 0;
-      }
-      return 0;
+      return bosch.present && mask == 32 ? bosch.endTransmission(tx) : 2;
     }
     if (address == 0x10) {
       if (!veml || mask != 1) return 2;
@@ -223,6 +218,11 @@ struct FakeWire {
       rx.clear();
       return 0;
     }
+    if (a == 0x23 && count == 1 && (mask & testLuxMask)) {
+      cursor = 0;
+      rx = {uint8_t(mask == 2 ? 70 : 110)};
+      return 1;
+    }
     if (a == 0x29) {
       cursor = 0;
       auto* chip = distanceChip();
@@ -244,23 +244,8 @@ struct FakeWire {
       return rx.size();
     }
     if (a == 0x76) {
-      if (!bme || mask != 32 || tx.size() != 1) return 0;
       cursor = 0;
-      if (tx[0] == 0xD0 && count == 1) {
-        rx = {0x60};
-      } else if (tx[0] == 0xF3 && count == 1 && millis() - bmeResetAt >= 10) {
-        rx = {uint8_t(bmeStuck)};
-      } else if (tx[0] == 0x88 && count == 26 && !bmeStuck) {
-        rx = {0x70, 0x6B, 0x43, 0x67, 0x18, 0xFC, 0x7D, 0x8E, 0x43, 0xD6, 0xD0, 0x0B,
-              0x27, 0x0B, 0x8C, 0x00, 0xF9, 0xFF, 0x8C, 0x3C, 0xF8, 0xC6, 0x70, 0x17, 0, 75};
-      } else if (tx[0] == 0xE1 && count == 7 && !bmeStuck && !bmeShortCalibration) {
-        rx = {0x6A, 0x01, 0x06, 0xF0, 0x2C, 0x01, 0x81};
-      } else if (tx[0] == 0xF2 && count == 3 && bmeConfiguredAt) {
-        rx = {5, 0, 0xB7};
-      } else {
-        return 0;
-      }
-      return count;
+      return bosch.present && mask == 32 ? bosch.requestFrom(tx, count, rx) : 0;
     }
     if (a == 0x38) {
       if (!aht || mask != 16 || millis() < ahtReadyAt) return 0;

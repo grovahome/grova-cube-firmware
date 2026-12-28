@@ -10,7 +10,7 @@ import time
 import paho.mqtt.client as mqtt
 
 from founder_mqtt_acl import render_acl
-from founder_sensor_contract import SIGNALS, unique_fields
+from founder_sensor_contract import SENSOR_BOUNDS, SIGNALS, unique_fields
 
 
 class Route:
@@ -20,6 +20,12 @@ class Route:
             raise ValueError("Select a physical source from Founder status")
         if signal not in SIGNALS:
             raise ValueError("Unsupported MQTT input signal")
+        self.model = sensor.partition("@")[0]
+        self.unit, self.low, self.high = SIGNALS[signal]
+        if self.model in SENSOR_BOUNDS:
+            quantity, self.low, self.high = SENSOR_BOUNDS[self.model]
+            if signal != quantity:
+                raise ValueError("Selected sensor does not provide that measurement")
         self.source = source
         self.sensor = sensor
         self.signal = signal
@@ -44,17 +50,17 @@ class Route:
         if len(matches) != 1:
             return
         row = matches[0]
-        unit, low, high = SIGNALS[self.signal]
         age, value = row.get("age_ms"), row.get("value")
         if (row.get("source") != self.sensor or row.get("valid") is not True or row.get("quality") != "OK"
-                or row.get("unit") != unit or type(age) is not int or not 0 <= age < 10000
-                or type(value) not in (int, float) or not low <= value <= high):
+                or row.get("unit") != self.unit or type(age) is not int or not 0 <= age < 10000
+                or type(value) not in (int, float) or not self.low <= value <= self.high
+                or (self.model == "VL53L0X" and value != int(value))):
             return
         # Round toward the older second. Delivery and reconnect must never renew the reading.
         measured = epoch - (age + 999) // 1000
         if measured <= self.last_sent or now - measured >= 9:
             return
-        packet = json.dumps({"v": 1, "epoch_s": measured, "unit": unit, "value": value}, allow_nan=False)
+        packet = json.dumps({"v": 1, "epoch_s": measured, "unit": self.unit, "value": value}, allow_nan=False)
         if client.publish(self.write_topic, packet, qos=0, retain=False).rc == mqtt.MQTT_ERR_SUCCESS:
             self.last_sent = measured
 

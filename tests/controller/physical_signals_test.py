@@ -28,6 +28,14 @@ class PhysicalSignalsTest(unittest.TestCase):
             self.assertEqual(SIGNALS[name][0], unit)
             self.assertEqual(node_input_id("001122AA55FF", name), "n001122aa55ff" + suffix)
 
+    def test_environment_keys_are_stable_and_unique(self):
+        keys = [s.environment_key for s in PHYSICAL_SIGNALS.values()]
+        self.assertEqual(keys[:7], ["temperature_c", "humidity_pct", "pressure_hpa", "co2_ppm",
+                                    "lux", "uv_index", "distance_mm"])
+        self.assertEqual(len(set(keys)), len(keys))
+        for key in keys:
+            self.assertRegex(key, r"^[a-z][a-z0-9_]*$")
+
     def test_domains_and_defaults(self):
         self.assertEqual(len({s.suffix for s in PHYSICAL_SIGNALS.values()}), len(PHYSICAL_SIGNALS))
         for name, spec in PHYSICAL_SIGNALS.items():

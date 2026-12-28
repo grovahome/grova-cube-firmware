@@ -84,6 +84,11 @@ overlap, the browser asks before replacing the other tab's name.
   a target, check the direction, limits and fallback, then review and
   save in Pause. Changing the measurement clears previous targets, limits,
   limit actions and curve inputs. Check the new band and hysteresis.
+  If a manual or scheduled device has inactive rules, choose whether to
+  keep them or use only the new sensor. Check any missing readings and
+  the fallback shown in the review. Using only the new sensor resets the
+  fallback to off and keeps pulse and cooldown settings. Cancelling
+  leaves the saved configuration unchanged.
 - **Check backup source** appears for two live local sources of the same
   measurement. Check the proposed order and maximum difference. Requiring
   one valid source permits failover. Requiring two blocks operation on a

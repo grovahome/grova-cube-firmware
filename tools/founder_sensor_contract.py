@@ -14,18 +14,19 @@ class PhysicalSignal(NamedTuple):
     target: Optional[float]  # None means the operator must choose a target.
     band: float
     hysteresis: float
+    environment_key: str  # Stable status.environment property, independent of display names.
 
 
 # Append only. Existing firmware IDs, node IDs and broker ACLs depend on the
 # numbers and suffixes. Run python tools/generate_physical_signals.py after edits.
 PHYSICAL_SIGNALS = {
-    "climate.temperature_c": PhysicalSignal(0, "C", -80, 150, "t", 21.5, 24, 4, 0.5),
-    "climate.humidity_pct": PhysicalSignal(1, "%", 0, 100, "h", 47.5, 65, 10, 2),
-    "climate.pressure_hpa": PhysicalSignal(2, "hPa", 100, 1300, "p", 1013, None, 10, 1),
-    "climate.co2_ppm": PhysicalSignal(3, "ppm", 0, 1000000, "c", 450, 800, 400, 50),
-    "light.lux": PhysicalSignal(4, "lx", 0, 200000, "l", 300, 10000, 5000, 500),
-    "light.uv_index": PhysicalSignal(5, "index", 0, 100, "u", 3.5, None, 1, 0.1),
-    "distance.mm": PhysicalSignal(6, "mm", 0, 100000, "d", 350, 300, 50, 5),
+    "climate.temperature_c": PhysicalSignal(0, "C", -80, 150, "t", 21.5, 24, 4, 0.5, "temperature_c"),
+    "climate.humidity_pct": PhysicalSignal(1, "%", 0, 100, "h", 47.5, 65, 10, 2, "humidity_pct"),
+    "climate.pressure_hpa": PhysicalSignal(2, "hPa", 100, 1300, "p", 1013, None, 10, 1, "pressure_hpa"),
+    "climate.co2_ppm": PhysicalSignal(3, "ppm", 0, 1000000, "c", 450, 800, 400, 50, "co2_ppm"),
+    "light.lux": PhysicalSignal(4, "lx", 0, 200000, "l", 300, 10000, 5000, 500, "lux"),
+    "light.uv_index": PhysicalSignal(5, "index", 0, 100, "u", 3.5, None, 1, 0.1, "uv_index"),
+    "distance.mm": PhysicalSignal(6, "mm", 0, 100000, "d", 350, 300, 50, 5, "distance_mm"),
 }
 SENSOR_BOUNDS = {"VL53L0X": ("distance.mm", 30, 2000)}
 
@@ -49,6 +50,17 @@ GATEWAY_CONVERSIONS = {
 
 # Preserve the standalone gateway and backup tools' three-field API.
 SIGNALS = {name: (s.unit, s.minimum, s.maximum) for name, s in PHYSICAL_SIGNALS.items()}
+
+
+def check_policy_timing(policy):
+    """Reject impossible new proposals without invalidating older archives."""
+    if not isinstance(policy, dict) or type(policy.get("quorum")) is not int or policy["quorum"] < 1:
+        raise ValueError("Expected a positive source quorum")
+    sources = policy.get("sources")
+    if not isinstance(sources, list) or not all(isinstance(s, str) and s for s in sources):
+        raise ValueError("Expected source IDs for the quorum check")
+    if policy["quorum"] > sum(not source.startswith("mqtt/") for source in sources):
+        raise ValueError("Quorum requires enough sources with known sample times")
 
 
 def unique_fields(fields):

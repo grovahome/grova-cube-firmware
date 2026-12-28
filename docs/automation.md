@@ -26,7 +26,7 @@ only the latest eligible missed pulse can be caught up, never a queue.
 Up to six ordered rules per device. Every choice binds the exact device source
 (type/bus/address) and a named measurement, including multiple sensors of the
 same type/address on different mux channels. Supported current measurements are
-temperature, humidity, pressure, CO2, lux and UV, as supplied by detected devices.
+temperature, humidity, pressure, CO2, lux, UV and distance, as supplied by detected devices.
 Disconnected selections remain saved and visible. The global best-source registry
 continues to support old telemetry, but cannot silently replace an automation input.
 
@@ -55,6 +55,12 @@ on loss. Pulse devices always fall back to OFF. Recovery uses the configured
 normal debounce again. Manual/OTA/Setup/Pause/driver/storage/time interlocks take
 precedence over every configured action. No external controller writes GPIOs;
 automation supplies demands through the existing device/driver boundary.
+
+The control loop evaluates PWM and 0–10 V fan rules during Pause while
+all outputs stay off. An input that expires during Pause resets the delay
+even if the sensor has recovered by the time the operator resumes. With
+continuously valid input, the delay can finish during Pause. The output
+still needs a separate release and all other interlocks to permit operation.
 
 ### Continuous sensor control during clock loss
 
@@ -122,7 +128,7 @@ lock and native tacho fault) are explicit; pump cooldown remains visible.
 
 The evaluator retains additive volatile diagnostic snapshots of every input and
 rule contribution, including lower-priority actions and all unavailable inputs.
-A paused/blocked diagnosis reads fresh cached sensor values without advancing
+Reading a paused/blocked diagnosis uses fresh cached sensor values without advancing
 controller state, writing NVS or sending actuator commands. Rule demands then show
 not-evaluated and the overall demand is identified as the last evaluation.
 Missing values remain null, never a false zero measurement.

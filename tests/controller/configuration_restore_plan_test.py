@@ -61,6 +61,20 @@ class RestorePlanTest(unittest.TestCase):
                        dashboard_layout_sha256=bundles.dashboard_layout_digest(self.layout), **options)
         bundles.write_backup(self.archive, receipt, self.equipment, self.registry, self.layout)
 
+    def test_restore_checks_timing_and_each_possible_distance_source(self):
+        source = "mqtt/yard"
+        policy = dict(quorum=1, sources=[source, "VL53L0X@ch0/0x29"])
+        rule = dict(source=source, signal="distance.mm", source_policy=policy, target=2000)
+        config = dict(equipment=[], fan_ports=[dict(automation=dict(rules=[rule]))])
+        self.assertIn(("yard", "distance.mm"), preview.mqtt_rule_references(config))
+        policy["quorum"] = 2
+        with self.assertRaisesRegex(ValueError, "known sample times"):
+            preview.mqtt_rule_references(config)
+        policy["quorum"] = 1
+        rule["curve"] = [{"input": 29}]
+        with self.assertRaisesRegex(ValueError, "outside sensor range"):
+            preview.mqtt_rule_references(config)
+
     def test_distance_and_uv_input_bindings_survive_backup(self):
         bindings = [{"id": "range", "signal": "distance.mm"}, self.binding, {"id": "uv", "signal": "light.uv_index"}]
         live = [{"source": "mqtt/" + row["id"], **row} for row in reversed(bindings)]

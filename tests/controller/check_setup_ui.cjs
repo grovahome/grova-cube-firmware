@@ -114,7 +114,9 @@ async function exercise(browser,width,lang,before=false){
   Object.assign(bound.signals[1],{quality:'STALE',value:33});
   d.virtual_climate.quality='STALE';await refresh(page);
   assert.match(await climate.innerText(),de?/Luftfeuchtigkeit.*veraltet/:/Humidity.*stale/);
+  await click('#nav-sensors');
   assert.doesNotMatch(await loc('#sensorList').textContent(),/33 %/);
+  await click('#nav-overview');
   d.devices=[other];d.virtual_climate.quality='MISSING';await refresh(page);
   await help.click();assert.equal(await focused(),sensor);await click('#nav-overview');
   d.devices.push(bound);bound.signals[1]={...signals[1]};await refresh(page);
@@ -298,10 +300,12 @@ async function exercise(browser,width,lang,before=false){
   d.devices.push(second);await refresh(page);
   assert(await notice.isHidden(),'An address alone does not identify a sensor');
   assert.equal(await count(),'1');
+  await click('#nav-sensors');
   const probing=loc('#sensorList article').last();
   assert.match(await probing.textContent(),de?/Anschluss wird geprüft/:/Checking connection/);
   assert.doesNotMatch(await probing.textContent(),/SHT4x|Temperatur/);
   assert.match(await loc('#addNamedClimate').textContent(),de?/Virtuellen Sensor/:/virtual sensor/);
+  await click('#nav-overview');
   Object.assign(second,{source:other.source,ready:true});await refresh(page);
   assert(await notice.isVisible());
   const waiting=await notice.innerText();

@@ -7,60 +7,78 @@
 namespace founderAccess {
 enum class Role : uint8_t { None, Viewer, Operator, Administrator };
 
-inline bool mayCommand(Role role, const char* command, bool mqtt) {
-  if (!command || (role != Role::Operator && role != Role::Administrator)) return false;
-  struct Permission {
-    const char* name;
-    Role minimum;
-    bool mqtt;
+enum class Command : uint8_t {
+  Unknown, SetRestMode, StopAll, SetDevice, RunDevice, StopDevice, SetFanManual, ApplyActions,
+  TestOutput, ConfigureEquipment, ResetEquipment, RestoreEquipment, ProfilePhase,
+  RepairPumpBudget, RepairFanPolicy, UsageMeter, ConfirmSensorReplacement, SetSensorOffset,
+  ResetSensorOffsets, SetClimateInputs, SaveVirtualSensor, DeleteVirtualSensor,
+  ResetVirtualSensors, RestoreVirtualSensors, SetTargets, SetRtcConfig, SetDisplayConfig,
+  SetManualTime, SetScheduleTimezone, ResetClimateTargets, SetDashboardLayout,
+  ResetDashboardLayout, SetHistoryRetention, SetMqttConfig, SetMqttInputs, RestoreMqttInputs,
+  SetOtaHostname, RestoreSetting, SetFanAuto, SetFanPolicy,
+};
+
+struct CommandSpec {
+  const char* name;
+  Command kind;
+  Role minimum;
+  bool mqtt;
+};
+
+// Both paired authorization and standard command routing use this inventory.
+inline const CommandSpec* commandSpec(const char* command) {
+  if (!command) return nullptr;
+  static const CommandSpec commands[] = {
+      {"set_rest_mode", Command::SetRestMode, Role::Operator, true},
+      {"stop_all", Command::StopAll, Role::Operator, true},
+      {"set_device", Command::SetDevice, Role::Operator, true},
+      {"run_device", Command::RunDevice, Role::Operator, true},
+      {"stop_device", Command::StopDevice, Role::Operator, true},
+      {"set_fan_manual", Command::SetFanManual, Role::Operator, true},
+      {"apply_actions", Command::ApplyActions, Role::Operator, false},
+      {"test_output", Command::TestOutput, Role::Administrator, false},
+      {"configure_equipment", Command::ConfigureEquipment, Role::Administrator, false},
+      {"reset_equipment", Command::ResetEquipment, Role::Administrator, false},
+      {"restore_equipment", Command::RestoreEquipment, Role::Administrator, false},
+      {"profile_phase", Command::ProfilePhase, Role::Administrator, false},
+      {"repair_pump_budget", Command::RepairPumpBudget, Role::Administrator, false},
+      {"repair_fan_policy", Command::RepairFanPolicy, Role::Administrator, false},
+      {"usage_meter", Command::UsageMeter, Role::Administrator, false},
+      {"confirm_sensor_replacement", Command::ConfirmSensorReplacement, Role::Administrator, false},
+      {"set_sensor_offset", Command::SetSensorOffset, Role::Administrator, false},
+      {"reset_sensor_offsets", Command::ResetSensorOffsets, Role::Administrator, false},
+      {"set_climate_inputs", Command::SetClimateInputs, Role::Administrator, false},
+      {"save_virtual_sensor", Command::SaveVirtualSensor, Role::Administrator, false},
+      {"delete_virtual_sensor", Command::DeleteVirtualSensor, Role::Administrator, false},
+      {"reset_virtual_sensors", Command::ResetVirtualSensors, Role::Administrator, false},
+      {"restore_virtual_sensors", Command::RestoreVirtualSensors, Role::Administrator, false},
+      {"set_targets", Command::SetTargets, Role::Administrator, true},
+      {"set_rtc_config", Command::SetRtcConfig, Role::Administrator, true},
+      {"set_display_config", Command::SetDisplayConfig, Role::Administrator, true},
+      {"set_manual_time", Command::SetManualTime, Role::Administrator, false},
+      {"set_schedule_timezone", Command::SetScheduleTimezone, Role::Administrator, false},
+      {"reset_climate_targets", Command::ResetClimateTargets, Role::Administrator, false},
+      {"set_dashboard_layout", Command::SetDashboardLayout, Role::Administrator, false},
+      {"reset_dashboard_layout", Command::ResetDashboardLayout, Role::Administrator, false},
+      {"set_history_retention", Command::SetHistoryRetention, Role::Administrator, false},
+      {"set_mqtt_config", Command::SetMqttConfig, Role::Administrator, false},
+      {"set_mqtt_inputs", Command::SetMqttInputs, Role::Administrator, false},
+      {"restore_mqtt_inputs", Command::RestoreMqttInputs, Role::Administrator, false},
+      {"set_ota_hostname", Command::SetOtaHostname, Role::Administrator, false},
+      {"restore_setting", Command::RestoreSetting, Role::Administrator, false},
+      {"set_fan_auto", Command::SetFanAuto, Role::None, false},
+      {"set_fan_policy", Command::SetFanPolicy, Role::None, false},
   };
-  static const Permission permissions[] = {
-      {"set_rest_mode", Role::Operator, true},
-      {"stop_all", Role::Operator, true},
-      {"set_device", Role::Operator, true},
-      {"run_device", Role::Operator, true},
-      {"stop_device", Role::Operator, true},
-      {"set_fan_manual", Role::Operator, true},
-      {"apply_actions", Role::Operator, false},
-      {"test_output", Role::Administrator, false},
-      {"configure_equipment", Role::Administrator, false},
-      {"reset_equipment", Role::Administrator, false},
-      {"restore_equipment", Role::Administrator, false},
-      {"profile_phase", Role::Administrator, false},
-      {"repair_pump_budget", Role::Administrator, false},
-      {"repair_fan_policy", Role::Administrator, false},
-      {"usage_meter", Role::Administrator, false},
-      {"confirm_sensor_replacement", Role::Administrator, false},
-      {"set_sensor_offset", Role::Administrator, false},
-      {"reset_sensor_offsets", Role::Administrator, false},
-      {"set_climate_inputs", Role::Administrator, false},
-      {"save_virtual_sensor", Role::Administrator, false},
-      {"delete_virtual_sensor", Role::Administrator, false},
-      {"reset_virtual_sensors", Role::Administrator, false},
-      {"restore_virtual_sensors", Role::Administrator, false},
-      {"set_targets", Role::Administrator, true},
-      {"set_rtc_config", Role::Administrator, true},
-      {"set_display_config", Role::Administrator, true},
-      {"set_manual_time", Role::Administrator, false},
-      {"set_schedule_timezone", Role::Administrator, false},
-      {"reset_climate_targets", Role::Administrator, false},
-      {"set_dashboard_layout", Role::Administrator, false},
-      {"reset_dashboard_layout", Role::Administrator, false},
-      {"set_history_retention", Role::Administrator, false},
-      {"set_mqtt_config", Role::Administrator, false},
-      {"set_mqtt_inputs", Role::Administrator, false},
-      {"restore_mqtt_inputs", Role::Administrator, false},
-      {"set_ota_hostname", Role::Administrator, false},
-      {"restore_setting", Role::Administrator, false},
-      {"set_fan_auto", Role::None, false},
-      {"set_fan_policy", Role::None, false},
-  };
-  for (const auto& entry : permissions) {
-    if (!strcmp(command, entry.name)) {
-      return entry.minimum != Role::None && role >= entry.minimum && (!mqtt || entry.mqtt);
-    }
+  for (const auto& entry : commands) {
+    if (!strcmp(command, entry.name)) return &entry;
   }
-  return false;
+  return nullptr;
+}
+
+inline bool mayCommand(Role role, const char* command, bool mqtt) {
+  if (role != Role::Operator && role != Role::Administrator) return false;
+  const auto* entry = commandSpec(command);
+  return entry && entry->minimum != Role::None && role >= entry->minimum && (!mqtt || entry->mqtt);
 }
 
 // Classification occurs before WebServer dispatch, including shared setup

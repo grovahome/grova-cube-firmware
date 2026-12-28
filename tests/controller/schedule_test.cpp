@@ -66,8 +66,42 @@ static void daylightPreview() {
   assert((int(late.minute + distant.delta) + late.shift) / 1440 == 2);
 }
 
+// Enumerate daily pulse times independently of the direct interval calculation.
+static void intervalBoundaries() {
+  for (unsigned date : {2024000U, 2025000U, 2025180U}) {
+    for (unsigned anchor : {0U, 1U, 7U, 500U, 1439U}) {
+      for (unsigned period : {1U, 2U, 3U, 7U, 31U, 1440U}) {
+        Plan plan;
+        plan.enabled = plan.interval.enabled = true;
+        plan.interval.anchor = anchor;
+        plan.interval.everyMinutes = period;
+        plan.interval.durationMinutes = period;
+        assert(valid(plan, true, 1000) && valid(plan, false, 0));
+        unsigned last = anchor, index = 0;
+        while (last + period < 1440) {
+          last += period;
+          ++index;
+        }
+        unsigned day = previousDate(date), age = 1440 - last;
+        for (unsigned minute = 0; minute < 1440; ++minute, ++age) {
+          if (minute == anchor || (day == date && age == period)) {
+            index = minute == anchor ? 0 : index + 1;
+            day = date;
+            last = minute;
+            age = 0;
+          }
+          const auto due = latest(plan, date, minute);
+          assert(due.token == token(day, last) && due.ageMinutes == age && due.slot == index);
+          assert(percent(plan, minute) == (age < period ? 100U : 0U));
+        }
+      }
+    }
+  }
+}
+
 int main() {
   daylightPreview();
+  intervalBoundaries();
   Plan p;
   p.enabled = true;
   p.count = 2;
@@ -140,6 +174,7 @@ int main() {
   assert(!valid(interval, true, 499));
   interval.interval.everyMinutes = 0;
   assert(!valid(interval, false, 0));
+  assert(!latest(interval, 2026001, 130).token && !percent(interval, 130));
   interval.interval.everyMinutes = 120;
   interval.interval.durationMinutes = 121;
   assert(!valid(interval, false, 0));

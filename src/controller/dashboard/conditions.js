@@ -61,7 +61,7 @@ function conditionSummary(condition,rules){
  }
  return describe(condition);
 }
-function simulationConditionEditor(parent,rules,clear,initial){
+function simulationConditionEditor(parent,rules,clear,initial,draft){
  const panel=document.createElement('details'),title=document.createElement('summary');
  panel.id='draftConditions';
  editorCaption(title,'condTitle');
@@ -69,7 +69,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
  parent.append(panel);
  const enabled=editorSelect(panel,'draftConditionEnabled','condEnabled',[
   ['off','condOff'],['preview','condPreview'],['save','condSave']
- ],initial?'save':'off');
+ ],draft?.mode??(initial?'save':'off'));
+ panel.open=!!draft?.open;
  const hint=document.createElement('p');
  hint.className='sub';
  editorCaption(hint,'condHint');
@@ -81,12 +82,17 @@ function simulationConditionEditor(parent,rules,clear,initial){
  panel.append(tree,description);
  const options=rules.map((rule,i)=>[String(i),'']);
  function ruleOptions(host,key,candidates,selected){
+  if(selected==='-1'){
+   candidates=[['',''],...candidates];
+   selected='';
+  }
   const select=selectField(host,'','',candidates,selected);
   select.before(uiFragment(key));
   select.dataset.uiNote='';
   select.translateNote=()=>{
    const names=new Map(sensorOptions(true));
    for(const option of select.options){
+    if(!option.value){option.textContent=uiText('condRebind');continue;}
     const rule=rules[Number(option.value)];
     option.textContent=uiText('wRule')+' '+(Number(option.value)+1)+' · '+
      (names.get(rule.source+'|'+rule.signal)||uiSignal(rule.signal)+' · '+displaySignalSource(rule.source,rule.signal));
@@ -192,7 +198,10 @@ function simulationConditionEditor(parent,rules,clear,initial){
    }
    const input=ruleOptions(args,'rReading',options,String(original.rule??0));
    input.onchange=changed;
-   const operand=()=>({op,rule:Number(input.value)});
+   const operand=()=>{
+    if(!input.value)throw editorError('condRebind');
+    return {op,rule:Number(input.value)};
+   };
    read=operand;
    const numeric=(host,label,initial='')=>editorNumber(host,'',label,initial,-1e9,1e9,'any');
    const valueOf=field=>{
@@ -217,8 +226,10 @@ function simulationConditionEditor(parent,rules,clear,initial){
     const right=document.createElement('div');
     args.append(right);
     function updateRight(operandValue={}){
+     input.onchange=()=>{updateRight();changed();};
      right.replaceChildren();
      if(mode.value==='constant'){
+      if(!input.value)input.onchange=changed;
       const value=numeric(right,'condValue',operandValue.value??'');
       const filter=editorSelect(right,'','condFilter',[[0,'condRaw'],[3,'condThree'],
        [5,'condFivePoints']],String(operandValue.median_samples??0));
@@ -226,12 +237,19 @@ function simulationConditionEditor(parent,rules,clear,initial){
       read=()=>({...operand(),value:valueOf(value),...(Number(filter.value)?{median_samples:Number(filter.value)}:{})});
      }else{
       const field=mode.value==='target'?'right_target_rule':'right_rule',initial=operandValue[field];
-      const candidates=options.filter(([i])=>(mode.value!=='signal'||i!==input.value||i===String(initial))&&rules[i].signal===rules[input.value].signal);
-      const other=ruleOptions(right,mode.value==='target'?'condRule':'condOther',candidates,
-       initial===undefined?candidates[0]?.[0]:String(initial));
+      const candidates=options.filter(([i])=>!input.value||(
+       (mode.value!=='signal'||i!==input.value||i===String(initial))&&rules[i].signal===rules[input.value].signal));
+      const selected=initial===undefined?candidates[0]?.[0]:
+       candidates.some(([i])=>i===String(initial))?String(initial):'-1';
+      const other=ruleOptions(right,mode.value==='target'?'condRule':'condOther',candidates,selected);
       other.onchange=changed;
       const lag=mode.value==='history'?editorNumber(right,'','condLag',operandValue.lookback_minutes??1,1,59,1):null;
       const offset=numeric(right,mode.value==='target'?'condTargetOffset':'condSignalOffset',operandValue.offset??'0');
+      // Re-selecting the left rule must preserve a compatible comparison.
+      if(!input.value)input.onchange=()=>{
+       updateRight({[field]:other.value||-1,offset:offset.value,lookback_minutes:lag?.value});
+       changed();
+      };
       read=()=>{
        if(!other.value)throw editorError('condMissing');
        const result={...operand(),[field]:Number(other.value),offset:valueOf(offset)};
@@ -240,7 +258,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
       };
      }
     }
-    mode.onchange=input.onchange=()=>{updateRight();changed();};
+    mode.onchange=()=>{updateRight();changed();};
     updateRight(original);
    }
   }
@@ -260,7 +278,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
   update(saved);
   return {box,legend,operator,read:()=>read()};
  }
- const root=buildNode(tree,1,initial);
+ const root=buildNode(tree,1,draft?.value??initial);
  const read=root.read;
  function showVerdicts(values=[]){
   const labels={TRUE:'condTrue',FALSE:'condFalse',UNKNOWN:'condUnknown'};

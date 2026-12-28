@@ -1044,35 +1044,44 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.equipment_revision,clearRevision+1);
   assert.equal(packets.length,beforeClear+2);
   assert(d.rest_mode.enabled&&await clear.isDisabled());
-  // Exercise an overlapping poll separately from the fresh readback below.
-  // Otherwise the three-second timer can change which confirmation is shown.
+  // Hold both the old poll and the automatic readback. Only a GET started
+  // after the reset acknowledgement can confirm the resulting revision.
   await page.evaluate(()=>{window.suppressStatusPoll=true;});
   await idle();
   d.fan_ports=assignments;d.equipment_revision++;
   await refreshFixture();await idle();
   const beforeOverlap=d.equipment_revision;
-  const pollStarted=Promise.withResolvers(),reply=Promise.withResolvers();
+  const stale=Promise.withResolvers(),fresh=Promise.withResolvers();
+  const replies=[stale,fresh];
+  const isStatus=request=>new URL(request.url()).pathname==='/api/v1/status';
   await page.route(url=>url.pathname==='/api/v1/status',async route=>{
    const snapshot=structuredClone(d);
-   pollStarted.resolve();
-   await reply.promise;
+   await replies.shift().promise;
    await route.fulfill({json:snapshot});
-  },{times:1});
+  },{times:2});
+  const pollStarted=page.waitForRequest(isStatus);
   const oldPoll=await page.evaluateHandle(()=>({finished:refresh()}));
-  await pollStarted.promise;
   try{
+   await pollStarted;
    page.once('dialog',dialog=>dialog.accept());
    await clear.click();
-   await page.waitForFunction(()=>!busy);
+   await page.waitForFunction(()=>busy&&el('message').textContent===uiText('cmdSaved'));
    assert.equal(d.equipment_revision,beforeOverlap+1);
    assert.equal(packets.length,beforeClear+3);
-  }finally{reply.resolve();}
-  await oldPoll.evaluate(({finished})=>finished);
-  await oldPoll.dispose();
-  assert.equal(await page.evaluate(()=>state.equipment_revision),beforeOverlap);
-  assert.doesNotMatch(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
-  await refreshFixture();await idle();
+   const readback=page.waitForRequest(isStatus);
+   stale.resolve();
+   await oldPoll.evaluate(({finished})=>finished);
+   await readback;
+   assert.equal(await page.evaluate(()=>state.equipment_revision),beforeOverlap);
+   assert.doesNotMatch(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
+  }finally{
+   stale.resolve();
+   fresh.resolve();
+   await oldPoll.dispose();
+  }
+  await idle();
   assert.equal(await page.evaluate(()=>state.equipment_revision),beforeOverlap+1);
+  assert.match(await page.locator('#message').textContent(),/Gerätebelegung zurückgesetzt/);
   assert(await clear.isDisabled()&&d.rest_mode.enabled);
   d.fan_ports=assignments;d.equipment_revision++;
   await refreshFixture();await idle();

@@ -64,6 +64,70 @@ async function exercise(browser,width,lang){
  await click('#wizardNext');
  assert(await loc('#wizardReview').isVisible(),await loc('#wizardError').innerText());
  await click('#wizardBack');await click('#wizardCancel');await click('#nav-sensors');
+ // A mode switch never reactivates old rules without choosing that explicitly.
+ const prior=loc('#assistantPrior');
+ const oldConfig={fallback_percent:80,rules:[
+  {source:'SHT4x@ch7/0x44',signal:'climate.temperature_c',target:24,band:4,hysteresis:.5,delay_s:0,direction:'lower'}
+ ]};
+ d.fan_ports[0].automation=oldConfig;d.equipment_revision++;
+ await refresh(page);
+ await target.selectOption('FAN1');
+ assert(await prior.isVisible());
+ assert(await loc('#assistantRule').isDisabled());
+ assert.match(await loc('#assistantNote').innerText(),/80.*%.*SHT4x@ch7/);
+ await prior.selectOption('only');
+ d.equipment_revision++;await refresh(page);
+ assert.equal(await prior.inputValue(),'');
+ for(const present of [false,true]){
+  if(present){
+   oldConfig.rules[0].source=chip.source;
+   d.equipment_revision++;
+   await refresh(page);
+   assert.doesNotMatch(await loc('#assistantNote').innerText(),/Kein aktueller Messwert|No current reading/);
+  }
+  for(const option of ['keep','only']){
+   await prior.selectOption(option);
+   await click('#assistantRule');
+   await loc('#port_FAN1_sensor_rules .rule-target').last().fill('350');
+   await click('#wizardNext');
+   const prepared=await page.evaluate(()=>equipmentPayload().fan_ports[0].automation);
+   assert.deepEqual(prepared.rules.map(r=>r.source),option==='keep'?[oldConfig.rules[0].source,laser.source]:[laser.source]);
+   assert.equal(prepared.fallback_percent,option==='keep'?80:0);
+   const review=await loc('#wizardReview').innerText();
+   if(option==='only')assert.match(review,lang==='de'?/inaktiven Regeln ersetzt/:/replaces the inactive rules/);
+   else if(present)assert.doesNotMatch(review,/Kein aktueller Messwert|No current reading/);
+   else assert.match(review,lang==='de'?/Kein aktueller Messwert.*SHT4x@ch7/:/No current reading.*SHT4x@ch7/);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(option==='keep'&&present){
+    // Reordering rules preserves their identity. Removing one requires
+    // selecting a replacement while retaining an unrelated time window.
+    const actions=loc('#port_FAN1_sensor_rules .sensor-rule').last().locator(':scope > .actions button');
+    const condition=()=>page.evaluate(()=>equipmentPayload().fan_ports[0].automation.condition);
+    await click('#draftConditions summary');
+    await loc('#draftConditionEnabled').selectOption('save');
+    const operators=loc('#draftConditions .simulation-condition-op');
+    await operators.first().selectOption('and');
+    await operators.nth(2).selectOption('time_window');
+    const original=await condition();
+    await click('#wizardBack');
+    await actions.first().click();
+    await click('#wizardNext');
+    assert.equal((await condition()).args[0].rule,1);
+    await click('#wizardBack');
+    await actions.last().click();
+    await click('#wizardNext');
+    assert.equal(await loc('#draftConditionEnabled').inputValue(),'save');
+    const missing=loc('#draftConditions select').filter({has:loc('option[value=""]')});
+    assert.equal(await missing.inputValue(),'');
+    await click('#wizardNext');
+    assert.match(await loc('#wizardError').innerText(),lang==='de'?/Wähle eine Regel/:/Select a rule/);
+    await missing.selectOption('0');
+    assert.deepEqual(await condition(),original);
+   }
+   await click('#wizardCancel');await click('#nav-sensors');
+   assert.deepEqual(await page.evaluate(()=>state.fan_ports[0].automation),oldConfig);
+  }
+ }
  await click('#assistantClose');
  await refresh(page);assert(await panel.isHidden());
  await click(setup(chip.source));
@@ -79,7 +143,14 @@ async function exercise(browser,width,lang){
  await click('#wizardNext');await click('#wizardNext');
  const row=loc('#port_FAN2_sensor_rules .rule-source');
  assert.equal(await row.inputValue(),chip.source+'|climate.humidity_pct');
- await click('#wizardBack');await click('#wizardNext');assert.equal(await row.count(),1);
+ await loc('#port_FAN2_sensor_rules .rule-target').fill('66');
+ await click('#wizardBack');await click('#wizardBack');
+ await loc('#port_FAN2_name').fill('Drying');
+ await click('#wizardBack');await click('#wizardPorts button');
+ assert.equal(await loc('#port_FAN2_name').inputValue(),'Drying');
+ await click('#wizardNext');await click('#wizardNext');
+ assert.equal(await row.count(),1);
+ assert.equal(await loc('#port_FAN2_sensor_rules .rule-target').inputValue(),'66');
  await click('#wizardCancel');await click('#nav-sensors');await click('#assistantClose');
  const backup={...chip,source:'SHT4x@ch3/0x44',channel:3};
  d.devices.push(backup);await refresh(page);
@@ -101,6 +172,93 @@ async function exercise(browser,width,lang){
  assert(await loc('#assistantName').isHidden());
  assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
  await page.close();
+}
+// A delayed GET must never be mistaken for acknowledgement of a new Pause.
+async function exerciseSave(browser,scenario){
+ const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),errors=[],writes=[],events=[];
+ d.devices=[laser];
+ d.rest_mode.enabled=false;d.schedule_run_enabled=true;
+ Object.assign(d.fan_ports[0],{enabled:true,name:'Zuluft',mode:'manual'});
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ page.setDefaultTimeout(6000);
+ page.on('pageerror',e=>errors.push(e.message));
+ const {promise:blocked,resolve:release}=Promise.withResolvers();
+ let hold=false;
+ await page.route('**/*',async route=>{
+  const req=route.request(),path=new URL(req.url()).pathname;
+  if(path==='/')return route.fulfill({contentType:'text/html',body:html});
+  if(path==='/api/v1/status'){
+   events.push('status');
+   const body=JSON.stringify(d);
+   if(hold){hold=false;await blocked;}
+   else if(scenario==='offline'&&writes.length)return route.abort();
+   return route.fulfill({contentType:'application/json',body});
+  }
+  if(path==='/api/v1/history')return route.fulfill({json:{samples:[],series:[]}});
+  if(path==='/api/v1/control'){
+   const cmd=req.postDataJSON();
+   writes.push(cmd);events.push(cmd.cmd);
+   if(cmd.cmd==='set_rest_mode'){
+    d.rest_mode.enabled=cmd.enabled;d.schedule_run_enabled=false;
+    if(scenario==='conflict')d.equipment_revision++;
+    if(scenario==='early'){
+     release();
+     await page.waitForFunction(()=>!statusBusy);
+    }
+   }else if(cmd.cmd==='configure_equipment'){
+    d.equipment_revision++;d.fan_ports=cmd.fan_ports;
+   }
+   return route.fulfill({json:{ok:true}});
+  }
+  return route.fulfill({status:404,json:{}});
+ });
+ // Only this case controls the status polling order explicitly.
+ await page.addInitScript(()=>{
+  const schedule=window.setInterval.bind(window);
+  window.setInterval=(fn,...rest)=>fn.name==='pollStatus'?0:schedule(fn,...rest);
+ });
+ const loc=selector=>page.locator(selector),click=selector=>loc(selector).click();
+ const payload=()=>page.evaluate(()=>equipmentPayload());
+ try{
+  await page.goto('http://grova.test/');
+  await page.waitForFunction(()=>connected&&!statusBusy);
+  await click('#nav-sensors');await click('[data-setup-source="'+laser.source+'"]');
+  await loc('#assistantDevice').selectOption('FAN1');await click('#assistantRule');
+  await loc('#port_FAN1_sensor_rules .rule-target').fill('350');
+  await click('#wizardNext');await click('#draftConditions summary');
+  const mode=loc('#draftConditionEnabled');
+  await mode.selectOption('preview');
+  await loc('.simulation-condition-op').first().selectOption('time_window');
+  await click('#wizardBack');await click('#wizardNext');
+  assert.equal(await mode.inputValue(),'preview');
+  assert.equal((await payload()).fan_ports[0].automation.condition,undefined);
+  await mode.selectOption('save');
+  const before=await payload();
+  assert.deepEqual(before.fan_ports[0].automation.condition,{op:'time_window',start_minute:480,end_minute:1200});
+  await click('#wizardBack');await click('#wizardNext');
+  assert.deepEqual(await payload(),before);
+  events.length=0;hold=true;
+  const started=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/v1/status');
+  await page.evaluate(()=>{refresh();});await started;
+  await click('#wizardNext');
+  if(scenario!=='early'){
+   await page.waitForFunction(()=>el('message').textContent===uiText('cmdPause'));
+   assert.deepEqual(events,['status','set_rest_mode']);
+   release();
+  }
+  await page.waitForFunction(()=>!busy&&!equipmentSaving&&!statusBusy&&!pendingEquipment);
+  assert.equal(writes[0].enabled,true);
+  if(scenario==='conflict'||scenario==='offline'){
+   assert.deepEqual(events,['status','set_rest_mode','status']);
+   assert(await loc('#wizardNext').isDisabled());
+   assert(await loc('#wizardReview').isVisible());
+  }else{
+   assert.deepEqual(events,['status','set_rest_mode','status','configure_equipment','status']);
+   assert.deepEqual(writes[1],before);
+   assert(await loc('#wizardReceipt').isVisible());
+  }
+  assert.deepEqual(errors,[]);
+ }finally{release();await page.close();}
 }
 async function exercisePreview(browser){
  const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'grova-sensor-preview-'));
@@ -153,6 +311,7 @@ async function exercisePreview(browser){
  const browser=await chromium.launch({executablePath:args['--browser']});
  try{
   await exercisePreview(browser);
+  for(const scenario of ['early','late','conflict','offline'])await exerciseSave(browser,scenario);
   for(const [width,lang] of [[320,'de'],[390,'en']]){
    await exercise(browser,width,lang);
    console.log('Sensor setup passed',lang,width);

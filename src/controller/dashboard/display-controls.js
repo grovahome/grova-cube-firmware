@@ -107,19 +107,36 @@ function renderNextAction(d){
   d.rest_mode.enabled||d.schedule_run_enabled===false?t('schedulesPaused'):
   !d.time_synced?t('clockWait'):nextActionText(d);
 }
+function validScheduleChange(next,days,pulse,variable){
+ return [0,1,2].includes(days)&&Number.isInteger(next?.minute)&&next.minute>=0&&next.minute<1440&&
+  Number.isInteger(next.percent)&&next.percent>=0&&next.percent<=100&&
+  (!pulse||(!variable&&next.percent===100))&&(variable||next.percent===0||next.percent===100);
+}
 function nextActionText(d){
  const t=operationText;
  if(!Object.hasOwn(d,'next_action'))return t('noSchedule');
  const next=d.next_action;
  if(typeof next?.name!=='string'||!next.name.trim()||typeof next.tomorrow!=='boolean'||
-    !Number.isInteger(next.minute)||next.minute<0||next.minute>=1440||
-    typeof next.pulse!=='boolean'||typeof next.variable!=='boolean'||
-    !Number.isInteger(next.percent)||next.percent<0||next.percent>100||
-    (next.pulse&&(next.variable||next.percent!==100))||
-    (!next.variable&&next.percent!==0&&next.percent!==100))return t('invalidNext');
+    typeof next.pulse!=='boolean'||typeof next.variable!=='boolean')return t('invalidNext');
  const days=Object.hasOwn(next,'days_ahead')?next.days_ahead:Number(next.tomorrow);
- if(![0,1,2].includes(days)||next.tomorrow!==(days===1))return t('invalidNext');
+ if(!validScheduleChange(next,days,next.pulse,next.variable)||next.tomorrow!==(days===1))return t('invalidNext');
  const demand=next.pulse?t('pulse'):next.percent===0?t('off'):next.variable?next.percent+' %':t('on');
  return t(['today','tomorrow','afterTomorrow'][days])+' '+timeText(next.minute)+' · '+next.name+' · '+demand;
+}
+// Use the same Core calendar, locks and consumed start times as the overview.
+// A device name can occur more than once, so match its physical output.
+function nextPlanAction(d,port,p){
+ if(!d.time_synced||!d.epoch_s)return deviceText('clockWait');
+ const changes=d.schedule_changes;
+ if(!changes||typeof changes!=='object'||Array.isArray(changes))return operationText('invalidNext');
+ if(!Object.hasOwn(changes,port))return operationText('noSchedule');
+ const next=changes[port],days=next?.days_ahead,variable=['0_10v','pwm'].includes(p.connection);
+ if(!validScheduleChange(next,days,p.timed,variable)||
+    (p.timed&&(!Number.isInteger(next.runtime_ms)||next.runtime_ms<1||next.runtime_ms>p.max_runtime_ms))||
+    (!p.timed&&next.runtime_ms!==undefined))return operationText('invalidNext');
+ const day=deviceText(['today','tomorrow','afterTomorrow'][days]);
+ const label=p.timed?deviceText('pulse')+' · '+deviceNumber(next.runtime_ms/1000)+' s':
+  next.percent===0?deviceText('off'):variable?next.percent+' %':deviceText('on');
+ return deviceText('next')+day+' '+timeText(next.minute)+' · '+label;
 }
 function overrideText(seconds){return deviceText('override',Math.ceil(seconds/60));}

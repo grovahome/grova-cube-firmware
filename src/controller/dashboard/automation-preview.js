@@ -1,4 +1,4 @@
-function automationPreviewPanel(parent,slot,device,profile,configuration){
+function automationPreviewPanel(parent,slot,device,profile,configuration,conditionDraft){
  const result=document.createElement('p');
  result.className='sub rule-preview';
  result.setAttribute('role','status');
@@ -26,7 +26,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   replayRule.parentElement.hidden=true;
   replayRule.onchange=()=>{result.textContent='';replay.replaceChildren();};
  }
- const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition):null;
+ const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition,conditionDraft):null;
  let forecast=null;
  if(mode&&slot>=5&&slot<=6&&rules.length===1&&rules[0].signal==='climate.temperature_c'&&
     !rules[0].curve&&!rules[0].source_policy){
@@ -228,7 +228,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  });
  parent.append(result);
  if(configuration)parent.append(replay);
- return applyCondition;
+ return {applyCondition,condition};
 }
 const forecastReasons={
  no_history:'fcNoHistory',no_source:'fcNoSource',

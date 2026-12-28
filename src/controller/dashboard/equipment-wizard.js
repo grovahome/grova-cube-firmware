@@ -108,7 +108,10 @@ function renderWizardChoices(choices){
 const wizardLabels={task:'wTask',control:'wControlType',voltage:'wVoltage',port:'wPort',identity:'wIdentity',mode:'wMode',details:'wDetails',review:'wReview'};
 function wizardNotice(){
  const node=el('wizardPauseNotice');
- if(node&&wizard?.step==='review')editorCaption(node,confirmedPause(state)?'wPause':'wWillPause');
+ if(node&&wizard?.step==='review'){
+  editorCaption(node,confirmedPause(state)?'wPause':'wWillPause');
+  wizard.reviewReadings?.();
+ }
 }
 function wizardSteps(){
  const id=wizard.id;
@@ -127,7 +130,7 @@ function openBulk(){
  el('assignmentCard').hidden=!bulkOpen;
  if(bulkOpen)selectConnector('all');
 }
-function startWizard(id){
+function startWizard(id,replaceRules=false){
  if(!canConfigure)return;
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving)return;
  const existing=id&&portDevice(id);
@@ -135,9 +138,9 @@ function startWizard(id){
  if(wizard||equipmentDirty){if(!confirm(uiText('discard')))return;}
  if(wizard)closeWizard();
  if(bulkOpen)openBulk();
- buildEquipmentEditor(state);
+ buildEquipmentEditor(state,replaceRules?id:null);
  showView('manage');
- wizard={id:null,step:id?'port':'task',entry:id?'direct':'choose',editing:!!existing,removing:false};
+ wizard={id:null,step:id?'port':'task',entry:id?'direct':'choose',editing:!!existing,removing:false,replaceRules};
  if(id)chooseWizardPort(id);
  else {equipmentDirty=true;renderWizard();}
 }
@@ -152,8 +155,15 @@ function prepareSensorRule(){
 function chooseWizardPort(id){
  if(!wizard||!connected||equipmentConflict(state)||(!wizard.editing&&!availablePorts().includes(id)))return;
  if(wizard.entry==='choose'&&!matchingPorts().includes(id))return;
- if(wizard.id!==id){
-  if(wizard.id)el('port_'+wizard.id+'_active').checked=false;
+ // Back to the port question keeps the current fields until a different choice is made.
+ const previous=wizard.previousPort;
+ if(previous&&previous.id===id&&previous.profile===wizard.profile){
+  wizard.id=id;
+ }else{
+  if(previous){
+   if(!discardDraftCondition())return;
+   buildEquipmentEditor(state);
+  }
   wizard.id=id;
   const toggle=el('port_'+id+'_active');
   if(!toggle.checked){toggle.checked=true;toggle.onchange();}
@@ -165,6 +175,7 @@ function chooseWizardPort(id){
   }
   if(wizard.sensorDraft)prepareSensorRule();
  }
+ wizard.previousPort=null;
  if(wizard.entry==='direct'&&!wizard.editing&&/^FAN[12]$/.test(id))wizard.entry='quick';
  wizard.step=wizard.entry==='quick'?'mode':'identity';
  equipmentDirty=true;
@@ -227,7 +238,8 @@ function renderWizard(){
 function describeWizard(payload){
  const id=wizard.id,review=el('wizardReview'),isFan=/^FAN[12]$/.test(id);
  review.replaceChildren();
- wizard.applyCondition=null;
+ wizard.preview=null;
+ wizard.reviewReadings=null;
  const p=document.createElement('p');p.className='notice';
  p.id='wizardPauseNotice';review.append(p);wizardNotice();
  if(wizard.removing){
@@ -272,19 +284,72 @@ function describeWizard(payload){
   review.append(editorCaption(note,'wElectrical'));
  }
  if(device.mode==='automatic'){
+  if(wizard.replaceRules){
+   const note=document.createElement('p');note.className='notice';
+   review.append(editorCaption(note,'assistantReplaceRules'));
+  }
+  if(wizard.sensorDraft){
+   const missing=document.createElement('p');missing.className='notice';
+   review.append(missing);
+   wizard.reviewReadings=()=>{
+    const text=missingRuleReadings(device.automation.rules);
+    missing.hidden=!text;
+    missing.textContent=text;
+   };
+   wizard.reviewReadings();
+  }
   const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
-  wizard.applyCondition=automationPreviewPanel(review,slot,device,profile,payload);
+  wizard.preview=automationPreviewPanel(review,slot,device,profile,payload,wizard.conditionDraft);
  }
+}
+// Conditions store positional rule references. Never silently retarget a condition
+// when its source is changed, a rule is removed, or two priorities are swapped.
+function draftBindings(){
+ return [...el('port_'+wizard.id+'_sensor_rules').children].map(row=>({
+  key:row.draftKey,source:row.querySelector('.rule-source').value
+ }));
+}
+function discardDraftCondition(){
+ if(wizard.conditionDraft?.value&&!confirm(uiText('condDiscardDraft')))return false;
+ wizard.conditionDraft=null;
+ return true;
+}
+function rebindDraftCondition(){
+ const draft=wizard.conditionDraft;
+ if(!draft?.value)return true;
+ if(el('port_'+wizard.id+'_mode').value!=='automatic')return discardDraftCondition();
+ const bindings=draftBindings();
+ const indices=draft.bindings.map(old=>bindings.findIndex(row=>row.key===old.key&&row.source===old.source));
+ function rebind(node){
+  for(const field of ['rule','right_rule','right_target_rule']){
+   if(node[field]===undefined)continue;
+   // A missing rule stays unselected. Keep all other operands and branches.
+   node[field]=indices[node[field]]??-1;
+   if(node[field]<0)draft.open=true;
+  }
+  node.args?.forEach(rebind);
+ }
+ rebind(draft.value);
+ draft.bindings=bindings;
+ return true;
 }
 function advanceWizard(delta){
  if(!wizard||busy||pendingEquipment||equipmentSaving||(delta>0&&el('wizardNext').disabled))return;
  const steps=wizardSteps(),index=steps.indexOf(wizard.step);
  if(delta<0){
+  const condition=wizard.step==='review'&&wizard.preview?.condition;
+  if(condition){
+   const mode=condition.mode();
+   try{
+    wizard.conditionDraft={mode,open:condition.panel.open,bindings:draftBindings(),
+     value:mode==='off'?undefined:condition.read()};
+   }catch(e){condition.panel.open=true;showEditorError('wizardError',e);return;}
+   wizard.preview=null;
+  }
   wizard.step=steps[index-1];
   if(wizard.step==='port'&&wizard.id){
+   wizard.previousPort={id:wizard.id,profile:wizard.profile};
    wizard.id=null;
-   buildEquipmentEditor(state);
-   markEquipmentDirty();
   }
   renderWizard();return;
  }
@@ -302,6 +367,7 @@ function advanceWizard(delta){
  if(next==='review'){
   try{payload=equipmentPayload();}
   catch(e){showEditorError('wizardError',e);return;}
+  if(!rebindDraftCondition())return;
  }
  wizard.step=next;
  renderWizard();
@@ -318,19 +384,3 @@ function removeWizardDevice(){
 }
 
 function eventId(){const a=new Uint32Array(4);crypto.getRandomValues(a);return Array.from(a,v=>v.toString(16).padStart(8,'0')).join('');}
-function nextPlanAction(d,e,p){
- if(!d.time_synced||!d.epoch_s)return deviceText('clockWait');
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:d.schedule_timezone||'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(d.epoch_s*1000)).filter(v=>v.type!=='literal').map(v=>[v.type,Number(v.value)]));
- const minute=parts.hour*60+parts.minute,slots=[...(e.plan.slots||[])],changes=[];
- if(e.plan.interval){const i=e.plan.interval;for(let start=i.anchor_minute;start<1440;start+=i.every_minutes)slots.push(p.timed?{start_minute:start,runtime_ms:i.runtime_ms}:{start_minute:start,end_minute:(start+i.duration_minutes)%1440,percent:i.percent});}
- if(p.timed){for(const slot of slots)changes.push({minute:slot.start_minute,label:deviceText('pulse')+' · '+deviceNumber(slot.runtime_ms/1000)+' s'});}
- else{
-  const at=m=>{for(const slot of slots){if(slot.start_minute<slot.end_minute?m>=slot.start_minute&&m<slot.end_minute:m>=slot.start_minute||m<slot.end_minute)return slot.percent;}return 0;};
-  for(const boundary of new Set(slots.flatMap(slot=>[slot.start_minute,slot.end_minute%1440]))){const value=at(boundary);if(value!==at((boundary+1439)%1440))changes.push({minute:boundary,label:value?(p.connection==='0_10v'?value+' %':deviceText('on')):deviceText('off')});}
- }
- for(const c of changes)c.delta=(c.minute-minute+1440)%1440||1440;
- changes.sort((a,b)=>a.delta-b.delta);
- if(!changes.length)return deviceText(slots.length?'continuousOn':'continuousOff');
- const next=changes[0],day=next.minute>minute&&next.delta<1440?'today':'tomorrow';
- return deviceText('next')+deviceText(day)+' '+timeText(next.minute)+' · '+next.label;
-}

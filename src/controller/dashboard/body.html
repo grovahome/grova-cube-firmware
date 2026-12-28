@@ -312,6 +312,12 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="assistantRules">
 <p class="sub" data-ui="assistantReview"></p>
 <label><span data-ui="assistantDevice">Gerät für die Regel</span><select id="assistantDevice" onchange="updateSensorAssistant()"></select></label>
+<label hidden><span data-ui="assistantPrior">Gespeicherte Regeln</span>
+<select id="assistantPrior" aria-describedby="assistantNote" onchange="updateSensorAssistant()">
+<option value="" data-ui="assistantSelect"></option>
+<option value="only" data-ui="assistantOnly"></option>
+<option value="keep" data-ui="assistantKeep"></option>
+</select></label>
 <div class="actions">
 <button id="assistantRule" type="button" class="primary" data-ui="assistantRule" onclick="assistantAction('rule')"></button>
 <button id="assistantReserve" type="button" data-ui="assistantReserve" onclick="assistantAction('reserve')"></button>
@@ -329,7 +335,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <fieldset data-admin><button id="driverGateway" type="button" hidden onclick="openSetting('mqttInputId')" data-ui="guideGateway">Über MQTT-Gateway hinzufügen</button></fieldset>
 </details>
 <section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p>
-<details id="sensorPorts" hidden ontoggle="if(this.open&&state)renderSensorList(state)"><summary data-ui="sensorPortMap">I²C-Anschlüsse</summary>
+<details id="sensorPorts" hidden ontoggle="if(this.open&&sensorInventory)renderSensorPorts(state,sensorInventory.missing)"><summary data-ui="sensorPortMap">I²C-Anschlüsse</summary>
 <p class="sub" id="sensorPortHint"></p><div id="sensorPortGrid"></div></details>
 <div class="stack" id="sensorList"></div>
 <div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList"></div></div>

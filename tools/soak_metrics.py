@@ -423,6 +423,50 @@ class PairedStatusTiming:
                                               "mean": round(self.total / self.pairs, 2) if self.pairs else None}}
 
 
+class AlternatingStatus:
+    """Accumulate alternating identity and deflate requests, including failed attempts."""
+
+    def __init__(self, interval):
+        self.pairs = PairedStatusTiming(interval)
+        self.complete = True
+        self.attempts = 0
+        self.modes = {
+            name: {"attempts": 0, "samples": 0, "failures": 0, "short_bodies": 0,
+                   "wire_bytes": 0, "decoded_bytes": 0, "read_ms_sum": 0, "read_ms_max": None}
+            for name in ("identity", "deflate")
+        }
+
+    def record(self, kind, row, read_ms):
+        mode = row.get("content_encoding" if kind == "sample" else "requested_encoding")
+        expected = ("identity", "deflate")[self.attempts % 2]
+        self.pairs.record(expected, row)
+        self.attempts += 1
+        if mode != expected or read_ms is None:
+            self.complete = False
+        if mode not in ("identity", "deflate"):
+            return
+        side = self.modes[mode]
+        side["attempts"] += 1
+        if read_ms is not None:
+            side["read_ms_sum"] += read_ms
+            side["read_ms_max"] = max(side["read_ms_max"] or 0, read_ms)
+        if kind == "error":
+            side["failures"] += 1
+            side["short_bodies"] += row.get("reason") == "body_length"
+            return
+        side["samples"] += 1
+        for target, field in (("wire_bytes", "bytes"), ("decoded_bytes", "decoded_bytes")):
+            value = row.get(field)
+            if type(value) is int and value > 0:
+                side[target] += value
+            else:
+                self.complete = False
+
+    def result(self):
+        return {"order_and_measurements_complete": self.complete, "modes": self.modes,
+                "paired_read_timing": self.pairs.result(self.attempts)}
+
+
 class GapWindow:
     def __init__(self):
         self.last = self.samples = 0

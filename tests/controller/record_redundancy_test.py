@@ -61,6 +61,12 @@ class CaptureClock:
 
 
 class BenchTest(unittest.TestCase):
+    def test_unreachable_quorum_is_readable_but_cannot_start_recording(self):
+        fixture = {**FIXTURE, "policy": {**FIXTURE["policy"], "sources": ["mqtt/a", "mqtt/b"]}}
+        recorder.validate_fixture(fixture)
+        with self.assertRaisesRegex(ValueError, "known sample times"):
+            recorder.record(None, fixture)
+
     def test_selected_recovery_checks_every_observation_and_accepts_legacy_replay(self):
         fixture = {**FIXTURE, "format": "grova-running-rule-v1", "planned_samples": 4,
                    "rule": {"slot": "FAN1", "priority": 2, "revision": 4}}

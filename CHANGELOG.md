@@ -6,6 +6,15 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .580 · Preserve sensor wizard drafts and verify Pause with a fresh
+  readback. Require an explicit choice before reusing inactive rules. Use
+  the Core's per-port schedule preview and prevent retroactive pump starts.
+  Restart fan delays after lost readings. Validate sample timing and sensor
+  bounds across rule sources. Check Bosch transfers, start both 280 variants
+  in stages and retain SHT4x acquisition times. Reuse sensor cards, verify
+  recorded history evidence and exercise a temporary add-on sensor. Run the
+  paired HTTPS tests with both mbedTLS generations. See the
+  [validation notes](docs/software-validation.md#founder-580-control-and-sensor-regressions).
 - Founder .579 · [Set up a sensor](docs/i2c-discovery.md#set-up-a-reading)
   from its detection notice or card. Check recent readings, prepare a rule
   or compare a backup source. Calibrate fill height and a local minimum

@@ -184,7 +184,7 @@ function renderWarningGroups(entries){
  const list=el('warningList'),groups=new Map();
  for(const {id,name,text,source} of entries){
   if(!groups.has(id))groups.set(id,{name,lines:[],sources:new Set()});
-  if(sensorCard(source))groups.get(id).sources.add(source);
+  if(hasSensorCard(source))groups.get(id).sources.add(source);
   groups.get(id).lines.push(text);
  }
  // Update the readings separately so a focused diagnosis button stays in place.

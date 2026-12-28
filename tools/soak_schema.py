@@ -125,6 +125,20 @@ def valid_uint32(value):
     return type(value) is int and 0 <= value <= UINT32_MAX
 
 
+SENSOR_SERIES_LIMIT = 120
+SENSOR_FRESH_MS = 10_000
+
+
+def valid_sensor_series_evidence(evidence):
+    """Validate the compact measurements retained for each exact history read."""
+    keys = ("capture_count", "measured_samples", "max_age_ms")
+    if (not isinstance(evidence, dict) or set(evidence) != set(keys)
+            or any(type(evidence[key]) is not int for key in keys)):
+        return False
+    return (1 <= evidence["measured_samples"] <= evidence["capture_count"] <= SENSOR_SERIES_LIMIT
+            and 0 <= evidence["max_age_ms"] < SENSOR_FRESH_MS)
+
+
 def valid_label(value):
     return isinstance(value, str) and bool(value) and value == value.strip()
 

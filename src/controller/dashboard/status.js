@@ -143,6 +143,22 @@ function gateControls(){
  gateOtaWatch();
  gateMqttRestore();
  gateSensorReferences();
+ gateRepairs();
+ el('downloadDiagnostics').disabled=!connected||!state;
+ gateClimateInputs();
+ gateNamedClimate();
+ gateVirtualBackup();
+ gateOutputs();
+ const conflict=equipmentConflict(state);
+ gateEquipmentEditor(conflict);
+ gateDashboardLayout();
+ gateResume();
+ gateEquipmentWizard(conflict);
+ gateEquipmentBackup();
+ gateScheduleClock();
+ updateOnboarding();
+}
+function gateRepairs(){
  el('resetEquipment').disabled=!canResetEquipment();
  el('resetTargets').disabled=!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   !Number.isFinite(state?.targets?.temperature_c)||!Number.isFinite(state?.targets?.humidity_pct);
@@ -160,13 +176,44 @@ function gateControls(){
  el('saveOtaPrefix').disabled=!hostnameAvailable||!connected||busy||!confirmedPause(state);
  const repair=state?.pump_budget_repair_needed===true;
  el('pumpBudgetRepairPanel').hidden=!repair;
- el('pumpBudgetRepair').disabled=!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
+ el('pumpBudgetRepair').disabled=!canConfigure||!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
- el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||!state.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)||e?.startup_remaining_ms>0||(e?.profile==='light_pwm_12v'&&(!state.healthy||e.reason==='OUTPUT_INIT'))));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=equipmentConflict(state);el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');el('rest').disabled=coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||(confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
- if(!canOperate)el('rest').disabled=true;
- if(!canConfigure)el('pumpBudgetRepair').disabled=true;
+}
+function canEnergize({fan,output,device}){
+ if(!canOperate||coreChanged||!connected||!state?.outputs_ready||state.rest_mode.enabled)return false;
+ if((fan||device)&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)))return false;
+ if(fan&&!state.fan_ports?.[Number(fan)-1]?.enabled)return false;
+ if(output){
+  const port=state.outputs.find(o=>o.id===output);
+  if(!port?.ready||port.assigned)return false;
+ }
+ if(device){
+  const assigned=state.equipment.find(e=>e.id===device);
+  if(!assigned||assigned.startup_remaining_ms>0)return false;
+  if(assigned.profile==='light_pwm_12v'&&(!state.healthy||assigned.reason==='OUTPUT_INIT'))return false;
+ }
+ return true;
+}
+function gateOutputs(){
+ for(const button of document.querySelectorAll('[data-energize="1"]')){
+  button.disabled=!canEnergize(button.dataset);
+ }
+ for(const button of document.querySelectorAll('[data-output]:not([data-energize="1"])')){
+  const port=state?.outputs.find(o=>o.id===button.dataset.output);
+  button.disabled=!connected||!canOperate||!!port?.assigned;
+ }
+}
+function gateEquipmentEditor(conflict){
+ const blocked=!connected||busy||!!pendingEquipment;
+ el('saveEquipment').disabled=blocked||!state?.settings_ok||conflict;
+ if(el('portEditorFields'))el('portEditorFields').disabled=blocked;
+ el('discardEquipment').disabled=blocked;
+ if(conflict&&equipmentDirty&&!pendingEquipment)uiNote('assignmentHelp','edOther');
+}
+function gateResume(){
+ el('rest').disabled=!canOperate||coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||
+  (confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
- gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
  const pauseSaveFailed=state?.pause_save_failed===true;
@@ -178,6 +225,8 @@ function gateControls(){
  else if(resumeBootChanged)setResumeNote('reboot');
  else if(resumeChanged)setResumeNote('changed');
  else if(resumeDialog.open&&connected)updateResumeDialog();
+}
+function gateEquipmentWizard(conflict){
  document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!state?.equipment_settings_ok||coreChanged);
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
@@ -189,12 +238,20 @@ function gateControls(){
  }
  for(const choice of el('wizardPorts').querySelectorAll('button'))choice.disabled=!connected||conflict||busy||coreChanged;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
- if(wizard&&conflict&&!pendingEquipment)uiNote('wizardError','edConflict');el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;
+ if(wizard&&conflict&&!pendingEquipment)uiNote('wizardError','edConflict');
+}
+function gateEquipmentBackup(){
+ el('rtcToggle').disabled=!connected;
+ el('saveDisplay').disabled=!connected||busy;
+ el('exportConfiguration').disabled=!connected||busy;
+ el('backupFile').disabled=busy||!!pendingEquipment;
  const backupCurrent=currentRestoreContext(equipmentBackupContext);
  if(connected&&backupDraft&&!backupCurrent)uiNote('backupPreview','restoreStale');
  invalidateRestoreCheck('equipment');
  el('checkEquipmentBackup').disabled=busy||!!pendingEquipment||!backupDraft||!backupCurrent||restoreCheckPending.equipment;
  el('restoreConfiguration').disabled=el('checkEquipmentBackup').disabled||blockedRestores.has(backupDraft);
+}
+function gateScheduleClock(){
  const zoneOptions=state?.schedule_timezones||[],zoneSelect=el('scheduleZone');
  el('timezoneControls').hidden=!zoneOptions.length;
  const zoneSignature=JSON.stringify([zoneOptions,state?.schedule_timezone]);
@@ -214,9 +271,21 @@ function gateControls(){
  el('manualRtcWrite').disabled=!hardwareClockAvailable||el('manualClock').disabled;
  if(!hardwareClockAvailable)el('manualRtcWrite').checked=false;
  el('manualClockHint').hidden=!manualClockAvailable||state?.rest_mode?.enabled!==false;
- updateOnboarding();
 }
-async function refresh(){if(statusBusy)return false;statusBusy=true;
+let statusRequest;
+async function refreshAfterCommand(){
+ // A GET already in flight may still contain the state before the command.
+ if(statusBusy)await statusRequest;
+ // Foreground recovery may already have started the next GET.
+ return statusBusy?statusRequest:refresh();
+}
+async function refresh(){
+ if(statusBusy)return false;
+ statusBusy=true;
+ statusRequest=readStatus();
+ return statusRequest;
+}
+async function readStatus(){
  // A poll already in flight when the POST finishes cannot verify its result.
  const equipmentSave=pendingEquipment?.acknowledged||pendingEquipment?.uncertain?pendingEquipment:null;
  const profileSave=pendingProfileSave;
@@ -293,6 +362,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
    if(historyConfigChanged)refreshHistorySummary();
   }
  }
+ return true;
  }catch(e){
   if(visibilityEpoch===statusVisibilityEpoch&&commandEpoch===uncertainCommandEpoch)showOffline();
   return false;

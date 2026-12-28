@@ -314,17 +314,19 @@ function openChangedSensor(){
  if(!freshSetupStatus()||!sensorChanges.length)return;
  const source=sensorChanges.length===1?sensorChanges[0].source:null;
  dismissSensorChange();
- if(sensorCard(source))openSensor(source);
+ if(hasSensorCard(source))openSensor(source);
  else{showView('sensors');el('view-sensors').focus({preventScroll:true});}
 }
-function sensorOfflineText(){return uiText(el('sensorList').childElementCount?'lastSensors':'unknownSensors');}
+function sensorOfflineText(){
+ return uiText(state?.devices?.length||sensorInventory?.missing.size?'lastSensors':'unknownSensors');
+}
 function sensorValue(value,unit){return Number.isFinite(value)?uiMeasure(value,unit):uiText('invalidValue');}
 function renderSensorLanguage(){
  for(const id of ['sensorReference','sensorRedundancy','sensorCard','namedClimateStatus','namedClimateList','namedClimateForm'])el(id).lang=uiLanguage;
  if(referenceSnapshot){renderSensorReplacements();renderSensorOffsets();gateSensorReferences();}
  el('redundancyChanges').setAttribute('aria-label',uiText('redChangeList'));
  if(state){
-  renderSensorList(state);
+  updateSensorInventory(state);
   if(namedClimateDraft)el('namedClimateEditorTitle').textContent=uiText(namedClimateDraft.id?'vEdit':'vNew');
   renderNamedClimate(state.virtual_sensors);
   gateNamedClimate();
@@ -333,7 +335,7 @@ function renderSensorLanguage(){
 }
 function renderSensors(d){
  renderReadingCards(d);
- renderSensorList(d);
+ updateSensorInventory(d);
 }
 // Trace the inputs of the selected result only. Other signals on the same
 // named sensor can use entirely different physical probes.
@@ -469,17 +471,14 @@ function renderMqttSensors(d,uses){
   if(toggle.dataset.cardKey===focus?.cardKey)toggle.focus({preventScroll:true});
  }
 }
-function renderSensorList(d){
- const setupFocus=document.activeElement?.dataset.setupSource;
- const focusedName=document.activeElement?.dataset.nameSource;
+// Keep link targets available to warnings and climate diagnostics without
+// depending on whether the user has visited the Sensors tab.
+let sensorInventory=null;
+function hasSensorCard(source){
+ return !!source&&!!sensorInventory&&(sensorInventory.presentSources.has(source)||sensorInventory.missing.has(source));
+}
+function collectSensorInventory(d){
  const usesByType=sensorUses(d);
- renderMqttSensors(d,usesByType);
- const list=el('sensorList');
- const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
- const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
- const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
- let sensorFocusTarget;
- list.replaceChildren();
  const presentSources=new Set();
  for(const sensor of d.devices){
   if(!sensor.source)continue;
@@ -507,12 +506,64 @@ function renderSensorList(d){
    missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
   }
  }
+ return {presentSources,missing,usesByType};
+}
+function updateSensorInventory(d){
+ sensorInventory=collectSensorInventory(d);
+ if(currentView==='sensors')renderSensorList(d,sensorInventory);
+}
+function measurementText(sensor,reading,absent,status){
+ const valid=!absent&&!sensor.binding_required&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
+ const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
+ if(absent)return uiText('missing');
+ if(sensor.binding_required)return uiText('sensorBindingHeld');
+ if(valid)return uiMeasure(reading.value,reading.unit)+age;
+ if(status==='rangeOutside'||status==='rangeRejected')return '—';
+ return reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
+}
+function renderSensorList(d,inventory=collectSensorInventory(d)){
+ const {presentSources,missing,usesByType}=inventory;
+ const setupFocus=document.activeElement?.dataset.setupSource;
+ const focusedName=document.activeElement?.dataset.nameSource;
+ renderMqttSensors(d,usesByType);
+ const list=el('sensorList');
+ const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
+ const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
+ let sensorFocusTarget;
+ // Only a change to the card structure needs new controls. Preserve focus
+ // and update the value text nodes directly for ordinary sensor polls.
+ const cards=[...d.devices,...missing.values()].map(sensor=>{
+  const absent=!!sensor.source&&!presentSources.has(sensor.source);
+  const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
+  return {sensor,absent,status};
+ });
+ const shape=JSON.stringify([d.cube_id,d.boot_session_id,coreChanged,uiLanguage,
+  cards.map(({sensor:s,status})=>[s.source,s.type,s.channel,s.address,status,!!s.binding_required,
+   localSensorName(s.source),(s.signals||[]).map(r=>[r.id,r.unit])]),
+  usesByType.map(([,map])=>[...map].map(([key,names])=>[key,[...names]])),[...visibleSourceCards]]);
+ if(cards.length&&shape===list.cardShape){
+  let index=0;
+  for(const {sensor,absent,status} of cards){
+   if(!sensor.source)continue;
+   for(const reading of sensor.signals||[]){
+    const text=measurementText(sensor,reading,absent,status),node=list.valueNodes[index++];
+    if(node.data!==text)node.data=text;
+   }
+  }
+  renderSensorPorts(d,missing);
+  if(setupFocus)focusSensorSetup(setupFocus);
+  focusSensorName(focusedName);
+  return;
+ }
+ list.cardShape=null;
+ list.valueNodes=[];
+ list.replaceChildren();
  if(!d.devices.length&&!missing.size){
   const mux=d.i2c_root_scan?.mux_state;
   list.textContent=(el('mqttSensorPanel').hidden?'':'I²C · ')+uiText(mux==='unknown'||mux==='isolation_required'||mux==='absent'?'sensorPortsUnavailable':'noneDetected');
  }
- for(const sensor of [...d.devices,...missing.values()]){
-  const absent=!!sensor.source&&!presentSources.has(sensor.source);
+ for(const {sensor,absent,status} of cards){
   const box=document.createElement('article');
   box.dataset.sensorSource=sensor.source||'';
   box.tabIndex=-1;
@@ -523,7 +574,6 @@ function renderSensorList(d){
    list.append(box);
    continue;
   }
-  const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
   const quantities=sensorQuantities(sensor),name=localSensorName(sensor.source);
   row(box,name||quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
   if(!absent&&sensor.binding_required){
@@ -552,14 +602,12 @@ function renderSensorList(d){
     status==='rangeRejected'?'rangeCheckView':'sensorRetry');box.append(note);
   }
   for(const reading of sensor.signals||[]){
-   const valid=!absent&&!sensor.binding_required&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
-   const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
-   const value=absent?uiText('missing'):sensor.binding_required?uiText('sensorBindingHeld'):valid?uiMeasure(reading.value,reading.unit)+age
-    :rejected?'—':reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
+   const value=measurementText(sensor,reading,absent,status);
    const title=uiSignal(reading.id);
    const group=document.createElement('div');
    group.className='sensor-measurement';
    const measurement=row(group,title,value);
+   list.valueNodes.push(measurement.lastElementChild.firstChild);
    measurement.classList.add('sensor-reading');
    box.append(group);
    if(reading.id==='distance.mm'&&sensor.source)appendDistanceMonitor(group,sensor.source);
@@ -584,6 +632,7 @@ function renderSensorList(d){
   }
   list.append(box);
  }
+ list.cardShape=shape;
  sensorFocusTarget?.focus({preventScroll:true});
  focusSensorName(focusedName);
  renderSensorPorts(d,missing);

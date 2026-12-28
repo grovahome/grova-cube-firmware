@@ -30,7 +30,7 @@ cannot be determined also stays intact. No equipment configuration or plan ledge
 
 ### Next regular action
 
-The dashboard searches the next 24 elapsed hours. Founder .288 accounts for
+The Core searches the next 24 elapsed hours. Founder .288 accounts for
 skipped and repeated local minutes in the configured timezone. A skipped pump
 slot can appear at the first minute following the gap if its catch-up limit
 permits it. A consumed repeated slot remains suppressed by the durable ledger.
@@ -38,6 +38,11 @@ For level schedules the preview compares the demands on both sides of the
 clock change. The status field `next_action.days_ahead` gives the local date
 offset (0, 1 or 2); a late-evening preview can reach the day after tomorrow
 during the spring transition. Execution still checks the live interlocks.
+
+The dashboard reads the per-port forecast from the same calendar evaluation
+as the overview. Regular schedules remain visible on device cards during
+Pause. The overview still shows that operation is paused. Browser clock
+settings and duplicate device names do not affect the selected forecast.
 
 ### Daily pump runtime limit
 
@@ -186,8 +191,13 @@ up once within 5/15/30/60 minutes. Only the latest due occurrence is considered;
 there is never a queue of accumulated doses. Previously consumed/started,
 skipped or uncertain events are not repeated. This also applies when resuming
 from Pause, so the UI explicitly exposes the catch-up choice. Occurrences before
-plan creation are excluded; when time was unknown at setup a baseline is saved
-once valid time becomes available. From Founder .409 an explicitly
+plan creation are excluded. Enabling or widening catch-up starts a new
+eligibility window at the minute the change is saved. A change at 08:10
+cannot authorize a previously missed 08:00 pulse. Narrowing or keeping
+the same window preserves the old baseline for otherwise unchanged plans.
+A later baseline survives a clock rollback. If time is unknown at setup
+or when widening the window, the first valid running clock establishes
+the baseline. From Founder .409 an explicitly
 stored timed-plan baseline must identify a possible calendar day or
 carry the waiting-for-time sentinel. Zero and invalid days block release
 until the assignment is repaired and explicitly released. This does not guarantee a crop receives a

@@ -203,6 +203,10 @@ async function checkTextContrast(page, view, theme) {
         }
       }
       compare(de,en,'event');
+      // Comparing the maps alone misses a measurement absent in both languages.
+      for(const id of Object.keys(physicalSignals)){
+        if(!validLabel(de.signals[id])||!validLabel(en.signals[id]))failures.push('physical.'+id);
+      }
       return {count,groups:Object.keys(pairs).length,failures,missing:uiText('missing.key'),inherited:uiText('constructor'),
         fallback:localizedCaption({sample:['Deutsch']},'sample','en')};
     });

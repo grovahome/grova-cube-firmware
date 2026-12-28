@@ -11,6 +11,7 @@ import sys
 import time
 
 from check_ota import REDUNDANCY_PREVIEW_PATH, SENSOR_DESCRIPTORS_PATH, get_status, request_json
+from founder_sensor_contract import check_policy_timing
 from record_soak import BOOT_SESSION_HEX, UINT32_MAX, parse_controller_json
 
 
@@ -364,6 +365,7 @@ def replay(lines):
 
 def record(args, fixture):
     validate_fixture(fixture)
+    check_policy_timing(fixture["policy"])
     with args.output.open("x", encoding="utf-8") as stream:
         def emit(row):
             print(json.dumps(row, allow_nan=False), file=stream, flush=True)

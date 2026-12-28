@@ -147,6 +147,7 @@ async function previewRedundancy(){
  confirmedRedundancy=null;el('rememberRedundancy').disabled=true;
  if(!connected||!boot||!board){uiNote(result,'redOffline');noteRedundancy(null);return;}
  if(!sources.every(Boolean)||sources[0]===sources[1]){uiNote(result,'redDistinct');return;}
+ if(!achievableQuorum(policy)){uiNote(result,'rQuorumTime');return;}
  const current=()=>request===redundancyRequest&&connected&&board===state?.cube_id&&boot===state.boot_session_id;
  try{
   const {response,data}=await apiRequest('/api/v1/sensors/redundancy/preview',{method:'POST',

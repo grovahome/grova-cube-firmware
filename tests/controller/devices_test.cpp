@@ -45,7 +45,7 @@ static void advance(unsigned ms) {
     if (Wire.ahtResets + Wire.ahtMeasurements != ahtCommands) {
       assert(Wire.ahtReads == ahtReads && Wire.mask == 0);
     }
-    if (Wire.aht) assert(nowMs == before);
+    if (Wire.aht || Wire.bosch.present) assert(nowMs == before && Wire.mask == 0);
     nowMs += 5;
   }
 }
@@ -184,6 +184,39 @@ static void checkCommissionedPair(const char* fault, const char* output) {
   std::cout << "Commissioned sensor pair: " << fault << " gave zero valid sources and recovered\n";
 }
 
+static void checkDelayedSht() {
+  using namespace founderDevices;
+  using grovaSignal::Quality;
+  const SignalRef temp{"SHT4x@ch3/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  // Read the response at an exact time even when a scan intervenes.
+  auto delayed = [&](uint32_t delayMs) {
+    for (int n = 0; n < 1000 && (!Wire.shtResponsePending[3] || Wire.shtSerialRequested[3]); ++n) {
+      advance(5);
+    }
+    assert(Wire.shtResponsePending[3] && !Wire.shtSerialRequested[3]);
+    const uint32_t sent = Wire.shtCommandAt[3];
+    nowMs = sent + delayMs;
+    for (unsigned n = 0; n < 2 * catalog::DeviceCount && Wire.shtResponsePending[3]; ++n) loop();
+    assert(!Wire.shtResponsePending[3] && !Wire.mask);
+    return sent;
+  };
+  nowMs = UINT32_MAX - 4000;
+  const auto sent = delayed(9999);
+  assert(nowMs < sent);
+  const auto good = readInstance(temp);
+  assert(good.sampledAtMs == sent && good.ageMs == 9999 && good.quality == Quality::Valid);
+  assert(signalRegistry_read(temp.quantity).updatedAtMs == sent);
+  const SignalSample recentHumidity{50, uint32_t(nowMs), 0, Quality::Valid};
+  assert(founderVirtualClimate::evaluate(good, recentHumidity).quality == Quality::Invalid);
+  delayed(10000);
+  const auto stale = readInstance(temp);
+  assert(stale.sampledAtMs == sent && stale.quality == Quality::Stale);
+  assert(!readSignal(temp.quantity, temp.source).valid);
+  advance(3000);
+  const auto recovered = readInstance(temp);
+  assert(recovered.quality == Quality::Valid && recovered.ageMs >= 10);
+}
+
 static void checkSampleRollover() {
   // Start near the end of one millis() cycle, then keep both lanes offline.
   nowMs = UINT32_MAX - 18000U;
@@ -230,6 +263,7 @@ static void checkSampleRollover() {
     assert(founderDevices::readClimate(ref.source).quality == Quality::Valid);
     assert(signalRegistry_read(ref.quantity).valid);
   }
+  checkDelayedSht();
   std::cout << "Physical sensor cache survived rollover, stayed expired and accepted new samples\n";
 }
 
@@ -585,6 +619,95 @@ static void checkDistance() {
   assert(!strcmp(signalRegistry_read(first.quantity).source, direct.source));
   assert(Wire.mask == 0);
   std::cout << "Founder VL53L0X: identification, two ports, quality, retries and direct bus passed\n";
+}
+
+static void checkBosch() {
+  using namespace founderDevices;
+  using grovaSignal::Quality;
+  const SignalRef pressure{"BME280@ch5/0x76", SIGNAL_CLIMATE_PRESSURE_HPA};
+  const SignalRef temperature{pressure.source, SIGNAL_CLIMATE_TEMPERATURE_C};
+  const SignalRef humidity{pressure.source, SIGNAL_CLIMATE_HUMIDITY_PCT};
+  auto& chip = Wire.bosch;
+  chip.present = true;
+  chip.id = 0x61;
+  advance(3000);
+  assert(!chip.resets && readInstance(pressure).quality == Quality::Missing);
+  chip.id = 0x60;
+  chip.stuck = true;
+  const auto readsBefore = Wire.shtReads;
+  advance(3500);
+  assert(chip.resets >= 2 && chip.samples == 0 && Wire.shtReads > readsBefore);
+  assert(readInstance(pressure).quality == Quality::Missing);
+  chip.stuck = false;
+  chip.shortRegister = 0xE1;
+  advance(2500);
+  assert(chip.shortReads && !chip.configuredAt && !chip.samples);
+  chip.shortRegister = -1;
+  chip.badSettings = true;
+  for (unsigned i = 0; i < 700 && !chip.configuredAt; ++i) advance(5);
+  assert(chip.configuredAt && !chip.samples);
+  chip.badSettings = false;
+  // Force a regular 1 s presence probe 10 ms into the 120 ms warm-up.
+  const auto priorResets = chip.resets;
+  for (unsigned i = 0; i < 500 && chip.resets == priorResets; ++i) advance(5);
+  assert(chip.resets == priorResets + 1);
+  nowMs = chip.resetAt + 990;
+  for (unsigned n = 0; n < 4 * catalog::DeviceCount && !chip.configuredAt; ++n) loop();
+  assert(chip.configuredAt == nowMs);
+  nowMs += 10;
+  for (unsigned n = 0; n < 2 * catalog::DeviceCount; ++n) loop();
+  assert(chip.resets == priorResets + 1 && !chip.samples && Wire.mask == 0);
+  advance(4000);
+  const auto good = readInstance(pressure);
+  assert(chip.samples && good.quality == Quality::Valid && fabsf(good.value - 1006.53f) < 0.01f);
+  assert(fabsf(readInstance(temperature).value - 25.08f) < 0.01f);
+  assert(fabsf(readInstance(humidity).value - 50.81f) < 0.01f);
+
+  // The last humidity byte is missing, so none of the three values may be renewed.
+  const auto beforeShort = chip.shortReads;
+  chip.shortRegister = 0xF7;
+  chip.rawHumidity = 0xFFFF;
+  advance(4000);
+  assert(chip.shortReads > beforeShort);
+  for (const auto ref : {pressure, temperature, humidity}) {
+    const auto held = readInstance(ref);
+    assert(held.quality == Quality::Valid && held.sampledAtMs == good.sampledAtMs);
+  }
+  assert(readInstance(humidity).value < 51);
+  chip.shortRegister = -1;
+  chip.nackRegister = 0xF7;
+  advance(10000);
+  assert(chip.nacks && !signalRegistry_read(pressure.quantity).valid);
+  for (const auto ref : {pressure, temperature, humidity}) {
+    const auto stale = readInstance(ref);
+    assert(stale.quality == Quality::Stale && stale.sampledAtMs == good.sampledAtMs);
+  }
+  chip.nackRegister = -1;
+  advance(5000);
+  assert(readInstance(humidity).quality == Quality::Valid && readInstance(humidity).value == 100);
+  chip.rawHumidity = 0;
+  advance(3000);
+  assert(readInstance(humidity).value == 0);
+
+  // The BMP shares the address but must never request the BME humidity registers.
+  const SignalRef bmp{"BMP280@ch5/0x76", SIGNAL_CLIMATE_PRESSURE_HPA};
+  chip.id = 0x58;
+  advance(6000);
+  const auto bmpGood = readInstance(bmp);
+  assert(bmpGood.quality == Quality::Valid && bmpGood.value == good.value);
+  assert(!knowsInstance({bmp.source, humidity.quantity}) && !knowsInstance(pressure));
+  assert(readInstance(humidity).quality == Quality::Missing);
+  chip.shortRegister = 0xF7;
+  advance(4000);
+  assert(readInstance(bmp).sampledAtMs == bmpGood.sampledAtMs);
+  chip.shortRegister = -1;
+  chip.id = 0x60;
+  chip.signedHumidity = true;
+  chip.rawHumidity = 500;
+  advance(6000);
+  assert(readInstance(bmp).quality == Quality::Missing);
+  assert(readInstance(pressure).quality == Quality::Valid);
+  assert(fabsf(readInstance(humidity).value - 79.085f) < 0.01f);
 }
 
 static void checkClimatePriority() {
@@ -961,17 +1084,24 @@ int main(int argc, char** argv) {
   assert(row.find("\"valid\":true") != std::string::npos &&
          row.find("\"age_ms\":9999") != std::string::npos &&
          row.find("\"quality\":\"STALE\"") == std::string::npos);
-  static unsigned physicalSamples = 0, airSamples = 0;
-  founderDevices::forEachSignal(capturedAt, [](const char* id, SignalId, const founderDevices::SignalSample& sample) {
-    if (strcmp(id, "SHT4x@ch0/0x44") == 0) {
-      assert(sample.quality == grovaSignal::Quality::Valid && sample.ageMs == 9999);
-      ++physicalSamples;
-    }
-  });
-  founderDevices::forEachAirVpd(capturedAt, [](const char* id, float, uint32_t age) {
-    if (strcmp(id, "SHT4x@ch0/0x44") == 0) { assert(age == 9999); ++airSamples; }
-  });
-  assert(physicalSamples == 2 && airSamples == 1);
+  const auto checkHistory = [](uint32_t captured, unsigned expected) {
+    static unsigned raw, vpd;
+    raw = vpd = 0;
+    founderDevices::forEachSignal(captured, [](const char* source, SignalId, const founderDevices::SignalSample& s) {
+      if (!strcmp(source, "SHT4x@ch0/0x44") && s.quality == Quality::Valid) {
+        assert(s.ageMs == 9999);
+        ++raw;
+      }
+    });
+    founderDevices::forEachAirVpd(captured, [](const char* source, float, uint32_t age) {
+      if (!strcmp(source, "SHT4x@ch0/0x44")) {
+        assert(age == 9999);
+        ++vpd;
+      }
+    });
+    assert(raw == 2 * expected && vpd == expected);
+  };
+  checkHistory(capturedAt, 1);
   nowMs = originalNow;
 
   // Brief CRC failures retain the exact source and original sample timestamp.
@@ -987,12 +1117,17 @@ int main(int argc, char** argv) {
   advance(3000);
   held = founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str());
   assert(held.valid);
+  // The history capture uses the same cache as the rule and VPD, independent of discovery.
+  String afterUnplug;
+  assert(founderDevices::appendJson(afterUnplug) && afterUnplug.indexOf(firstTemp.source) < 0);
   // Boundary is measured from last success, not from detecting the failure.
   nowMs += 9999 - held.ageMs;
   assert(founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
   const auto heldSample = readInstance(firstTemp);
   assert(heldSample.quality == Quality::Valid && heldSample.ageMs == 9999);
+  checkHistory(nowMs, 1);
   ++nowMs;
+  checkHistory(nowMs, 0);
   const auto stale = readInstance(firstTemp);
   assert(stale.quality == Quality::Stale && stale.ageMs == 10000 &&
          stale.sampledAtMs == heldSample.sampledAtMs);
@@ -1118,28 +1253,13 @@ int main(int argc, char** argv) {
   assert(readInstance(ahtTemp).quality == Quality::Valid);
   assert(readInstance(ahtTemp).sampledAtMs > goodAht.sampledAtMs);
 
-  const founderDevices::SignalRef bmePressure{"BME280@ch5/0x76", SIGNAL_CLIMATE_PRESSURE_HPA};
-  Wire.bme = true;
-  Wire.bmeStuck = true;
-  const auto readsBeforeBme = Wire.shtReads;
-  advance(3500);
-  assert(Wire.bmeResets >= 2 && Wire.bmeSamples == 0 && Wire.shtReads > readsBeforeBme && Wire.mask == 0);
-  assert(readInstance(bmePressure).quality == Quality::Missing);
-
-  Wire.bmeStuck = false;
-  Wire.bmeShortCalibration = true;
-  advance(2500);
-  assert(!Wire.bmeConfiguredAt && Wire.bmeSamples == 0);
-  Wire.bmeShortCalibration = false;
-  advance(4000);
-  const auto pressure = readInstance(bmePressure);
-  assert(pressure.quality == Quality::Valid && pressure.value == 1012.0f && Wire.bmeSamples > 0);
+  checkBosch();
   checkLtr390();
   checkClimatePriority();
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";
-  std::cout << "Founder BME280 busy timeout, calibration short-read recovery and warm-up passed\n";
+  std::cout << "Founder Bosch 280 identification, trim, warm-up, atomic samples and recovery passed\n";
   std::cout << "Founder SCD41 data-ready pacing and stop/restart on a failed poll passed\n";
   std::cout << "Founder VEML7700 register pacing, configuration readback and integration wait passed\n";
 }

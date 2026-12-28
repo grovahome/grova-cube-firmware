@@ -114,7 +114,13 @@ class FutureCommandPermissionsTest(unittest.TestCase):
                 cls.permissions[match[1]] = (role, transport)
 
     def test_inventory_matches_shared_dispatcher(self):
-        self.assertEqual(set(self.permissions), dispatch_literals(self.app, COMMAND_COMPARE))
+        # The restore wrapper is translated before admission. Every other
+        # command must have a typed route, including explicit rejections.
+        self.assertEqual(dispatch_literals(self.app, COMMAND_COMPARE), {"restore_setting"})
+        expected = {"".join(part.title() for part in name.split("_"))
+                    for name in self.permissions if name != "restore_setting"}
+        typed = re.finditer(CPP_SKIP + r"|\bCommand::(?P<kind>\w+)", self.app, re.DOTALL)
+        self.assertEqual({m["kind"] for m in typed if m["kind"]}, expected | {"Unknown"})
 
     def test_dashboard_operator_commands_match_matrix(self):
         page = read_dashboard()
@@ -126,11 +132,13 @@ class FutureCommandPermissionsTest(unittest.TestCase):
 
     def test_paired_firmware_matches_matrix(self):
         source = (ROOT / "src/controller/access_policy.h").read_text(encoding="utf-8")
-        rows = re.findall(r'\{"([a-z0-9_]+)", Role::(Operator|Administrator|None), (true|false)\}', source)
+        rows = re.findall(r'\{"([a-z0-9_]+)", Command::(\w+), Role::(Operator|Administrator|None), (true|false)\}', source)
+        for name, kind, _, _ in rows:
+            self.assertEqual(kind, "".join(part.title() for part in name.split("_")))
         self.assertEqual(len(rows), len(self.permissions))
         actual = {name: ("Disabled", "None") if role == "None" and mqtt == "false" else
                   (role, "HTTP and MQTT" if mqtt == "true" else "HTTP")
-                  for name, role, mqtt in rows}
+                  for name, _, role, mqtt in rows}
         self.assertEqual(actual, self.permissions)
 
     def test_only_equipment_operations_and_pause_controls_allow_operator(self):

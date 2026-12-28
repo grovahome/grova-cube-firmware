@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     // A device on the root bus would mask its address on every mux channel.
     if (device.lane < 0) continue;
     device.present = true;
-    if (bmp && device.type == BOSCH) device.bmp = new Adafruit_BMP280(&Wire);
+    device.isBmp = bmp && device.type == BOSCH;
     markReady(device);
     for (int n = 0; n < SIGNAL_COUNT; ++n) {
       const auto signal = static_cast<SignalId>(n);

@@ -5,10 +5,23 @@
 #include <cmath>
 #include <cstring>
 
+#include "controller/automation.h"
 #include "controller/devices.h"
 #include "controller/json_response.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/strict_json.h"
 #include "controller/virtual_climate.h"
+
+// Validate new proposals without making deployed configurations unreadable.
+// MQTT v1 supplies only an age bound. Disconnected local sensors can return
+// with a precise time, so their current presence is intentionally irrelevant.
+const char* founderAutomation::quorumIssue(const SourcePolicy& policy) {
+  unsigned timed = 0;
+  for (unsigned i = 0; i < policy.count; ++i) {
+    if (!founderMqttInputs::isSource(policy.sources[i])) ++timed;
+  }
+  return timed >= policy.quorum ? nullptr : "Quorum requires enough sources with known sample times";
+}
 
 namespace founderApp {
 using namespace founderAutomation;
@@ -78,6 +91,11 @@ int previewSensorRedundancy(const String& body, String& output) {
   if (!founderJson::readStrictObject(body, request) || !readSourcePolicy(request.as<JsonObjectConst>(), signal, policy)) {
     output = R"({"error":"SENSOR_POLICY_INVALID","message":"Expected distinct supported sources, a quorum and a finite spread"})";
     return 400;
+  }
+  if (const auto* issue = quorumIssue(policy)) {
+    reply["error"] = "SENSOR_POLICY_INVALID";
+    reply["message"] = issue;
+    return founderJson::writeBoundedObject(output, reply, 2048) ? 400 : 503;
   }
   evaluate(signal, policy, reply);
   return founderJson::writeBoundedObject(output, reply, 2048) ? 200 : 503;

@@ -1,13 +1,12 @@
 #include "controller/devices.h"
 
-#include <Adafruit_BMP280.h>
 #include <SensirionI2cScd4x.h>
 #include <Wire.h>
 #include <math.h>
 
 #include <new>
 
-#include "controller/bme280_sensor.h"
+#include "controller/bosch280_sensor.h"
 #include "controller/i2c_bus.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/sensor_binding.h"
@@ -37,8 +36,7 @@ struct Device {
   float temperature = NAN, humidity = NAN, extra = NAN;
   grovaClimate::AirValues climate;
   char source[40] = {};
-  Bme280Sensor* bme = nullptr;
-  Adafruit_BMP280* bmp = nullptr;
+  Bosch280Sensor* bosch = nullptr;
   SensirionI2cScd4x* scd = nullptr;
 
   void configure(unsigned index) {
@@ -160,11 +158,9 @@ static void release(Device& d) {
     d.sensor().reset();
     d.valid = false;  // A lost target or sensor must retire the previous range.
   }
-  delete d.bme;
-  delete d.bmp;
+  delete d.bosch;
   delete d.scd;
-  d.bme = nullptr;
-  d.bmp = nullptr;
+  d.bosch = nullptr;
   d.scd = nullptr;
   // Other drivers keep their last sample through transient failures/reinitialization.
   // Its original timestamp bounds reuse; neither failure nor probe refreshes it.
@@ -182,7 +178,6 @@ static void disconnect(Device& d) {
 
 static void markReady(Device& d) {
   d.ready = true;
-  d.isBmp = d.bmp != nullptr;
   char previousSource[sizeof(d.source)];
   strcpy(previousSource, d.source);
   formatSource(d, d.source);
@@ -233,19 +228,16 @@ static bool init(Device& d) {
     case SINGLE:
     case AHT:
       return false;  // Serviced separately by the cooperative loop.
-    case BOSCH: {
-      Wire.beginTransmission(d.address);
-      Wire.write(uint8_t(0xD0));
-      if (Wire.endTransmission(false) != 0 || Wire.requestFrom(d.address, uint8_t(1)) != 1) break;
-      if (Wire.read() == Bme280Sensor::ChipId) {
-        d.bme = new (std::nothrow) Bme280Sensor();
-        if (d.bme && d.bme->reset(d.address)) return false;
-        break;
+    case BOSCH:
+      d.bosch = new (std::nothrow) Bosch280Sensor();
+      if (!d.bosch || !d.bosch->reset(d.address)) break;
+      // A replacement at the same address must never inherit the previous model's values.
+      if (d.isBmp != d.bosch->isBmp()) {
+        d.isBmp = d.bosch->isBmp();
+        d.valid = false;
+        d.source[0] = 0;
       }
-      d.bmp = new (std::nothrow) Adafruit_BMP280(&Wire);
-      ok = d.bmp && d.bmp->begin(d.address);
-      break;
-    }
+      return false;
     case VEML:
       return false;  // Initialized cooperatively by serviceVeml().
     case SCD:
@@ -373,6 +365,8 @@ static bool sample(Device& d) {
     case SHT: {
       uint8_t b[6];
       ok = readShtResponse(d, b);
+      // Consume a late reply, but keep the previous timestamp and start a new conversion next pass.
+      if (ok && uint32_t(millis()) - d.shtStarted >= founderAutomation::InputMaxAgeMs) return false;
       if (ok) {
         t = -45.0f + 175.0f * uint16_t((b[0] << 8) | b[1]) / 65535.0f;
         h = constrain(-6.0f + 125.0f * uint16_t((b[3] << 8) | b[4]) / 65535.0f, 0.0f, 100.0f);
@@ -382,15 +376,7 @@ static bool sample(Device& d) {
     case AHT:
       return false;
     case BOSCH:
-      if (d.bme) {
-        t = d.bme->readTemperature();
-        h = d.bme->readHumidity();
-        x = d.bme->readPressure() / 100.0f;
-      } else {
-        t = d.bmp->readTemperature();
-        x = d.bmp->readPressure() / 100.0f;
-      }
-      ok = isfinite(t) && isfinite(x) && x > 0;
+      ok = d.bosch->sample(t, h, x);
       break;
     case VEML: {
       uint16_t raw = 0;
@@ -427,9 +413,9 @@ static bool sample(Device& d) {
     ok = false;
   }
   if (ok) {
-    saveSample(d, t, h, x, millis());
-  } else if (d.type == SCD) {
-    // Restart with stop_periodic_measurement before asking for the serial number again.
+    saveSample(d, t, h, x, d.type == SHT ? d.shtStarted : uint32_t(millis()));
+  } else if (d.type == SCD || d.type == BOSCH) {
+    // Reidentify and restart, including stop_periodic_measurement for the SCD.
     release(d);
   } else {
     d.ready = false;
@@ -596,12 +582,12 @@ void loop() {
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
   const bool sampleDue = samplingDue(d);
   const bool singleDue = d.type == SINGLE && (d.sensor().pending() || sampleDue || (!d.ready && probeDue));
-  const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
-  const bool bmeDue = d.bme && d.bme->pollDue(millis());
+  const bool shtReadDue = d.shtPending && uint32_t(millis()) - d.shtStarted >= 10;
+  const bool boschDue = d.bosch && d.bosch->pollDue(millis());
   const bool vemlDue = d.type == VEML && (d.vemlPhase != VemlPhase::Idle || (!d.ready && probeDue));
   const bool ahtDue = d.type == AHT &&
       (ahtPollDue(d) || (d.ahtPhase == AhtPhase::Idle && (sampleDue || (!d.ready && probeDue))));
-  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || bmeDue || vemlDue || singleDue) {
+  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || boschDue || vemlDue || singleDue) {
     founderBus::Scope bus(d.lane);
     if (probeDue) {
       d.probed = true;
@@ -617,10 +603,13 @@ void loop() {
     } else if (d.type == VEML) {
       if (vemlDue && !serviceVeml(d)) release(d);
       if (sampleDue) sample(d);
-    } else if (bmeDue) {
-      const auto progress = d.bme->poll();
-      if (progress == Bme280Sensor::Progress::Ready) markReady(d);
-      else if (progress == Bme280Sensor::Progress::Failed) release(d);
+    } else if (d.bosch && !d.ready) {
+      // A presence probe during warm-up must not restart the reset sequence.
+      if (boschDue) {
+        const auto progress = d.bosch->poll();
+        if (progress == Bosch280Sensor::Progress::Ready) markReady(d);
+        else if (progress == Bosch280Sensor::Progress::Failed) release(d);
+      }
     } else if (d.type == SHT) {
       if (shtReadDue) {
         d.shtPending = false;
@@ -647,10 +636,7 @@ static bool supported(const Device& d, SignalId id) {
 }
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
-  if (!strncmp(ref.source, founderMqttInputs::Prefix, sizeof(founderMqttInputs::Prefix) - 1)) {
-    const auto* id = ref.source + sizeof(founderMqttInputs::Prefix) - 1;
-    return founderMqttInputs::validId(id, strlen(id)) && founderMqttInputs::limits(ref.quantity);
-  }
+  if (founderMqttInputs::isSource(ref.source)) return founderMqttInputs::supportsReference(ref);
   const char* lane = strchr(ref.source, '@');
   if (!lane) return false;
 
@@ -693,7 +679,8 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
     visitor(input.source, input.signal, inputs.sample(input, now));
   }
   for (const auto& d : devices) {
-    if (!d.listed() || !*d.source) {
+    // Keep history aligned with exact rules and VPD while a removed source is still fresh.
+    if (!*d.source || (!d.listed() && !usable(d, now))) {
       continue;
     }
     for (int n = 0; n < SIGNAL_COUNT; ++n) {

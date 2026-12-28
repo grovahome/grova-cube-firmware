@@ -326,6 +326,23 @@ class FounderAclTest(unittest.TestCase):
                         self.assertFalse(calls)
                 self.assertEqual(calls, [(desc["topic"], dict(v=1, epoch_s=98, value=value, unit=unit))])
 
+    def test_relay_applies_chip_range_only_to_the_selected_model(self):
+        laser = "VL53L0X@ch6/0x29"
+        with self.assertRaises(ValueError):
+            Route(FIRST, SECOND, "remote", laser, "light.lux")
+        for source, values in ((laser, (30, 2000)), ("Other@ch6/0x30", (0, 29, 30, 30.5, 2000, 2001, 100000))):
+            calls = []
+            def publish(topic, packet, **options):
+                calls.append(json.loads(packet)["value"])
+                return SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
+            route = Route(FIRST, SECOND, "remote", source, "distance.mm")
+            for epoch, value in enumerate((0, 29, 30, 30.5, 2000, 2001, 100000, 100001), 100):
+                row = dict(id="distance.mm", source=source, unit="mm", valid=True, quality="OK", age_ms=0, value=value)
+                body = dict(cube_id=FIRST, time_synced=True, epoch_s=epoch, signals=[row])
+                message = SimpleNamespace(topic=route.read_topic, retain=False, payload=json.dumps(body).encode())
+                route.forward(SimpleNamespace(publish=publish), message, epoch)
+            self.assertEqual(calls, list(values))
+
     def test_shared_physical_reading_over_tls(self):
         source = "SHT4x@ch0/0x44"
         signal = "climate.humidity_pct"

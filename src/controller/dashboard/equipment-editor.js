@@ -153,7 +153,7 @@ function makeSensorEditor(parent,id,p,initial={}){
  const pulseDuration=editorNumber(box,id+'_sensor_pulse','rPulse',(initial.pulse_ms||Math.min(p?.max_runtime_ms||1000,1000))/1000,.001,(p?.max_runtime_ms||10000)/1000,.001);pulseDuration.parentElement.hidden=!pulse;
  const cooldown=editorNumber(box,id+'_sensor_cooldown','rWait',(initial.cooldown_s||3600)/60,1,1440,'any');cooldown.parentElement.hidden=!pulse;
  const rows=document.createElement('div');rows.id=id+'_sensor_rules';box.append(rows);
- function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');row.append(order);
+ function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';row.draftKey=Symbol();if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');row.append(order);
   const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
   const {options,selected}=ruleSourceOptions(allowClimateSignals,rule.source?rule.source+'|'+rule.signal:undefined);
   const source=selectField(row,'','',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
@@ -168,7 +168,7 @@ function makeSensorEditor(parent,id,p,initial={}){
    }
    const selector=selectField(row,'','',choices,rule.source_policy?JSON.stringify(rule.source_policy):'');
   selector.before(uiFragment('rSources'));refreshSourcePolicy(selector);
-   selector.className='rule-source-policy';selector.onchange=markEquipmentDirty;
+   selector.className='rule-source-policy';selector.onchange=()=>{updateLimits();markEquipmentDirty();};
    selector.dataset.board=state.cube_id;
   }
   const direction=editorSelect(row,'','rDirection',[['lower','rDown'],['raise','rUp']],rule.direction||'lower');direction.className='rule-direction';
@@ -245,7 +245,9 @@ function makeSensorEditor(parent,id,p,initial={}){
    demandModel();
   }
   function updateLimits(){
-   const limits=ruleLimits(...source.value.split('|'));
+   const selectedPolicy=row.querySelector('.rule-source-policy')?.value;
+   const [id,signal]=source.value.split('|');
+   const limits=ruleInputLimits(id,signal,selectedPolicy&&JSON.parse(selectedPolicy));
    for(const input of [target,minimum,maximum]){
     if(limits){input.min=limits.min;input.max=limits.max;}
     else{input.removeAttribute('min');input.removeAttribute('max');}
@@ -309,17 +311,18 @@ function makeSensorEditor(parent,id,p,initial={}){
     if(deadband.valueAsNumber>0)r.curve_hysteresis=deadband.valueAsNumber;
     if(slew.valueAsNumber>0)r.curve_slew_pct_s=slew.valueAsNumber;
    }
-   const bounds=ruleLimits(r.source,r.signal);
-   if(bounds&&[r.target,r.minimum,r.maximum,...(r.curve||[]).map(point=>point.input)]
-     .some(value=>value!==undefined&&(value<bounds.min||value>bounds.max))){
-    throw editorError('rSensorBounds',{min:bounds.min,max:bounds.max,unit:uiUnit(bounds.unit)});
-   }
    const selection=row.querySelector('.rule-source-policy');
    if(selection?.value){
     const assigned=JSON.parse(selection.value);
     if(selection.dataset.board!==state?.cube_id)throw editorError('rInvalidSource');
     if(assigned.sources[0]!==r.source||assigned.signal!==r.signal)throw editorError('rInvalidPolicy');
+    if(!achievableQuorum(assigned))throw editorError('rQuorumTime');
     r.source_policy=assigned;
+   }
+   const bounds=ruleInputLimits(r.source,r.signal,r.source_policy);
+   if(bounds&&[r.target,r.minimum,r.maximum,...(r.curve||[]).map(point=>point.input)]
+     .some(value=>value!==undefined&&(value<bounds.min||value>bounds.max))){
+    throw editorError('rSensorBounds',{min:bounds.min,max:bounds.max,unit:uiUnit(bounds.unit)});
    }
    config.rules.push(r);
   }
@@ -335,7 +338,7 @@ function makeSensorEditor(parent,id,p,initial={}){
   return config;
  }};
 }
-function makeOperationEditor(parent,id,p,old={}){
+function makeOperationEditor(parent,id,p,old={},replaceRules=false){
  const fan=p?.id?.startsWith('fan_')||p?.connection==='pwm';
  const initial=old.mode==='automatic'?'automatic':old.plan?.enabled?'scheduled':'manual';
  const role=editorSelect(parent,id+'_role','edFanRole',[['circulation','edCirculation'],['intake','edIntake'],['exhaust','edExhaust']],old.fan_role||'circulation');role.parentElement.hidden=!fan;role.onchange=markEquipmentDirty;
@@ -349,13 +352,16 @@ function makeOperationEditor(parent,id,p,old={}){
  const modeHint=document.createElement('p');modeHint.className='sub mode-hint';mode.parentElement.after(modeHint);
  const modeHelp={'':'wModePrompt',manual:led?'edLedHelp':'edManualHelp',scheduled:'edScheduledHelp',automatic:'edAutomaticHelp'};
  const plan=makePlanEditor(parent,id,p,old.plan||{});plan.classList.add('operation-details');el(id+'_plan_enabled').parentElement.hidden=true;
- const sensors=makeSensorEditor(parent,id,p,old.automation||{});sensors.box.classList.add('operation-details');
+ // A new single rule starts with the default fallback and clock policy.
+ // Retain pump duration and cooldown, and keep the inactive settings if the mode stays manual.
+ const automation=replaceRules?{pulse_ms:old.automation?.pulse_ms,cooldown_s:old.automation?.cooldown_s}:old.automation;
+ const sensors=makeSensorEditor(parent,id,p,automation||{});sensors.box.classList.add('operation-details');
  let clockLoss;
  if(p&&!p.timed){
   const label=document.createElement('label'),hint=document.createElement('small');
   clockLoss=document.createElement('input');
   clockLoss.type='checkbox';clockLoss.id=id+'_continue_on_clock_loss';clockLoss.style.width='auto';
-  clockLoss.checked=old.continue_on_clock_loss===true;clockLoss.onchange=markEquipmentDirty;
+  clockLoss.checked=!replaceRules&&old.continue_on_clock_loss===true;clockLoss.onchange=markEquipmentDirty;
   hint.id=clockLoss.id+'_hint';
   editorCaption(hint,'edClockHelp');
   clockLoss.setAttribute('aria-describedby',hint.id);
@@ -371,7 +377,7 @@ function makeOperationEditor(parent,id,p,old={}){
   return row;
  }};
 }
-function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentEditor').replaceChildren();const group=document.createElement('fieldset');group.id='portEditorFields';el('equipmentEditor').append(group);
+function buildEquipmentEditor(d,replaceRulesAt=null){if(!d)return;operationEditors={};el('equipmentEditor').replaceChildren();const group=document.createElement('fieldset');group.id='portEditorFields';el('equipmentEditor').append(group);
  for(const c of orderedPorts(d)){
   const old=d.equipment.find(v=>v.output===c.id)||{},id='port_'+c.id;
   const {toggle,fields}=portShell(c.id,()=>portLabel(c,uiText('edOutput')),
@@ -391,14 +397,14 @@ function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentE
   const daily=editorInput(fields,id+'_daily_runtime','schedBudget',old.max_daily_runtime_ms==null?'':old.max_daily_runtime_ms/1000,'number');daily.min='.001';daily.max='86400';daily.step='.001';daily.parentElement.classList.add('identity-field');
   const operation=document.createElement('div');operation.className='operation';fields.append(operation);const protection=document.createElement('p');protection.id=id+'_protection';protection.className='notice protection';fields.append(protection);
   function selected(){return compatible.find(p=>p.id===profile.value);}
-  function controls(value){operation.replaceChildren();operationEditors[id]=makeOperationEditor(operation,id,selected(),value);}
+  function controls(value){operation.replaceChildren();operationEditors[id]=makeOperationEditor(operation,id,selected(),value,c.id===replaceRulesAt);}
   controls(old);
   function update(){const p=selected();fields.hidden=!toggle.checked;daily.parentElement.hidden=runtime.parentElement.hidden=!p?.timed;runtime.max=(p?.max_runtime_ms||10000)/1000;translatedNote(protection,()=>protectionSummary(p));refreshPortUse();}
   toggle.onchange=()=>{if(toggle.checked&&!name.value)name.value=selected()?.label||'';update();markEquipmentDirty();};
   profile.onchange=()=>{if(!name.value)name.value=profile.selectedOptions[0]?.textContent||'';controls({});update();markEquipmentDirty();};
   name.oninput=runtime.oninput=daily.oninput=markEquipmentDirty;update();
  }
- for(let n=1;n<=2;n++){const old=d.fan_ports?.[n-1]||{enabled:false,name:'Lüfter '+n},id='port_FAN'+n,{toggle,fields}=portShell('FAN'+n,()=>uiFormat('edPwm',{n}),()=>uiText('edTacho'),old.enabled);group.append(fields.parentElement);const name=inputField(fields,id+'_name','Name',old.name);name.maxLength=39;name.parentElement.classList.add('identity-field');name.oninput=markEquipmentDirty;const operation=document.createElement('div');operation.className='operation';fields.append(operation);operationEditors[id]=makeOperationEditor(operation,id,{id:'fan_pwm',connection:'pwm',timed:false},old);toggle.onchange=()=>{fields.hidden=!toggle.checked;markEquipmentDirty();};}
+ for(let n=1;n<=2;n++){const old=d.fan_ports?.[n-1]||{enabled:false,name:'Lüfter '+n},id='port_FAN'+n,{toggle,fields}=portShell('FAN'+n,()=>uiFormat('edPwm',{n}),()=>uiText('edTacho'),old.enabled);group.append(fields.parentElement);const name=inputField(fields,id+'_name','Name',old.name);name.maxLength=39;name.parentElement.classList.add('identity-field');name.oninput=markEquipmentDirty;const operation=document.createElement('div');operation.className='operation';fields.append(operation);operationEditors[id]=makeOperationEditor(operation,id,{id:'fan_pwm',connection:'pwm',timed:false},old,'FAN'+n===replaceRulesAt);toggle.onchange=()=>{fields.hidden=!toggle.checked;markEquipmentDirty();};}
  equipmentBoot=d.boot_session_id;equipmentStale=false;equipmentRevision=d.equipment_revision;equipmentDirty=false;
  uiNote('assignmentHelp','edPause');refreshPortUse();gateControls();filterConnectorEditor();}
 function refreshPortUse(){
@@ -449,7 +455,7 @@ function equipmentPayload(){
   if(fan.enabled&&fan.mode==='automatic'&&validEquipmentZone(current,true))fan.zone=current.zone;
  }
  const payload={cmd:'configure_equipment',expected_revision:equipmentRevision,equipment,fan_ports,start_plans:false};
- if(wizard?.step==='review'&&!wizard.removing)wizard.applyCondition?.(payload);
+ if(wizard?.step==='review'&&!wizard.removing)wizard.preview?.applyCondition(payload);
  if([...equipment,...fan_ports].some(row=>row.continue_on_clock_loss&&conditionUsesCalendar(row.automation?.condition))){
    throw editorError('edCalendar');
  }
@@ -474,7 +480,7 @@ async function saveEquipment(){
  try{payload=equipmentPayload();}catch(e){showEditorError(wizard?'wizardError':'message',e);return;}
  equipmentSaving=true;gateControls();
  try{
-  if(!confirmedPause(state)&&!await send({cmd:'set_rest_mode',enabled:true}))return;
+  if(!confirmedPause(state)&&!await send({cmd:'set_rest_mode',enabled:true},{requireReadback:true}))return;
   if(!connected||equipmentConflict(state)||state.equipment_revision!==payload.expected_revision)return;
   if(wizard?.entry==='choose'&&!matchingPorts().includes(wizard.id)){
    uiNote('wizardError','wNoMatch');return;

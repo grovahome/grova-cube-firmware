@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from bench_identity import fixture_identity
+from founder_sensor_contract import SENSOR_BOUNDS, check_policy_timing
 from firmware_image import valid_elf_fingerprint
 from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_MAX_BYTES, DASHBOARD_LAYOUT_PATH, EQUIPMENT_PATH,
                        RESTORE_PREVIEW_PATH, VIRTUAL_SENSORS_PATH, get_status, request_json)
@@ -101,8 +102,16 @@ def mqtt_rule_references(configuration):
     devices.extend((f"FAN{n}", row) for n, row in enumerate(configuration["fan_ports"], 1))
     for slot, device in devices:
         for priority, rule in enumerate(device.get("automation", {}).get("rules", []), 1):
+            if "source_policy" in rule:
+                check_policy_timing(rule["source_policy"])
             sources = rule.get("source_policy", {}).get("sources", [rule["source"]])
             for order, source in enumerate(sources, 1):
+                bounds = SENSOR_BOUNDS.get(source.partition("@")[0])
+                if bounds and bounds[0] == rule["signal"]:
+                    values = [rule[k] for k in ("target", "minimum", "maximum") if k in rule]
+                    values.extend(point["input"] for point in rule.get("curve", []) if "input" in point)
+                    if any(not bounds[1] <= value <= bounds[2] for value in values):
+                        raise ValueError(f"{slot} rule {priority} outside sensor range for {source}")
                 if source.startswith("mqtt/"):
                     references.setdefault((source[5:], rule["signal"]), []).append(
                         {"slot": slot, "priority": priority, "source_order": order})

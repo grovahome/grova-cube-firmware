@@ -132,7 +132,7 @@ bool cancelLocalOverride(unsigned) {
   overrideSeconds = 0;
   return true;
 }
-NextAction nextAction(const founderClock::CalendarTime& calendar) {
+NextAction nextAction(const founderClock::CalendarTime& calendar, JsonObject) {
   actionCalendar = calendar;
   NextAction action;
   if (!paused && calendar.epoch) {

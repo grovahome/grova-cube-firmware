@@ -2,6 +2,27 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .580 · 28. Dezember 2026 · Regelung, Sensoren und Prüfläufe
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest bleibt auf .562.
+
+- **Regelung** · PWM und 0–10 V überwachen Messausfälle auch während der
+  Pause. Ein größeres Nachholfenster startet keine zurückliegenden Pumpenimpulse.
+  Neue Regeln müssen ihr Quorum mit zeitlich belegten Quellen erreichen können.
+- **Einrichtung** · Der Assistent behält Zeitfenster und Entwürfe. Vor dem
+  Ergänzen gespeicherter Regeln zeigt er die Folgen für den Betrieb bei
+  Messausfall. Nach der Pause zählt erst eine neu angeforderte Statusantwort.
+  Die Geräteansicht nutzt die Schalttermine des Core.
+- **Sensoren** · BME280 und BMP280 starten in einzelnen Schritten. Nur
+  vollständig gelesene Daten werden umgerechnet. SHT4x verwendet den
+  Startzeitpunkt der Messung. Die unsichtbare Sensorliste erzeugt keine
+  neuen Karten. Ein Testprofil demonstriert einen zusätzlichen Treiber.
+- **Prüfung** · Die CI prüft beide mbedTLS-Generationen. Browserprüfungen
+  warten auf den jeweiligen Dialogzustand. Die Langzeitauswertung prüft
+  Messnachweise auch beim erneuten Einlesen. Offene Boardmessungen stehen
+  in der [Softwarevalidierung](software-validation.md#founder-580-control-and-sensor-regressions).
+
 ### Founder .579 · 28. Dezember 2026 · Sensorassistent und Messgrößen
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

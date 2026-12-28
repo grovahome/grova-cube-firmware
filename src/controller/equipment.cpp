@@ -21,6 +21,7 @@
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/json_response.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/nvs_capacity.h"
 #include "controller/outputs.h"
 #include "controller/schedule_policy.h"
@@ -43,8 +44,11 @@ static uint32_t startupRemaining(uint32_t lockMs) {
 
 static Device devices[Count];
 static unsigned fanManual[2] = {};
-static founderAutomation::State deviceAutomationState[Count], fanAutomationState[2];
-static founderAutomation::Decision deviceDecision[Count], fanDecision[2];
+struct RuleRuntime {
+  founderAutomation::State state;
+  founderAutomation::Decision decision;
+};
+static RuleRuntime ruleRuntime[LocalDeviceCount];
 static FanPort fanPorts[2];
 static constexpr const char* DefaultFanNames[] = {"Lüfter 1", "Lüfter 2"};
 
@@ -355,9 +359,8 @@ static void apply(const Device (&next)[Count]) {
   for (unsigned i = 0; i < Count; ++i) {
     devices[i] = next[i];
     requested[i] = 0;
-    deviceAutomationState[i] = {};
-    deviceDecision[i] = {};
   }
+  for (auto& runtime : ruleRuntime) runtime = {};
 }
 
 static bool readStoredConfiguration(JsonDocument& configuration) {
@@ -373,10 +376,6 @@ void begin() {
   founderEvents::begin();
   founderHistory::begin();
   fanManual[0] = fanManual[1] = 0;
-  for (unsigned n = 0; n < 2; ++n) {
-    fanAutomationState[n] = {};
-    fanDecision[n] = {};
-  }
   for (unsigned n = 1; n <= 2; ++n) {
     fan_setDemand(n, 0);
   }
@@ -619,20 +618,33 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
 
 // Validate proposed settings separately from decoding an installed configuration.
 // Old devices must still boot with their saved rules after an upgrade.
-static bool inputsWithinRange(const founderAutomation::Config& config) {
-  for (unsigned i = 0; i < config.count; ++i) {
-    const auto& rule = config.rules[i];
-    const auto* bounds = physicalSignals::inputRange(rule.source, founderAutomation::physicalSignalId(rule.signal));
-    if (!bounds) continue;
-    const auto valid = [bounds](float v) { return v >= bounds->minimum && v <= bounds->maximum; };
-    if (!valid(rule.target) || (rule.hasMinimum && !valid(rule.minimum)) ||
-        (rule.hasMaximum && !valid(rule.maximum))) return false;
-    for (unsigned n = 0; n < rule.curveCount; ++n) {
-      if (!valid(rule.curve[n].input)) return false;
-    }
+static bool inputsWithinRange(const founderAutomation::Rule& rule, const char* source) {
+  const auto* bounds = physicalSignals::inputRange(source, founderAutomation::physicalSignalId(rule.signal));
+  if (!bounds) return true;
+  const auto valid = [bounds](float v) { return v >= bounds->minimum && v <= bounds->maximum; };
+  if (!valid(rule.target) || (rule.hasMinimum && !valid(rule.minimum)) ||
+      (rule.hasMaximum && !valid(rule.maximum))) return false;
+  for (unsigned n = 0; n < rule.curveCount; ++n) {
+    if (!valid(rule.curve[n].input)) return false;
   }
   return true;
 }
+
+static const char* ruleInputIssue(const founderAutomation::Config& config) {
+  constexpr auto rangeError = "Rule target, limit or curve input outside sensor range";
+  for (unsigned i = 0; i < config.count; ++i) {
+    const auto& rule = config.rules[i];
+    if (rule.sourcePolicy) {
+      const auto& policy = *rule.sourcePolicy;
+      if (const auto* issue = founderAutomation::quorumIssue(policy)) return issue;
+      for (unsigned n = 0; n < policy.count; ++n) {
+        if (!inputsWithinRange(rule, policy.sources[n])) return rangeError;
+      }
+    } else if (!inputsWithinRange(rule, rule.source)) return rangeError;
+  }
+  return nullptr;
+}
+
 static constexpr size_t MaxAutomationPreviewBytes = 32 * 1024;
 
 static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
@@ -658,7 +670,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
   const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
     for (unsigned i = 0; i < inputs.size(); ++i) {
       if (!inputs[i].isNull() && config.rules[i].signal == signal && !strcmp(config.rules[i].source, source)) {
-        return {inputs[i].as<float>(), true, 0};
+        return {inputs[i].as<float>(), true, 0, !founderMqttInputs::isSource(source)};
       }
     }
     return live(signal, source);
@@ -724,6 +736,21 @@ struct DraftPreview {
   int code;
 };
 
+static uint32_t pulseBaseline(const Device& old, const Device& next, uint32_t now) {
+  const auto& before = old.plan;
+  const auto& after = next.plan;
+  if (old.profile != next.profile || old.output != next.output || old.maxRuntime != next.maxRuntime ||
+      before.enabled != after.enabled || before.count != after.count ||
+      !founderSchedule::same(before.interval, after.interval)) return now;
+  for (unsigned n = 0; n < after.count; ++n) {
+    if (before.slots[n].start != after.slots[n].start ||
+        before.slots[n].runtimeMs != after.slots[n].runtimeMs) return now;
+  }
+  // Expanding the catch-up window must not newly authorize an earlier dose.
+  // Keep a later baseline after clock rollback, including the waiting sentinel.
+  return after.catchUpMinutes > before.catchUpMinutes ? std::max(before.sinceToken, now) : before.sinceToken;
+}
+
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
                                  bool restoringBackup, DraftPreview* preview,
                                  founderStorage::RestoreSize* estimate, JsonObject previewReply) {
@@ -761,9 +788,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     if (missing) referenceError = "The selected virtual signal is not configured on this controller";
     else if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
       referenceError = "Unsupported physical rule reference in device backup";
-    } else if (!inputsWithinRange(config)) {
-      referenceError = "Rule target, limit or curve input outside sensor range";
-    }
+    } else referenceError = ruleInputIssue(config);
   };
   for (const auto& fan : nextFans) checkReferences(fan.automation);
   for (const auto& device : next) {
@@ -789,25 +814,12 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     return false;
   }
   const auto calendar = founderClock::calendar();
+  const uint32_t baseline = calendar.epoch && calendar.dayKey >= 0 && calendar.minute < 1440
+                                ? founderSchedule::token(calendar.dayKey, calendar.minute)
+                                : UINT32_MAX;
   for (unsigned i = 0; i < Count; ++i) {
-    if (!next[i].profile || !next[i].profile->timed) {
-      continue;
-    }
-    const auto& old = devices[i];
-    bool unchanged = old.profile == next[i].profile && old.output == next[i].output &&
-                     old.maxRuntime == next[i].maxRuntime &&
-                     old.plan.enabled == next[i].plan.enabled &&
-                     old.plan.count == next[i].plan.count &&
-                     founderSchedule::same(old.plan.interval, next[i].plan.interval);
-    for (unsigned n = 0; unchanged && n < next[i].plan.count; ++n) {
-      unchanged = old.plan.slots[n].start == next[i].plan.slots[n].start &&
-                  old.plan.slots[n].runtimeMs == next[i].plan.slots[n].runtimeMs;
-    }
-    next[i].plan.sinceToken =
-        unchanged ? old.plan.sinceToken
-                  : (calendar.epoch && calendar.dayKey >= 0
-                         ? founderSchedule::token(calendar.dayKey, calendar.minute)
-                         : UINT32_MAX);
+    if (next[i].profile && next[i].profile->timed)
+      next[i].plan.sinceToken = pulseBaseline(devices[i], next[i], baseline);
   }
   String bytes;
   if (!serializeConfiguration(next, nextFans, revision + 1, bytes)) {
@@ -909,10 +921,6 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   fingerprintReady = false;
   apply(next);
   fanManual[0] = fanManual[1] = 0;
-  for (unsigned n = 0; n < 2; ++n) {
-    fanAutomationState[n] = {};
-    fanDecision[n] = {};
-  }
   fan_setDemand(1, 0);
   fan_setDemand(2, 0);
   fanPorts[0] = nextFans[0];
@@ -1285,8 +1293,7 @@ int previewAutomation(unsigned slot, String& output) {
   const bool fan = slot >= Count;
   const unsigned index = fan ? slot - Count : slot;
   const auto& config = fan ? fanPorts[index].automation : devices[index].automation;
-  auto simulationState = fan ? fanAutomationState[index] : deviceAutomationState[index];
-  const int code = writeAutomationPreview(slot, config, simulationState, device.variable, device.timed, output);
+  const int code = writeAutomationPreview(slot, config, ruleRuntime[slot].state, device.variable, device.timed, output);
   if (code != 200) output = R"({"message":"Automation preview unavailable","error":"AUTOMATION_UNAVAILABLE"})";
   return code;
 }
@@ -1409,9 +1416,12 @@ bool cancelLocalOverride(unsigned index) {
   return true;
 }
 
-NextAction nextAction(const founderClock::CalendarTime& calendar) {
+NextAction nextAction(const founderClock::CalendarTime& calendar, JsonObject perPort) {
   NextAction result;
-  if (!manualAllowed() || !calendar.epoch) return result;
+  const bool allowed = manualAllowed();
+  // In Pause the local device cards can still preview their regular schedules.
+  // The overview and display never advertise a start while operation is blocked.
+  if ((!allowed && perPort.isNull()) || !calendar.epoch) return result;
   const unsigned minute = calendar.minute;
   // nextChange skips deltas through this many minute boundaries. A lock
   // expiring exactly on a boundary permits the action at that boundary.
@@ -1421,8 +1431,8 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
   };
   founderClock::OffsetTransition transition;
   bool checkedTransition = false;
-  auto consider = [&](const founderSchedule::Plan& plan, const char* name, bool timed, bool variable,
-                      unsigned wait, uint32_t consumed) {
+  auto consider = [&](const founderSchedule::Plan& plan, const char* name, const char* port,
+                      bool timed, bool variable, unsigned wait, uint32_t consumed) {
     if (!plan.enabled) return;
     if (!checkedTransition) {
       transition = founderClock::nextOffsetTransition(calendar.epoch, founderClock::calendarAt);
@@ -1431,12 +1441,25 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     const founderSchedule::PreviewClock clock{minute, unsigned(calendar.dayKey), transition.delta,
                                              transition.shift, transition.dateKey};
     auto change = founderSchedule::nextCalendarChange(plan, clock, timed, wait, consumed, plan.sinceToken);
-    if (change.delta < result.minutesUntil) {
+    if (change.delta > 1440) return;
+    const int shift = change.delta >= transition.delta ? transition.shift : 0;
+    const unsigned days = (int(minute + change.delta) + shift) / 1440;
+    if (!perPort.isNull()) {
+      auto action = perPort[port].to<JsonObject>();
+      action["minute"] = change.minute;
+      action["days_ahead"] = days;
+      action["percent"] = change.percent;
+      if (timed) {
+        // After a spring gap, the chosen slot may precede the displayed minute.
+        const auto due = founderSchedule::latest(plan, clock.date, change.minute);
+        action["runtime_ms"] = plan.interval.enabled ? plan.interval.runtimeMs : plan.slots[due.slot].runtimeMs;
+      }
+    }
+    if (allowed && change.delta < result.minutesUntil) {
       result.name = name;
       result.minute = change.minute;
       result.minutesUntil = change.delta;
-      const int shift = change.delta >= transition.delta ? transition.shift : 0;
-      result.daysAhead = (int(minute + change.delta) + shift) / 1440;
+      result.daysAhead = days;
       result.tomorrow = result.daysAhead == 1;
       result.percent = change.percent;
       result.pulse = timed;
@@ -1448,12 +1471,13 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     if (!device.profile || device.automatic) continue;
     const auto startup = startupRemaining(device.profile->startupLockMs);
     unsigned wait = blockedMinutes(std::max(device.profile->timed ? startup : 0U, overrideRemaining(i)));
-    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait, pulseGuard(i).token);
+    consider(device.plan, device.name, channels()[device.output].id, device.profile->timed,
+             device.profile->analog, wait, pulseGuard(i).token);
   }
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     if (fanEnabled(n + 1) && !fan.automatic && !fan_getTachoFault(n + 1)) {
-      consider(fan.plan, fan.name, false, true, blockedMinutes(overrideRemaining(Count + n)), 0);
+      consider(fan.plan, fan.name, n ? "FAN2" : "FAN1", false, true, blockedMinutes(overrideRemaining(Count + n)), 0);
     }
   }
   return result;
@@ -1470,6 +1494,18 @@ static bool samePulseInputs(const founderAutomation::Config& config, const found
         current.selected != prior.selected || current.input.value != prior.input.value) return false;
   }
   return true;
+}
+
+// Keep input loss and debounce independent of the output interlocks. In
+// particular, PWM and assigned fans must both observe stale inputs in Pause.
+static unsigned evaluateDemand(unsigned slot, const char* name, const founderAutomation::Config& config,
+                               bool analog, founderAutomation::ConditionTime localTime, uint32_t epoch) {
+  auto& runtime = ruleRuntime[slot];
+  const founderAutomation::ReadingAt read{uint32_t(millis())};
+  runtime.decision = founderAutomation::evaluate(config, runtime.state, read.now, analog, read);
+  founderAutomation::applyConfiguredCondition(config, runtime.decision, localTime);
+  founderEvents::observeExclusiveDemand(slot, name, config, runtime.decision, epoch);
+  return runtime.decision.percent;
 }
 
 void loop(const founderClock::CalendarTime& calendar) {
@@ -1501,28 +1537,20 @@ void loop(const founderClock::CalendarTime& calendar) {
       : founderAutomation::ConditionTime{};
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
+    const unsigned slot = Count + n;
     unsigned value = 0;
-    if (fanEnabled(n + 1) && !restMode_isEnabled() && !wifiOTA_requiresSetup() &&
-        !wifiOTA_isTesting() && !founderOutputs::inhibited()) {
-      if (fan.automatic) {
-        const founderAutomation::ReadingAt read{uint32_t(millis())};
-        fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
-                                                     read.now, true, read);
-        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], localTime);
-        founderEvents::observeExclusiveDemand(Count + n, fan.name, fan.automation, fanDecision[n], calendar.epoch);
-        value = allowed || clockLossArmed[Count + n] ? fanDecision[n].percent : 0;
-      } else {
-        value = fan.plan.enabled
-                    ? (allowed && minute < 1440 ? founderSchedule::percent(fan.plan, minute) : 0)
-                    : fanManual[n];
-      }
+    if (fan.enabled && fan.automatic) {
+      const unsigned demand = evaluateDemand(slot, fan.name, fan.automation, true, localTime, calendar.epoch);
+      if (allowed || clockLossArmed[slot]) value = demand;
+    } else if (fan.enabled && operationReady) {
+      value = fan.plan.enabled ? (allowed ? founderSchedule::percent(fan.plan, minute) : 0) : fanManual[n];
     }
-    if (overrides[Count + n].active) {
+    if (overrides[slot].active) {
       if (fan_getTachoFault(n + 1)) {
-        overrides[Count + n] = {};
+        overrides[slot] = {};
         value = 0;
       } else {
-        value = overrides[Count + n].percent;
+        value = overrides[slot].percent;
       }
     }
     fan_setDemand(n + 1, value);
@@ -1560,20 +1588,14 @@ void loop(const founderClock::CalendarTime& calendar) {
         if (!finishOrPause(i, complete ? RunState::Completed : RunState::Interrupted)) return;
       }
     }
+    const bool sensor = d.profile && d.automatic;
+    const unsigned sensorDemand = sensor ? evaluateDemand(i, d.name, d.automation, d.profile->analog,
+                                                         localTime, calendar.epoch) : 0;
     if (overrides[i].active) {
       setAssignedLevel(i, overrides[i].percent);
       continue;
     }
-    const bool sensor = d.profile && d.automatic;
-    unsigned sensorDemand = 0;
     if (sensor) {
-      const founderAutomation::ReadingAt read{uint32_t(millis())};
-      deviceDecision[i] =
-          founderAutomation::evaluate(d.automation, deviceAutomationState[i], read.now,
-                                      d.profile->analog, read);
-      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], localTime);
-      founderEvents::observeExclusiveDemand(i, d.name, d.automation, deviceDecision[i], calendar.epoch);
-      sensorDemand = deviceDecision[i].percent;
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);
         requested[i] = 0;
@@ -1668,7 +1690,7 @@ void loop(const founderClock::CalendarTime& calendar) {
       continue;
     }
     if (!occurrenceStillDue(d, calendar.epoch, due.token)) pulseBlock[i] = "PUMP_TIME_CHANGED";
-    else if (sensor && !samePulseInputs(d.automation, deviceDecision[i])) pulseBlock[i] = "PUMP_INPUT_CHANGED";
+    else if (sensor && !samePulseInputs(d.automation, ruleRuntime[i].decision)) pulseBlock[i] = "PUMP_INPUT_CHANGED";
     activeAt[i] = millis();
     const bool started = !pulseBlock[i] && founderOutputs::pulseDevice(i, d.output, slot.runtimeMs);
     next = planLedger;
@@ -1799,7 +1821,7 @@ bool appendJson(String& out, uint32_t epoch) {
         block = "TACHO_FAULT";
       }
       if (!block) block = automationBlock(Count + n);
-      founderAutomation::appendDecision(row, fanDecision[n], fan.automation, block);
+      founderAutomation::appendDecision(row, ruleRuntime[Count + n].decision, fan.automation, block);
       row["automation_status"]["clock_loss_candidate"] =
           fan.enabled && clockLossCandidate(fan.automation, false);
       if (fan.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
@@ -1891,7 +1913,7 @@ bool appendJson(String& out, uint32_t epoch) {
         if (!block && startupRemaining(d.profile->startupLockMs)) {
           block = "STARTUP_LOCK";
         }
-        founderAutomation::appendDecision(row, deviceDecision[i], d.automation, block ? block : pulseBlock[i]);
+        founderAutomation::appendDecision(row, ruleRuntime[i].decision, d.automation, block ? block : pulseBlock[i]);
         row["automation_status"]["clock_loss_candidate"] =
             clockLossCandidate(d.automation, d.profile->timed);
         if (d.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;

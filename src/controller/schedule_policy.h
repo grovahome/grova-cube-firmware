@@ -67,15 +67,21 @@ inline bool valid(const Plan& p, bool pulse, unsigned maxRuntime) {
   }
   return true;
 }
+// Intervals reset daily. Before the anchor use yesterday's last daily
+// slot even when the interval does not divide 24 hours evenly.
+inline unsigned lastIntervalSlot(const Interval& interval, unsigned minute) {
+  const unsigned limit = minute < interval.anchor ? 1439 : minute;
+  return (limit - interval.anchor) / interval.everyMinutes;
+}
+
 inline unsigned percent(const Plan& p, unsigned minute) {
   if (!p.enabled || minute >= 1440) {
     return 0;
   }
   if (p.interval.enabled) {
     const auto& i = p.interval;
-    const unsigned last = minute >= i.anchor
-                              ? i.anchor + (minute - i.anchor) / i.everyMinutes * i.everyMinutes
-                              : i.anchor + (1439 - i.anchor) / i.everyMinutes * i.everyMinutes;
+    if (!i.everyMinutes || i.anchor >= 1440) return 0;
+    const unsigned last = i.anchor + lastIntervalSlot(i, minute) * i.everyMinutes;
     const unsigned age = (minute + 1440 - last) % 1440;
     return age < i.durationMinutes ? i.percent : 0;
   }
@@ -152,13 +158,20 @@ struct Occurrence {
 };
 inline Occurrence latest(const Plan& plan, unsigned date, unsigned minute) {
   Occurrence result;
-  const unsigned count = plan.interval.enabled
-                             ? 1 + (1439 - plan.interval.anchor) / plan.interval.everyMinutes
-                             : plan.count;
-  for (unsigned n = 0; n < count; ++n) {
-    const unsigned at = plan.interval.enabled
-                            ? plan.interval.anchor + n * plan.interval.everyMinutes
-                            : plan.slots[n].start;
+  if (minute >= 1440) return {};
+  const auto& interval = plan.interval;
+  if (interval.enabled) {
+    if (!interval.everyMinutes || interval.anchor >= 1440) return {};
+    const unsigned slot = lastIntervalSlot(interval, minute);
+    const unsigned at = interval.anchor + slot * interval.everyMinutes;
+    const bool yesterday = minute < interval.anchor;
+    result.token = token(yesterday ? previousDate(date) : date, at);
+    result.slot = slot;
+    result.ageMinutes = (minute + 1440 - at) % 1440;
+    return result;
+  }
+  for (unsigned n = 0; n < plan.count; ++n) {
+    const unsigned at = plan.slots[n].start;
     const bool yesterday = at > minute;
     const unsigned stamp = token(yesterday ? previousDate(date) : date, at);
     if (stamp > result.token) {

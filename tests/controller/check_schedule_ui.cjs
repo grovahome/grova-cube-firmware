@@ -4,12 +4,13 @@ const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=proce
 const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
+ d.schedule_changes={OUT12_1:{minute:600,days_ahead:0,percent:0}};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  let dropSaveReply=false;
  const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
-  const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>errors.push(e.message));
+  const page=await browser.newPage({viewport:{width:1100,height:950},timezoneId:'America/New_York'});page.on('pageerror',e=>errors.push(e.message));
   const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
@@ -129,8 +130,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.rest_mode.enabled,true);
   const pump=d.equipment.find(e=>e.profile==='pump');pump.last_run={state:'INTERRUPTED_UNKNOWN',scheduled_date_key:2026001,scheduled_minute:480,durable:true};
   pump.runtime_budget_ready=true;pump.runtime_budget_remaining_ms=10000;
+  d.schedule_changes.OUT5_1={minute:480,days_ahead:1,percent:100,runtime_ms:1001};
   await refreshFixture();await page.locator('#nav-overview').click();
   await page.locator('#'+pump.id+'_live').locator('..').click();
+  assert.match(await page.locator('#'+pump.id+'_next').innerText(),/morgen 08:00 · Impuls · 1,001 s/);
   assert((await page.locator('#'+pump.id+'_history').innerText()).includes('Abschluss unklar'));
   assert.equal(await page.locator('#'+pump.id+'_budget').innerText(),'Heute verfügbar (UTC): 10 s von 12,345 s');
   assert(!(await page.locator('#'+pump.id+'_history').innerText()).includes('regulär beendet'));
@@ -197,7 +200,35 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   await page.locator('#dev1_live').locator('..').click();
   d.time_synced=false;await refreshFixture();assert((await page.locator('#dev1_next').innerText()).includes('gültige Uhrzeit'));d.time_synced=true;
-  const edge=await page.evaluate(()=>{const d={time_synced:true,epoch_s:Date.UTC(2026,10,13,22,0)/1000,schedule_timezone:'Europe/Berlin'},e={plan:{slots:[{start_minute:1320,end_minute:360,percent:100}]}},p={timed:false,connection:'dc_switch'};return nextPlanAction(d,e,p);});assert(edge.includes('morgen 06:00 · Aus'));
+  // Forecast from the Core, independent of browser timezone and device name.
+  const times=await page.evaluate(()=>{
+   const pulse={timed:true,max_runtime_ms:1000,connection:'dc_switch'};
+   const d={time_synced:true,epoch_s:Date.parse('2026-03-29T00:59:00Z')/1000,schedule_timezone:'Europe/Berlin',
+    next_action:{name:'Pumpe',minute:150,tomorrow:true,days_ahead:1,pulse:true,variable:false,percent:100},
+    schedule_changes:{OUT12_1:{minute:360,days_ahead:1,percent:0},
+     OUT5_1:{minute:150,days_ahead:1,percent:100,runtime_ms:500}}};
+   const next=()=>nextPlanAction(d,'OUT5_1',pulse);
+   const values=[nextActionText(d),next(),nextPlanAction(d,'OUT12_1',{timed:false,connection:'dc_switch'})];
+   Object.assign(d.schedule_changes.OUT5_1,{days_ahead:0,minute:180});
+   values.push(next()); // Catch up at 03:00 after the skipped minute.
+   Object.assign(d.schedule_changes.OUT5_1,{days_ahead:2,minute:1});
+   values.push(next());
+   d.schedule_changes.OUT5_1.runtime_ms=0;
+   values.push(next());
+   delete d.schedule_changes.OUT5_1;
+   values.push(next());
+   delete d.schedule_changes;
+   values.push(next());
+   return values;
+  });
+  assert.match(times[0],/Morgen 02:30/);
+  assert.match(times[1],/morgen 02:30 · Impuls · 0,5 s/);
+  assert.match(times[2],/morgen 06:00 · Aus/);
+  assert.match(times[3],/heute 03:00 · Impuls/);
+  assert.match(times[4],/übermorgen 00:01/);
+  assert.match(times[5],/nicht prüfbar/);
+  assert.match(times[6],/Keine geplante Aktion/);
+  assert.match(times[7],/nicht prüfbar/);
   await bulk('OUT5_1');await page.uncheck('#port_OUT5_1_active');await page.click('#saveEquipment');await idle();
   await page.selectOption('#connectorSelect','OUT12_1');await page.uncheck('#port_OUT12_1_active');await page.click('#saveEquipment');await idle();await page.click('#nav-overview');assert.equal(await page.locator('#equipment article').count(),0);assert.equal(await page.locator('#equipment [id$="_next"]').count(),0);assert.equal(await page.locator('#equipment [id$="_history"]').count(),0);
   for(const tab of ['overview','manage','settings']){await page.setViewportSize({width:390,height:844});await page.evaluate(t=>showView(t),tab);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}

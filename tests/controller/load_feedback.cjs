@@ -82,6 +82,7 @@ module.exports = async (page, d, refresh, language) => {
   for (const out of d.outputs) out.assigned = d.equipment.some(e => e.output === out.id);
   for (const lang of ['de','en']) {
     await language(lang);
+    await page.click('#nav-sensors'); // Only visible sensor cards render the latest readings.
     const format = n => n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB',{maximumFractionDigits:2});
     const label = n => lang === 'de' ? (n ? 'Ein' : 'Aus') : (n ? 'On' : 'Off');
     for (const [fan, rows] of runs) {

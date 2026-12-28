@@ -1044,6 +1044,13 @@ on a synchronized, enabled schedule means there is no change in the next
 unverifiable. The device name stays as configured. The preview neither
 issues commands nor confirms execution.
 
+Local status also contains `schedule_changes`, keyed by output ID such as
+`OUT5_1` or `FAN1`. Each forecast includes `minute`, `days_ahead` (0–2)
+and `percent`. A pulse also reports the selected slot's `runtime_ms`.
+A missing port has no available forecast in the 24-hour window. The map
+can include regular schedule changes during Pause. The global `next_action`
+is still withheld while operation is blocked. MQTT omits the map.
+
 ### Optional host event webhook
 
 On a gateway, set `GROVA_EVENT_WEBHOOK` to the intended receiver URL and run

@@ -10,7 +10,7 @@ from soak_metrics import (
     MQTT_RECEIVE_FRAME_COUNT_FIELDS, MQTT_SERVICE_COUNT_FIELDS, MQTT_TCP_FIELDS, MQTT_TCP_FLAGS,
     MQTT_TELEMETRY_COUNT_FIELDS, MQTT_TLS_FIELDS, MQTT_TRANSPORT_COUNT_FIELDS,
     MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS, TRANSPORT_ERRORS, ControllerHttp, CountWindow, GapWindow,
-    PairedStatusTiming, compare_last_write, compare_short_body, cutoff_timing, history_capture_timing,
+    AlternatingStatus, compare_last_write, compare_short_body, cutoff_timing, history_capture_timing,
     history_storage, i2c_root_scan, memory_regions, mqtt_telemetry_counts, mqtt_telemetry_timing,
     status_failure_delta, status_write_failure, update_timing_peaks, wifi_rssi, workload_send_counts,
 )
@@ -19,8 +19,18 @@ from soak_schema import (
     MEMORY_CHANGE_FIELDS, MEMORY_FLOORS, MEMORY_SAMPLE_MINIMUMS, SAMPLE_MINIMUMS, SHA256_HEX, SNAPSHOT_ROUTES,
     UINT32_MAX, IdentityContinuity, all_output_duties_zero, command_usage, exact_zero_readings,
     parse_controller_json, parse_timestamp, replay_identity_requirements, same_controller_boot, uint32_fields,
-    valid_boot_session, wall_elapsed,
+    valid_boot_session, valid_sensor_series_evidence, wall_elapsed,
 )
+
+
+def workload_success(kind, row):
+    """A response only counts if the recorded evidence could come from the live reader."""
+    size = row.get("bytes")
+    if "error" in row or row.get("status") != 200 or type(size) is not int or size <= 0:
+        return False
+    if kind == "history_request" and row.get("route") == "sensor_series":
+        return valid_sensor_series_evidence(row.get("sensor_series"))
+    return True
 
 
 def sensor_abort_report(last, recorded_sources):
@@ -207,12 +217,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
     transfer_samples = Counter()
-    alternating = start.get("status_encoding") == "alternating"
-    paired_timing = PairedStatusTiming(interval) if alternating else None
-    transport_order_ok, transport_attempts = True, 0
-    transport_results = {name: {"attempts": 0, "samples": 0, "failures": 0, "short_bodies": 0,
-                                "wire_bytes": 0, "decoded_bytes": 0, "read_ms_sum": 0, "read_ms_max": None}
-                         for name in ("identity", "deflate")}
+    transport = AlternatingStatus(interval) if start.get("status_encoding") == "alternating" else None
     block_reads = block_snapshots = 0
     storage_samples = full_storage_samples = 0
     max_storage_shortfall = None
@@ -297,30 +302,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             else:
                 observed_status_slots += 1
                 previous_status_slot = slot
-        if alternating and kind in ("sample", "error"):
-            mode = row.get("content_encoding" if kind == "sample" else "requested_encoding")
-            expected = ("identity", "deflate")[transport_attempts % 2]
-            paired_timing.record(expected, row)
-            transport_attempts += 1
-            if mode != expected or not has_read_time:
-                transport_order_ok = False
-            if mode in ("identity", "deflate"):
-                side = transport_results[mode]
-                side["attempts"] += 1
-                side["read_ms_sum"] += read_ms if has_read_time else 0
-                if has_read_time:
-                    side["read_ms_max"] = max(side["read_ms_max"] or 0, read_ms)
-                if kind == "sample":
-                    side["samples"] += 1
-                    for target, field in (("wire_bytes", "bytes"), ("decoded_bytes", "decoded_bytes")):
-                        value = row.get(field)
-                        if type(value) is int and value > 0:
-                            side[target] += value
-                        else:
-                            transport_order_ok = False
-                else:
-                    side["failures"] += 1
-                    side["short_bodies"] += row.get("reason") == "body_length"
+        if transport and kind in ("sample", "error"):
+            transport.record(kind, row, read_ms if has_read_time else None)
         outcome, duration = row.get("encode_outcome"), row.get("encode_us")
         if kind in ("sample", "error") and outcome in ENCODING_OUTCOMES and type(duration) is int and 0 <= duration <= UINT32_MAX:
             encoding_attempts[outcome] += 1
@@ -335,7 +318,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if kind in workload_routes:
             route = row.get("route")
             size = row.get("bytes")
-            successful = "error" not in row and row.get("status") == 200 and type(size) is int and size > 0
+            successful = workload_success(kind, row)
             if kind == "snapshot_request" and route == "memory_blocks":
                 block_reads += 1
             if kind == "snapshot_request" and route == "memory_blocks" and successful:
@@ -677,9 +660,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "planned_route_gap_s": planned_gap,
         **({"status_poll_slots": status_poll_slots} if status_poll_slots is not None else {}),
         "requested_status_encoding": start.get("status_encoding"),
-        "alternating_status": {"order_and_measurements_complete": transport_order_ok, "modes": transport_results,
-                               "paired_read_timing": paired_timing.result(transport_attempts)}
-                              if alternating else None,
+        "alternating_status": transport.result() if transport else None,
         "expected_equipment_sha256": start.get("expected_equipment_sha256"),
         "equipment_digest_evidence": {"reads": equipment_digest_reads, "observed": equipment_digest_observations,
                                       "first": first_equipment_digest, "stable": same_equipment_digest and
@@ -865,6 +846,90 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             "routes_without_success": missing_snapshots,
         },
     }
+
+
+def mqtt_report_checks(report, args, mqtt_limits, publish_limits):
+    """Evaluate requested limits against a completed or interim report."""
+    mqtt_checks = {}
+    for field, limit, minimum in mqtt_limits:
+        measured = report[field]
+        within_limit = measured is not None and measured < UINT32_MAX
+        if within_limit:
+            within_limit = measured >= limit if minimum else measured <= limit
+        mqtt_checks[field] = {
+            "measured": measured, "required_min" if minimum else "required_max": limit,
+            "passed": within_limit,
+        }
+    for kind, limit in publish_limits.items():
+        field, timing = MQTT_PUBLISH_METRICS[kind]
+        counts = report["mqtt_snapshot_publish_counts"][kind] or {}
+        observed = (counts.get("delta") or {}).get(field, 0)
+        measured = report[f"{timing}_peaks_since_boot"].get("max_send_us")
+        mqtt_checks[f"{kind}_publish"] = {
+            "measured_us": measured, "required_max_us": limit, "publishes_observed": observed,
+            "samples_with_evidence": counts.get("samples", 0),
+            "passed": counts.get("samples") == report["samples"] and observed > 0 and
+            measured is not None and measured <= limit,
+        }
+    if args.require_full_mqtt_status:
+        field = MQTT_PUBLISH_METRICS["status"][0]
+        total = report["mqtt_snapshot_publish_counts"]["status"] or {}
+        compact = report["mqtt_compact_status_counts"] or {}
+        total_delta = (total.get("delta") or {}).get(field)
+        compact_delta = (compact.get("delta") or {}).get(MQTT_COMPACT_STATUS_COUNT)
+        mqtt_checks["full_status_publish"] = {
+            "publishes_observed": total_delta,
+            "compact_publishes_observed": compact_delta,
+            "passed": total.get("samples") == compact.get("samples") == report["samples"] and
+            total_delta is not None and total_delta > 0 and compact_delta == 0,
+        }
+    if args.require_no_mqtt_publish_failures:
+        for kind, (_, timing) in MQTT_PUBLISH_METRICS.items():
+            counts = report[f"{timing}_counts"] or {}
+            delta = counts.get("delta")
+            observed = counts.get("samples", 0)
+            mqtt_checks[f"{kind}_publish_failures"] = {
+                "observed_deltas": delta, "samples_with_counters": observed,
+                "passed": observed == report["samples"] and delta is not None and not any(delta.values()),
+            }
+    if args.require_no_mqtt_transport_failures:
+        for group, field in (
+            ("mqtt_transport_counts", "transport_write_failures"),
+            ("mqtt_service_counts", "receive_budget_disconnects"),
+            ("mqtt_receive_frame_counts", "receive_frame_disconnects"),
+        ):
+            counts = report[group] or {}
+            observed = counts.get("samples", 0)
+            delta = (counts.get("delta") or {}).get(field)
+            mqtt_checks[field] = {
+                "new_failures": delta, "samples_with_counter": observed,
+                "passed": observed == report["samples"] and delta == 0,
+            }
+    if args.require_mqtt_connected:
+        observed = report["mqtt_connected_samples"]
+        mqtt_checks["connected"] = {"samples_connected": observed, "passed": observed > 0}
+    if args.require_mqtt_tls_throughout:
+        observed = report["mqtt_tls_connected_samples"]
+        mqtt_checks["tls_throughout"] = {"samples_tls_connected": observed, "samples": report["samples"],
+                                        "passed": observed > 0 and observed == report["samples"]}
+    if args.require_mqtt_connected_throughout:
+        observed = report["mqtt_connected_samples"]
+        sampled = report["samples"]
+        mqtt_checks["connected_throughout"] = {
+            "samples_connected": observed, "samples_required": sampled,
+            "passed": observed == sampled and sampled > 0,
+        }
+    if args.require_no_mqtt_reconnects:
+        counts = report["mqtt_session_counts"] or {}
+        initial = (counts.get("first") or {}).get("mqtt_session_count", 0)
+        delta = (counts.get("delta") or {}).get("mqtt_session_count")
+        counted = counts.get("samples", 0)
+        connected = report["mqtt_connected_samples"]
+        mqtt_checks["no_reconnects"] = {
+            "new_sessions": delta, "samples_with_counter": counted, "samples_connected": connected,
+            "passed": initial > 0 and delta == 0 and counted == connected == report["samples"],
+        }
+    return mqtt_checks
 
 
 def check_memory_floors(report, floors):

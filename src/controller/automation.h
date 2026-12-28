@@ -8,6 +8,7 @@ bool readSourcePolicy(JsonObjectConst obj, SignalId& signal, founderAutomation::
 }
 namespace founderAutomation {
 constexpr unsigned ConfigMaxBytes = 12288;
+const char* quorumIssue(const SourcePolicy& policy);
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,
            String& error, bool allowClimateSignals = false);
 bool quantityId(const char* name, unsigned& id);

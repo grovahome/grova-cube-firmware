@@ -2108,7 +2108,8 @@ class CheckOtaTest(unittest.TestCase):
         equipment = {"configuration": {"equipment": [{"id": "dev2", "automation": {"rules": [
             {"source": "mqtt/room", "signal": temp}, {"source": "mqtt/leaf", "signal": light}]}}],
             "fan_ports": [{"automation": {"rules": [{"source": "SHT4x@ch1/0x44", "signal": temp, "source_policy":
-                          {"sources": ["SHT4x@ch1/0x44", "mqtt/room"]}}]}}, {}]}}
+                          {"sources": ["SHT4x@ch1/0x44", "mqtt/room"], "signal": temp,
+                           "quorum": 1, "max_spread": 2}}]}}, {}]}}
         current = {"inputs_ok": True, "inputs": [{"id": "room", "source": "mqtt/room", "signal": light}]}
         boot = "ab"*8
         status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 2}, "mqtt": current}

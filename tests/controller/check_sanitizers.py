@@ -19,6 +19,7 @@ def check(directory):
     subprocess.run(command, cwd=ROOT, check=True)
     check_stop_scenarios(ROOT, binary, directory)
     for mode in ('pause-save-warning', 'pause-release-storage', 'manual-actions',
+                 'rule-resume', 'policy-capability', 'pump-window',
                  'plan-configuration-readback', 'event-readback', 'budget-readback',
                  'plan-reservation-readback', 'http-stop-order', 'history-stop-latency'):
         subprocess.run([binary, '--' + mode], cwd=ROOT, check=True)

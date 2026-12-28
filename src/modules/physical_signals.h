@@ -37,6 +37,9 @@ inline const Definition* find(SignalId id) {
 }
 
 #if defined(GROVA_FOUNDER_APP) || !defined(ARDUINO)
+constexpr const char* EnvironmentKeys[] = {"temperature_c", "humidity_pct", "pressure_hpa", "co2_ppm", "lux", "uv_index", "distance_mm"};
+static_assert(sizeof(EnvironmentKeys) / sizeof(EnvironmentKeys[0]) == SIGNAL_COUNT, "Missing environment key");
+
 constexpr Range VL53L0XBounds = {SIGNAL_DISTANCE_MM, 30, 2000};
 inline const Range* inputRange(const char* source, SignalId id) {
   const auto* signal = find(id);

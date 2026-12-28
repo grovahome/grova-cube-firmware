@@ -39,6 +39,7 @@ function showView(view){
   el('view-'+name).hidden=name!==view;
   el('nav-'+name).setAttribute('aria-current',name===view?'page':'false');
  }
+ if(view==='sensors'&&state)renderSensorList(state,sensorInventory);
  updateOnboarding();
  if(['overview','history'].includes(view)&&connected)refreshHistory();
  if(state)renderEvents(state);
@@ -196,7 +197,7 @@ function commandFailure(code,detail){
  }
 }
 const operatorCommands=['set_rest_mode','stop_all','set_device','run_device','stop_device','set_fan_manual','apply_actions'];
-async function send(payload){lastCommandUncertain=false;
+async function send(payload,{requireReadback=false}={}){lastCommandUncertain=false;
  if(!canOperate||(!canConfigure&&!operatorCommands.includes(payload.cmd))){
   commandFailure('ACCESS_ROLE');return false;
  }
@@ -212,7 +213,8 @@ async function send(payload){lastCommandUncertain=false;
   else if(payload.cmd==='test_output')showBootMessage('testAccepted');
   else uiNote('message',['configure_equipment','restore_equipment'].includes(payload.cmd)?'cmdWait':payload.cmd==='stop_all'?'cmdStop':
    payload.cmd==='set_rest_mode'?(payload.enabled?'cmdPause':'cmdResume'):'cmdSaved');
-  await refresh();return true;
+  const refreshed=await refreshAfterCommand();
+  return !requireReadback||refreshed;
  }catch(e){if(!acknowledged){
   ++uncertainCommandEpoch;
   lastCommandUncertain=true;showOffline();

@@ -42,6 +42,13 @@ The existing 12 KiB configuration limit still applies.
   Alternatively open the DC022B port map and select a free connector or
   edit an existing assignment. Choose the operating mode, check limits
   and review the device and output before saving.
+- **Back** keeps the draft when you choose the same port and profile.
+  A condition keeps its preview or save setting and follows its rule if
+  you change priorities. Changing the source or removing the referenced
+  rule requires a new selection. Other branches stay in place.
+- If saving requires Pause, the wizard waits for a new status request
+  after the Core accepts Pause. Check the draft and the current Pause
+  state if the connection drops or the configuration changes in between.
 - Expand a device on **Overview** to see the history link when its port
   has recorded data. Earlier samples belong to the port and may predate
   the current assignment. Use **Sensors** for individual sensor histories.
