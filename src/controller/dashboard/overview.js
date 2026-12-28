@@ -181,15 +181,17 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  }catch(error){note('');status.textContent=error.message;}
  finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
+function toggleDashboardCard(key){
+ if(visibleSourceCards.has(key))visibleSourceCards.delete(key);
+ else visibleSourceCards.add(key);
+ saveDashboardCards();
+ renderSensors(state);
+ renderNamedClimate(state.virtual_sensors);
+ updateSensorAssistant();
+}
 function dashboardCardToggle(parent,key,title){
  const shown=visibleSourceCards.has(key);
- const toggle=button(parent,shown?uiText('removeCard'):uiText('addCard'),()=>{
-  if(shown)visibleSourceCards.delete(key);
-  else visibleSourceCards.add(key);
-  saveDashboardCards();
-  renderSensors(state);
-  renderNamedClimate(state.virtual_sensors);
- });
+ const toggle=button(parent,shown?uiText('removeCard'):uiText('addCard'),()=>toggleDashboardCard(key));
  toggle.className='dashboard-card-toggle';
  toggle.dataset.cardKey=key;
  toggle.setAttribute('aria-label',toggle.textContent+': '+title);
@@ -293,6 +295,7 @@ function uiFragment(key){
  return span;
 }
 function renderOverviewLanguage(){
+ renderMeasurementOptions();
  for(const node of document.querySelectorAll('[data-ui]')){
   node.lang=uiLanguage;
   node.textContent=uiText(node.dataset.ui);

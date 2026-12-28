@@ -37,11 +37,25 @@ function gateSensorReferences(){
  el('resetSensorOffsets').hidden=offsets?.settings_ok!==false;
  el('resetSensorOffsets').disabled=!enabled;
  for(const button of el('offsetList').querySelectorAll('button'))button.disabled=!enabled;
- for(const button of el('sensorReplacements').querySelectorAll('button'))button.disabled=!canConfirmSensor();
+ const replacements=el('sensorReplacements');
+ for(const button of replacements.querySelectorAll('button'))button.disabled=!canConfirmSensor();
+ for(const label of replacements.querySelectorAll('[data-affected-source]')){
+  const text=replacementImpacts(label.dataset.affectedSource).join(' · ');
+  if(label.textContent!==text)label.textContent=text;
+ }
 }
 function canConfirmSensor(){
- return connected&&!busy&&!coreChanged&&confirmedPause(state)&&!!state?.boot_session_id&&
+ return freshSetupStatus()&&canConfigure&&!busy&&confirmedPause(state)&&!!state?.boot_session_id&&
   referenceSnapshot?.cube_id===state.cube_id&&referenceSnapshot.boot_session_id===state.boot_session_id;
+}
+function replacementImpacts(source){
+ const impacts=[];
+ for(const [label,uses] of sensorUses(state)){
+  const names=new Set();
+  for(const [key,items] of uses)if(key.startsWith(source+'|'))for(const name of items)names.add(name);
+  if(names.size)impacts.push(uiText(label)+' · '+[...names].join(', '));
+ }
+ return impacts;
 }
 function renderSensorReplacements(){
  const list=el('sensorReplacements'),snapshot=referenceSnapshot;
@@ -58,13 +72,17 @@ function renderSensorReplacements(){
    continue;
   }
   const identity=source+' · '+previous_serial_hex+' → '+serial_hex;
-  line.textContent=identity+' · '+uiText('bindingHeld')+' ';
+  const impacts=document.createElement('span');
+  impacts.dataset.affectedSource=source;
+  impacts.textContent=replacementImpacts(source).join(' · ');
+  line.append(identity+' · '+uiText('bindingHeld')+' '+uiText('assistantReplace')+' ',impacts,' ');
   const button=document.createElement('button');
   button.type='button';
   button.textContent=uiText('bindingApprove');
   button.disabled=!canConfirmSensor();
   button.onclick=async()=>{
-   if(referenceSnapshot!==snapshot||!canConfirmSensor()||!confirm(identity+'\n'+uiText('bindingQuestion')))return;
+   if(referenceSnapshot!==snapshot||!canConfirmSensor())return;
+   if(!confirm([identity,...replacementImpacts(source),uiText('bindingQuestion')].join('\n'))||!canConfirmSensor())return;
    await send({cmd:'confirm_sensor_replacement',boot_session_id:snapshot.boot_session_id,confirm:true,
     source,serial_hex,previous_serial_hex,replacements_since_boot});
    if(connected&&el('sensorReference').open)await loadSensorReferences();

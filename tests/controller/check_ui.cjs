@@ -583,8 +583,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   await changeSensorLanguage('en');
   const packetCount=packets.length;
-  page.once('dialog',dialog=>dialog.dismiss());
+  // Another tab can edit a rule while this review is open.
+  const previousFan=d.fan_ports[0];
+  d.fan_ports[0]={...previousFan,enabled:true,name:'Zuluft',mode:'automatic',
+   automation:{rules:[{source:'SHT4x@ch2/0x44',signal:'climate.temperature_c',target:25,direction:'lower'}]}};
+  await refreshFixture();
+  assert.match(await page.locator('#sensorReplacements').innerText(),/Zuluft/);
+  let reviewText;
+  page.once('dialog',dialog=>{reviewText=dialog.message();return dialog.dismiss();});
   await bindingButton.click();
+  assert.match(reviewText,/Zuluft/);
+  d.fan_ports[0]=previousFan;
+  await refreshFixture();
+  assert.doesNotMatch(await page.locator('#sensorReplacements').innerText(),/Zuluft/);
   assert.equal(packets.length,packetCount);
   await changeSensorLanguage('de');
   page.once('dialog',dialog=>dialog.accept());
@@ -1087,14 +1098,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
   assert.match(await layoutStatus.innerText(),/Layout vom Core übernommen/);
   assert.equal(packets.length,beforeLayout+2);
-  await page.getByText('Fertig',{exact:true}).click();await page.click('#nav-settings');
+  await page.locator('#dashboardSettings').getByText('Fertig',{exact:true}).click();await page.click('#nav-settings');
   await page.getByText('Layout-Sicherung',{exact:true}).click();
   const [layoutDownload]=await Promise.all([page.waitForEvent('download'),
    page.getByRole('button',{name:'Layout herunterladen'}).click()]);
   const exportedLayout=fs.readFileSync(await layoutDownload.path());
   assert.deepEqual(JSON.parse(exportedLayout),{format:'grova-dashboard-layout',version:1,layout:sharedLayout.layout});
   await page.click('#nav-overview');await page.click('#editLayout');await resetCards.click();
-  await page.getByText('Fertig',{exact:true}).click();await page.click('#nav-settings');
+  await page.locator('#dashboardSettings').getByText('Fertig',{exact:true}).click();await page.click('#nav-settings');
   const layoutFile=page.locator('#dashboardLayoutFile'),restoreLayout=page.locator('#applyDashboardBackup');
   for(const invalid of [
    Buffer.from(JSON.stringify({format:'grova-core-equipment',version:1,layout:sharedLayout.layout})),
@@ -1150,7 +1161,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   assert.equal(await virtualCard.locator('.metric').innerText(),'0,8 kPa');
   assert(await virtualChoice.isChecked());
-  await page.getByText('Fertig',{exact:true}).click();
+  await page.locator('#dashboardSettings').getByText('Fertig',{exact:true}).click();
   await virtualCard.getByRole('link',{name:'Verlauf: Regal unten · Luft-VPD'}).click();
   assert.equal(await page.locator('#trendSeries').inputValue(),vpdKey);
   assert.equal(await metrics.getByRole('heading',{includeHidden:true,name:'Regal oben · Luft-VPD',exact:true}).count(),0);

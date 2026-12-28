@@ -44,6 +44,7 @@ function focusSensorName(key){
 }
 function refreshSensorNames(){
  renderSensors(state);
+ updateSensorAssistant();
  refreshSensorOptions();
  renderVirtualClimate(state.virtual_climate);
  const catalog=trendCatalog();
@@ -63,7 +64,7 @@ window.addEventListener('storage',event=>{
   if(state?.cube_id&&!coreChanged)refreshSensorNames();
  },0);
 });
-function editSensorName(source,signal){
+function editSensorName(source,signal,opener){
  const key=sensorNameKey(source,signal);
  if(!key)return;
  // Live updates rebuild the sensor cards. Keep the editor and draft separate.
@@ -122,7 +123,8 @@ function editSensorName(source,signal){
  dialog.onclose=()=>{
   reviewSensorName=null;
   dialog.remove();
-  focusSensorName(signal?seriesKey({source,signal}):source);
+  if(opener?.getClientRects().length)opener.focus({preventScroll:true});
+  else focusSensorName(signal?seriesKey({source,signal}):source);
  };
  dialog.append(form);
  document.body.append(dialog);
@@ -202,6 +204,7 @@ function renderReadingCards(d){
     origin.className='metric-age';origin.textContent=sensorName(signal.source);box.append(origin);
    }
    const key=seriesKey({source:signal.source,signal:signal.quantity||signal.id});
+   if((signal.quantity||signal.id)==='distance.mm')appendDistanceMonitor(box,signal.source);
    const link=sensorHistoryLink(key,title.textContent);
    box.append(link);
    const trend=document.createElement('small');
@@ -291,6 +294,7 @@ function renderSensorChange(fresh,introVisible){
  const current=state.devices.find(s=>s.source===source);
  const sensor=current||rememberedPhysicalSensors.get(source);
  if(!sensor){panel.hidden=true;return;}
+ el('setupDetected').hidden=!single||!current||current.binding_required||!current.signals?.length;
  const heading=single?uiText(label)+' · '+sourceWithName(source,sensorPort(sensor)):uiFormat('sensorChanges',{n:sensorChanges.length});
  const details=single?sensorQuantities(sensor):[uiText('sensorTitle')];
  if(single&&current)details.push(uiText(sensorStatus(current)));
@@ -413,7 +417,7 @@ function mqttExample(input){
  summary.textContent=uiText('bindingExample')+' · '+input.id;
  const topic=document.createElement('pre'),sample=document.createElement('pre'),help=document.createElement('small');
  topic.textContent=mqttInputTopic(input.id);
- sample.textContent=mqttInputSample(mqttSignalOption(input.signal));
+ sample.textContent=mqttInputSample(input.signal);
  help.textContent=uiText('bindingExampleHelp');
  details.append(summary,'Topic',topic,'JSON',sample,help);
  return details;
@@ -451,6 +455,7 @@ function renderMqttSensors(d,uses){
    guidance.textContent+=' '+uiFormat('bindingAge',{age:uiMeasure(Math.ceil(age/10)/100,'s')});
   }
   live.append(guidance);
+  if(quantity==='distance.mm')appendDistanceMonitor(live,source);
   if(notes[index]){
    const note=document.createElement('p');
    note.className='sub sensor-uses';note.textContent=notes[index];live.append(note);
@@ -459,11 +464,13 @@ function renderMqttSensors(d,uses){
   actions.className='actions';live.append(actions);
   const toggle=dashboardCardToggle(actions,id,label);
   sensorNameButton(actions,source,quantity);
+  sensorSetupButton(actions,source,quantity);
   if(!link.hidden&&link.dataset.series===focus?.series)link.focus({preventScroll:true});
   if(toggle.dataset.cardKey===focus?.cardKey)toggle.focus({preventScroll:true});
  }
 }
 function renderSensorList(d){
+ const setupFocus=document.activeElement?.dataset.setupSource;
  const focusedName=document.activeElement?.dataset.nameSource;
  const usesByType=sensorUses(d);
  renderMqttSensors(d,usesByType);
@@ -536,6 +543,7 @@ function renderSensorList(d){
   const details=document.createElement('div');
   details.className='actions sensor-location';details.append(location);
   sensorNameButton(details,sensor.source);
+  if(!absent&&!sensor.binding_required&&sensor.signals?.length)sensorSetupButton(details,sensor.source);
   box.append(details);
   const rejected=status==='rangeOutside'||status==='rangeRejected';
   if(rejected||status==='sensorUnavailable'||status==='removedSensor'||status==='configuredOnly'){
@@ -554,6 +562,7 @@ function renderSensorList(d){
    const measurement=row(group,title,value);
    measurement.classList.add('sensor-reading');
    box.append(group);
+   if(reading.id==='distance.mm'&&sensor.source)appendDistanceMonitor(group,sensor.source);
    if(sensor.source){
     const key=seriesKey({source:sensor.source,signal:reading.id});
     for(const [label,uses] of usesByType){
@@ -578,4 +587,5 @@ function renderSensorList(d){
  sensorFocusTarget?.focus({preventScroll:true});
  focusSensorName(focusedName);
  renderSensorPorts(d,missing);
+ if(setupFocus)focusSensorSetup(setupFocus);
 }

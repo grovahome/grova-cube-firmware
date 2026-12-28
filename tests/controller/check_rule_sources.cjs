@@ -68,6 +68,17 @@ async function exercise(browser,lang){
  assert.equal(await draft.inputValue(),'');
  assert.equal(await stored.inputValue(),external);
  assert.equal((await freshRule()).value,external);
+ // Time also passes between status responses. Both values were live when received.
+ await page.evaluate(chip=>{
+  state.devices=[chip];
+  state.devices[0].signals[0].age_ms=9800;
+  state.mqtt.inputs[0].age_upper_bound_ms=9800;
+  setupReceivedAt=performance.now()-500;
+  refreshSensorOptions();
+ },chip);
+ assert.equal((await freshRule()).value,'');
+ assert.equal(await stored.inputValue(),external);
+ assert.match(await stored.locator('option:checked').innerText(),lang==='de'?/kein gültiger Wert/:/no valid reading/);
  // A paired Core can retain earlier MQTT bindings but never receives these inputs.
  role='admin';d.devices=[chip];await refresh(page);
  assert.deepEqual(await freshRule(),{value:physical,options:[physical]});

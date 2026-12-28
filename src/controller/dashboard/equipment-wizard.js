@@ -17,7 +17,7 @@ function setupProfile(id){
  return state.device_catalog.find(p=>p.id===id);
 }
 function supportedTasks(task){
- return setupTasks[task].profiles.filter(id=>id==='fan_pwm'?state.fan_ports?.length===2:
+ return setupTasks[task].profiles.filter(id=>!wizard?.sensorDraft||id!=='light_pwm_12v').filter(id=>id==='fan_pwm'?state.fan_ports?.length===2:
   setupProfile(id)&&orderedPorts(state).some(port=>supportsProfile(setupProfile(id),port)));
 }
 function compatiblePorts(){
@@ -141,6 +141,14 @@ function startWizard(id){
  if(id)chooseWizardPort(id);
  else {equipmentDirty=true;renderWizard();}
 }
+// The draft follows the normal editor validation, review and explicit save.
+function prepareSensorRule(){
+ const id='port_'+wizard.id;
+ const mode=el(id+'_mode');
+ mode.value='automatic';
+ mode.onchange();
+ operationEditors[id].addRule({...wizard.sensorDraft,target:''});
+}
 function chooseWizardPort(id){
  if(!wizard||!connected||equipmentConflict(state)||(!wizard.editing&&!availablePorts().includes(id)))return;
  if(wizard.entry==='choose'&&!matchingPorts().includes(id))return;
@@ -155,6 +163,7 @@ function chooseWizardPort(id){
    profile.onchange();
    profile.disabled=true;
   }
+  if(wizard.sensorDraft)prepareSensorRule();
  }
  if(wizard.entry==='direct'&&!wizard.editing&&/^FAN[12]$/.test(id))wizard.entry='quick';
  wizard.step=wizard.entry==='quick'?'mode':'identity';
@@ -189,7 +198,9 @@ function renderWizard(){
  const question=step==='voltage'&&wizard.task==='pump'?'wPumpVoltage':wizardLabels[step];
  editorCaption(el('wizardTitle'),choosing?question:removing?'editRemove':editing?'wEdit':'wAdd');
  const task=wizard.task,voltage=wizard.voltage;
- translatedNote('wizardCaption',()=> (choosing?(task?uiText(setupTasks[task].title):uiText('wAdd'))+
+ const draft=wizard.sensorDraft;
+ translatedNote('wizardCaption',()=> (draft&&step!=='review'?uiFormat('assistantDraft',
+  {name:uiSignal(draft.signal)+' · '+sourceWithName(draft.source,draft.source,draft.signal)})+' ':'')+(choosing?(task?uiText(setupTasks[task].title):uiText('wAdd'))+
   (step==='port'&&voltage?' · '+voltage+' V':''):(step==='review'?'':mapPortName(id)+' · ')+uiText(wizardLabels[step]))+
   (position>0?' · '+uiFormat(choosing||steps.length===1?'wStep':'wSteps',{n:position,total:steps.length}):''));
  const progress=el('wizardProgress');progress.hidden=choosing;progress.replaceChildren();

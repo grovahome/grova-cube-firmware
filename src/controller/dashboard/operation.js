@@ -206,7 +206,10 @@ function updateOnboarding(){
  el('sensorPorts').hidden=!fresh;
  gateSensorGuide(fresh);
  gateSensorNameBackup();
+ gateDistanceMonitor();
+ gateSensorHealth();
  renderSensorChange(fresh,!intro.hidden);
+ updateSensorAssistant();
  el('rest').hidden=!!(!panel.hidden||!receipt.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
  el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden||!receipt.hidden;
  el('systemSetup').hidden=!panel.hidden;

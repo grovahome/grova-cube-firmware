@@ -83,6 +83,8 @@ body[data-wizard-quick="true"][data-wizard-step="mode"] .identity-field{display:
 #wizardActions{margin-top:15px}.plan-slot{border:1px solid var(--line);border-radius:10px;padding:10px}
 .plan-slot label{flex:1 1 120px;min-width:0;margin:0}.plan-slot button{margin-top:0}
 dialog{max-width:min(480px,calc(100% - 24px));color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.distance-monitor,.sensor-health,.sensor-assistant{max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+.distance-monitor label,.sensor-assistant label{display:block;margin-top:8px}
 dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 @media(max-width:740px){.app-layout{display:block}nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}nav button{text-align:center;padding:7px 2px;font-size:13px}}
 @media(max-width:520px){main{padding:12px}.controller-layout{grid-template-columns:minmax(0,1fr)}.map-ports{grid-template-columns:repeat(2,minmax(0,1fr))}.map-ports button{padding:6px}.card{padding:12px}}
@@ -112,6 +114,13 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 #setupSensors span{display:block;color:var(--muted);font-size:14px}
 #sensorChange{display:flex;align-items:center;margin-bottom:10px;background:var(--selected);border-radius:12px}
 #sensorChange button{background:transparent;border:0;min-height:44px}
+#sensorChange #setupDetected{color:var(--accent);padding:8px}
+#sensorAssistant{border-color:var(--accent);overflow-wrap:anywhere}
+#assistantSource{margin:0 0 8px;color:var(--muted)}
+#assistantValue{font-size:1.55rem;margin:10px 0}
+#sensorAssistant .actions{margin-top:10px}
+#assistantRules{border-top:1px solid var(--line);margin-top:14px}
+@media(max-width:440px){#sensorChange{flex-wrap:wrap}#openSensorChange{flex-basis:100%}}
 #openSensorChange{flex:1;min-width:0;text-align:left;padding:9px 12px;overflow-wrap:anywhere}
 #openSensorChange strong{color:var(--accent)}
 #openSensorChange span{display:block;font-size:14px}

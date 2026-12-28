@@ -125,14 +125,14 @@ function validLiveHistory(h,identified=false,single=false){
  return true;
 }
 // The Core retains one history response at a time. Only keep the newest
-// waiting read for each of live, summary, aggregate and download. Status
+// waiting read for each type of history request. Status
 // and control never pass through this queue.
 const historyReads=new Map();
 let historyReading=false;
 function readHistory(kind,url,selected=()=>true){
  const session=historySession,visibility=statusVisibilityEpoch;
  const current=()=>session===historySession&&visibility===statusVisibilityEpoch&&connected&&!document.hidden&&
-  ['overview','history'].includes(currentView)&&selected();
+  (kind==='sensorHealth'?['overview','sensors']:['overview','history']).includes(currentView)&&selected();
  return new Promise((resolve,reject)=>{
   historyReads.get(kind)?.resolve(null);
   historyReads.set(kind,{url,current,resolve,reject});
