@@ -1156,6 +1156,14 @@ gives `out_of_range`. An invalid device or interrupt status gives
 `invalid_range` even if the raw distance looks plausible. Both leave
 the signal missing. The field disappears on recovery or driver reset.
 
+From .579, configuration previews, saves and equipment restores check the
+target, optional minimum and maximum and every curve input against the
+source's limits. Both endpoints are inclusive. A VL53L0X accepts 30–2000 mm.
+For `mqtt/` sources the [gateway limits](#external-mqtt-sensor-inputs)
+apply, including 0–100000 mm for distance. Loading existing settings at
+boot preserves the stored rules. Review out-of-range values before the
+next save.
+
 ### Physical signal references
 
 From .578, `GET /api/v1/sensors/descriptors` includes `i2c_drivers` even
@@ -2601,6 +2609,22 @@ certificate name and its trusted CA certificate.
 ```sh
 python tools/founder_sensor_node.py run grova-core-001122334455 001122AA55FF climate.humidity_pct --host broker.example.lan --ca private-ca.pem
 ```
+
+By default the adapter expects the unit from the descriptor. For a
+different sampler unit, add `--input-unit` to **run** and supply the
+same unit in each JSON line. The adapter checks the converted range and
+publishes in the Core's unit. The signal ID, timestamp, descriptor,
+broker permissions and topic stay the same.
+
+| Signal | Accepted alternative sampler unit | Published unit |
+| --- | --- | --- |
+| `climate.temperature_c` | `F` | `C` |
+| `climate.pressure_hpa` | `Pa` or `kPa` | `hPa` |
+| `distance.mm` | `cm` or `m` | `mm` |
+
+For example, with `distance.mm --input-unit cm`, a sample with
+`"unit":"cm","value":35` publishes 350 mm. The dashboard offers an
+example conversion before you bind the input.
 
 Pipe the sampler's UTF-8 JSON lines to this process. Each line includes
 the sampler identity, signal, quality, unit, original measurement time and

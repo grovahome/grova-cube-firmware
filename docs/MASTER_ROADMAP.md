@@ -2,6 +2,33 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .579 · 28. Dezember 2026 · Sensorassistent und Messgrößen
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest bleibt auf .562.
+
+- **SENS-001 bis SENS-003 und UI-004** · Unter **Sensoren → Einrichten**
+  eine Messgröße auswählen, den Verlauf prüfen, Anzeige und Namen anpassen
+  oder eine Regel vorbereiten. Der Assistent öffnet einen Entwurf. Die
+  bestehende Prüfung und das Speichern in Pause bleiben erforderlich.
+  Beim Austausch eines gebundenen Sensors zeigt die Freigabe die betroffenen
+  Zuordnungen an. Bei zwei passenden Quellen lässt sich die Ersatzquelle
+  prüfen und anschließend in einer Regel auswählen.
+- **VL53L0X** · Unter **Abstand und Füllstand** je einen Abstand für den
+  leeren und den vollen Behälter festlegen. Füllhöhe und Warnschwelle
+  gelten im jeweiligen Browser. Die Anzeige ersetzt keine Schutzschaltung.
+- **MQTT-005 und MESH-002** · Sieben physische Messgrößen haben eine
+  [gemeinsame Definition](architecture.md#adding-a-founder-sensor).
+  Vorschau und Python-Gateway rechnen alternative Einheiten um.
+- **Softwareprüfung** · Der [virtuelle Core](virtual-core.md) simuliert
+  Sensorausfall und Rückkehr. Die Migrationstests prüfen auch bestehende
+  Bindungen und unterbrochene Wiederherstellungen.
+- **Hardware offen** · Portbelegung, reale Messflächen und Umgebungslicht,
+  Wechsel gleicher Module, Störungen und Ersatzquelle am Core prüfen.
+  Sensoren bis zur Freigabe stromlos umstecken.
+
+[Softwareprüfungen für .579](software-validation.md#founder-579-sensor-setup-and-measurements)
+
 ### Founder .578 · 28. Dezember 2026 · Sensoren finden und prüfen
 
 **115/117 entwickelt · 42/117 final validiert.** Die letzte dokumentierte

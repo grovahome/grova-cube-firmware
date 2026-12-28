@@ -6,6 +6,16 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .579 · [Set up a sensor](docs/i2c-discovery.md#set-up-a-reading)
+  from its detection notice or card. Check recent readings, prepare a rule
+  or compare a backup source. Calibrate fill height and a local minimum
+  distance warning. The dashboard clears incompatible settings when the
+  measurement changes, checks VL53L0X limits, avoids expired default
+  sources and detects conflicting name edits across tabs. Firmware, browser
+  and gateway share seven measurement definitions. The gateway supports
+  explicit unit conversions. A [virtual Core](docs/virtual-core.md) and
+  browser preview exercise sensor workflows without hardware.
+
 - Founder .578 · Search the installed I²C drivers by chip, measurement
   or address. Use the [eight-port overview](docs/i2c-discovery.md#founder-esp32-s3)
   to open a sensor's readings. Transfer selected names between browsers

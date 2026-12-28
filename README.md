@@ -85,14 +85,24 @@ both readings in view. Existing automation rules keep their assigned ports.
 
 Open **I²C ports** to jump to the right sensor. Use **Add name** to label
 it in this browser and **Transfer sensor names** to copy names to another
-browser on the same Core. The VL53L0X shows distance in millimetres and suggests
-what to check if it cannot get a reliable reading.
+browser on the same Core.
+
+Choose **Set up** on the sensor, then pick a measurement. You can check
+the last 15 minutes or start a rule for a device. Choose the target,
+review the response and save in Pause. For a downward-facing VL53L0X,
+**Distance and fill level** turns two distances into a fill percentage.
+The [height display and minimum distance warning](docs/i2c-discovery.md#set-up-a-reading)
+stay in this browser.
 
 A third-party board with a supported chip and address follows the same
 setup after checking voltage and pinout. For an MQTT gateway, open
 **Sensors → Add sensor via MQTT**. Choose **Open sensor file** or enter
-the ID and measurement yourself. Review the details and select **Add input**.
+the ID and measurement yourself. Use **Convert units** to check a sample
+from the gateway. Review the details and select **Add input**.
 [Supported chips and external readings](docs/i2c-discovery.md#founder-esp32-s3)
+
+To try a sensor failure and recovery on your computer, use the
+[virtual Core](docs/virtual-core.md).
 
 ## Built around real hardware
 

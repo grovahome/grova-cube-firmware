@@ -1,5 +1,52 @@
 # Software validation
 
+## Founder .579 sensor setup and measurements
+
+28 December 2026 · Local builds, browser tests and simulated sensors.
+The last documented physical firmware remains .562.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 139052 | 2491632 |
+| `grova_founder_s3_access` | 137720 | 2591984 |
+| `grova_founder_s3_signed` | 139240 | 2605776 |
+
+All three applications contained the same 221,076-byte gzip dashboard.
+The standard first-flash package matched the verified application.
+The standard and signed-receiver versions were `founder-dev.20261228.579`.
+The verifier rejected the private HTTPS lab image for distribution.
+The temporary lab builds and credentials were removed.
+
+The native suite and 875 Python tests passed. The [virtual Core](virtual-core.md)
+ran the actual Founder application with simulated time, measurements,
+storage and outputs. A missing distance reading dropped the simulated
+light demand from 75% to 0%. A new 325 mm sample restored it to 25%.
+The native configuration check covered both VL53L0X boundaries, an
+invalid target, invalid limits, curve inputs and the broader MQTT range.
+The [gateway tests](../tests/controller/mqtt_acl_test.py) covered explicit
+conversions and incompatible units on a loopback broker.
+
+The .579 host executable exchanged 14 synthetic settings snapshots with
+each of .572, .577 and .578 in both directions. All 16 read cases per
+direction and three failed boots per pair passed. These checks cover
+bound sensors, automatic devices, fans, backups, interrupted restores,
+plans and manual journals. The .572 reference came from the pinned
+commit in the [settings comparison](founder-settings.md#automated-comparison-with-founder-572).
+
+All 30 Chromium suites passed, including delivery of the compiled dashboard.
+The layout checks also passed in Firefox and WebKit. The separate paired
+HTTPS check covered concurrent sessions and mobile command permissions.
+The [sensor setup suite](../tests/controller/check_sensor_assistant.cjs)
+exercised the German and English interface, existing and new devices,
+review without saving, source loss, replacement holds and a role change.
+It also loaded generated preview HTML in an offline Chromium context and
+checked that an 800–200 mm calibration displayed 50% at 500 mm and 75%
+at 350 mm. The preview exercises the browser UI with simulated data.
+
+Real optical range, electrical compatibility, physical port mapping,
+replacement of serial-numbered modules and output behaviour during
+sensor loss still need bench verification.
+
 ## Founder .578 sensor discovery and diagnostics
 
 28 December 2026 · Simulated hardware, browser fixtures and local builds.

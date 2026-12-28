@@ -67,6 +67,43 @@ If **Readings blocked** appears, use **Review sensor assignment**.
 The [replacement check](api.md#sensor-replacement) protects rules when
 the Core detects a different SHT4x or SCD4x serial at that location.
 
+### Set up a reading
+
+Select **Set up** on the detection notice or sensor card. For a combination
+sensor, select the measurement first. The assistant follows that exact
+source through status updates. A reboot or a pending replacement requires
+checking the source again. Local names update across tabs. If two edits
+overlap, the browser asks before replacing the other tab's name.
+
+- **Add to dashboard** keeps this particular reading visible.
+- **Check readings** looks at the last 15 minutes. A spike needs five
+  consecutive valid samples. A constant value hint needs all 30 readings
+  and 26 consecutive checks. A stable environment can give the same result.
+  The check leaves the measurements and the output settings unchanged.
+- **Draft rule** opens the device editor with the source selected. Set
+  a target, check the direction, limits and fallback, then review and
+  save in Pause. Changing the measurement clears previous targets, limits,
+  limit actions and curve inputs. Check the new band and hysteresis.
+- **Check backup source** appears for two live local sources of the same
+  measurement. Check the proposed order and maximum difference. Requiring
+  one valid source permits failover. Requiring two blocks operation on a
+  single reading. Run the check, then select the tested **Source policy**
+  in a matching rule and save it. A saved browser preview alone has no
+  effect on the controller.
+
+For **Distance and fill level**, aim the sensor down at the surface.
+Measure the empty and full distances in millimetres or capture each from
+a fresh reading. Empty must be farther away. With 800 mm empty and 200 mm
+full, 500 mm means 50% of the calibrated **height**. Volume depends on tank
+shape. A reading outside the two endpoints shows a warning. A separate
+minimum distance warning appears at or below your limit. Both settings
+belong to this browser, Core and source. These displays cannot stop a pump.
+Use a suitable independent interlock for overflow protection.
+
+For a serial-number change on a supported sensor, **Review sensor assignment**
+shows the identities and affected assignments. Verify the replacement,
+confirm in Pause and check its calibration before resuming.
+
 ### Add a third-party sensor
 
 **Same chip and address as a supported sensor** · Check the module's
@@ -80,7 +117,7 @@ broker and set both clocks. On the regular or signed Founder profile,
 1. Open **Sensors → Add sensor via MQTT**.
 2. Choose **Open sensor file** for the gateway's [JSON description](api.md#discover-and-bind-an-external-sensor-node)
    or enter an ID such as `room1` and select the measurement.
-3. Check the details and select **Add input**.
+3. Use **Convert units** if needed, then check the details and select **Add input**.
 4. Use the displayed topic and JSON format at the gateway. Send each
    reading with its own measurement time and Retain off.
 
@@ -90,7 +127,9 @@ Each card shows what depends on that reading. If data stops arriving,
 check the connection and clock hints on the card. Open **Topic and example**
 to compare the gateway's topic, unit and payload with the expected format.
 Replace the example timestamp with the actual measurement time. The
-reported age is an upper bound at the last status update.
+reported age is an upper bound at the last status update. The unit
+preview shows how to configure the [Python adapter](api.md#discover-and-bind-an-external-sensor-node).
+The gateway must send the unit shown for the input.
 
 Up to four inputs can carry temperature, humidity, pressure, CO₂,
 illuminance, UV index or distance. The paired HTTPS lab profile disables

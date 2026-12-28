@@ -871,6 +871,21 @@ This does not certify live electrical hot-plugging or bus-short recovery.
 
 ### Adding a Founder sensor
 
+The [physical measurement definitions](../tools/founder_sensor_contract.py)
+own the stable numeric IDs, wire units, MQTT limits, node suffixes, sample
+values, input conversions and initial rule parameters. `SENSOR_BOUNDS`
+can narrow the range for a particular model. The same distance signal
+accepts 30–2000 mm on a VL53L0X and 0–100000 mm over MQTT. The dashboard
+and controller validate proposed targets, limits and curve inputs before
+saving. Boot still decodes previously stored rules unchanged. Review those
+values before saving an older configuration again.
+
+Run `python tools/generate_physical_signals.py` after editing the definitions.
+Commit [the C++ header](../src/modules/physical_signals.h) and
+[the browser definitions](../src/controller/dashboard/physical-signals.js)
+together. CI runs the [contract tests](../tests/controller/physical_signals_test.py).
+The generator's `--check` option detects stale outputs without rewriting them.
+
 The [physical sensor catalogue](../src/controller/sensor_catalog.h)
 defines probe order, I²C addresses, serial slots and the model name,
 climate priority and physical signals. The scan covers the direct bus
@@ -965,7 +980,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .578
+The [separate lab profile](founder-access.md#paired-lab-profile) in .579
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots
