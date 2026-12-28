@@ -5,6 +5,7 @@
 
 using Sensor = founderDevices::Vl53l0xSensor;
 using Progress = Sensor::Progress;
+using Issue = Sensor::Issue;
 
 struct Fixture {
   Sensor sensor;
@@ -103,21 +104,30 @@ static void singleShot() {
     Wire.status = status;
     Wire.range = 1234;
     assert(f.finish() == Progress::Invalid);
+    assert(f.sensor.readingIssue() == Issue::InvalidRange);
     assert(f.value == 342 && f.sampledAt == start && !Wire.reg[0][0x13]);
   }
   Wire.status = 11;
   for (auto mm : {0, 29, 2001, 8190, 8191, 65535}) {
     Wire.range = uint16_t(mm);
     assert(f.finish() == Progress::Invalid && f.value == 342 && f.sampledAt == start);
+    assert(f.sensor.readingIssue() == Issue::OutOfRange);
   }
   assert(f.next() == Progress::Waiting);
+  assert(f.sensor.readingIssue() == Issue::OutOfRange);
   Wire.range = 500;
   Wire.reg[0][0x13] = 0x0C;  // Error despite the ready bit.
   assert(f.next() == Progress::Invalid && f.value == 342 && f.sampledAt == start);
+  assert(f.sensor.readingIssue() == Issue::InvalidRange);
   for (auto mm : {30, 259, 2000}) {
     Wire.range = uint16_t(mm);
     assert(f.finish() == Progress::Sample && f.value == float(mm));
+    assert(f.sensor.readingIssue() == Issue::None);
   }
+  Wire.range = 29;
+  assert(f.finish() == Progress::Invalid && f.sensor.readingIssue() == Issue::OutOfRange);
+  Wire.model = 0;
+  assert(f.next() == Progress::Failed && f.sensor.readingIssue() == Issue::None);
 }
 
 static void timeouts() {

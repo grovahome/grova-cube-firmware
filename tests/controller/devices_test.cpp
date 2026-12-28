@@ -460,7 +460,9 @@ static void checkSensorCatalog() {
     assert(!probe("VEML7700", "0x53", SIGNAL_LIGHT_LUX));
     assert(!probe("SHT4x", "0x44", SIGNAL_COUNT));
   }
-  assert(!supportsReference({"mqtt/room", SIGNAL_DISTANCE_MM}));
+  assert(supportsReference({"mqtt/room", SIGNAL_DISTANCE_MM}));
+  assert(supportsReference({"mqtt/room", SIGNAL_LIGHT_UV_INDEX}));
+  assert(!supportsReference({"mqtt/room", SIGNAL_COUNT}));
 }
 
 static void checkDistance() {
@@ -477,13 +479,30 @@ static void checkDistance() {
   Wire.vl2.range = 648;
   advance(5000);
   assert(Wire.mask == 0 && !Wire.vl.writes && !knowsInstance(first));
-  String inventory;
-  assert(appendJson(inventory));
-  JsonDocument status;
-  assert(!deserializeJson(status, std::string("{") + inventory.c_str() + "}"));
-  const auto devices = status["devices"].as<JsonArrayConst>();
-  assert(devices.size() == 2 && devices[1]["source"] == second.source);
-  assert(devices[1]["signals"][0]["id"] == "distance.mm" && devices[1]["signals"][0]["unit"] == "mm");
+  const auto checkInventory = [&](bool identified, const char* issue = nullptr) {
+    String inventory;
+    assert(appendJson(inventory));
+    JsonDocument status;
+    assert(!deserializeJson(status, std::string("{") + inventory.c_str() + "}"));
+    const auto devices = status["devices"].as<JsonArrayConst>();
+    assert(devices.size() == (identified ? 3U : 2U));
+    const auto other = devices[devices.size() - 1];
+    assert(other["source"] == second.source && other["signals"][0]["id"] == "distance.mm");
+    assert(other["signals"][0]["unit"] == "mm" && other["signals"][0]["value"] == 648);
+    assert(devices[0]["reading_issue"].isUnbound() && other["reading_issue"].isUnbound());
+    if (!identified) return;
+    const auto target = devices[1];
+    assert(target["source"] == first.source && target["ready"] == true);
+    if (!issue) {
+      assert(target["valid"] == true && target["reading_issue"].isUnbound());
+      return;
+    }
+    const auto signal = target["signals"][0];
+    assert(target["valid"] == false && target["age_ms"].isNull() && target["reading_issue"] == issue);
+    assert(signal["quality"] == "MISSING" && signal["valid"] == false && signal["value"].isNull());
+    assert(signal["sampled_at_ms"].isNull() && signal["age_ms"].isNull());
+  };
+  checkInventory(false);
   assert(readInstance(second).value == 648 && Wire.vl2.reads && Wire.shtReads);
   assert(!strcmp(signalRegistry_read(first.quantity).source, second.source));
   Wire.vl.model = 0xEE;
@@ -494,13 +513,26 @@ static void checkDistance() {
   assert(signalRegistry_read(first.quantity).updatedAtMs == good.sampledAtMs);
   assert(!strcmp(signalRegistry_read(first.quantity).source, first.source));
   assert(readInstance(second).value == 648);
+  checkInventory(true);
 
-  // An out-of-range result immediately retires the old reading, even if it
-  // would otherwise be fresh. Other ports remain usable and independent.
-  Wire.vl.status = 4;
+  // Completed shots outside the distance limits differ from rejected shots.
+  // Neither exposes the last value, its timestamp or a fabricated zero.
+  Wire.vl.range = 2001;
   advance(3000);
   assert(readInstance(first).quality == Quality::Missing);
   assert(!strcmp(signalRegistry_read(first.quantity).source, second.source));
+  checkInventory(true, "out_of_range");
+  Wire.vl.status = 4;
+  advance(3000);
+  checkInventory(true, "invalid_range");
+  Wire.vl.status = 11;
+  Wire.vl.range = 555;
+  advance(3000);
+  assert(readInstance(first).value == 555);
+  checkInventory(true);
+  Wire.vl.status = 4;
+  advance(3000);
+  checkInventory(true, "invalid_range");
   const auto reads = Wire.shtReads;
   Wire.vl.stuck = true;
   advance(5000);
@@ -509,12 +541,14 @@ static void checkDistance() {
   Wire.vl6 = false;
   advance(12000);
   assert(readInstance(first).quality != Quality::Valid);
+  checkInventory(false);
   Wire.vl6 = true;
   Wire.vl.stuck = false;
   Wire.vl.status = 11;
   Wire.vl.range = 501;
   advance(5000);
   assert(readInstance(first).value == 501 && readInstance(second).value == 648);
+  checkInventory(true);
   assert(Wire.mask == 0);
 
   // Direct-bus ownership masks the same address downstream on the next scan.

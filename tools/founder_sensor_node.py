@@ -8,8 +8,6 @@ import sys
 from threading import Event
 import time
 
-import paho.mqtt.client as mqtt
-
 from founder_mqtt_acl import validate_ids
 from founder_sensor_contract import SIGNALS, node_input_id, unique_fields
 
@@ -29,6 +27,8 @@ class SensorNode:
         self.last_send = -float("inf")
 
     def send(self, client, line, now, monotonic):
+        import paho.mqtt.client as mqtt
+
         if len(line) > 512 or monotonic - self.last_send < 2:
             return
         try:
@@ -50,6 +50,8 @@ class SensorNode:
             self.last_epoch, self.last_send = epoch, monotonic
 
     def run(self, host, port, ca, password, stream, withdraw):
+        import paho.mqtt.client as mqtt
+
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.user, protocol=mqtt.MQTTv5)
         client.username_pw_set(self.user, password)
         client.tls_set_context(ssl.create_default_context(cafile=ca))
@@ -113,6 +115,10 @@ def main():
         if not args.host or not args.ca or not password:
             parser.error("Supply --host, --ca and GROVA_NODE_PASSWORD")
         sensor.run(args.host, args.port, args.ca, password, sys.stdin.buffer, args.action == "withdraw")
+    except ModuleNotFoundError as error:
+        if error.name != "paho":
+            raise
+        parser.exit(1, "Install paho-mqtt==2.1.0 to publish or withdraw sensor readings.\n")
     except (ValueError, OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
     except KeyboardInterrupt:

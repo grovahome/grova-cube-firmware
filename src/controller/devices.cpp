@@ -957,6 +957,13 @@ bool appendJson(String& output, uint32_t now) {
       j += " ,\"ready\":";
       j += d.ready ? "true" : "false";
       if (d.ready && !bound(d)) j += ",\"binding_required\":true";
+      if (d.type == SINGLE && !d.valid) {
+        switch (d.sensor().readingIssue()) {
+          case SingleSensor::Issue::None: break;
+          case SingleSensor::Issue::InvalidRange: j += ",\"reading_issue\":\"invalid_range\""; break;
+          case SingleSensor::Issue::OutOfRange: j += ",\"reading_issue\":\"out_of_range\""; break;
+        }
+      }
       const bool fresh = usable(d, now);
       j += " ,\"valid\":";
       j += fresh ? "true" : "false";

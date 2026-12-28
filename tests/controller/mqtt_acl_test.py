@@ -164,14 +164,19 @@ class FounderAclTest(unittest.TestCase):
             calls.append(json.loads(payload))
             return SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
         client = SimpleNamespace(publish=publish)
+        suffixes = {"climate.temperature_c": "t", "climate.humidity_pct": "h", "climate.pressure_hpa": "p",
+                    "climate.co2_ppm": "c", "light.lux": "l", "light.uv_index": "u", "distance.mm": "d"}
+        self.assertEqual(SIGNALS.keys(), suffixes.keys())
         for signal, (unit, low, high) in SIGNALS.items():
             calls.clear()
             node = SensorNode(FIRST, "001122AA55FF", signal)
+            self.assertEqual(node.descriptor["input_id"], "n001122aa55ff" + suffixes[signal])
             row = dict(v=1, node_id="001122AA55FF", signal=signal, unit=unit, quality="OK", epoch_s=100, value=low)
             def send(tick, now=100, **changes):
                 node.send(client, json.dumps({**row, **changes}).encode(), now, tick)
             for changes in (dict(v=True), dict(node_id="001122AA55FE"), dict(unit="?"), dict(quality="STALE"),
-                            dict(value=high + 1), dict(value=False), dict(epoch_s=101), dict(epoch_s=91)):
+                            dict(value=low - 1), dict(value=high + 1), dict(value=False), dict(epoch_s=101),
+                            dict(epoch_s=91)):
                 send(0, **changes)
             self.assertFalse(calls)
             send(0)
@@ -252,6 +257,28 @@ class FounderAclTest(unittest.TestCase):
         receive(wire)
         self.assertEqual(calls, [(route.write_topic, dict(v=1, unit="%", epoch_s=99, value=0),
                                   dict(qos=0, retain=False))])
+
+    def test_node_and_shared_distance_and_uv_match(self):
+        cases = (("VL53L0X@ch0/0x29", "distance.mm", "mm", 100000, 421),
+                 ("LTR390@ch1/0x53", "light.uv_index", "index", 100, 2.5))
+        for sensor, signal, unit, maximum, value in cases:
+            with self.subTest(signal=signal):
+                desc = SensorNode(SECOND, "001122AA55FF", signal).descriptor
+                self.assertEqual((desc["unit"], desc["minimum"], desc["maximum"]), (unit, 0, maximum))
+                route = Route(FIRST, SECOND, desc["input_id"], sensor, signal)
+                calls = []
+                def publish(topic, packet, **options):
+                    calls.append((topic, json.loads(packet)))
+                    return SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
+                client = SimpleNamespace(publish=publish)
+                row = dict(id=signal, source=sensor, unit=unit, quality="OK", valid=True, age_ms=1200, value=value)
+                for change in (dict(source="mqtt/other"), dict(unit="lx"), dict(value=maximum + 1), {}):
+                    data = dict(cube_id=FIRST, time_synced=True, epoch_s=100, signals=[dict(row, **change)])
+                    message = SimpleNamespace(topic=route.read_topic, payload=json.dumps(data).encode(), retain=False)
+                    route.forward(client, message, 100)
+                    if change:
+                        self.assertFalse(calls)
+                self.assertEqual(calls, [(desc["topic"], dict(v=1, epoch_s=98, value=value, unit=unit))])
 
     def test_shared_physical_reading_over_tls(self):
         source = "SHT4x@ch0/0x44"

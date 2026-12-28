@@ -14,7 +14,10 @@ class Vl53l0xSensor final : public SingleSensor {
   static constexpr uint8_t Address = 0x29;
 
   bool pending() const override { return phase_ != Phase::Identify && phase_ != Phase::Idle; }
-  void reset() override { phase_ = Phase::Identify; }
+  void reset() override {
+    phase_ = Phase::Identify;
+    issue_ = Issue::None;
+  }
 
   Progress step(uint32_t now, float& millimeters, uint32_t& sampledAtMs) override {
     // Other chips share 0x29. Check all three identification bytes even when
@@ -217,11 +220,18 @@ class Vl53l0xSensor final : public SingleSensor {
     uint8_t result[12];
     if (!readBytes(RangeStatus, result, sizeof(result)) || !write(Clear, 1)) return Progress::Failed;
     phase_ = Phase::Idle;
-    // ST DEVICEERROR_RANGECOMPLETE is 11 in bits 6:3. Any other status
-    // invalidates even a plausible distance, as do saturated/sentinel values.
-    const uint16_t mm = (uint16_t(result[10]) << 8) | result[11];
-    if ((value & 0x1F) != 4 || ((result[0] >> 3) & 0x0F) != 11 || mm < 30 || mm > 2000)
+    // ST DEVICEERROR_RANGECOMPLETE is 11 in bits 6:3. Only a completed
+    // result can be compared with the supported distance limits.
+    if ((value & 0x1F) != 4 || ((result[0] >> 3) & 0x0F) != 11) {
+      issue_ = Issue::InvalidRange;
       return Progress::Invalid;
+    }
+    const uint16_t mm = (uint16_t(result[10]) << 8) | result[11];
+    if (mm < 30 || mm > 2000) {
+      issue_ = Issue::OutOfRange;
+      return Progress::Invalid;
+    }
+    issue_ = Issue::None;
     millimeters = mm;
     sampledAtMs = started_;
     return Progress::Sample;

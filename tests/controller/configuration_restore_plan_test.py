@@ -61,6 +61,16 @@ class RestorePlanTest(unittest.TestCase):
                        dashboard_layout_sha256=bundles.dashboard_layout_digest(self.layout), **options)
         bundles.write_backup(self.archive, receipt, self.equipment, self.registry, self.layout)
 
+    def test_distance_and_uv_input_bindings_survive_backup(self):
+        bindings = [{"id": "range", "signal": "distance.mm"}, self.binding, {"id": "uv", "signal": "light.uv_index"}]
+        live = [{"source": "mqtt/" + row["id"], **row} for row in reversed(bindings)]
+        self.save(mqtt_inputs=bundles.read_mqtt_inputs({"mqtt": {"inputs_ok": True, "inputs": live}}))
+        manifest, *_ = bundles.read_verified_backup(self.archive)
+        self.assertEqual(manifest["mqtt_inputs"], bindings)
+        for wrong in ("distance.cm", "light.uv", [], None):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                bundles.validate_mqtt_inputs([dict(id="range", signal=wrong)])
+
     def test_named_leaf_air_checks_both_edges_and_parent_identity(self):
         def zone(number, **extra):
             return {**VIRTUAL_ITEM, "id": number, "source": f"virtual/001122AABBCC/{number}",

@@ -4236,7 +4236,9 @@ int main(int argc, char** argv) {
     assert(sample["error"] == "SIGNAL_NOT_FOUND");
     auto& inputs = founderMqttInputs::bank();
     JsonDocument bindings;
-    assert(!deserializeJson(bindings, R"([{"id":"room","signal":"climate.humidity_pct"},{"id":"two","signal":"light.lux"},{"id":"three","signal":"climate.temperature_c"},{"id":"fourth","signal":"climate.co2_ppm"}])"));
+    assert(!deserializeJson(bindings, R"([{"id":"room","signal":"climate.humidity_pct"},
+      {"id":"yard","signal":"distance.mm"},{"id":"roof","signal":"light.uv_index"},
+      {"id":"fourth","signal":"climate.co2_ppm"}])"));
     assert(inputs.parse(bindings.as<JsonVariantConst>()));
     constexpr char payload[] = R"({"v":1,"epoch_s":100,"unit":"%","value":0})";
     assert(inputs.accept(0, payload, sizeof(payload)-1, 100, nowMs));
@@ -4244,6 +4246,15 @@ int main(int argc, char** argv) {
     assert(sample["value"] == 0 && sample["quality"] == "OK" && sample["age_upper_bound_ms"] == 1000);
     assert(sample["sample_epoch_s"] == 100);
     assert(sample["age_ms"].isNull() && sample["sampled_at_ms"].isNull());
+    // A gateway may measure beyond the local VL53L0X range. Keep its series separate.
+    constexpr char yard[] = R"({"v":1,"epoch_s":100,"unit":"mm","value":3000})";
+    constexpr char roof[] = R"({"v":1,"epoch_s":100,"unit":"index","value":3.5})";
+    assert(inputs.accept(1, yard, sizeof(yard)-1, 100, nowMs));
+    assert(inputs.accept(2, roof, sizeof(roof)-1, 100, nowMs));
+    read("mqtt/yard", "distance.mm");
+    assert(sample["quality"] == "OK" && sample["unit"] == "mm" && sample["value"] == 3000);
+    read("mqtt/roof", "light.uv_index");
+    assert(sample["quality"] == "OK" && sample["unit"] == "index" && sample["value"] == 3.5);
     server.arguments.clear();
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 200 && !deserializeJson(sample, server.body));
@@ -4271,14 +4282,19 @@ int main(int argc, char** argv) {
     founderHistory::loop();
     nowMs += 30000;
     founderHistory::loop();
-    server.arguments = {{"source", "mqtt/room"}, {"signal", "climate.humidity_pct"}, {"sample_ages", "1"}};
-    readJsonRoute(server, "/api/v1/history");
-    assert(server.code == 200 && !deserializeJson(sample, server.body));
-    auto series = sample["series"][0];
-    assert(series["source"] == "mqtt/room" && series["values"].size() == 2);
-    assert(series["values"][0].is<float>() && series["values"][0] == 0 && series["values"][1].isNull());
-    assert(series["sample_age_ms"].size() == 2 && series["sample_age_ms"][0].isNull() &&
-           series["sample_age_ms"][1].isNull());
+    const auto checkExternalHistory = [&](const char* source, const char* signal, float value) {
+      server.arguments = {{"source", source}, {"signal", signal}, {"sample_ages", "1"}};
+      readJsonRoute(server, "/api/v1/history");
+      assert(server.code == 200 && !deserializeJson(sample, server.body));
+      auto series = sample["series"][0];
+      assert(series["source"] == source && series["signal"] == signal && series["values"].size() == 2);
+      assert(series["values"][0].is<float>() && series["values"][0] == value && series["values"][1].isNull());
+      assert(series["sample_age_ms"].size() == 2 && series["sample_age_ms"][0].isNull() &&
+             series["sample_age_ms"][1].isNull());
+    };
+    checkExternalHistory("mqtt/room", "climate.humidity_pct", 0);
+    checkExternalHistory("mqtt/yard", "distance.mm", 3000);
+    checkExternalHistory("mqtt/roof", "light.uv_index", 3.5f);
     server.arguments = {{"source", distance}, {"signal", "distance.mm"}, {"sample_ages", "1"}};
     readJsonRoute(server, "/api/v1/history");
     assert(server.code == 200 && !deserializeJson(sample, server.body));

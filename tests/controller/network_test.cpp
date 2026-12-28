@@ -288,7 +288,8 @@ static void testExternalInputs(JsonDocument& config) {
   struct Case { const char* signal; const char* unit; int low, high; };
   const Case cases[] = {{"climate.temperature_c", "C", -80, 150}, {"climate.humidity_pct", "%", 0, 100},
                         {"climate.pressure_hpa", "hPa", 100, 1300}, {"climate.co2_ppm", "ppm", 0, 1000000},
-                        {"light.lux", "lx", 0, 200000}};
+                        {"light.lux", "lx", 0, 200000}, {"light.uv_index", "index", 0, 100},
+                        {"distance.mm", "mm", 0, 100000}};
   for (const auto& c : cases) {
     founderMqttInputs::Bank bank;
     JsonDocument bindings, packet;
@@ -309,13 +310,24 @@ static void testExternalInputs(JsonDocument& config) {
     assert(receive(c.low) && receive(c.high) && !receive(c.low - 1) && !receive(c.high + 1));
     packet["unit"] = "other";
     assert(!receive(c.low));
+    JsonDocument reading;
+    founderMqttInputs::appendReading(reading.to<JsonObject>(), bank.entries[0], 120);
+    assert(reading["source"] == "mqtt/check" && reading["signal"] == c.signal && reading["unit"] == c.unit);
+    assert(reading["value"] == c.high && reading["quality"] == "OK" && reading["sample_epoch_s"] == 1002);
+    bank.expire(epoch, 9120);
+    founderMqttInputs::appendReading(reading.to<JsonObject>(), bank.entries[0], 9120);
+    assert(reading["quality"] == "STALE" && reading["value"].isNull());
   }
   JsonDocument full;
   auto slots = full.to<JsonArray>();
-  for (const char* id : {"north", "south", "east", "west"}) {
+  const struct { const char* id; const char* signal; } assignments[] = {
+    {"north", "climate.humidity_pct"}, {"south", "climate.humidity_pct"},
+    {"east", "light.uv_index"}, {"west", "distance.mm"}
+  };
+  for (const auto& assignment : assignments) {
     auto row = slots.add<JsonObject>();
-    row["id"] = id;
-    row["signal"] = "climate.humidity_pct";
+    row["id"] = assignment.id;
+    row["signal"] = assignment.signal;
   }
   assert(founderNetwork::configureInputs(full.as<JsonVariantConst>()));
   auto& storedBindings = testNvs::data.at("founder-mqtt/inputs");
@@ -352,6 +364,8 @@ static void testExternalInputs(JsonDocument& config) {
   founderNetwork::begin();
   const auto restored = networkStatus();
   assert(restored["inputs"].size() == 4 && restored["inputs"][3]["id"] == "west");
+  assert(restored["inputs"][2]["signal"] == "light.uv_index" && restored["inputs"][2]["unit"] == "index");
+  assert(restored["inputs"][3]["signal"] == "distance.mm" && restored["inputs"][3]["unit"] == "mm");
   JsonDocument list;
   assert(!deserializeJson(list, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
   assert(founderNetwork::configureInputs(list.as<JsonVariantConst>()));

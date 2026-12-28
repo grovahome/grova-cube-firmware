@@ -11,6 +11,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from equipment_backup_fields import validate_equipment_rows
 from firmware_image import valid_elf_fingerprint
+from founder_sensor_contract import SIGNALS as MQTT_SIGNALS
 from record_soak import (BOOT_SESSION_HEX, EQUIPMENT_EXPORT_MAX, SHA256_HEX, UINT32_MAX,
                          equipment_digest, json_digest, parse_controller_json)
 
@@ -157,10 +158,10 @@ def validate_mqtt_inputs(rows):
     if not isinstance(rows, list) or len(rows) > 4:
         raise ValueError("Expected up to four MQTT input bindings")
     ids = set()
-    signals = ("climate.temperature_c", "climate.humidity_pct", "climate.pressure_hpa", "climate.co2_ppm", "light.lux")
     for row in rows:
         if (not isinstance(row, dict) or set(row) != {"id", "signal"} or not isinstance(row["id"], str)
-                or not re.fullmatch(r"[a-z0-9]{1,18}", row["id"]) or row["id"] in ids or row["signal"] not in signals):
+                or not re.fullmatch(r"[a-z0-9]{1,18}", row["id"]) or row["id"] in ids
+                or not isinstance(row["signal"], str) or row["signal"] not in MQTT_SIGNALS):
             raise ValueError("Invalid MQTT input binding")
         ids.add(row["id"])
     return sorted(rows, key=lambda row: row["id"])
