@@ -45,7 +45,8 @@ async function exercise(browser,width,lang){
  const edit=key=>loc('[data-name-source="'+key+'"]');
  const pin=key=>loc('[data-card-key="'+key+'"]').click();
  const card=source=>loc('[data-sensor-source="'+source+'"]');
- const dialog=loc('dialog:modal'),field=dialog.getByRole('textbox');
+ // The modal flag clears before onclose restores focus and removes the editor.
+ const dialog=loc('dialog.sensor-name-editor'),field=dialog.getByRole('textbox');
  const save=async()=>{
   await dialog.getByRole('button',{name:de?'Speichern':'Save',exact:true}).click();
   await dialog.waitFor({state:'detached'});

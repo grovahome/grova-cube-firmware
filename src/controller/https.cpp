@@ -24,7 +24,13 @@ bool matchesCore(const char* core) { return core && !strcmp(core, Core); }
 const char* fingerprint() { return CertificateSha256; }
 
 namespace {
-constexpr int Suites[] = {MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, 0};
+// The suite list applies to every negotiated protocol version. A 1.2-only
+// list prevents negotiation when both peers support 1.3.
+constexpr int Suites[] = {
+#if defined(MBEDTLS_SSL_PROTO_TLS1_3) && defined(MBEDTLS_TLS1_3_AES_128_GCM_SHA256)
+    MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
+#endif
+    MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, 0};
 constexpr uint32_t HandshakeMs = 4000;
 Timing totals;
 void count(uint32_t& value) {

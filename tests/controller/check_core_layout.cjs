@@ -180,6 +180,20 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
           const box=node.getBoundingClientRect();
           return box.height>=44&&box.width>=44;
         })),'Small touch target '+label);
+        if(width===320){
+          // CI and local browsers differ in system-ui metrics. Exercise a wide
+          // fallback font too, keeping the navigation and touch targets intact.
+          const fit=await page.evaluate(()=>{
+            const saved=document.body.style.fontFamily;
+            document.body.style.fontFamily='"DejaVu Sans",system-ui,sans-serif';
+            const bottom=sel=>document.querySelector(sel).getBoundingClientRect().bottom;
+            const nav=document.querySelector('nav').getBoundingClientRect().top;
+            const result={nav,last:Math.max(...['#rest','#signals','.next-action'].map(bottom))};
+            document.body.style.fontFamily=saved;
+            return result;
+          });
+          assert(fit.last<=fit.nav,'Wide font '+label+' '+JSON.stringify(fit));
+        }
         await capture('compact-'+lang+'-'+width);
       }
     }

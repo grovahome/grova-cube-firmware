@@ -171,6 +171,9 @@ function openSetting(field){
  for(let parent=target.parentElement;parent;parent=parent.parentElement){
   if(parent.tagName==='DETAILS')parent.open=true;
  }
+ // The native toggle event runs later. Present current permissions, broker
+ // status and file controls before moving focus into the opened form.
+ if(el('mqttInputs').contains(target))renderMqttInputs();
  target.focus();
 }
 function updateOnboarding(){

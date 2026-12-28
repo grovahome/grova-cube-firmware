@@ -67,7 +67,12 @@ jobs:
   founder-access:
     needs: push-coverage
     if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
-    runs-on: ubuntu-latest
+    # Keep the older mbedTLS API covered alongside the current runner's TLS 1.3 server.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -87,7 +92,11 @@ jobs:
           python -m pip install platformio==6.1.19 jsonschema==4.25.1 Jinja2==3.1.6 'cryptography[ssh]==50.0.0'
       - name: Test paired MQTT sender with temporary keys
         run: python tests/controller/paired_mqtt_command_test.py
+      - name: Install headers for the compatibility test
+        if: matrix.os == 'ubuntu-24.04'
+        run: pio pkg install -e grova_founder_s3_access --no-save --library bblanchon/ArduinoJson@7.4.2
       - name: Test HTTPS provisioning and build a private, disposable paired image
+        if: matrix.os == 'ubuntu-latest'
         run: |
           python tests/controller/founder_https_test.py
           export GROVA_HTTPS_DIR="$RUNNER_TEMP/paired-tls"
@@ -95,6 +104,7 @@ jobs:
           pio run -e grova_founder_s3_access
       - name: Check paired access on host
         run: |
+          dpkg-query -W libmbedtls-dev libssl-dev
           python tests/controller/paired_https_measurement_test.py
           python tests/controller/check_paired_access.py --browser
           python tests/controller/check_paired_network.py
@@ -309,12 +319,14 @@ jobs:
           node --test tests/controller/dashboard_translations_test.cjs
 
       - name: Run hardware-free browser acceptance suites
+        id: browsers
         run: |
           node tests/controller/check_history_report.cjs
           node --test tests/controller/browser_runner_test.cjs
           npm run test:browser -- --jobs 2 --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
 
       - name: Check dashboard layout in Firefox and WebKit
+        if: "!cancelled() && (steps.browsers.outcome == 'success' || steps.browsers.outcome == 'failure')"
         run: |
           npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --engine firefox
           npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --engine webkit

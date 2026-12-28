@@ -46,7 +46,14 @@ async function exercise(browser,width,lang){
  const idle=()=>page.waitForFunction(()=>connected&&!busy&&!statusBusy&&!historyBusy);
  await page.addInitScript(language=>localStorage.setItem('grova.uiLanguage',language),lang);
  await page.goto('http://grova.test/');await idle();
- await loc('#nav-sensors').click();await loc('#addMqttSensor').click();
+ await loc('#nav-sensors').click();
+ // Inspect synchronously before the deferred details toggle can fill the form.
+ const opened=await page.evaluate(()=>{
+  el('addMqttSensor').click();
+  return el('mqttInputs').open&&document.activeElement===el('mqttInputId')&&
+   !el('openMqttSensor').disabled&&!!el('mqttInputStatus').textContent;
+ });
+ assert(opened);
  const open=loc('#openMqttSensor');
  assert(await open.isVisible());assert(await open.isEnabled());
  d.mqtt.inputs_ok=false;await refresh(page);

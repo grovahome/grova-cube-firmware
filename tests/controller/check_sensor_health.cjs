@@ -39,7 +39,8 @@ async function exercise(browser,lang){
  await page.addInitScript(language=>localStorage.setItem('grova.uiLanguage',language),lang);
  await page.goto('http://grova.test/');
  await page.waitForFunction(()=>connected&&!busy&&!statusBusy);
- const dialog=page.locator('dialog.sensor-health[open]'),result=dialog.getByRole('status');
+ // Wait for onclose to release the old sensor before opening the next one.
+ const dialog=page.locator('dialog.sensor-health'),result=dialog.getByRole('status');
  const button=dialog.getByRole('button').first();
  const open=({source,signal}=flat)=>page.evaluate(([s,id])=>openSensorHealth(s,id),[source,signal]);
  const ready=async()=>{

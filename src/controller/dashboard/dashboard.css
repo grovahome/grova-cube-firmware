@@ -235,6 +235,12 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
  #signals .metric{font-size:24px;margin-top:3px;line-height:1.1}
  .next-action{padding:7px 10px}
 }
+/* Wider system fonts can wrap both the signal label and bottom navigation. */
+@media(max-width:360px) and (max-height:600px){
+ #signals .card{padding:5px 6px}
+ #signals h3,.next-action h3,.next-action p{line-height:1.2}
+ .next-action{padding-block:5px;row-gap:2px}
+}
 @media(min-width:600px) and (max-width:990px) and (max-height:480px){
  header{grid-template-columns:auto auto minmax(0,1fr)}
  header #operationState{grid-column:auto;justify-content:flex-end}

@@ -27,7 +27,7 @@ def app_command(root, temp, binary, compiler="g++", zig=False, paired=False):
     ]
     if paired:
         api_command += ['-DGROVA_PAIRED_ACCESS=1', 'src/controller/access.cpp', 'src/controller/https.cpp',
-                        '-lsodium', '-lmbedtls', '-lmbedx509', '-lmbedcrypto', '-lssl', '-lcrypto', '-lz']
+                        '-Wl,--wrap=mbedtls_ssl_close_notify', '-lsodium', '-lmbedtls', '-lmbedx509', '-lmbedcrypto', '-lssl', '-lcrypto', '-lz']
     return api_command + ['-o', str(binary)]
 
 

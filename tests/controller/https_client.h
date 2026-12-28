@@ -4,6 +4,17 @@
 
 #include "controller/https.h"
 
+// TLS 1.3 hides alert types inside encrypted records. Intercept only the
+// real close call in the native harness so lwip_send can inject EAGAIN.
+struct mbedtls_ssl_context;
+extern "C" int __real_mbedtls_ssl_close_notify(mbedtls_ssl_context*);
+extern "C" int __wrap_mbedtls_ssl_close_notify(mbedtls_ssl_context* context) {
+  testSocket::sendingClose = true;
+  const int result = __real_mbedtls_ssl_close_notify(context);
+  testSocket::sendingClose = false;
+  return result;
+}
+
 enum class TlsStall { None, Response, CloseDeadline };
 
 // An independent OpenSSL client, with memory BIOs in place of a TCP connection.

@@ -105,7 +105,9 @@ if the old private key or image may have been disclosed.
 
 This firmware uses the ESP32 SDK's mbedTLS server on port 443. It requires
 TLS 1.2 or newer. The pinned SDK negotiates ECDHE-ECDSA with AES-128-GCM
-and SHA-256. A plaintext request cannot reach the application. The Core
+and SHA-256. Builds with TLS 1.3 support also offer TLS_AES_128_GCM_SHA256.
+The Linux host test injects backpressure during the actual close notification
+so both protocol versions exercise the same deadline. A plaintext request cannot reach the application. The Core
 does not listen on port 80. The setup page and station dashboard keep
 the HTTPS scheme when the address changes. A new origin can prompt for
 credentials again. Check the certificate before each login.
