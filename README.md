@@ -79,10 +79,14 @@ automatically. Use a separate port for each sensor, including two of the
 same model. Select **Add to dashboard** on an individual reading to keep
 both readings in view. Existing automation rules keep their assigned ports.
 
-Founder .576 adds distance in millimetres from a VL53L0X. A third-party
-board using a supported chip and address follows the same setup after
-checking voltage and pinout. For an external sensor on an MQTT gateway,
-open **Sensors → Add sensor via MQTT** and choose an ID and measurement.
+Use **Add name** to label a sensor in this browser, for example
+“Tank level”. The VL53L0X shows distance in millimetres and suggests
+what to check if it cannot get a reliable reading.
+
+A third-party board with a supported chip and address follows the same
+setup after checking voltage and pinout. For an MQTT gateway, open
+**Sensors → Add sensor via MQTT**. Choose **Open sensor file** or enter
+the ID and measurement yourself. Review the details and select **Add input**.
 [Supported chips and external readings](docs/i2c-discovery.md#founder-esp32-s3)
 
 ## Built around real hardware

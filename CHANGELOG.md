@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .577 · Name sensors in this browser and see what to check when
+  a VL53L0X rejects a measurement. Add [external readings](docs/i2c-discovery.md#add-a-third-party-sensor)
+  from a gateway description or by hand. MQTT inputs now accept UV index
+  and distance and explain duplicate IDs and full input slots.
+
 - Founder .576 · Detect VL53L0X modules and show [distance in millimetres](docs/i2c-discovery.md#founder-esp32-s3)
   in the dashboard, rules and history. Add an [external sensor](docs/i2c-discovery.md#add-a-third-party-sensor)
   from the Sensors page and pin its MQTT reading to the dashboard.

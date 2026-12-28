@@ -2,6 +2,24 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .577 · 28. Dezember 2026 · Sensoren benennen und einrichten
+
+**115/117 entwickelt · 42/117 final validiert.** Letzte dokumentierte
+Messung am Board auf .562.
+
+- **SENS-001 bis SENS-003 und UI-004** · Unter **Sensoren** lassen sich
+  Anzeigenamen für diesen Browser vergeben. Beim VL53L0X zeigt der Core
+  an, ob der Abstand außerhalb des Messbereichs liegt oder eine verlässliche
+  Messung fehlt. Der Core misst automatisch erneut.
+- **MESH-002** · **Sensor per MQTT hinzufügen → Sensordatei öffnen**
+  übernimmt Kennung und Messgröße vom Gateway zur Prüfung. Die manuelle
+  Eingabe bleibt verfügbar. Die vier Eingänge unterstützen jetzt auch
+  Abstand und UV-Index. Die Kopplungsregeln bleiben unverändert.
+- **Hardware offen** · Messbereich, Ausrichtung und Wiederanlauf an
+  echten VL53L0X-Modulen sowie den Datenfluss vom Gateway am Board prüfen.
+
+[Softwareprüfungen für .577](software-validation.md#founder-577-sensor-setup)
+
 ### Founder .576 · 27. Dezember 2026 · Abstand und externe Sensoren
 
 **115/117 entwickelt · 42/117 final validiert.** Die letzte dokumentierte

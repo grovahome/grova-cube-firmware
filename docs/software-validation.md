@@ -1,5 +1,53 @@
 # Software validation
 
+## Founder .577 sensor setup
+
+28 December 2026 · Local builds, simulated sensors and loopback tests.
+The last documented board measurement remains on .562.
+
+| ESP32-S3 environment | Static RAM in bytes | Application file in bytes |
+| --- | ---: | ---: |
+| `grova_founder_s3` | 139052 | 2417264 |
+| `grova_founder_s3_access` | 137720 | 2517600 |
+| `grova_founder_s3_signed` | 139240 | 2531424 |
+
+PlatformIO Core 6.1.19 built all three environments with unchanged
+static RAM use from .576. The standard and signed-receiver images
+reported `founder-dev.20261228.577`. The verifier excluded the private
+HTTPS lab image. Temporary test credentials and lab images were removed.
+The local first-flash package verified against the standard application
+digest and included the VL53L0X notices.
+
+The [driver](../tests/controller/vl53l0x_test.cpp) and [inventory](../tests/controller/devices_test.cpp)
+tests distinguish rejected shots from a completed measurement outside
+30–2000 mm. Both clear the previous reading. A second VL53L0X on another
+port kept measuring. Recovery and disconnection cleared the diagnostic.
+The [application test](../tests/controller/app_test.cpp) checked a 456 mm
+local distance and a 3000 mm external distance as separate history
+series, alongside a UV index of 3.5 and a valid zero humidity reading.
+The next capture after expiry showed gaps for the external readings.
+
+All 868 Python tests passed. The native controller suite covered MQTT
+limits, units, expiry and reloading a full input bank. The .577 host
+executable loaded .576 sensor bindings, automation, fan, backup and
+restart fixtures. Plan and journal fixtures passed in both directions.
+Three simulated failed starts allowed a return to the previous reader.
+
+All 21 Chromium suites passed, including the compiled 204,593-byte gzip
+dashboard. The layout suite also passed in Firefox and WebKit.
+[Local name checks](../tests/controller/check_sensor_names.cjs)
+covered separate Cores, changes to the physical model or MQTT measurement,
+reloads, storage errors and clearing the name. The [file checks](../tests/controller/check_sensor_file.cjs)
+used all seven descriptions from `python -S` in German at 320 pixels and
+English at 390 pixels. They checked a different Core, malformed files,
+competing reads, edits, restart and occupied IDs. Only explicit confirmation
+sent the expected configuration command. A separate paired HTTPS test
+passed with two concurrent local sessions and mobile Chromium.
+
+Hardware checks remain open for optical range, target loss, port isolation
+and recovery. Verify the actual gateway, broker and clocks with the Core
+before relying on external readings for automation.
+
 ## Founder .576 distance and external sensors
 
 27 December 2026 · Local builds and simulated sensors. No board was

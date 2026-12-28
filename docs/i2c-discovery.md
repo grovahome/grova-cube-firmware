@@ -23,6 +23,9 @@ For **VL53L0X**, use one sensor per port at its default address
 unavailable. The firmware accepts 30–2000 mm with good device status.
 This filter does not guarantee that range on a particular surface or in
 bright light. Optical performance and board timing still need bench tests.
+For **Out of range**, move the target inside that interval. For **No
+reliable distance**, check the sensor's view of the surface. The Core
+tries again automatically.
 
 The sensor count in the navigation shows identified sources, including
 those waiting for their first reading. When the dashboard sees a change,
@@ -30,6 +33,13 @@ select the notice to go to the sensor. For two sensors measuring the
 same quantity, the overview shows which port supplies the reading.
 Use **Add to dashboard** on the other sensor's reading to compare them.
 **Create virtual sensor** combines existing measurements.
+
+Select **Add name** to give a sensor a display name of up to 32 characters.
+Choose **Rename** and save an empty field to reset it. This browser stores
+names separately for each Core. A physical name follows the chip model and
+port, so replacing a module with the same model there keeps the name. An
+MQTT name follows the input ID and measurement. Renaming leaves source IDs,
+rules and backups unchanged.
 
 If a sensor disappears, the Core retries automatically. Check the cable
 with power off and reconnect it at the **same port**. Moving it to a
@@ -49,14 +59,17 @@ independently of the board manufacturer.
 broker and set both clocks. On the regular or signed Founder profile,
 
 1. Open **Sensors → Add sensor via MQTT**.
-2. Enter an ID such as `room1`, select the measurement and add the input.
-3. Use the displayed topic and JSON format at the gateway. Send each
+2. Choose **Open sensor file** for the gateway's [JSON description](api.md#discover-and-bind-an-external-sensor-node)
+   or enter an ID such as `room1` and select the measurement.
+3. Check the details and select **Add input**.
+4. Use the displayed topic and JSON format at the gateway. Send each
    reading with its own measurement time and Retain off.
 
 The reading appears under **Sensors**. Choose **Add to dashboard** to
 keep it in view. The source `mqtt/room1` is available for rules and history.
-Up to four inputs can carry temperature, humidity, pressure, CO₂ or
-illuminance. The paired HTTPS lab profile disables external inputs.
+Up to four inputs can carry temperature, humidity, pressure, CO₂,
+illuminance, UV index or distance. The paired HTTPS lab profile disables
+external inputs.
 [Gateway format and limits](api.md#external-mqtt-sensor-inputs)
 
 **New I²C protocol** · The Core needs a matching driver to read the

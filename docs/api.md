@@ -1150,6 +1150,12 @@ The selected distance also appears in `environment.distance_mm` in
 status. Bad range status, loss of the device or a conversion timeout
 invalidates the reading. No target is reported as a missing value.
 
+From .577 a ready VL53L0X that rejected its last shot reports
+`devices[].reading_issue`. A completed measurement outside 30–2000 mm
+gives `out_of_range`. An invalid device or interrupt status gives
+`invalid_range` even if the raw distance looks plausible. Both leave
+the signal missing. The field disappears on recovery or driver reset.
+
 ### Physical signal references
 
 From Founder `.208`, the selected `signals` rows, climate preview and
@@ -2470,11 +2476,12 @@ than this controller's exact command topic.
 
 #### External MQTT sensor inputs
 
-Open **Sensors → Add sensor via MQTT** on Founder .576 or
+Open **Sensors → Add sensor via MQTT** from Founder .576 or
 **System → Erweitert → Externe MQTT-Messwerte** on earlier versions.
 The paired HTTPS lab profile disables external inputs.
 Choose a measurement and an input ID of 1–18 lowercase ASCII letters or
-digits. Each Core accepts up to four distinct IDs. The source selector
+digits. From .577 a [gateway description](#discover-and-bind-an-external-sensor-node)
+can fill both fields. Each Core accepts up to four distinct IDs. The source selector
 in an automation rule shows each configured source as `mqtt/ID`.
 The same source and measurement identify its series in live history.
 The Core accepts readings only for exact locally configured input topics.
@@ -2503,6 +2510,12 @@ time in whole UTC Unix seconds. Example shape:
 | `climate.pressure_hpa` | `hPa` | 100 to 1300 |
 | `climate.co2_ppm` | `ppm` | 0 to 1000000 |
 | `light.lux` | `lx` | 0 to 200000 |
+| `light.uv_index` | `index` | 0 to 100 |
+| `distance.mm` | `mm` | 0 to 100000 |
+
+Founder .577 accepts UV index and distance from external gateways. The
+gateway distance limit allows for other ranging technologies. The local
+VL53L0X driver still applies its own 30–2000 mm filter.
 
 The receiver requires valid controller time, matching units, a finite
 in-range number, and an advancing timestamp for that input. It adds
@@ -2557,9 +2570,18 @@ adapter process per quantity. The four-input limit includes node, shared
 and manually configured inputs together.
 
 ```sh
-python tools/founder_sensor_node.py describe grova-core-001122334455 001122AA55FF climate.humidity_pct
+python tools/founder_sensor_node.py describe grova-core-001122334455 001122AA55FF climate.humidity_pct > sensor.json
 python tools/founder_mqtt_acl.py grova-core-001122334455 --node grova-core-001122334455 001122AA55FF climate.humidity_pct
 ```
+
+Use the receiving Core's actual ID and the gateway's hardware ID.
+`describe` runs offline with standard Python and needs no credentials.
+In **Sensors → Add sensor via MQTT → Open sensor file**, select
+`sensor.json`. The browser checks the version 1 description (UTF-8, up to
+2 KiB), including the Core ID, derived input ID, topic, measurement,
+unit, limits and timing. It fills the ID and measurement locally. Review
+them and choose **Add input** to save. A file cannot provision broker
+accounts, grant publish rights or add a driver to the Core.
 
 Provision the generated account `node-grova-core-001122334455-n001122aa55ffh`
 with a dedicated password. Set `GROVA_NODE_PASSWORD` for the adapter and

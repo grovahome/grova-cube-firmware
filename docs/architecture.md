@@ -854,6 +854,9 @@ discovery and releases the mux between steps. A single-shot measurement
 uses the request time. Only a completed range with device status 11 and
 30–2000 mm supplies `distance.mm`. Rejected results and detected disconnects
 clear the last reading. A missing target must never look like zero distance.
+The optional `SingleSensor::readingIssue()` explains a rejected shot in
+the device inventory while the next one is pending. A successful shot or
+driver reset clears the issue.
 [Driver notices](third-party/VL53L0X.txt)
 
 Same-address devices on different mux ports are separate instances. A root-bus
@@ -958,7 +961,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .576
+The [separate lab profile](founder-access.md#paired-lab-profile) in .577
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots

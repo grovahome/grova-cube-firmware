@@ -24,6 +24,17 @@ npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --
 npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --engine webkit
 ```
 
+## Sensoren
+
+```sh
+npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_names --suite sensor_file --suite setup_ui
+```
+
+Die Tests prüfen lokale Namen, die Hinweise zum VL53L0X und den Import
+von Sensordateien in beiden Sprachen. Für die sieben Dateibeispiele ruft
+`sensor_file` lokal das Python-Werkzeug mit `describe` auf. Dafür genügen
+Python und die Standardbibliothek. Ein Broker ist nicht erforderlich.
+
 ## Kleine Bildschirme
 
 Die Übersicht zeigt bei 600 bis 990 Pixel Breite und höchstens 480 Pixel
