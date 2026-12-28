@@ -203,6 +203,9 @@ function updateOnboarding(){
  const intro=el('setupIntro');
  intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
  renderSensorCount(fresh);
+ el('sensorPorts').hidden=!fresh;
+ gateSensorGuide(fresh);
+ gateSensorNameBackup();
  renderSensorChange(fresh,!intro.hidden);
  el('rest').hidden=!!(!panel.hidden||!receipt.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
  el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden||!receipt.hidden;

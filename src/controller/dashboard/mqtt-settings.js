@@ -45,9 +45,8 @@ function downloadMqttInputs(){
  downloadJson({format:'grova-mqtt-inputs',version:1,cube_id:state.cube_id,inputs:canonicalMqttBindings(live)},
   'grova-mqtt-inputs.json',2048);
 }
-function mqttInputNotes(inputs){
+function mqttInputNotes(inputs,uses=sensorUses(state)){
  if(!inputs.length)return [];
- const uses=sensorUses(state);
  return inputs.map(input=>{
   const key=seriesKey({source:'mqtt/'+input.id,signal:input.signal}),parts=[];
   for(const [label,map] of uses){
@@ -98,6 +97,26 @@ async function restoreMqttInputs(){
 function mqttInputTopic(id){
  return 'grova/v1/cubes/'+state.cube_id+'/input/'+id;
 }
+function mqttSignalOption(signal){
+ return Array.from(el('mqttInputSignal').options).find(o=>o.value===signal);
+}
+function mqttInputSample(option){
+ const {unit,example:value}=option.dataset;
+ // Keep example timestamps in the past so a copied sample cannot look fresh.
+ return JSON.stringify({v:1,epoch_s:1704067200,unit,value:Number(value)});
+}
+function mqttReadingStatus(d,input){
+ if(dashboardRole)return 'bindingPaired';
+ if(!freshSetupStatus()||d.mqtt.inputs_ok===false)return 'bindingMissing';
+ if(!(d.mqtt.connected??d.mqtt_connected))return 'bindingConnect';
+ if(!d.time_synced)return 'bindingClock';
+ const age=input.age_upper_bound_ms;
+ if(input.quality==='STALE'||age>=10000)return 'bindingStale';
+ if(input.quality!=='OK'||!Number.isFinite(input.value)||input.unit!==mqttSignalOption(input.signal)?.dataset.unit||
+  (input.source!==undefined&&input.source!=='mqtt/'+input.id)||
+  (age!==undefined&&(!Number.isSafeInteger(age)||age<0)))return 'bindingWaiting';
+ return 'bindingReceived';
+}
 let mqttSensorDraft=null;
 function editMqttInput(){
  mqttSensorDraft=null;
@@ -110,7 +129,7 @@ function parseMqttSensor(text){
  if(!data||Object.keys(data).length!==11||text.split(':').length!==12||data.v!==1||
   typeof data.node_id!=='string'||!/^[0-9A-F]{12}$/.test(data.node_id)||
   data.timeout_ms!==10000||data.min_publish_interval_ms!==2000)throw Error();
- const option=Array.from(el('mqttInputSignal').options).find(o=>o.value===data.signal);
+ const option=mqttSignalOption(data.signal);
  if(!option)throw Error();
  const {unit,min,max,suffix}=option.dataset;
  if(data.unit!==unit||data.minimum!==Number(min)||data.maximum!==Number(max)||
@@ -150,7 +169,9 @@ function mqttInputIssue(bindings,id,signal){
 }
 function previewMqttInput(){
  const mqtt=state?.mqtt,id=el('mqttInputId'),example=el('mqttInputExample');
- const live=!dashboardRole&&freshSetupStatus()&&mqtt&&mqtt.inputs_ok!==false&&liveMqttBindings(false);
+ const fresh=freshSetupStatus();
+ el('mqttInputList').hidden=!fresh;
+ const live=!dashboardRole&&fresh&&mqtt&&mqtt.inputs_ok!==false&&liveMqttBindings(false);
  const broker=live&&(mqtt.connected??state.mqtt_connected);
  const status=el('mqttInputStatus'),text=uiText(dashboardRole?'bindingPaired':!live?'bindingMissing':!broker?'bindingConnect':
   !state.time_synced?'bindingClock':'bindingReady');
@@ -174,18 +195,17 @@ function previewMqttInput(){
  const signature=JSON.stringify([state.cube_id,id.value,option.value]);
  if(example.dataset.signature===signature)return;
  example.dataset.signature=signature;
- const {unit,example:value}=option.dataset;
- // An example timestamp stays in the past so a copied sample cannot look fresh.
- const payload={v:1,epoch_s:1704067200,unit,value:Number(value)};
  el('mqttInputSource').textContent='mqtt/'+id.value;
  el('mqttInputTopic').textContent=mqttInputTopic(id.value);
- el('mqttInputPayload').textContent=JSON.stringify(payload);
+ el('mqttInputPayload').textContent=mqttInputSample(option);
 }
 function renderMqttInputs(){
  previewMqttInput();
  const list=el('mqttInputList'),inputs=liveMqttBindings(false)?(state.mqtt.inputs||[]):null;
  const notes=inputs?mqttInputNotes(inputs):[];
- const signature=JSON.stringify([uiLanguage,!!dashboardRole,inputs?.map(({id,signal,unit,value})=>[id,signal,unit,value]),notes]);
+ const values=inputs?.map(input=>mqttReadingStatus(state,input)==='bindingReceived'?
+  uiMeasure(input.value,input.unit):uiText('bindingUnavailable'));
+ const signature=JSON.stringify([uiLanguage,!!dashboardRole,inputs?.map(({id,signal})=>[id,signal]),values,notes]);
  if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
  if(mqttRestoreDraft)el('mqttInputRestoreReview').querySelector('[data-ui-note]')?.translateNote();
@@ -196,8 +216,7 @@ function renderMqttInputs(){
  }
  for(const [index,input] of inputs.entries()){
   const item=document.createElement('li'),name=document.createElement('span');
-  name.textContent=input.id+' · '+uiSignal(input.signal)+' · '+
-   (!dashboardRole&&Number.isFinite(input.value)?uiMeasure(input.value,input.unit):uiText('bindingUnavailable'));
+  name.textContent=input.id+' · '+uiSignal(input.signal)+' · '+values[index];
   item.append(name);
   if(notes[index]){
    const hint=document.createElement('p');

@@ -295,8 +295,35 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </section></fieldset></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div>
 <fieldset data-admin><button type="button" id="addMqttSensor" hidden data-ui="bindingSensor" onclick="openSetting('mqttInputId')">Sensor per MQTT hinzufügen</button></fieldset></div>
-<section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div>
-<div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList"></div></div></section>
+<details class="card" id="sensorGuide" ontoggle="gateSensorGuide(freshSetupStatus())">
+<summary data-ui="guideTitle">Welche I²C-Sensoren passen?</summary>
+<p class="sub" data-ui="guideConnect"></p>
+<label><span data-ui="guideSearch">Chip, Messgröße oder I²C-Adresse</span>
+<input type="search" id="driverSearch" maxlength="48" placeholder="SHT41, VL53L0X, 0x29" oninput="renderSensorGuide()" autocomplete="off" spellcheck="false"></label>
+<p id="driverStatus" class="sub" role="status" hidden></p>
+<button id="driverRetry" type="button" hidden onclick="loadSensorGuide()" data-ui="guideRetry">Liste neu laden</button>
+<div id="driverMatches"></div>
+<fieldset data-admin><button id="driverGateway" type="button" hidden onclick="openSetting('mqttInputId')" data-ui="guideGateway">Über MQTT-Gateway hinzufügen</button></fieldset>
+</details>
+<section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p>
+<details id="sensorPorts" hidden ontoggle="if(this.open&&state)renderSensorList(state)"><summary data-ui="sensorPortMap">I²C-Anschlüsse</summary>
+<p class="sub" id="sensorPortHint"></p><div id="sensorPortGrid"></div></details>
+<div class="stack" id="sensorList"></div>
+<div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList"></div></div>
+<details id="sensorNameBackup" ontoggle="gateSensorNameBackup()"><summary data-ui="sensorNamesTransfer">Sensornamen übertragen</summary>
+<p class="sub" data-ui="sensorNamesHelp"></p>
+<p class="sub" id="sensorNameAvailability"></p>
+<div class="actions">
+<button type="button" id="downloadSensorNames" disabled data-ui="sensorNamesExport" onclick="downloadSensorNames()">Namen sichern</button>
+<button type="button" id="openSensorNames" disabled data-ui="sensorNamesOpen" onclick="el('sensorNameFile').click()">Datei prüfen</button>
+<input type="file" id="sensorNameFile" hidden accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewSensorNames(file)">
+</div>
+<p class="sub" id="sensorNameNotice" role="status"></p>
+<div id="sensorNameReview" hidden><p class="sub" data-ui="sensorNamesReview"></p>
+<div id="sensorNameChoices" onchange="gateSensorNameBackup()"></div>
+<div class="actions"><button type="button" class="primary" id="applySensorNames" disabled data-ui="sensorNamesApply" onclick="applySensorNames()">Auswahl übernehmen</button>
+<button type="button" data-ui="editCancel" onclick="clearSensorNameDraft()">Abbrechen</button></div>
+</div></details></section>
 <fieldset data-admin>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">

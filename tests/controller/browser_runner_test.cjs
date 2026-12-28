@@ -12,8 +12,8 @@ test('listing needs no fixture and the default run remains serial', () => {
   const defaults = parseArgs(blank);
   assert.equal(defaults.jobs, 1);
   assert.equal(defaults.list, false);
-  assert.equal(defaults.suites.length, 20);
-  assert.equal(new Set(defaults.suites).size, 20);
+  assert.equal(defaults.suites.length, 24);
+  assert.equal(new Set(defaults.suites).size, 24);
   assert(!defaults.suites.includes(transport));
   assert.deepEqual(parseArgs([...blank, ...gzip]).suites, [...defaults.suites, transport]);
 });

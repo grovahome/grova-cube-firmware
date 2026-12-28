@@ -47,7 +47,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     }
     if(p.cmd==='set_mqtt_inputs'){
      assert.deepEqual(p.expected_inputs,(d.mqtt.inputs||[]).map(({id,signal})=>({id,signal})));
-     d.mqtt.inputs=p.inputs.map(input=>({...input,unit:'%',value:0,age_ms:1000}));
+     d.mqtt.inputs=p.inputs.map(input=>({...input,unit:'%',value:0,quality:'OK',age_upper_bound_ms:1000}));
     }
     if(p.cmd==='set_ota_hostname'){
      assert.equal(p.boot_session_id,d.boot_session_id);
@@ -1344,6 +1344,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await saveBroker.click();await idle();
   assert.equal(packets.length,beforeBroker+2);
   assert.equal(packets.at(-1).tls_ca,undefined);
+  d.mqtt_connected=true;
   const inputPanel=page.locator('#mqttInputs');
   await inputPanel.locator('summary').click();
   await inputPanel.locator('#mqttInputId').fill('room');

@@ -37,6 +37,14 @@ function focusSensorName(key){
  const edit=[...el('sensorCard').querySelectorAll('[data-name-source]')].find(node=>node.dataset.nameSource===key);
  (edit||el('view-sensors')).focus({preventScroll:true});
 }
+function refreshSensorNames(){
+ renderSensors(state);
+ refreshSensorOptions();
+ renderVirtualClimate(state.virtual_climate);
+ const catalog=trendCatalog();
+ if(catalog.length)renderTrendSeries(catalog);
+ gateSensorNameBackup();
+}
 function editSensorName(source,signal){
  const key=sensorNameKey(source,signal);
  if(!key)return;
@@ -70,11 +78,7 @@ function editSensorName(source,signal){
   }catch{return fail('sensorNameStorage');}
   sensorNames.set(key,name);
   dialog.close();
-  renderSensors(state);
-  refreshSensorOptions();
-  renderVirtualClimate(state.virtual_climate);
-  const catalog=trendCatalog();
-  if(catalog.length)renderTrendSeries(catalog);
+  refreshSensorNames();
  };
  dialog.onclose=()=>{
   dialog.remove();
@@ -98,11 +102,11 @@ function sensorHistoryLink(key,title){
 function mqttSensorSignals(d){
  const mqtt=d.mqtt;
  if(dashboardRole||!freshSetupStatus()||!mqtt?.inputs?.length||!liveMqttBindings(false))return [];
- const receiving=mqtt.inputs_ok!==false&&(mqtt.connected??d.mqtt_connected)&&d.time_synced;
- return mqtt.inputs.map(({id,signal,value,unit,quality})=>{
-  const source='mqtt/'+id;
-  return {id:seriesKey({source,signal}),source,quantity:signal,exact:true,value,unit,quality,
-   valid:receiving&&quality==='OK'&&Number.isFinite(value),label:physicalCardLabel(signal,source)};
+ return mqtt.inputs.map(input=>{
+  const {signal,unit,age_upper_bound_ms:age}=input,source='mqtt/'+input.id;
+  const status=mqttReadingStatus(d,input),valid=status==='bindingReceived';
+  return {id:seriesKey({source,signal}),source,quantity:signal,exact:true,unit,age,status,valid,
+   value:valid?input.value:null,quality:status==='bindingStale'?'STALE':input.quality,label:physicalCardLabel(signal,source)};
  });
 }
 function renderReadingCards(d){
@@ -364,19 +368,55 @@ function sensorUses(d){
  }
  return [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]];
 }
-function renderMqttSensors(d){
+function mqttExample(input){
+ const details=document.createElement('details'),summary=document.createElement('summary');
+ summary.textContent=uiText('bindingExample')+' · '+input.id;
+ const topic=document.createElement('pre'),sample=document.createElement('pre'),help=document.createElement('small');
+ topic.textContent=mqttInputTopic(input.id);
+ sample.textContent=mqttInputSample(mqttSignalOption(input.signal));
+ help.textContent=uiText('bindingExampleHelp');
+ details.append(summary,'Topic',topic,'JSON',sample,help);
+ return details;
+}
+function renderMqttSensors(d,uses){
  const panel=el('mqttSensorPanel'),list=el('mqttSensorList');
  const focus=list.contains(document.activeElement)?document.activeElement.dataset:null;
- list.replaceChildren();
  const inputs=mqttSensorSignals(d);
  panel.hidden=!inputs.length;
- for(const {id,label,value,unit,valid,quality,source,quantity} of inputs){
+ const notes=inputs.length?mqttInputNotes(d.mqtt.inputs,uses):[];
+ // Leave the example in place while the user selects its text across polls.
+ const reviewable=d.mqtt?.inputs_ok!==false;
+ const signature=JSON.stringify([d.cube_id,d.boot_session_id,uiLanguage,reviewable,inputs.map(input=>input.id)]);
+ if(list.dataset.signature!==signature){
+  list.dataset.signature=signature;
+  list.replaceChildren();
+  for(let i=0;i<inputs.length;i++){
+   const card=document.createElement('article');
+   card.append(document.createElement('div'));
+   if(reviewable)card.append(mqttExample(d.mqtt.inputs[i]));
+   list.append(card);
+  }
+ }
+ for(const [index,{id,label,value,unit,valid,quality,source,quantity,status,age}] of inputs.entries()){
+  const live=list.children[index].firstElementChild;
+  live.replaceChildren();
   const text=valid?uiMeasure(value,unit):uiText(quality==='STALE'?'stale':'bindingUnavailable');
-  const measurement=row(list,label,text),link=sensorHistoryLink(id,label);
+  const measurement=row(live,label,text),link=sensorHistoryLink(id,label);
   measurement.classList.add('sensor-reading');
   measurement.lastElementChild.append(link);
+  const guidance=document.createElement('p');
+  guidance.className='sub';
+  guidance.textContent=uiText(status);
+  if(valid&&Number.isSafeInteger(age)){
+   guidance.textContent+=' '+uiFormat('bindingAge',{age:uiMeasure(Math.ceil(age/10)/100,'s')});
+  }
+  live.append(guidance);
+  if(notes[index]){
+   const note=document.createElement('p');
+   note.className='sub sensor-uses';note.textContent=notes[index];live.append(note);
+  }
   const actions=document.createElement('div');
-  actions.className='actions';list.append(actions);
+  actions.className='actions';live.append(actions);
   const toggle=dashboardCardToggle(actions,id,label);
   sensorNameButton(actions,source,quantity);
   if(!link.hidden&&link.dataset.series===focus?.series)link.focus({preventScroll:true});
@@ -385,8 +425,8 @@ function renderMqttSensors(d){
 }
 function renderSensorList(d){
  const focusedName=document.activeElement?.dataset.nameSource;
- renderMqttSensors(d);
  const usesByType=sensorUses(d);
+ renderMqttSensors(d,usesByType);
  const list=el('sensorList');
  const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
  const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
@@ -497,4 +537,5 @@ function renderSensorList(d){
  }
  sensorFocusTarget?.focus({preventScroll:true});
  focusSensorName(focusedName);
+ renderSensorPorts(d,missing);
 }
