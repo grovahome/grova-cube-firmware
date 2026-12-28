@@ -846,6 +846,27 @@ static void appendReferenceReading(JsonAppender& json, const Device& device, con
   json += '}';
 }
 
+// Report this build's capabilities even when no chip is connected.
+// Discovery and exact source validation use these same model definitions.
+static void appendDriver(JsonAppender& json, const catalog::Model& model, uint8_t address) {
+  json += "{\"model\":\"";
+  json += model.name;
+  json += "\",\"address\":";
+  json += unsigned(address);
+  json += ",\"signals\":[";
+  bool comma = false;
+  for (unsigned n = 0; n < SIGNAL_COUNT; ++n) {
+    const auto id = static_cast<SignalId>(n);
+    if (!model.supports(id)) continue;
+    if (comma) json += ',';
+    json += '"';
+    json += signalRegistry_name(id);
+    json += '"';
+    comma = true;
+  }
+  json += "]}";
+}
+
 bool descriptorJson(String& output, const char* cubeId, const char* boot) {
   const auto now = millis();
   JsonAppender json(output);
@@ -855,6 +876,17 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
   json += boot;
   json += "\",\"max_sample_age_ms\":";
   json += founderAutomation::InputMaxAgeMs;
+  json += ",\"i2c_drivers\":[";
+  for (unsigned n = 0; n < CandidateCount; ++n) {
+    const auto& candidate = Candidates[n];
+    if (n) json += ',';
+    appendDriver(json, candidate.model, candidate.address);
+    if (candidate.type == BOSCH) {
+      json += ',';
+      appendDriver(json, catalog::Bmp280, candidate.address);
+    }
+  }
+  json += ']';
   const auto& offsets = founderOffsets::registry();
   json += ",\"display_offsets\":{\"revision\":";
   json += offsets.table.revision;

@@ -465,6 +465,30 @@ static void checkSensorCatalog() {
   assert(!supportsReference({"mqtt/room", SIGNAL_COUNT}));
 }
 
+static void checkDriverList(JsonArrayConst drivers) {
+  using namespace founderDevices;
+  unsigned expected = 0;
+  for (const auto& candidate : catalog::Candidates) {
+    const auto check = [&](const catalog::Model& model) {
+      const auto driver = drivers[expected++];
+      assert(driver["address"] == candidate.address && driver["model"] == model.name);
+      char source[SourceIdBytes];
+      snprintf(source, sizeof(source), "%s@ch7/0x%02X", model.name, candidate.address);
+      bool offered[SIGNAL_COUNT] = {};
+      for (auto signal : driver["signals"].as<JsonArrayConst>()) {
+        SignalId id;
+        assert(signalRegistry_idFromName(signal.as<const char*>(), id) && !offered[id]);
+        offered[id] = true;
+      }
+      for (unsigned id = 0; id < SIGNAL_COUNT; ++id)
+        assert(offered[id] == supportsReference({source, static_cast<SignalId>(id)}));
+    };
+    check(candidate.model);
+    if (candidate.type == BOSCH) check(catalog::Bmp280);
+  }
+  assert(drivers.size() == expected);
+}
+
 static void checkDistance() {
   using namespace founderDevices;
   using grovaSignal::Quality;
@@ -632,6 +656,12 @@ int main(int argc, char** argv) {
   assert(founderDevices::descriptorJson(externalInventory, "core", "boot"));
   JsonDocument descriptor;
   assert(!deserializeJson(descriptor, externalInventory.c_str()));
+  checkDriverList(descriptor["i2c_drivers"].as<JsonArrayConst>());
+  // An incomplete catalogue must fail the whole snapshot.
+  String truncated;
+  testString::appendLimit = externalInventory.indexOf("VL53L0X") + 2;
+  assert(!founderDevices::descriptorJson(truncated, "core", "boot"));
+  testString::appendLimit = testString::NoLimit;
   auto remote = descriptor["mqtt_inputs"][0].as<JsonObjectConst>();
   assert(remote["source"] == "mqtt/room" && remote["minimum"] == 0 && remote["maximum"] == 100 &&
          remote["timestamp_resolution_ms"] == 1000 && remote["serial_hex"].isUnbound());
