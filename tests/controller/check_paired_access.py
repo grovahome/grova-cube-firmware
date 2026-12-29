@@ -62,7 +62,7 @@ def main():
     with build_directory("grova-paired-") as temp:
         wifi = temp / "paired-wifi"
         subprocess.run(["g++", "-std=c++17", "-DGROVA_FOUNDER_APP=1", "-DGROVA_PAIRED_ACCESS=1",
-                        '-DGROVA_FIRMWARE_VERSION="access-lab.20261228.580"',
+                        '-DGROVA_FIRMWARE_VERSION="access-lab.20261229.581"',
                         "-Itests/host/wifi_include", "-Itests/host/include", "-Isrc", "-Iinclude",
                         "tests/controller/wifi_identity_test.cpp", "tests/controller/wifi_glue.cpp",
                         "src/modules/wifi_ota.cpp", "src/modules/rest_mode.cpp", "-o", wifi],

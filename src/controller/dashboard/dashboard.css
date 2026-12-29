@@ -294,3 +294,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #sensorPortGrid button{display:block;width:100%;margin:6px 0 0;padding:6px;text-align:left;overflow-wrap:anywhere;background:var(--selected)}
 #sensorPortGrid small{display:block;color:var(--muted);margin-top:4px}
 @media(min-width:741px){#sensorPortGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.setting-finder{margin:12px 0 16px}
+#settingSearch{display:block;width:100%;min-width:0}
+#settingResults button{white-space:normal;overflow-wrap:anywhere;text-align:left}
+#settingMatches:not(:empty){display:block;margin:8px 0}

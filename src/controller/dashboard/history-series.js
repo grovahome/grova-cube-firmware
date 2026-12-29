@@ -17,7 +17,12 @@ function openHistorySeries(key){
  refreshHistorySummary();
  select.focus();
 }
-function updateCardTrends(){
+function liveHistoryByKey(){
+ const series=new Map();
+ for(const item of historyData?.series||[])series.set(seriesKey(item),item);
+ return series;
+}
+function updateCardTrends(byKey=liveHistoryByKey()){
  const samples=historyData?.samples.slice(-11);
  const fresh=historyFetchedAt!==null&&performance.now()-historyFetchedAt<=60000;
  const collecting=fresh&&samples?.length<11;
@@ -27,22 +32,30 @@ function updateCardTrends(){
   return gap>=30000&&gap<=45000;
  });
  for(const label of el('signals').querySelectorAll('[data-trend]')){
-  const series=historyData?.series.find(s=>seriesKey(s)===label.dataset.trend);
+  const series=byKey.get(label.dataset.trend);
   const values=series?.values?.slice(-11);
   const ready=fresh&&continuous&&values?.length===11&&values.every(Number.isFinite);
   label.hidden=!collecting&&!ready;
   if(label.hidden)continue;
   const curve=label.lastElementChild;
   curve.hidden=!ready;
+  const caption=label.firstElementChild;
   if(!ready){
    const count=samples.reduce((sum,_,i)=>sum+Number(Number.isFinite(values?.[i])),0);
-   label.firstElementChild.textContent=uiText('collecting')+count+' / 11';
+   const text=uiText('collecting')+count+' / 11';
+   if(caption.textContent!==text)caption.textContent=text;
    continue;
   }
   const change=Number((values[10]-values[0]).toFixed(1));
-  label.firstElementChild.textContent=uiText('approx')+(change>0?'+':'')+uiMeasure(change,series.unit==='%'?'pp':series.unit);
+  const text=uiText('approx')+(change>0?'+':'')+uiMeasure(change,series.unit==='%'?'pp':series.unit);
+  if(caption.textContent!==text)caption.textContent=text;
+  // Live status arrives more often than the 30-second history samples.
+  const color=getComputedStyle(label).color;
+  const drawing=JSON.stringify([color,values,samples.map(s=>s.uptime_ms)]);
+  if(curve.drawing===drawing)continue;
   const ctx=curve.getContext('2d');
   if(!ctx)continue;
+  curve.drawing=drawing;
   const low=Math.min(...values),range=Math.max(...values)-low;
   const width=curve.width,height=curve.height;
   ctx.clearRect(0,0,width,height);
@@ -54,7 +67,7 @@ function updateCardTrends(){
    if(i===0)ctx.moveTo(x,y);
    else ctx.lineTo(x,y);
   });
-  ctx.strokeStyle=getComputedStyle(label).color;
+  ctx.strokeStyle=color;
   ctx.lineWidth=1.5;
   ctx.stroke();
   ctx.lineTo(width-1,height);ctx.lineTo(1,height);ctx.closePath();

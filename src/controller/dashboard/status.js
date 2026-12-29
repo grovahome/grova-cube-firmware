@@ -355,6 +355,7 @@ async function readStatus(){
  renderEvents(d);
  renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
+ if(currentView==='settings'&&el('settingSearch').value)refreshSettingMatches();
  if(['overview','history'].includes(currentView)){
   if(!wasConnected||restarted)refreshHistory();
   else{

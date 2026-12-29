@@ -1,5 +1,33 @@
 # Software validation
 
+## Founder .581 sensor setup and capacity
+
+29 December 2026 · Hardware-free checks on the Founder development branch.
+PlatformIO reports **135,756 bytes of static RAM** and 2,510,837 bytes of
+flash for the standard S3 application. The verified application file is
+2,511,200 bytes. Compared with .580 this saves 2,912 bytes of static RAM
+and uses 15,120 additional bytes of flash.
+
+- The 81 sensor slots now occupy 7,776 bytes in the S3 ELF, down from
+  10,692. Each slot shares one tick between mutually exclusive protocols
+  and keeps the sample time separately. The [source ID buffer](../src/controller/sensor_source.h)
+  follows the longest registered name. Stored references still use 40 bytes.
+- The [inventory test](../tests/controller/full_inventory.cpp) exercises all
+  eight mux ports. The stock 72 devices and 144 readings require 37,639
+  bytes on `/api/v1/signals`. The isolated [TestLux profile](sensor-driver-kit.md)
+  with 80 devices and 152 readings requires 39,903 bytes. That leaves
+  9,249 bytes in the 48 KiB response budget. These are serialized sizes.
+- With eight SHT4x and eight VL53L0X fixtures, desktop Chromium created
+  27 elements per overview update, down from 58 in .580. The comparison
+  counts calls to `document.createElement` over 32 refreshes after five
+  warm-ups. Browser checks cover keyboard focus, trend canvas reuse,
+  role changes, stale readings and local card selection.
+- Run `python tests/controller/virtual_core.py --check` to replay the
+  [19-step scenario](virtual-core.md). The simulation injects samples
+  after acquisition. Real bus timing, sensor accuracy, electrical outputs
+  and runtime heap margin still need board measurements. The latest
+  documented physical run remains .562.
+
 ## Founder .580 control and sensor regressions
 
 28 December 2026 · Software checkpoint on the Founder development branch.

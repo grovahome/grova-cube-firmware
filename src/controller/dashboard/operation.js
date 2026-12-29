@@ -167,7 +167,9 @@ function closeOnboarding(){
 function openSetting(field){
  showView('settings');
  if(currentView!=='settings')return;
- const target=el(field);
+ revealSetting(el(field));
+}
+function revealSetting(target){
  for(let parent=target.parentElement;parent;parent=parent.parentElement){
   if(parent.tagName==='DETAILS')parent.open=true;
  }

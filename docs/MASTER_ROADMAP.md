@@ -2,6 +2,25 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .581 · 29. Dezember 2026 · Sensoren ergänzen und Ausfälle prüfen
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest bleibt auf .562. SEC-004 und TEST-004 bleiben offen.
+
+- Der [Sensorassistent](i2c-discovery.md#set-up-a-reading) empfiehlt die
+  nächste passende Aktion. Die aktuellen Werte eines Kombisensors lassen
+  sich gemeinsam anzeigen. Beim VL53L0X führt der Assistent zur Füllhöhe.
+- Der [Treiberbaukasten](sensor-driver-kit.md) erzeugt für einfache
+  I²C-Module mit eigener Adresse ein Gerüst mit drei Chipfunktionen.
+  Die Firmware prüft jede gespeicherte Sensorzuordnung am Katalog.
+- Die Einstellungssuche berücksichtigt Rolle und Sprache. Die Übersicht
+  aktualisiert Messwerte, ohne bei jedem Abruf die Karten zu ersetzen.
+- Der [virtuelle Core](virtual-core.md) prüft Ausfall, Portwechsel,
+  verspätete Werte und Wiederanlauf in einem wiederholbaren Szenario.
+- Der S3-Build belegt 2.912 Byte weniger statisches RAM. Die CI prüft
+  Firmwareprofile, Offline-Werkzeuge und die Anwendung parallel.
+  [Messwerte und offene Boardprüfungen](software-validation.md#founder-581-sensor-setup-and-capacity).
+
 ### Founder .580 · 28. Dezember 2026 · Regelung, Sensoren und Prüfläufe
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

@@ -65,10 +65,11 @@ function assistantReading(source,signal){
   const entry=mqttSensorSignals(state).find(item=>item.source===source&&item.quantity===signal);
   return entry?.valid&&measurementCurrent(entry.age)?entry:null;
  }
- const device=state.devices.find(item=>item.source===source);
+ return livePhysicalReading(state.devices.find(item=>item.source===source),signal);
+}
+function livePhysicalReading(device,signal){
  const reading=device?.signals?.find(item=>item.id===signal);
- if(!reading||!usablePhysicalReading(device,reading))return null;
- return reading;
+ return reading&&usablePhysicalReading(device,reading)?reading:null;
 }
 function deviceAvailable(sensor){
  return (sensor.ready===undefined||sensor.ready===true)&&(sensor.valid===undefined||sensor.valid===true)&&

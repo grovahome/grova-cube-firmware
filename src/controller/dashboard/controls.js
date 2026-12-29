@@ -44,6 +44,7 @@ function showView(view){
  if(['overview','history'].includes(view)&&connected)refreshHistory();
  if(state)renderEvents(state);
  if(view==='settings')renderSystemDiagnostics();
+ refreshSettingMatches();
  if(view==='history')drawHistory();
 }
 const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};

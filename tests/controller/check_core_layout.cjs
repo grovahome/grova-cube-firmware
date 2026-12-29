@@ -78,6 +78,26 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
     };
     const layout=()=>page.evaluate(()=>dashboardCardLayout());
     const originalLayout=await layout();
+    if(!args['--page']){
+      // Updating a sample must preserve keyboard focus and the trend canvas.
+      const first=page.locator('#signals article').first();
+      const historyLink=first.locator('[data-series]');
+      await historyLink.focus();
+      const card=await first.elementHandle();
+      const oldValue=await first.locator('.metric').textContent();
+      const canvas=await first.locator('canvas').elementHandle();
+      const reading=status.signals[0],value=reading.value;
+      reading.value+=2;
+      await refreshFixture();
+      assert.equal(await card.evaluate(node=>node.isConnected&&node.contains(document.activeElement)),true);
+      assert.equal(await canvas.evaluate(node=>node.isConnected),true);
+      assert.notEqual(await first.locator('.metric').textContent(),oldValue);
+      assert.equal(await first.locator('[data-target]').getAttribute('data-value'),String(reading.value));
+      reading.value=value;
+      await refreshFixture();
+      assert.equal(await first.locator('.metric').textContent(),oldValue);
+      await historyLink.blur();
+    }
     // Reuse the four-reading fixture so a comparison starts from identical data.
     async function dailyOverview(lang,width){
       const de=lang==='de';

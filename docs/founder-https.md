@@ -1,6 +1,6 @@
 # HTTPS on the paired Founder bench
 
-**SEC-001 · access-lab.20261228.580** · This procedure covers the isolated
+**SEC-001 · access-lab.20261229.581** · This procedure covers the isolated
 `grova_founder_s3_access` target. Use [USB pairing and local roles](founder-access.md#paired-lab-profile)
 on a dedicated Core with loads disconnected. The regular development
 firmware keeps its existing LAN policy.

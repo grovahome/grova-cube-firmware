@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .581 · Show a suggested next step for detected sensors, pin
+  multiple readings together and search accessible settings. Keep focus
+  and trends on live cards. Add a [driver kit](docs/sensor-driver-kit.md)
+  and a [repeatable recovery scenario](docs/virtual-core.md). Reduce
+  sensor RAM use and run independent CI jobs concurrently. See the
+  [capacity measurements](docs/software-validation.md#founder-581-sensor-setup-and-capacity).
 - Founder .580 · Preserve sensor wizard drafts and verify Pause with a fresh
   readback. Require an explicit choice before reusing inactive rules. Use
   the Core's per-port schedule preview and prevent retroactive pump starts.

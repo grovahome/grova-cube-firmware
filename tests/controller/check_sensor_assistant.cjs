@@ -32,6 +32,15 @@ async function exercise(browser,width,lang){
  const loc=selector=>page.locator(selector),click=selector=>loc(selector).click();
  const panel=loc('#sensorAssistant'),target=loc('#assistantDevice'),signal=loc('#assistantSignal');
  const setup=source=>'[data-setup-source="'+source+'"]';
+ const suggested=async id=>{
+  const buttons=loc('#assistantTools .primary');
+  assert.deepEqual(await buttons.evaluateAll(nodes=>nodes.map(n=>n.id)),id?[id]:[]);
+  if(id){
+   assert(await buttons.isVisible()&&await buttons.isEnabled());
+   assert.equal(await buttons.getAttribute('aria-describedby'),'assistantAdvice');
+   assert((await loc('#assistantAdvice').innerText()).trim());
+  }
+ };
  await page.addInitScript(language=>localStorage.setItem('grova.uiLanguage',language),lang);
  await page.goto('http://grova.test/');
  await page.waitForFunction(()=>connected&&!statusBusy);
@@ -43,10 +52,24 @@ async function exercise(browser,width,lang){
  assert.equal(await signal.inputValue(),'distance.mm');
  assert.match(await loc('#assistantValue').innerText(),/378.*mm/);
  assert(await loc('#assistantDistance').isVisible());
+ assert(await signal.isHidden());  // One measurement needs no selector.
+ assert.match(await loc('#assistantValue').innerText(),lang==='de'?/Abstand/:/Distance/);
+ await suggested('assistantDistance');
  assert(await loc('#assistantReserve').isHidden());
  assert(await loc('#assistantRule').isDisabled());
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(args['--screenshots'])await panel.screenshot({path:args['--screenshots']+'/assistant-'+lang+'.png'});
+ // A rejected optical reading gives a specific recovery hint. No control
+ // request or silent fallback value is appropriate while the next shot is pending.
+ for(const [reading_issue,hint] of [['out_of_range','rangeCheckTarget'],['invalid_range','rangeCheckView']]){
+  d.devices[1]={...laser,reading_issue,valid:false,signals:[{...laser.signals[0],value:null,quality:'INVALID',valid:false}]};
+  await refresh(page);
+  assert.equal(await loc('#assistantAdvice').innerText(),await page.evaluate(key=>uiText(key),hint));
+  await suggested(null);
+  for(const id of ['assistantDistance','assistantPin','assistantRule','assistantHealth'])assert(await loc('#'+id).isDisabled());
+ }
+ d.devices[1]=laser;await refresh(page);
+ await suggested('assistantDistance');
  await click('#assistantPin');
  const pinned=()=>page.evaluate(()=>visibleSourceCards.has('VL53L0X@ch6/0x29|distance.mm'));
  assert(await pinned());
@@ -157,7 +180,49 @@ async function exercise(browser,width,lang){
  assert(!(await prior.locator('option[value="keep"]').evaluate(option=>option.disabled)));
  await click('#assistantClose');
  await refresh(page);assert(await panel.isHidden());
+ // The first live signal is offered once. Recovery of an earlier one and
+ // expiration of the user's selected signal must not retarget any action.
+ const expired=(index)=>({...chip,signals:chip.signals.map((s,i)=>i===index?{...s,age_ms:10000}:s)});
+ d.devices[0]=expired(0);await refresh(page);
  await click(setup(chip.source));
+ assert(await signal.isVisible());
+ assert.equal(await signal.inputValue(),'climate.humidity_pct');
+ await suggested('assistantPin');
+ assert(await loc('#assistantPinAll').isHidden());
+ d.devices[0]=expired(1);await refresh(page);
+ assert.equal(await signal.inputValue(),'climate.humidity_pct');
+ await suggested(null);
+ d.devices[0]=chip;await refresh(page);
+ await suggested('assistantPinAll');
+ assert.equal(await signal.inputValue(),'climate.humidity_pct');
+ assert.deepEqual(await page.evaluate(()=>dashboardCardLayout().sourceCards),[]);
+ // The displayed selection can change between rendering and a click.
+ await page.evaluate(()=>{
+  state.devices[0].signals[0].age_ms=10000;
+  el('assistantPinAll').click();
+ });
+ assert.deepEqual(await page.evaluate(()=>dashboardCardLayout().sourceCards),[]);
+ assert(await loc('#assistantFeedback').isVisible());
+ await refresh(page);await suggested('assistantPinAll');
+ const expected=chip.signals.map(s=>chip.source+'|'+s.id);
+ await page.evaluate(()=>{
+  const set=Storage.prototype.setItem;
+  window.layoutSaves=0;
+  Storage.prototype.setItem=function(key,value){
+   if(key===dashboardCardsStorageKey(state.cube_id))window.layoutSaves++;
+   return set.call(this,key,value);
+  };
+ });
+ await click('#assistantPinAll');
+ assert.equal(await page.evaluate(()=>window.layoutSaves),1);
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id))).sourceCards),expected);
+ assert(await loc('#assistantPinAll').isHidden());
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'assistantPin');
+ await suggested('assistantHealth');
+ await refresh(page);
+ assert.deepEqual(await page.evaluate(()=>dashboardCardLayout().sourceCards),expected);
+ assert.equal(await page.evaluate(()=>window.layoutSaves),1);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await signal.selectOption('climate.humidity_pct');
  await target.selectOption('new');
  d.devices.reverse();await refresh(page);
@@ -182,7 +247,16 @@ async function exercise(browser,width,lang){
  const backup={...chip,source:'SHT4x@ch3/0x44',channel:3};
  d.devices.push(backup);await refresh(page);
  assert(await panel.isVisible());
- assert((await loc('#assistantSource').innerText()).includes(backup.source));
+ assert.equal(await loc('#assistantSource').getAttribute('title'),backup.source);
+ assert.match(await loc('#assistantSource').innerText(),lang==='de'?/SHT4x.*I²C-Port 3.*0x44/:/SHT4x.*I²C port 3.*0x44/);
+ await suggested('assistantReserve');
+ assert.match(await loc('#assistantAdvice').innerText(),/1/);
+ role='viewer';await refresh(page);
+ assert(await loc('#assistantReserve').isHidden());
+ assert(await loc('#assistantRules').isHidden());
+ await suggested('assistantPinAll');
+ role='admin';await refresh(page);
+ await suggested('assistantReserve');
  await click('#assistantReserve');
  assert.equal(await loc('#redundancyPrimary').inputValue(),backup.source);
  assert.equal(await loc('#redundancyFallback').inputValue(),chip.source);
@@ -321,9 +395,12 @@ async function exercisePreview(browser){
   await page.click('dialog.distance-monitor button.primary');
   const note=page.locator('#sensorList .distance-status');
   assert.match(await note.innerText(),/50 %/);
+  assert.match(await page.innerText('#assistantDistanceStatus'),/50 %/);
+  assert.equal(await page.locator('#assistantTools .primary').getAttribute('id'),'assistantPin');
   await page.fill('#previewMm','350');
   await page.waitForFunction(()=>document.querySelector('#sensorList .distance-status')?.textContent.includes('75 %'));
   assert.match(await page.innerText('#previewBanner .distance-status'),/75 %/);
+  assert.match(await page.innerText('#assistantDistanceStatus'),/75 %/);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(args['--screenshots'])await page.screenshot({path:args['--screenshots']+'/preview.png'});
   await page.selectOption('#previewMode','blank');

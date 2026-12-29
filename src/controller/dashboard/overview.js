@@ -181,13 +181,24 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  }catch(error){note('');status.textContent=error.message;}
  finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
-function toggleDashboardCard(key){
- if(visibleSourceCards.has(key))visibleSourceCards.delete(key);
- else visibleSourceCards.add(key);
- saveDashboardCards();
+function setSourceCards(keys,show){
+ // A multi-signal sensor is one layout edit, with a single save and redraw.
+ if(show&&new Set([...visibleSourceCards,...keys]).size>512){
+  layoutNote('layoutBackupLarge');
+  return 'layoutBackupLarge';
+ }
+ for(const key of keys){
+  if(show){visibleSourceCards.add(key);hiddenOverviewSignals.delete(key);}
+  else visibleSourceCards.delete(key);
+ }
+ const saved=saveDashboardCards();
  renderSensors(state);
  renderNamedClimate(state.virtual_sensors);
  updateSensorAssistant();
+ return saved?'':'noStorage';
+}
+function toggleDashboardCard(key){
+ return setSourceCards([key],!visibleSourceCards.has(key));
 }
 function dashboardCardToggle(parent,key,title){
  const shown=visibleSourceCards.has(key);
@@ -346,10 +357,19 @@ function renderDashboardChoices(signals,devices){
  renderOverviewWidgets();
  el('editLayout').hidden=!ids.length&&!overviewWidgets.length;
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
+ // Only aliases can have a source selector. Index the ports once, even on a
+ // fully populated bus with many individually addressable cards.
+ const sourcesBySignal=new Map();
+ for(const device of devices){
+  if(!device.source)continue;
+  const label=physicalSourceLabel(device.source);
+  for(const {id} of device.signals||[]){
+   if(!sourcesBySignal.has(id))sourcesBySignal.set(id,[]);
+   sourcesBySignal.get(id).push([device.source,label]);
+  }
+ }
  const sourceOptions=ids.map(id=>{
-  const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
-   .map(device=>[device.source,sourceWithName(device.source,device.type+' · '+(device.channel<0?uiText('bus'):uiText('channel')+device.channel)+
-    ' · 0x'+device.address.toString(16).toUpperCase())]);
+  const options=sourcesBySignal.get(id)||[];
   const pinned=dashboardCardSources.get(id);
   if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,displaySignalSource(pinned)+uiText('undetected')]);
   return options;
@@ -426,11 +446,14 @@ function renderDashboardChoices(signals,devices){
  }
  filterDashboardChoices();
 }
-function physicalCardLabel(quantity,source){
+function physicalSourceLabel(source,quantity){
  const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
  const connection=match?(match[2]==='root0'?uiText('bus'):uiText('channel')+match[2][2]):'';
  const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
- return uiSignal(quantity)+' · '+sourceWithName(source,location,quantity);
+ return sourceWithName(source,location,quantity);
+}
+function physicalCardLabel(quantity,source){
+ return uiSignal(quantity)+' · '+physicalSourceLabel(source,quantity);
 }
 function toggleMoreSignals(){
  const expanded=el('signals').classList.toggle('expanded');

@@ -24,9 +24,23 @@ npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --
 npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --engine webkit
 ```
 
+## Einstellungen und Übersicht
+
+`access_ui` prüft die Suche auf Deutsch und Englisch, Rollenwechsel,
+Tastaturbedienung und den Erhalt ungespeicherter Eingaben. Die Suche
+verwendet Abschnittstitel und feste Suchbegriffe. `core_layout` prüft in
+allen drei Browsern, dass bei einem neuen Messwert Fokus und Trendgrafik
+erhalten bleiben und sich der Zielvergleich aktualisiert.
+
+GitHub Actions erzeugt die Statusdatei und das komprimierte Dashboard
+im Job `build`. Die Jobs `offline-tools` und `firmware-profiles` laufen
+davon unabhängig. Bei einem Fehler einer Browser-Suite liefern die
+weiteren Browser eigene Ergebnisse.
+
 ## Sensoren
 
 ```sh
+npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_assistant --suite distance_monitor
 npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_names --suite sensor_file --suite setup_ui
 npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_guide --suite sensor_ports
 npm run test:browser -- --blank .cache/browser/blank.json --suite sensor_name_backup --suite mqtt_guidance

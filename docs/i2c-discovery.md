@@ -69,13 +69,24 @@ the Core detects a different SHT4x or SCD4x serial at that location.
 
 ### Set up a reading
 
-Select **Set up** on the detection notice or sensor card. For a combination
-sensor, select the measurement first. The assistant follows that exact
-source through status updates. A reboot or a pending replacement requires
-checking the source again. Local names update across tabs. If two edits
-overlap, the browser asks before replacing the other tab's name.
+Select **Set up** on the detection notice or sensor card. The assistant
+shows the model, port and reading, then highlights a useful next step.
+For a combination sensor it starts with the first available measurement.
+Choose another from the list at any time. The selection stays on that
+source and quantity even if the reading expires or the device order
+changes. Detection alone never changes the layout, assigns a device or
+sends a command. A reboot or pending replacement requires checking the
+source again. Local names update across tabs. If two edits overlap, the
+browser asks before replacing the other tab's name.
 
-- **Add to dashboard** keeps this particular reading visible.
+- **Add to dashboard** keeps this particular reading visible. For a
+  combination sensor, **Add all** adds the current readings from this
+  sensor in one step. The number on the button counts live measurements.
+  Existing cards are kept. These changes apply to this browser.
+- For a VL53L0X the assistant first highlights **Distance and fill level**.
+  After calibration it shows the level and any warning next to the
+  reading. A rejected measurement shows guidance for checking the target
+  or the sensor's view.
 - **Check readings** looks at the last 15 minutes. A spike needs five
   consecutive valid samples. A constant value hint needs all 30 readings
   and 26 consecutive checks. A stable environment can give the same result.

@@ -302,13 +302,17 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p id="assistantSource"></p>
 <label><span data-ui="bindingSignal">Messgröße</span><select id="assistantSignal" onchange="sensorAssistant.selected=this.value;updateSensorAssistant()"></select></label>
 <p class="metric" id="assistantValue"></p>
-<p class="sub" id="assistantAdvice"></p>
-<div class="actions">
-<button id="assistantName" type="button" data-ui="sensorNameTitle" onclick="assistantAction('name')"></button>
-<button id="assistantPin" type="button" onclick="assistantAction('pin')"></button>
+<p id="assistantDistanceStatus" hidden></p>
+<p class="sub" id="assistantAdvice" role="status"></p>
+<div class="actions" id="assistantTools">
 <button id="assistantDistance" type="button" data-ui="distanceTitle" onclick="assistantAction('distance')"></button>
+<button id="assistantReserve" type="button" data-ui="assistantReserve" onclick="assistantAction('reserve')" hidden></button>
+<button id="assistantPinAll" type="button" onclick="assistantAction('pinAll')" hidden></button>
+<button id="assistantPin" type="button" onclick="assistantAction('pin')"></button>
 <button id="assistantHealth" type="button" data-ui="healthTitle" onclick="assistantAction('health')"></button>
+<button id="assistantName" type="button" data-ui="sensorNameTitle" onclick="assistantAction('name')"></button>
 </div>
+<p class="sub" id="assistantFeedback" role="status" hidden></p>
 <div id="assistantRules">
 <p class="sub" data-ui="assistantReview"></p>
 <label><span data-ui="assistantDevice">Gerät für die Regel</span><select id="assistantDevice" onchange="updateSensorAssistant()"></select></label>
@@ -319,8 +323,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <option value="keep" data-ui="assistantKeep"></option>
 </select></label>
 <div class="actions">
-<button id="assistantRule" type="button" class="primary" data-ui="assistantRule" onclick="assistantAction('rule')"></button>
-<button id="assistantReserve" type="button" data-ui="assistantReserve" onclick="assistantAction('reserve')"></button>
+<button id="assistantRule" type="button" data-ui="assistantRule" onclick="assistantAction('rule')"></button>
 </div>
 <p class="sub" id="assistantNote" role="status"></p>
 </div></section>
@@ -446,12 +449,19 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <select id="uiLanguage" onchange="setUiLanguage(this.value,true)" aria-describedby="uiLanguageScope">
 <option value="" disabled>Je Bereich</option>
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
-<p id="uiLanguageScope" class="sub"></p><div class="settings stack">
+<p id="uiLanguageScope" class="sub"></p>
+<div class="setting-finder" role="search">
+<label for="settingSearch" data-ui="settingFind"></label>
+<input id="settingSearch" type="search" maxlength="80" autocomplete="off" aria-controls="settingResults" aria-describedby="settingMatches">
+<small id="settingMatches" role="status"></small>
+<div id="settingResults" class="actions" hidden></div>
+</div>
+<div class="settings stack">
 <fieldset data-admin>
 <div><button type="button" id="systemSetup" data-ui="onboardingTitle" onclick="openOnboarding()" disabled></button>
 <small id="setupNote" data-ui="setupPause" hidden></small></div>
-<section class="card"><h3 data-ui="wifiLabel">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
-<section class="card"><h3 data-ui="timeLabel">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
+<section class="card"><h3 data-ui="wifiLabel" data-find="WLAN WiFi Netzwerk network">WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi" data-ui="wifiLink">WLAN einrichten oder wechseln →</a></section>
+<section class="card"><h3 data-ui="timeLabel" data-find="Uhrzeit Zeit Zeitzone timezone RTC Uhr Datum date clock NTP">Uhrzeit</h3><div id="clock"></div><div id="timezoneControls" hidden><label><span data-ui="zoneLabel">Zeitzone für Zeitpläne</span> <select id="scheduleZone" disabled></select></label><button id="saveZone" onclick="saveScheduleZone()" disabled data-ui="applyZone">Zeitzone übernehmen</button></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled data-ui="browserClock">Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> <span data-ui="alsoSave">Auch in der Hardware-Uhr speichern</span></label><p id="manualClockHint" class="sub" hidden data-ui="pauseClock">Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
 <details class="card" id="historyRetention" hidden><summary data-period-en="History retention on the Core">Speicherdauer auf dem Core</summary>
 <p class="sub" data-period-en="Only the limit is saved. Readings stay in memory until restart. Rules retain access to the last hour.">Messwerte bleiben nur bis zum Neustart im Arbeitsspeicher. Gespeichert wird die Obergrenze. Die letzte Stunde bleibt für Regeln verfügbar.</p>
 <label><span data-period-en="Keep history">Verläufe aufbewahren</span><select id="retentionLimit" onchange="gateHistoryRetention()">
@@ -501,15 +511,15 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button type="button" id="phaseClear" onclick="phaseCommand('clear')" disabled data-ui="phaseClear">Phasenplan entfernen</button>
 </details></section>
 <section class="card"><h3 data-ui="backups">Sicherungen</h3><details>
-<summary data-ui="backupLayout">Layout-Sicherung</summary>
+<summary data-ui="backupLayout" data-find="Backup Oberfläche dashboard">Layout-Sicherung</summary>
 <button type="button" onclick="exportDashboardLayout()" data-ui="layoutDownload">Layout herunterladen</button>
 <label><span data-ui="layoutFile">Layoutdatei</span><input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
 <p class="sub" id="dashboardBackupStatus" role="status"></p>
 <button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled data-ui="layoutCheck">Layout auf dem Core prüfen</button>
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled data-ui="layoutApply">Layout im Browser übernehmen</button>
 </details></section>
-<section class="card"><h3 data-ui="equipmentBackup">Geräte und Regeln sichern</h3><p class="sub" data-ui="equipmentContents">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()" data-ui="downloadConfig">Konfiguration herunterladen</button><label><span data-ui="chooseBackup">Sicherung auswählen</span><input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary data-ui="savedDevices">Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice" data-ui="restoreWarning">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled data-ui="checkBackup">Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled data-ui="restoreBackup">Ausgewählte Sicherung wiederherstellen</button></section>
-<details class="card" id="resetPanel"><summary data-ui="resetSettings">Einstellungen zurücksetzen</summary>
+<section class="card"><h3 data-ui="equipmentBackup" data-find="Backup Sicherung Restore Wiederherstellen Import Export">Geräte und Regeln sichern</h3><p class="sub" data-ui="equipmentContents">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()" data-ui="downloadConfig">Konfiguration herunterladen</button><label><span data-ui="chooseBackup">Sicherung auswählen</span><input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary data-ui="savedDevices">Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice" data-ui="restoreWarning">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled data-ui="checkBackup">Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled data-ui="restoreBackup">Ausgewählte Sicherung wiederherstellen</button></section>
+<details class="card" id="resetPanel"><summary data-ui="resetSettings" data-find="Reset Werkseinstellungen">Einstellungen zurücksetzen</summary>
 <p class="sub" data-ui="resetHelp">Wähle einen Bereich und prüfe die Folgen. Jeder Schritt wird einzeln bestätigt. Sichere wichtige Einstellungen vorher. WLAN und MQTT bleiben erhalten.</p>
 <fieldset id="resetFields" style="min-width:0;margin:0;padding:0;border:0">
 <label><span data-ui="resetPick">Bereich auswählen</span><select id="resetScope" onchange="selectResetScope()">
@@ -548,7 +558,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <details><summary id="panelWordsTitle"></summary><ul id="panelWords"></ul></details></div>
 </details>
 <fieldset data-admin>
-<details><summary data-ui="displaySetup">Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
+<details><summary data-ui="displaySetup" data-find="OLED I2C">Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
 <label>Controller<select id="displayController" onchange="updateDisplayOffset(true)">
 <option value="ssd1317" data-offset="80" data-max="95">SSD1317</option>
 <option value="ssd1306" data-offset="0" data-max="63">SSD1306</option>
@@ -560,7 +570,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button id="saveDisplay" type="submit" disabled data-ui="displaySave">Display speichern</button></form></details></fieldset>
 </section>
 <section class="card"><details><summary data-ui="advanced">Erweitert</summary><fieldset data-admin>
-<details><summary data-ui="brokerSetup">MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label><span data-ui="brokerUser">Benutzer</span><input id="mqttUser" maxlength="64" autocomplete="username"></label><label><span data-ui="brokerPass">Passwort</span><input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> <span data-ui="brokerTls">TLS mit privater CA</span></label><label id="mqttCaField" hidden><span data-ui="brokerPem">Öffentliches CA-Zertifikat (PEM)</span><textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small data-ui="brokerReuse">Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()" data-ui="brokerSave">MQTT speichern</button><p class="sub" data-ui="brokerHelp">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
+<details><summary data-ui="brokerSetup" data-find="Broker MQTT Server">MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label><span data-ui="brokerUser">Benutzer</span><input id="mqttUser" maxlength="64" autocomplete="username"></label><label><span data-ui="brokerPass">Passwort</span><input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> <span data-ui="brokerTls">TLS mit privater CA</span></label><label id="mqttCaField" hidden><span data-ui="brokerPem">Öffentliches CA-Zertifikat (PEM)</span><textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small data-ui="brokerReuse">Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()" data-ui="brokerSave">MQTT speichern</button><p class="sub" data-ui="brokerHelp">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
 <details id="otaWatchPanel" hidden><summary>OTA-Übertragung beobachten</summary>
 <p class="sub">Vor dem Update öffnen. Die Anzeige wartet bis zu zwei Minuten. Die Übertragung wird separat gestartet.</p>
@@ -572,7 +582,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <p class="sub" id="otaPrefixHelp"></p>
 <p id="otaPrefixFault" role="status" hidden></p>
 <button type="submit" id="saveOtaPrefix" disabled></button></form></details>
-<details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary data-ui="bindings">Externe MQTT-Messwerte</summary>
+<details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary data-ui="bindings" data-find="MQTT Eingänge inputs Sensoren sensors">Externe MQTT-Messwerte</summary>
 <p class="sub" id="mqttInputStatus" role="status"></p>
 <button type="button" id="mqttInputBroker" onclick="openSetting('mqttHost')" data-ui="brokerSetup">MQTT-Verbindung</button>
 <ul id="mqttInputList"></ul>
@@ -598,7 +608,7 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <p id="mqttInputRestoreReview" role="status"></p>
 <button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()" data-ui="bindingApply">Geprüfte Zuweisungen in Pause übernehmen</button></div></details>
 </fieldset>
-<details><summary id="diagnosticsTitle"></summary>
+<details><summary id="diagnosticsTitle" data-find="Diagnose diagnostics Fehler errors logs"></summary>
 <div id="bootLanguageBar">
 <label><span id="bootLanguageLabel"></span>
 <select id="bootLanguage" onchange="setBootLanguage(this.value,true)">

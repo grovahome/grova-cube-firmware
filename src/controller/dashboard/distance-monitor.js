@@ -53,12 +53,15 @@ function showDistanceStatus(note,config,value){
  const text=parts.join(' · ');
  if(note.textContent!==text)note.textContent=text;
 }
+function currentDistanceSettings(source){
+ if(freshSetupStatus()){
+  try{return readDistanceSettings(localStorage.getItem(distanceKey(source)),distanceBounds(source));}catch{}
+ }
+ return null;
+}
 function updateDistanceNote(note){
  const source=note.dataset.distanceSource;
- let config;
- if(freshSetupStatus()){
-  try{config=readDistanceSettings(localStorage.getItem(distanceKey(source)),distanceBounds(source));}catch{}
- }
+ const config=currentDistanceSettings(source);
  showDistanceStatus(note,config,config?distanceReading(source):null);
 }
 function appendDistanceMonitor(parent,source){
@@ -71,8 +74,12 @@ function gateDistanceMonitor(){
  for(const note of document.querySelectorAll('.distance-status[data-distance-source]'))updateDistanceNote(note);
  distanceDialog?.();
 }
+function distanceSettingsChanged(){
+ gateDistanceMonitor();
+ if(sensorAssistant?.selected===distanceSignal)updateSensorAssistant();
+}
 window.addEventListener('storage',event=>{
- if(event.key===null||event.key.startsWith('grova.distance-monitor.v1:'))gateDistanceMonitor();
+ if(event.key===null||event.key.startsWith('grova.distance-monitor.v1:'))distanceSettingsChanged();
 });
 function openDistanceMonitor(source){
  if(distanceDialog||!source||!freshSetupStatus()||!state.cube_id||!state.boot_session_id)return;
@@ -152,7 +159,7 @@ function openDistanceMonitor(source){
    else localStorage.setItem(key,JSON.stringify(config));
   }catch{writeFailed=true;update();return;}
   dialog.close();
-  gateDistanceMonitor();
+  distanceSettingsChanged();
  };
  dialog.onclose=()=>{distanceDialog=null;dialog.remove();};
  dialog.append(form);document.body.append(dialog);

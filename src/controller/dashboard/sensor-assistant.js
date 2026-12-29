@@ -73,6 +73,57 @@ function missingRuleReadings(rules){
  }
  return missing.size?uiFormat('assistantUnavailable',{names:[...missing].join(', ')}):'';
 }
+function assistantBackups(source,signal){
+ return state.devices.filter(other=>other.source&&other.source!==source&&livePhysicalReading(other,signal));
+}
+function assistantFeedback(key,values){
+ const note=el('assistantFeedback');
+ note.hidden=!key;
+ if(key)uiNote(note,key,values);
+}
+function recommendAssistant(tool,text){
+ const advice=el('assistantAdvice');
+ if(advice.textContent!==text)advice.textContent=text;
+ const old=el('assistantTools').querySelector('.primary');
+ if(old===tool)return;
+ if(old){old.classList.remove('primary');old.removeAttribute('aria-describedby');}
+ if(tool){tool.classList.add('primary');tool.setAttribute('aria-describedby','assistantAdvice');}
+}
+// Recommendations only highlight a local tool. Never choose a device or create a rule.
+function updateAssistantTools(device,reading,live){
+ const {source,signal,selected}=sensorAssistant;
+ const pinned=visibleSourceCards.has(seriesKey({source,signal:selected}));
+ const pin=el('assistantPin'),all=el('assistantPinAll'),distance=el('assistantDistance');
+ const reserve=el('assistantReserve'),health=el('assistantHealth'),status=el('assistantDistanceStatus');
+ const backups=reading&&canConfigure&&!signal?assistantBackups(source,selected):[];
+ pin.textContent=uiText(pinned?'removeCard':'addCard');
+ pin.disabled=!reading&&!pinned;
+ health.disabled=distance.disabled=!reading;
+ distance.hidden=selected!==distanceSignal;
+ reserve.hidden=!backups.length;
+ const keys=live.map(id=>seriesKey({source,signal:id}));
+ all.hidden=!reading||keys.length<2||keys.every(key=>visibleSourceCards.has(key));
+ if(!all.hidden)all.textContent=uiFormat('assistantPinAll',{n:keys.length});
+ sensorAssistant.batch=all.hidden?[]:keys;
+ const settings=!distance.hidden&&reading?currentDistanceSettings(source):null;
+ showDistanceStatus(status,settings,reading?.value??null);
+ if(!reading){
+  const issue=device?.reading_issue;
+  const hint=issue==='out_of_range'?'rangeCheckTarget':issue==='invalid_range'?'rangeCheckView':
+   device?.ready===false?'sensorRetry':live.length?'assistantWaiting':'distanceUnavailable';
+  return recommendAssistant(null,uiText(hint));
+ }
+ if(!distance.hidden&&(!settings||status.classList.contains('notice')))
+  return recommendAssistant(distance,uiText('assistantDistance'));
+ if(backups.length){
+  if(backups.length>1)return recommendAssistant(reserve,uiText('assistantChooseBackup'));
+  const other=physicalSourceLabel(backups[0].source,selected);
+  return recommendAssistant(reserve,uiFormat('assistantCompare',{other}));
+ }
+ if(!all.hidden)return recommendAssistant(all,uiText('assistantTogether'));
+ if(!pinned)return recommendAssistant(pin,uiText('assistantPinTip'));
+ recommendAssistant(health,uiText('assistantPinned'));
+}
 function updateSensorAssistant(){
  const panel=el('sensorAssistant'),fresh=freshSetupStatus();
  const change=sensorChanges.length===1?sensorChanges[0]:null;
@@ -86,29 +137,34 @@ function updateSensorAssistant(){
  if(!sensorAssistant)return;
  const {source,signal,cube,boot}=sensorAssistant;
  const current=fresh&&cube===state.cube_id&&boot===state.boot_session_id;
- const device=current&&state.devices.find(item=>item.source===source&&!item.binding_required);
+ const device=current&&!signal&&state.devices.find(item=>item.source===source&&!item.binding_required);
  const signals=signal?(current&&mqttSensorSignals(state).some(s=>s.source===source&&s.quantity===signal)?[signal]:[]):
   (device?.signals||[]).map(s=>s.id).filter(id=>Object.hasOwn(physicalSignals,id));
  const lost=!signals.length||sensorAssistant.selected&&!signals.includes(sensorAssistant.selected);
- el('assistantSource').textContent=current?sourceWithName(source,source,signal):source;
- el('assistantSignal').parentElement.hidden=lost;
+ el('assistantSource').title=source;
+ el('assistantSource').textContent=current?physicalSourceLabel(source,signal):source;
+ el('assistantSignal').parentElement.hidden=lost||signals.length===1;
  el('assistantValue').hidden=lost;
- el('assistantName').parentElement.hidden=lost;
+ el('assistantTools').hidden=lost;
  el('assistantRules').hidden=lost||!canConfigure;
  if(lost){
-  el('assistantAdvice').textContent=uiText('assistantLost');
+  sensorAssistant.batch=[];
+  recommendAssistant(null,uiText('assistantLost'));
+  assistantFeedback('');
+  el('assistantDistanceStatus').hidden=true;
   el('assistantValue').textContent='';
   return;
  }
- const selected=assistantOptions('assistantSignal',signals.map(id=>[id,uiSignal(id)]),sensorAssistant.selected);
- sensorAssistant.selected=selected;
- const reading=assistantReading(source,selected),distance=selected==='distance.mm';
- el('assistantValue').textContent=reading?uiMeasure(reading.value,physicalSignals[selected].unit):uiText('rNoValue');
- el('assistantAdvice').textContent=uiText(distance?'assistantDistance':selected==='light.lux'?'assistantLight':
-  selected.startsWith('climate.')?'assistantClimate':'assistantReading');
- el('assistantPin').textContent=uiText(visibleSourceCards.has(seriesKey({source,signal:selected}))?'removeCard':'addCard');
- el('assistantDistance').hidden=!distance;
- el('assistantHealth').disabled=!reading;
+ // Start on a usable signal, then respect the choice even if that sample expires.
+ const live=signals.filter(id=>livePhysicalReading(device,id));
+ const selected=assistantOptions('assistantSignal',signals.map(id=>[id,uiSignal(id)+
+  (!signal&&!live.includes(id)?' · '+uiText('rNoValue'):'')]),sensorAssistant.selected||live[0]);
+ if(sensorAssistant.previous!==selected)assistantFeedback('');
+ sensorAssistant.previous=sensorAssistant.selected=selected;
+ const reading=assistantReading(source,selected);
+ const value=reading?uiMeasure(reading.value,physicalSignals[selected].unit):uiText('rNoValue');
+ el('assistantValue').textContent=signals.length===1?uiSignal(selected)+' · '+value:value;
+ updateAssistantTools(device,reading,live);
  if(!canConfigure)return;
  const devices=assistantDevices();
  const target=assistantOptions('assistantDevice',devices,el('assistantDevice').value);
@@ -135,18 +191,28 @@ function updateSensorAssistant(){
   if(prior.value==='only')notes.push(uiText('assistantReplaceRules'));
  }
  el('assistantNote').textContent=editing?uiText('assistantExisting'):notes.filter(Boolean).join(' ');
- el('assistantReserve').hidden=!!signal||!reading||!state.devices.some(other=>
-  other.source!==source&&assistantReading(other.source,selected));
+ el('assistantRule').classList.toggle('primary',!el('assistantRule').disabled);
 }
 function assistantAction(action){
  const selected=el('assistantSignal').value,target=el('assistantDevice').value;
+ const batch=sensorAssistant?.batch;
  updateSensorAssistant();
- if(!sensorAssistant||el('assistantSignal').parentElement.hidden||selected!==el('assistantSignal').value)return;
+ if(!sensorAssistant||el('assistantTools').hidden||selected!==el('assistantSignal').value)return;
  const {source,signal}=sensorAssistant;
  if(action==='name')editSensorName(source,signal,el('assistantName'));
- if(action==='pin')toggleDashboardCard(seriesKey({source,signal:selected}));
+ if(action==='pin'&&!el('assistantPin').disabled)
+  assistantFeedback(toggleDashboardCard(seriesKey({source,signal:selected})));
+ if(action==='pinAll'){
+  const current=sensorAssistant.batch;
+  if(!batch?.length||batch.length!==current.length||batch.some(key=>!current.includes(key))){
+   assistantFeedback('assistantChanged');return;
+  }
+  const issue=setSourceCards(current,true);
+  assistantFeedback(issue||'assistantCardsAdded',{names:current.map(key=>uiSignal(signalOf(key))).join(', ')});
+  if(el('assistantPinAll').hidden)el('assistantPin').focus({preventScroll:true});
+ }
  if(action==='health')openSensorHealth(source,selected);
- if(action==='distance'&&!el('assistantDistance').hidden)openDistanceMonitor(source);
+ if(action==='distance'&&!el('assistantDistance').hidden&&!el('assistantDistance').disabled)openDistanceMonitor(source);
  if(!canConfigure)return;
  if(action==='reserve'&&!el('assistantReserve').hidden)prepareBackup(source,selected);
  if(action==='rule'&&target===el('assistantDevice').value&&!el('assistantRule').disabled){
@@ -165,11 +231,13 @@ function prepareBackup(source,signal){
  const primary=el('redundancyPrimary'),fallback=el('redundancyFallback');
  if((primary.value||fallback.value||el('redundancySpread').value||el('redundancyQuorum').value!=='1')&&
     !confirm(uiText('assistantDiscardBackup')))return;
+ if(!assistantReading(source,signal))return;
+ const backups=assistantBackups(source,signal);
+ if(!backups.length)return;
  clearRedundancyResult();
  el('redundancySignal').value=signal;
  refreshRedundancySources();
  primary.value=source;
- const backups=state.devices.filter(s=>s.source!==source&&assistantReading(s.source,signal));
  fallback.value=backups.length===1?backups[0].source:'';
  el('redundancySpread').value=physicalSignals[signal].band;
  el('redundancyQuorum').value='1';

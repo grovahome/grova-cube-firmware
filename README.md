@@ -87,8 +87,9 @@ Open **I²C ports** to jump to the right sensor. Use **Add name** to label
 it in this browser and **Transfer sensor names** to copy names to another
 browser on the same Core.
 
-Choose **Set up** on the sensor, then pick a measurement. You can check
-the last 15 minutes or start a rule for a device. Choose the target,
+Choose **Set up** to see the suggested next step. On a combination
+sensor, **Add all** puts the current readings on your dashboard. Select
+one reading to check the last 15 minutes or start a rule. Choose the target,
 review the response and save in Pause. For a downward-facing VL53L0X,
 **Distance and fill level** turns two distances into a fill percentage.
 The [height display and minimum distance warning](docs/i2c-discovery.md#set-up-a-reading)
@@ -101,8 +102,9 @@ the ID and measurement yourself. Use **Convert units** to check a sample
 from the gateway. Review the details and select **Add input**.
 [Supported chips and external readings](docs/i2c-discovery.md#founder-esp32-s3)
 
-To try a sensor failure and recovery on your computer, use the
-[virtual Core](docs/virtual-core.md).
+For a new I²C chip with one measurement and a fixed conversion time,
+start with the [driver kit](docs/sensor-driver-kit.md). To try a sensor
+failure and recovery on your computer, use the [virtual Core](docs/virtual-core.md).
 
 ## Built around real hardware
 
