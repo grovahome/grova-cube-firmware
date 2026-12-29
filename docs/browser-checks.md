@@ -33,9 +33,11 @@ allen drei Browsern, dass bei einem neuen Messwert Fokus und Trendgrafik
 erhalten bleiben und sich der Zielvergleich aktualisiert.
 
 GitHub Actions erzeugt die Statusdatei und das komprimierte Dashboard
-im Job `build`. Die Jobs `offline-tools` und `firmware-profiles` laufen
-davon unabhängig. Bei einem Fehler einer Browser-Suite liefern die
-weiteren Browser eigene Ergebnisse.
+im Job `build`. Während der S3-Build läuft, installiert Playwright die
+Chromium Headless Shell, Firefox und WebKit. Der Job wartet auf beide
+Vorgänge und meldet jeden Fehler. Die Jobs `offline-tools` und
+`firmware-profiles` laufen davon unabhängig. Bei einem Fehler einer
+Browser-Suite liefern die weiteren Browser eigene Ergebnisse.
 
 ## Sensoren
 
