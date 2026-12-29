@@ -11,22 +11,11 @@ from firmware_image import pause_evidence
 from record_redundancy import descriptor_identity
 from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, I2C_SCAN_COUNTERS, UINT32_MAX, exact_zero_readings,
                          i2c_root_scan, reported_analog_setpoints, reports_all_outputs_off)
+from sensor_inventory import ADDRESSES, SIGNAL_MODELS as PHYSICAL_SIGNALS
 
 # Physical signals in devices.cpp use founderAutomation::InputMaxAgeMs.
 FRESH_MS = 10000
 SOURCE = re.compile(r"([A-Za-z0-9]+)@(root0|ch[0-7])/0x([0-7][0-9A-F])")
-ADDRESSES = {"SHT4x": (0x44, 0x45), "SCD41": (0x62,), "AHT20": (0x38,), "BMP280": (0x76, 0x77),
-             "BME280": (0x76, 0x77), "VEML7700": (0x10,), "LTR390": (0x53,), "VL53L0X": (0x29,)}
-# Physical devices.cpp capabilities and signal_registry.cpp wire units.
-PHYSICAL_SIGNALS = {
-    "climate.temperature_c": ("C", ("SHT4x", "SCD41", "AHT20", "BMP280", "BME280")),
-    "climate.humidity_pct": ("%", ("SHT4x", "SCD41", "AHT20", "BME280")),
-    "climate.pressure_hpa": ("hPa", ("BMP280", "BME280")),
-    "climate.co2_ppm": ("ppm", ("SCD41",)),
-    "light.lux": ("lx", ("VEML7700",)),
-    "light.uv_index": ("index", ("LTR390",)),
-    "distance.mm": ("mm", ("VL53L0X",)),
-}
 
 
 def pause_counters(status):

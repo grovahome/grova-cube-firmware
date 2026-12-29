@@ -9,6 +9,22 @@
 unsigned long millis() { return 4000000000UL; }
 void delay(unsigned long) { assert(false); }
 
+// New single-value protocols can share the same quantity and unit.
+static float exampleReading(SignalId id) {
+  switch (id) {
+    case SIGNAL_CLIMATE_TEMPERATURE_C: return 23.56f;
+    case SIGNAL_CLIMATE_HUMIDITY_PCT: return 64.78f;
+    case SIGNAL_CLIMATE_PRESSURE_HPA: return 1013.25f;
+    case SIGNAL_CLIMATE_CO2_PPM: return 1234.0f;
+    case SIGNAL_LIGHT_LUX: return 12345.67f;
+    case SIGNAL_LIGHT_UV_INDEX: return 4.21f;
+    case SIGNAL_DISTANCE_MM: return 425.0f;
+    case SIGNAL_COUNT: return NAN;
+  }
+  assert(false);
+  return NAN;
+}
+
 int main(int argc, char** argv) {
   using namespace founderDevices;
   const bool bmp = argc == 2 && !std::strcmp(argv[1], "bmp");
@@ -31,10 +47,9 @@ int main(int argc, char** argv) {
     }
     const bool temperature = supported(device, SIGNAL_CLIMATE_TEMPERATURE_C);
     const bool humidity = supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT);
-    const float extra = device.type == BOSCH ? 1013.25f : device.type == SCD ? 1234.0f :
-                        device.type == VEML ? 12345.67f : device.type == LTR ? 4.21f :
-                        model(device).extra == SIGNAL_DISTANCE_MM ? 425.0f : NAN;
-    saveSample(device, temperature ? 23.56f : NAN, humidity ? 64.78f : NAN, extra, millis() - 1234);
+    saveSample(device, temperature ? exampleReading(SIGNAL_CLIMATE_TEMPERATURE_C) : NAN,
+               humidity ? exampleReading(SIGNAL_CLIMATE_HUMIDITY_PCT) : NAN,
+               exampleReading(model(device).extra), millis() - 1234);
     ++count;
   }
   String catalog;

@@ -491,6 +491,8 @@ static void checkSensorCatalog() {
     assert(probe("VL53L0X", "0x29", SIGNAL_DISTANCE_MM));
     assert(!probe("VL53L0X", "0x29", SIGNAL_LIGHT_LUX));
     assert(!probe("VL53L0X", "0x53", SIGNAL_DISTANCE_MM));
+    assert(probe("VEML7700", "0x10", SIGNAL_LIGHT_LUX));
+    assert(!probe("VEML7700", "0x10extra", SIGNAL_LIGHT_LUX));
     assert(!probe("VEML7700", "0x53", SIGNAL_LIGHT_LUX));
     assert(!probe("SHT4x", "0x44", SIGNAL_COUNT));
   }

@@ -496,16 +496,25 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(inventory_binary), "bmp"], cwd=root, stdout=output, check=True)
     check_native_inventory(bmp_inventory, bmp=True)
 
-    # Add one driver in a temporary profile so a test sensor can never ship on the board.
+    # Apply the driver kit in a temporary tree. Check default hooks first,
+    # then supply only the three chip-specific functions using the fake bus.
+    from new_sensor_test import check_extra_inventory, extra_sensor_profile
     profile = Path(temp) / "extra-sensor"
-    catalog = profile / "controller/sensor_catalog.h"
-    catalog.parent.mkdir(parents=True)
-    original = (root / "src/controller/sensor_catalog.h").read_text()
-    marker = "constexpr Candidate Candidates[] = {"
-    assert original.count(marker) == 1
-    catalog.write_text(original.replace(marker, marker + '\n    single<TestLux>("TestLux", SIGNAL_LIGHT_LUX),'))
+    metadata = extra_sensor_profile(profile)
+    generated = ["-I", profile / "src"]
+    stub_binary = profile / "test_stubs.exe"
+    subprocess.run([a.compiler, *(["c++"] if a.zig else []), "-std=c++11", "-Wall", "-Wextra",
+                    *generated, "-Isrc", "tests/controller/sensor_conversion_test.cpp", "-o", stub_binary],
+                   cwd=root, check=True)
+    subprocess.run([stub_binary], cwd=root, check=True)
+    compile_sensor_profile("tests/controller/full_inventory.cpp", inventory_binary, generated)
+    with inventory.open("wb") as output:
+        subprocess.run([inventory_binary], cwd=root, stdout=output, check=True)
+    check_extra_inventory(metadata, inventory)
+    subprocess.run([str(api_binary), "--status-capacity-inventory", str(inventory)], cwd=root, check=True)
     extension_binary = profile / "test_extension.exe"
-    compile_sensor_profile("tests/controller/sensor_extension_test.cpp", extension_binary, ["-I", profile])
+    compile_sensor_profile("tests/controller/sensor_extension_test.cpp", extension_binary,
+                           ["-Itests/controller/extension", *generated])
     subprocess.run([extension_binary], cwd=root, check=True)
 
     wifi_binary=Path(temp)/'founder_wifi_tests.exe'

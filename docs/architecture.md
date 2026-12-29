@@ -883,6 +883,14 @@ This does not certify live electrical hot-plugging or bus-short recovery.
 
 ### Adding a Founder sensor
 
+For a fixed-duration, single-value I²C sensor with its own address, start
+with the [driver kit](sensor-driver-kit.md). The [generator](../tools/new_sensor.py)
+prepares an optional patch containing a protocol header, a catalogue entry
+and the offline inventory update. The [conversion adapter](../src/controller/single_conversion_sensor.h)
+keeps separate state per lane. The generated hooks reject identification and
+sampling until the chip protocol is implemented. A host test applies the
+patch outside the source tree and substitutes only the chip hooks.
+
 The [physical measurement definitions](../tools/founder_sensor_contract.py)
 own stable numeric IDs, wire units, MQTT limits, node suffixes, sample
 values, input conversions, status environment keys and initial rule parameters. `SENSOR_BOUNDS`
@@ -934,7 +942,7 @@ request reads cached and static data and performs no bus I/O.
    [tagged IDs](../src/controller/automation_policy.h) for later physical
    quantities so existing virtual and output slots keep their meaning.
    Portable profiles and external MQTT input types retain their own schemas.
-4. Update the independent [recovery tool](../tools/check_sensor_recovery.py)
+4. Include the model in the independent [offline inventory](../tools/sensor_inventory.py)
    and run the [native controller suite](../tests/controller/run_tests.py).
    It compares both full Bosch inventories with the host model, address
    and unit lists. Check capacity, first reading, failure and recovery
@@ -995,7 +1003,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .580
+The [separate lab profile](founder-access.md#paired-lab-profile) in .581
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots

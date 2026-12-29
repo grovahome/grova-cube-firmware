@@ -12,6 +12,7 @@
 #include "controller/sensor_binding.h"
 #include "controller/sensor_catalog.h"
 #include "controller/sensor_offsets.h"
+#include "controller/sensor_source.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
 #include "modules/sensors.h"
@@ -26,16 +27,17 @@ struct Device {
   Type type;
   uint8_t address, bindingSlot, catalogIndex;
   bool present = false, ready = false, valid = false;
-  uint32_t sampled = 0, probeAt = 0, vemlStarted = 0, scdPolledAt = 0;
   bool probed = false, isBmp = false;
   bool shtPending = false, ltrResetPending = false, expired = false;
-  uint32_t shtStarted = 0;
   AhtPhase ahtPhase = AhtPhase::Idle;
   VemlPhase vemlPhase = VemlPhase::Idle;
-  uint32_t ahtStarted = 0;
+  uint32_t sampled = 0, probeAt = 0;
+  // Each catalogue slot has one protocol. Its SHT/AHT conversion start,
+  // VEML warm-up or SCD poll is independent of the retained sample time.
+  uint32_t driverTick = 0;
   float temperature = NAN, humidity = NAN, extra = NAN;
   grovaClimate::AirValues climate;
-  char source[40] = {};
+  char source[catalog::LocalSourceBytes] = {};
   Bosch280Sensor* bosch = nullptr;
   SensirionI2cScd4x* scd = nullptr;
 
@@ -100,10 +102,6 @@ RootScanStatus rootScanStatus() {
 static const catalog::Model& model(const Device& d) {
   return d.isBmp ? catalog::Bmp280 : Candidates[d.catalogIndex].model;
 }
-static void formatSource(const Device& d, char (&source)[SourceIdBytes]) {
-  snprintf(source, sizeof(source), "%s@%s%d/0x%02X", model(d).name,
-           d.lane < 0 ? "root" : "ch", d.lane < 0 ? 0 : d.lane, d.address);
-}
 static uint8_t crc(const uint8_t* b) {
   uint8_t c = 0xff;
   for (int i = 0; i < 2; ++i) {
@@ -118,7 +116,7 @@ static bool startShtCommand(Device& d) {
   Wire.beginTransmission(d.address);
   Wire.write(uint8_t(d.ready ? 0xFD : 0x89));
   if (Wire.endTransmission() != 0) return false;
-  d.shtStarted = millis();
+  d.driverTick = millis();
   d.shtPending = true;
   return true;
 }
@@ -180,7 +178,7 @@ static void markReady(Device& d) {
   d.ready = true;
   char previousSource[sizeof(d.source)];
   strcpy(previousSource, d.source);
-  formatSource(d, d.source);
+  catalog::formatSource(model(d), d.lane, d.address, d.source);
   if (strcmp(previousSource, d.source)) {
     d.valid = false;
     d.temperature = d.humidity = d.extra = NAN;
@@ -199,7 +197,7 @@ static bool serviceVeml(Device& d) {
       return true;
     case VemlPhase::Enable:
       if (!writeVeml(d, VemlConfig, VemlGainEighth100ms)) return false;
-      d.vemlStarted = millis();
+      d.driverTick = millis();
       d.vemlPhase = VemlPhase::Verify;
       return true;
     case VemlPhase::Verify: {
@@ -260,7 +258,7 @@ static bool init(Device& d) {
           rememberSerial(d, serial);
           ok = d.scd->startPeriodicMeasurement() == 0;
         }
-        if (ok) d.scdPolledAt = millis();
+        if (ok) d.driverTick = millis();
       }
       break;
     case LTR:
@@ -299,7 +297,7 @@ static bool validClimate(float t, float h) {
 }
 
 static bool ahtPollDue(const Device& d) {
-  const uint32_t elapsed = uint32_t(millis()) - d.ahtStarted;
+  const uint32_t elapsed = uint32_t(millis()) - d.driverTick;
   switch (d.ahtPhase) {
     case AhtPhase::Idle: return false;
     case AhtPhase::Reset: return elapsed >= 20;
@@ -320,7 +318,7 @@ static bool startAhtPhase(Device& d, AhtPhase phase, uint8_t command, uint8_t pa
   // Some revisions reject the calibration command when already calibrated.
   if (!acknowledged && phase != AhtPhase::Calibration) return false;
   d.ahtPhase = phase;
-  d.ahtStarted = millis();
+  d.driverTick = millis();
   return true;
 }
 
@@ -331,7 +329,7 @@ static bool serviceAht(Device& d) {
     if (d.ready) return startAhtPhase(d, AhtPhase::Measurement, 0xAC, 0x33);
     return startAhtPhase(d, AhtPhase::Reset, 0xBA);
   }
-  const uint32_t elapsed = uint32_t(millis()) - d.ahtStarted;
+  const uint32_t elapsed = uint32_t(millis()) - d.driverTick;
   if (Wire.requestFrom(d.address, uint8_t(1)) != 1) return false;
   const uint8_t status = Wire.read();
   if (status & Busy) return elapsed < PhaseTimeoutMs;
@@ -350,7 +348,7 @@ static bool serviceAht(Device& d) {
     const float t = temperature * (200.0f / 0x100000) - 50.0f;
     const float h = humidity * (100.0f / 0x100000);
     if (!validClimate(t, h)) return false;
-    saveSample(d, t, h, NAN, d.ahtStarted);
+    saveSample(d, t, h, NAN, d.driverTick);
   } else {
     markReady(d);
   }
@@ -366,7 +364,7 @@ static bool sample(Device& d) {
       uint8_t b[6];
       ok = readShtResponse(d, b);
       // Consume a late reply, but keep the previous timestamp and start a new conversion next pass.
-      if (ok && uint32_t(millis()) - d.shtStarted >= founderAutomation::InputMaxAgeMs) return false;
+      if (ok && uint32_t(millis()) - d.driverTick >= founderAutomation::InputMaxAgeMs) return false;
       if (ok) {
         t = -45.0f + 175.0f * uint16_t((b[0] << 8) | b[1]) / 65535.0f;
         h = constrain(-6.0f + 125.0f * uint16_t((b[3] << 8) | b[4]) / 65535.0f, 0.0f, 100.0f);
@@ -387,7 +385,7 @@ static bool sample(Device& d) {
     case SCD: {
       uint16_t co2 = 0;
       bool ready = false;
-      d.scdPolledAt = millis();
+      d.driverTick = millis();
       if (d.scd->getDataReadyStatus(ready) != 0) {
         release(d);
         return false;
@@ -413,7 +411,7 @@ static bool sample(Device& d) {
     ok = false;
   }
   if (ok) {
-    saveSample(d, t, h, x, d.type == SHT ? d.shtStarted : uint32_t(millis()));
+    saveSample(d, t, h, x, d.type == SHT ? d.driverTick : uint32_t(millis()));
   } else if (d.type == SCD || d.type == BOSCH) {
     // Reidentify and restart, including stop_periodic_measurement for the SCD.
     release(d);
@@ -427,8 +425,8 @@ static uint32_t sampleAgeMs(const Device& d, uint32_t now = millis()) {
 }
 static bool samplingDue(const Device& d) {
   if (!d.ready) return false;
-  if (d.type == SCD) return uint32_t(millis()) - d.scdPolledAt >= 1000;
-  if (d.type == VEML && uint32_t(millis()) - d.vemlStarted < 200) return false;
+  if (d.type == SCD) return uint32_t(millis()) - d.driverTick >= 1000;
+  if (d.type == VEML && uint32_t(millis()) - d.driverTick < 200) return false;
   return sampleAgeMs(d) >= 2000;
 }
 // A stale sample cannot become fresh by wrapping its 32-bit age. Keep
@@ -582,7 +580,7 @@ void loop() {
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
   const bool sampleDue = samplingDue(d);
   const bool singleDue = d.type == SINGLE && (d.sensor().pending() || sampleDue || (!d.ready && probeDue));
-  const bool shtReadDue = d.shtPending && uint32_t(millis()) - d.shtStarted >= 10;
+  const bool shtReadDue = d.shtPending && uint32_t(millis()) - d.driverTick >= 10;
   const bool boschDue = d.bosch && d.bosch->pollDue(millis());
   const bool vemlDue = d.type == VEML && (d.vemlPhase != VemlPhase::Idle || (!d.ready && probeDue));
   const bool ahtDue = d.type == AHT &&
@@ -637,27 +635,7 @@ static bool supported(const Device& d, SignalId id) {
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
   if (founderMqttInputs::isSource(ref.source)) return founderMqttInputs::supportsReference(ref);
-  const char* lane = strchr(ref.source, '@');
-  if (!lane) return false;
-
-  Device candidate{};
-  if (!strncmp(lane, "@root0/", 7)) {
-    candidate.lane = -1;
-  } else if (!strncmp(lane, "@ch", 3) && lane[3] >= '0' && lane[3] < '0' + catalog::ChannelCount && lane[4] == '/') {
-    candidate.lane = lane[3] - '0';
-  } else {
-    return false;
-  }
-  char source[SourceIdBytes];
-  for (unsigned n = 0; n < CandidateCount; ++n) {
-    candidate.configure(n);
-    candidate.isBmp = candidate.type == BOSCH &&
-                      !strncmp(ref.source, catalog::Bmp280.name, strlen(catalog::Bmp280.name));
-    if (!supported(candidate, ref.quantity)) continue;
-    formatSource(candidate, source);
-    if (!strcmp(ref.source, source)) return true;
-  }
-  return false;
+  return catalog::supportsPhysicalReference(ref);
 }
 static SignalSample readMeasurement(const Device& device, SignalId quantity, uint32_t now) {
   if (!hasSample(device, now)) {
@@ -715,6 +693,10 @@ SignalSample readInstance(SignalRef ref, uint32_t now) {
   return device ? readMeasurement(*device, ref.quantity, now) : SignalSample{};
 }
 
+static bool supportsAirVpd(const Device& device) {
+  return supported(device, SIGNAL_CLIMATE_TEMPERATURE_C) && supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT);
+}
+
 static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32_t now) {
   founderVirtualClimate::Reading reading;
   if (!hasSample(device, now)) {
@@ -733,12 +715,12 @@ static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32
 
 founderVirtualClimate::Reading readClimate(const char* source, uint32_t now) {
   const auto* device = findSignal({source, SIGNAL_CLIMATE_HUMIDITY_PCT});
-  return device ? cachedClimate(*device, now) : founderVirtualClimate::Reading{};
+  return device && supportsAirVpd(*device) ? cachedClimate(*device, now) : founderVirtualClimate::Reading{};
 }
 
 void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
   for (const auto& device : devices) {
-    if (!*device.source || !supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
+    if (!*device.source || !supportsAirVpd(device)) {
       continue;
     }
     const auto climate = cachedClimate(device, now);
@@ -764,7 +746,8 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   }
   const auto signal = static_cast<SignalId>(id);
   for (const auto& device : devices) {
-    if (!device.listed() || !*device.source || !supported(device, signal)) continue;
+    if (!device.listed() || !*device.source) continue;
+    if (airVpd ? !supportsAirVpd(device) : !supported(device, signal)) continue;
     const char* quality = airVpd
         ? (cachedClimate(device, now).quality == grovaSignal::Quality::Valid ? "OK" : "UNAVAILABLE")
         : grovaSignal::label(readMeasurement(device, signal, now).quality);
@@ -971,9 +954,9 @@ bool appendJson(String& output, uint32_t now) {
       j += model(d).name;
       j += "\",\"channel\":";
       j += d.lane;
-      j += " ,\"address\":";
+      j += ",\"address\":";
       j += d.address;
-      j += " ,\"ready\":";
+      j += ",\"ready\":";
       j += d.ready ? "true" : "false";
       if (d.ready && !bound(d)) j += ",\"binding_required\":true";
       if (d.type == SINGLE && !d.valid) {
@@ -984,21 +967,21 @@ bool appendJson(String& output, uint32_t now) {
         }
       }
       const bool fresh = usable(d, now);
-      j += " ,\"valid\":";
+      j += ",\"valid\":";
       j += fresh ? "true" : "false";
-      j += " ,\"age_ms\":";
+      j += ",\"age_ms\":";
       if (hasSample(d, now)) {
         j += sampleAgeMs(d, now);
       } else {
         j += "null";
       }
-      j += " ,\"temperature_c\":";
+      j += ",\"temperature_c\":";
       if (fresh && isfinite(d.temperature)) j.fixed<2>(d.temperature);
       else j += "null";
-      j += " ,\"humidity_pct\":";
+      j += ",\"humidity_pct\":";
       if (fresh && isfinite(d.humidity)) j.fixed<2>(d.humidity);
       else j += "null";
-      if (*d.source && supported(d, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
+      if (*d.source && supportsAirVpd(d)) {
         const auto climate = cachedClimate(d, now);
         j += ",\"air_vpd_kpa\":";
         if (climate.quality == grovaSignal::Quality::Valid) j.fixed<3>(climate.values.vpdKpa);

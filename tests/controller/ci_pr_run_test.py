@@ -16,6 +16,18 @@ import ci_pr_run as ci
 
 
 class WorkflowInventoryTest(unittest.TestCase):
+    def test_all_jobs_use_the_same_push_coverage_gate(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/platformio.yml").read_text()
+        parts = re.split(r"^  ([\w-]+):$", workflow.split("\njobs:\n", 1)[1], flags=re.MULTILINE)
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        self.assertTrue({"push-coverage", "build", "firmware-profiles", "offline-tools"} <= jobs.keys())
+        for name, job in jobs.items():
+            if name == "push-coverage":
+                continue
+            with self.subTest(name=name):
+                self.assertIn("    needs: push-coverage\n", job)
+                self.assertIn('    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"\n', job)
+
     def test_controller_python_suites_have_ci_coverage(self):
         directory = Path(__file__).resolve().parent
         workflow = (directory.parents[1] / ".github/workflows/platformio.yml").read_text()

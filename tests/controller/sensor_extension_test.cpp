@@ -5,31 +5,7 @@
 #include <cassert>
 #include <iostream>
 
-#include "controller/single_sensor.h"
-
-namespace founderDevices {
-class TestLux final : public SingleSensor {
- public:
-  static constexpr uint8_t Address = 0x23;
-
-  Progress step(uint32_t now, float& value, uint32_t& sampledAt) override {
-    if (!ready_) {
-      ready_ = true;
-      return Progress::Ready;
-    }
-    if (Wire.requestFrom(Address, uint8_t(1)) != 1) return Progress::Failed;
-    value = Wire.read();
-    sampledAt = now;
-    return Progress::Sample;
-  }
-  bool pending() const override { return false; }
-  void reset() override { ready_ = false; }
-
- private:
-  bool ready_ = false;
-};
-}  // namespace founderDevices
-
+#include <cstdio>
 #include "controller/devices.cpp"
 
 static uint32_t nowMs = 0;
@@ -46,15 +22,22 @@ static void scan() {
 
 int main() {
   using namespace founderDevices;
-  const SignalRef first{"TestLux@ch1/0x23", SIGNAL_LIGHT_LUX};
-  const SignalRef second{"TestLux@ch4/0x23", SIGNAL_LIGHT_LUX};
+  Wire.testLuxAddress = catalog::Candidates[catalog::CandidateCount - 1].address;
+  char source1[SourceIdBytes], source4[SourceIdBytes];
+  snprintf(source1, sizeof(source1), "TestLux@ch1/0x%02X", unsigned(Wire.testLuxAddress));
+  snprintf(source4, sizeof(source4), "TestLux@ch4/0x%02X", unsigned(Wire.testLuxAddress));
+  const SignalRef first{source1, SIGNAL_LIGHT_LUX};
+  const SignalRef second{source4, SIGNAL_LIGHT_LUX};
   assert(supportsReference(first) && !supportsReference({first.source, SIGNAL_DISTANCE_MM}));
   founderBus::begin();
   signalRegistry_begin();
   begin();
   String drivers;
   assert(descriptorJson(drivers, "cube", "boot"));
-  assert(drivers.indexOf(R"("model":"TestLux","address":35,"signals":["light.lux"])") >= 0);
+  char descriptor[96];
+  snprintf(descriptor, sizeof(descriptor), R"("model":"TestLux","address":%u,"signals":["light.lux"])",
+           unsigned(Wire.testLuxAddress));
+  assert(drivers.indexOf(descriptor) >= 0);
 
   founderAutomation::Config config;
   config.count = 1;
@@ -76,7 +59,7 @@ int main() {
     count = 0;
     forEachSignal(nowMs, [](const char* source, SignalId id, const SignalSample& sample) {
       if (id == SIGNAL_LIGHT_LUX && sample.quality == grovaSignal::Quality::Valid) {
-        assert(sample.value == (!strcmp(source, "TestLux@ch1/0x23") ? 70 : 110));
+        assert(sample.value == (strstr(source, "@ch1/") ? 70 : 110));
         ++count;
       }
     });
