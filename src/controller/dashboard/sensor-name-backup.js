@@ -1,127 +1,165 @@
-// Display names belong to this browser. Match against the live inventory,
-// never enumerate unrelated storage keys or use a file value as a storage key.
-let sensorNameDraft=null;
-const sensorNameFileKiB=32;
-function currentSensorNames(){
- const names=new Map();
- function add(source,signal){
+// Match browser settings against live sources. Never use a file value as a storage key.
+let sensorSettingsDraft=null;
+const sensorSettingsFileKiB=32;
+function currentSensorSettings(){
+ const names=new Map(),monitors=new Map();
+ function add(source,signal,hasDistance){
   const key=sensorNameKey(source,signal);
   if(!key)return;
-  const name=localStorage.getItem(key)||'';
-  if(validSensorName(name))names.set(signal?seriesKey({source,signal}):source,{key,name});
+  const value=localStorage.getItem(key)||'';
+  if(validSensorName(value))names.set(signal?seriesKey({source,signal}):source,{key,value});
+  if(hasDistance&&distanceReading(source)!==null){
+   const key=distanceKey(source),value=localStorage.getItem(key);
+   const config=readDistanceSettings(value,distanceBounds(source));
+   monitors.set(source,{key,value,config});
+  }
  }
  for(const sensor of state.devices){
-  if(sensor.source&&sensor.ready&&!sensor.binding_required)add(sensor.source);
+  if(sensor.source&&sensor.ready&&!sensor.binding_required)
+   add(sensor.source,null,sensor.signals?.some(s=>s.id===distanceSignal));
  }
- if(!dashboardRole)for(const {id,signal} of liveMqttBindings()||[])add('mqtt/'+id,signal);
- return names;
+ if(!dashboardRole)for(const {id,signal} of liveMqttBindings()||[])add('mqtt/'+id,signal,signal===distanceSignal);
+ return {names,monitors};
 }
-function clearSensorNameDraft(message,values={}){
- sensorNameDraft=null;
+function clearSensorSettingsDraft(message,values={}){
+ sensorSettingsDraft=null;
  el('sensorNameReview').hidden=true;
  el('sensorNameChoices').replaceChildren();
  el('applySensorNames').disabled=true;
  if(message)uiNote('sensorNameNotice',message,values);
  else el('sensorNameNotice').textContent='';
 }
-function gateSensorNameBackup(){
+function gateSensorSettingsBackup(){
  const panel=el('sensorNameBackup');
- if(!panel.open&&!sensorNameDraft)return;
- let names=null,reason='restoreStale';
+ if(!panel.open&&!sensorSettingsDraft)return;
+ let live=null,reason='restoreStale';
  if(panel.open&&freshSetupStatus()&&state.cube_id&&state.boot_session_id){
-  try{names=currentSensorNames();}catch{reason='redStorage';}
+  try{live=currentSensorSettings();}catch{reason='redStorage';}
  }
- el('openSensorNames').disabled=!names;
- el('downloadSensorNames').disabled=!names||![...names.values()].some(entry=>entry.name);
- const hint=!names?uiText(reason==='redStorage'?'redStorage':'redOffline'):
-  el('downloadSensorNames').disabled?uiText('sensorNamesEmpty'):'';
+ el('openSensorNames').disabled=!live;
+ el('downloadSensorNames').disabled=!live||![...live.names.values()].some(entry=>entry.value);
+ const monitorButton=el('downloadDistanceSettings');
+ monitorButton.disabled=!live||![...live.monitors.values()].some(entry=>entry.config);
+ const hint=!live?uiText(reason==='redStorage'?'redStorage':'redOffline'):
+  el('downloadSensorNames').disabled&&monitorButton.disabled?uiText('sensorNamesEmpty'):'';
  if(el('sensorNameAvailability').textContent!==hint)el('sensorNameAvailability').textContent=hint;
- const draft=sensorNameDraft;
+ const draft=sensorSettingsDraft;
  if(draft){
-  const changed=draft.changes.find(change=>names?.get(change.id)?.name!==change.name);
-  if(!names||draft.cube!==state.cube_id||draft.boot!==state.boot_session_id||changed){
-   if(changed&&names?.has(changed.id))reason='sensorNamesReviewChanged';
-   clearSensorNameDraft(panel.open?reason:null);
+  const rows=live?.[draft.kind];
+  const changed=draft.changes.find(change=>rows?.get(change.id)?.value!==change.value);
+  if(!live||draft.cube!==state.cube_id||draft.boot!==state.boot_session_id||changed){
+   if(changed&&rows?.has(changed.id))reason=draft.kind==='monitors'?'tankReviewChanged':'sensorNamesReviewChanged';
+   clearSensorSettingsDraft(panel.open?reason:null);
   }else el('applySensorNames').disabled=!draft.changes.some(change=>change.check.checked);
  }
- return names;
+ return live;
 }
-function downloadSensorNames(){
- const live=gateSensorNameBackup();
- if(!live||el('downloadSensorNames').disabled)return;
- const names=Object.fromEntries([...live].filter(([,entry])=>entry.name).map(([id,entry])=>[id,entry.name]));
- downloadJson({format:'grova-sensor-names',version:1,cube_id:state.cube_id,names},'grova-sensor-names.json',sensorNameFileKiB*1024);
-}
-function parseSensorNames(text){
- const data=JSON.parse(text);
- if(data?.format!=='grova-sensor-names'||data.version!==1||typeof data.cube_id!=='string'||
-    Object.keys(data).length!==4||!data.names||Array.isArray(data.names)||typeof data.names!=='object')throw Error();
- const rows=Object.entries(data.names);
- // Count separators outside quoted names to detect keys collapsed by JSON.parse.
- const fields=text.replace(/"(?:\\.|[^"\\])*"/g,'').split(':').length-1;
- if(!rows.length||rows.length>96||fields!==4+rows.length)throw Error();
- for(const [id,name] of rows){
-  if(!/^(?:[A-Za-z0-9]{1,28}@(?:root0|ch[0-7])\/0x[0-9A-F]{2}|mqtt\/[a-z0-9]{1,18}\|[a-z0-9._]{1,48})$/.test(id)||
-     typeof name!=='string'||!name||name!==name.trim()||!validSensorName(name))throw Error();
+function downloadSensorSettings(kind='names'){
+ const live=gateSensorSettingsBackup();
+ if(!live)return;
+ const distances=kind==='monitors',format=distances?'grova-distance-monitors':'grova-sensor-names';
+ const entries={};
+ for(const [id,entry] of live[kind]){
+  const value=distances?entry.config:entry.value;
+  if(value)entries[id]=value;
  }
- return data;
+ if(Object.keys(entries).length&&!downloadJson({format,version:1,cube_id:state.cube_id,[kind]:entries},
+    format+'.json',sensorSettingsFileKiB*1024))clearSensorSettingsDraft('restoreLarge',{size:sensorSettingsFileKiB});
 }
-async function previewSensorNames(file){
- if(!file||!gateSensorNameBackup())return;
- clearSensorNameDraft('restoreRead');
- if(file.size>sensorNameFileKiB*1024)return clearSensorNameDraft('restoreLarge',{size:sensorNameFileKiB});
+function parseSensorSettings(text){
+ const data=JSON.parse(text);
+ const distances=data?.format==='grova-distance-monitors',kind=distances?'monitors':'names';
+ if((!distances&&data?.format!=='grova-sensor-names')||data.version!==1||typeof data.cube_id!=='string'||
+    Object.keys(data).length!==4||!data[kind]||Array.isArray(data[kind])||typeof data[kind]!=='object')throw Error();
+ const rows=Object.entries(data[kind]);
+ if(!rows.length||rows.length>96)throw Error();
+ let fields=4+rows.length;
+ for(const [id,value] of rows){
+  if(distances){
+   if((!parseSensorSource(id)&&!/^mqtt\/[a-z0-9]{1,18}$/.test(id))||
+      !validDistanceSettings(value,distanceBounds(id)))throw Error();
+   fields+=Object.keys(value).length;
+  }else if((!parseSensorSource(id)&&!/^mqtt\/[a-z0-9]{1,18}\|[a-z0-9._]{1,48}$/.test(id))||
+     typeof value!=='string'||!value||value!==value.trim()||!validSensorName(value))throw Error();
+ }
+ // Count separators outside quoted strings to catch duplicate JSON keys.
+ if(text.replace(/"(?:\\.|[^"\\])*"/g,'').split(':').length-1!==fields)throw Error();
+ return {kind,rows,cube:data.cube_id};
+}
+function distanceSummary(config){
+ const parts=[];
+ for(const [key,label,unit] of [['empty','tankEmpty','mm'],['full','tankFull','mm'],['minimum','distanceThreshold','mm'],
+   ['lowPercent','distanceLowLimit','%'],['capacityLitres','tankVolume','L']]){
+  if(config[key]==null)continue;
+  const limit=config[key].toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:17})+' '+unit;
+  parts.push(uiFormat(label,{limit}));
+ }
+ return parts.join(' · ');
+}
+async function previewSensorSettings(file){
+ if(!file||!gateSensorSettingsBackup())return;
+ clearSensorSettingsDraft('restoreRead');
+ if(file.size>sensorSettingsFileKiB*1024)return clearSensorSettingsDraft('restoreLarge',{size:sensorSettingsFileKiB});
  const draft={cube:state.cube_id,boot:state.boot_session_id,changes:[]};
- sensorNameDraft=draft;
+ sensorSettingsDraft=draft;
  try{
   const bytes=await file.arrayBuffer();
-  if(draft!==sensorNameDraft)return;
-  const live=gateSensorNameBackup();
-  if(draft!==sensorNameDraft)return;
-  const data=parseSensorNames(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-  if(data.cube_id!==draft.cube)return clearSensorNameDraft('bindingNodeWrong');
+  if(draft!==sensorSettingsDraft)return;
+  const live=gateSensorSettingsBackup();
+  if(draft!==sensorSettingsDraft)return;
+  const {kind,rows,cube}=parseSensorSettings(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(cube!==draft.cube)return clearSensorSettingsDraft('bindingNodeWrong');
+  draft.kind=kind;
+  const distances=kind==='monitors';
   let skipped=0;
-  for(const [id,next] of Object.entries(data.names)){
-   const current=live.get(id);
+  for(const [id,value] of rows){
+   const current=live[kind].get(id);
    if(!current){skipped++;continue;}
-   if(current.name===next)continue;
+   if(distances){
+    const old=current.config;
+    if(old&&Object.keys({...old,...value}).every(key=>old[key]===value[key]))continue;
+   }else if(current.value===value)continue;
    const label=document.createElement('label'),check=document.createElement('input');
    label.className='row port-toggle';
-   check.type='checkbox';check.checked=!current.name;
+   // Installation height and tank shape may have changed, even on the same port.
+   check.type='checkbox';check.checked=!distances&&!current.value;
    const text=document.createElement('span'),origin=document.createElement('small');
    origin.textContent=id;
-   text.append(origin,document.createElement('br'),current.name?current.name+' → '+next:next);
+   const before=distances?current.config&&distanceSummary(current.config):current.value;
+   const after=distances?distanceSummary(value):value;
+   text.append(origin,document.createElement('br'),before?before+' → '+after:after);
    label.append(check,text);
    el('sensorNameChoices').append(label);
-   draft.changes.push({...current,id,next,check});
+   draft.changes.push({...current,id,next:distances?JSON.stringify(value):value,check});
   }
-  if(!draft.changes.length)return clearSensorNameDraft(skipped?'sensorNamesSkipped':'sensorNamesSame',{n:skipped});
+  if(!draft.changes.length)return clearSensorSettingsDraft(skipped?'sensorNamesSkipped':'sensorNamesSame',{n:skipped});
   if(skipped)uiNote('sensorNameNotice','sensorNamesSkipped',{n:skipped});
   else el('sensorNameNotice').textContent='';
   el('sensorNameReview').hidden=false;
-  gateSensorNameBackup();
- }catch{if(draft===sensorNameDraft)clearSensorNameDraft('sensorNamesInvalid');}
+  gateSensorSettingsBackup();
+ }catch{if(draft===sensorSettingsDraft)clearSensorSettingsDraft('sensorNamesInvalid');}
 }
-function applySensorNames(){
- gateSensorNameBackup();
- if(!sensorNameDraft||el('applySensorNames').disabled)return;
- const saved=[];
+function applySensorSettings(){
+ gateSensorSettingsBackup();
+ if(!sensorSettingsDraft||el('applySensorNames').disabled)return;
+ const saved=[],distances=sensorSettingsDraft.kind==='monitors';
  try{
-  for(const change of sensorNameDraft.changes){
+  for(const change of sensorSettingsDraft.changes){
    if(!change.check.checked)continue;
    localStorage.setItem(change.key,change.next);
    saved.push(change);
   }
  }catch{
   // Undo the preceding choices in reverse order when storage runs out.
-  for(const {key,name} of saved.reverse()){
-   try{if(name)localStorage.setItem(key,name);else localStorage.removeItem(key);}catch{}
-   sensorNames.delete(key);
+  for(const {key,value} of saved.reverse()){
+   try{if(value!==null&&value!=='')localStorage.setItem(key,value);else localStorage.removeItem(key);}catch{}
+   if(!distances)sensorNames.delete(key);
   }
-  clearSensorNameDraft('sensorNameStorage');
-  refreshSensorNames();
+  clearSensorSettingsDraft('sensorSettingsStorage');
+  if(distances)distanceSettingsChanged();else refreshSensorNames();
   return;
  }
- for(const {key,next} of saved)sensorNames.set(key,next);
- clearSensorNameDraft('sensorNamesDone',{n:saved.length});
- refreshSensorNames();
+ if(!distances)for(const {key,next} of saved)sensorNames.set(key,next);
+ clearSensorSettingsDraft('sensorNamesDone',{n:saved.length});
+ if(distances)distanceSettingsChanged();else refreshSensorNames();
 }

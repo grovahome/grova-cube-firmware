@@ -24,10 +24,15 @@ function distanceIssue({empty,full,minimum,lowPercent,capacityLitres},bounds){
  if(capacityLitres!==undefined&&(!Number.isFinite(capacityLitres)||capacityLitres<=0))return 'distanceCapacityError';
  return '';
 }
+function validDistanceSettings(config,bounds){
+ return !!config&&typeof config==='object'&&!Array.isArray(config)&&
+  Object.keys(config).every(key=>['empty','full','minimum','lowPercent','capacityLitres'].includes(key))&&
+  (config.empty!==null||config.minimum!==null)&&!distanceIssue(config,bounds);
+}
 function readDistanceSettings(raw,bounds){
  try{
   const config=JSON.parse(raw);
-  if(config&&!distanceIssue(config,bounds))return config;
+  if(validDistanceSettings(config,bounds))return config;
  }catch{}
  return null;
 }
@@ -92,6 +97,7 @@ function gateDistanceMonitor(){
 }
 function distanceSettingsChanged(){
  gateDistanceMonitor();
+ gateSensorSettingsBackup();
  if(sensorAssistant?.selected===distanceSignal)updateSensorAssistant();
 }
 window.addEventListener('storage',event=>{

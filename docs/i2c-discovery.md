@@ -3,7 +3,10 @@
 ## Founder ESP32-S3
 
 **Sensors → Which I²C sensors work?** searches the drivers installed on
-the connected Core. Try `SHT41 0x44`, `distance` or `0x76`. Each match
+the connected Core. Try `SHT41 0x44`, `distance` or `0x76`. For connected
+devices you can also search by display name and port. For example,
+`North port 3` finds a sensor named North on port 3. All terms must
+match the same sensor. Each match
 lists the measurements supported by that driver. An identified sensor
 also has a button showing its port, address and status. Select it to
 open that sensor. Several chips can share an address. The link requires
@@ -40,7 +43,11 @@ those waiting for their first reading. When the dashboard sees a change,
 select the notice to go to the sensor. For two sensors measuring the
 same quantity, the overview shows which port supplies the reading.
 Use **Add to dashboard** on the other sensor's reading to compare them.
-**Create virtual sensor** combines existing measurements.
+If a pinned reading is also the automatic choice, one card shows that
+source and measurement. The first position and either width request
+apply. Both choices remain in **Edit view**. If the automatic source
+changes, both cards appear. **Create virtual sensor** combines existing
+measurements.
 
 Open **I²C ports** and select the sensor on one of the eight ports to
 see its measurements. Each identified source has its own entry, even
@@ -55,13 +62,22 @@ port, so replacing a module with the same model there keeps the name. An
 MQTT name follows the input ID and measurement. Renaming leaves source IDs,
 rules and controller backups unchanged.
 
-To copy local names, open **Transfer sensor names → Save names to file**.
+To copy local names, open **Transfer sensor names and fill levels** and
+choose **Save names to file**.
 In the other browser on the same Core, choose **Review file** and then
 **Apply selection**. Check a box to replace an existing name. The file
 includes only named, ready physical sensors with no pending replacement
 and named, configured MQTT inputs on unpaired Cores. Unavailable sources
 are skipped. The browser reads the file locally and leaves the Core's
 settings untouched.
+
+Choose **Save fill levels to file** to transfer distance settings separately.
+Only sources with fresh distance readings can take part. Open **Review
+file** in the other browser. Compare the source, empty and full distances,
+warning limits and usable volume. Verify the mounting height and tank shape
+before selecting each entry and choosing **Apply selection**. All entries
+start unchecked. A changed source, expired reading or local edit during
+review requires a new review. Neither file changes the Core or its rules.
 
 If a sensor disappears, the Core retries automatically. Check the cable
 with power off and reconnect it at the **same port**. Moving it to a

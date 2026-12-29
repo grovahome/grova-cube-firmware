@@ -2,6 +2,24 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .583 · 29. Dezember 2026 · Sensoren auswählen und Einstellungen mitnehmen
+
+**115/117 entwickelt · 42/117 final validiert.** Letzter dokumentierter
+Boardtest .562. SEC-004 und TEST-004 benötigen weiter Hardware.
+
+- Suche nach Name und Anschluss, etwa `SHT41 Anschluss 3`. Ein angehefteter
+  Messwert und die automatische Anzeige teilen sich eine Karte, solange
+  beide dieselbe Quelle und Messgröße zeigen.
+- Für den Browserwechsel lassen sich die Abstandseinstellungen getrennt
+  von den Sensornamen sichern. Prüfe Behälter und Montage vor der Übernahme.
+  [Auswahl und Zuordnung](i2c-discovery.md#founder-esp32-s3)
+- In der [Offline-Demo](../tests/README.md#dashboard-assembly-and-history-load)
+  lässt sich ein Tankbeispiel öffnen und ein Ausfall des VL53L0X simulieren.
+  Der SHT4x liefert weiter Temperatur und Luftfeuchte.
+- Der [Treiberbaukasten](sensor-driver-kit.md) zeigt mit `--list` die
+  vorhandenen Messgrößen, Einheiten, Grenzen und Treiber.
+  [Softwareprüfung](software-validation.md#founder-583-sensor-settings-and-overview)
+
 ### Founder .582 · 29. Dezember 2026 · Sensoren finden und Füllstände überwachen
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

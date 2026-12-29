@@ -92,6 +92,35 @@ function makeReadingCard(titleText,signal,key,origin,valid,trendVisible){
  }
  return box;
 }
+function visibleReadings(signals,sourceCounts,devices){
+ const cards=[],chosen=new Map();
+ let shared=false;
+ for(const alias of signals){
+  if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
+  const signal=resolveOverviewReading(alias,devices);
+  const valid=signal.quality!=='STALE'&&signal.valid&&Number.isFinite(signal.value);
+  if(valid||signal.quality==='STALE'||alias.exact||dashboardCardSources.has(alias.id)||
+    dashboardCardOrder.includes(signal.id)||sourceCounts.has(alias.id))seenOverviewSignals.add(signal.id);
+  if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
+  const key=signal.source?seriesKey({source:signal.source,signal:signal.quantity||signal.id}):null;
+  const card={signal,valid,key,wide:wideOverviewSignals.has(signal.id)};
+  // An automatic card can follow the same physical reading that the user pinned.
+  // Keep the first position, the exact sample and label, and either width request.
+  if(key&&visibleSourceCards.has(key)){
+   const first=chosen.get(key);
+   if(first){
+    if(alias.exact){first.signal=signal;first.valid=valid;}
+    first.wide=first.wide||card.wide;
+    shared=true;
+    continue;
+   }
+   chosen.set(key,card);
+  }
+  cards.push(card);
+ }
+ el('sharedCardHint').hidden=!shared;
+ return cards;
+}
 function renderReadingCards(d){
  const cards=el('signals');
  const {signals,sourceCounts,hasSources}=overviewReadings(d);
@@ -100,15 +129,8 @@ function renderReadingCards(d){
  const trendVisible=!hiddenOverviewSignals.has('widget.metrics')&&!hiddenOverviewSignals.has('widget.trends');
  const historyByKey=liveHistoryByKey();
  let index=0,focusTarget;
- for(const alias of signals){
-  if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
-  const signal=resolveOverviewReading(alias,devices);
-  const valid=signal.quality!=='STALE'&&signal.valid&&Number.isFinite(signal.value);
-  if(valid||signal.quality==='STALE'||alias.exact||dashboardCardSources.has(alias.id)||
-    dashboardCardOrder.includes(signal.id)||sourceCounts.has(alias.id))seenOverviewSignals.add(signal.id);
-  if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
+ for(const {signal,valid,key,wide} of visibleReadings(signals,sourceCounts,devices)){
   const title=signal.label||uiSignal(signal.id);
-  const key=signal.source?seriesKey({source:signal.source,signal:signal.quantity||signal.id}):null;
   const origin=overviewOrigin(signal,valid,sourceCounts,d.virtual_climate);
   // Values and target comparisons change independently of the card structure.
   const shape=JSON.stringify([d.cube_id,d.boot_session_id,uiLanguage,signal.id,key,title,origin,signal.unit,
@@ -122,7 +144,7 @@ function renderReadingCards(d){
    else if(cards.childElementCount)cards.append(box);
    else cards.replaceChildren(box);
   }
-  const style=wideOverviewSignals.has(signal.id)?'card card-wide':'card';
+  const style=wide?'card card-wide':'card';
   if(box.className!==style)box.className=style;
   if(valid){
    const text=signal.value.toLocaleString(eventLanguages[uiLanguage].locale,{maximumFractionDigits:1});

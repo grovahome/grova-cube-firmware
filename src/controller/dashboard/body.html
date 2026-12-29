@@ -88,6 +88,7 @@
 <fieldset><legend data-ui="layoutWidgets"></legend><div id="dashboardWidgetChoices" class="actions"></div></fieldset>
 <label><span data-ui="layoutSearch"></span><input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
 <p class="sub" id="dashboardCardSearchEmpty" role="status" hidden data-ui="dashboardCardSearchEmpty"></p>
+<p class="sub" id="sharedCardHint" data-ui="sharedCardHint" hidden></p>
 <div id="dashboardCardChoices"></div>
 <button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled data-ui="resetDashboardCards"></button>
 <div class="actions">
@@ -330,8 +331,8 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <details class="card" id="sensorGuide" ontoggle="gateSensorGuide(freshSetupStatus())">
 <summary data-ui="guideTitle">Welche I²C-Sensoren passen?</summary>
 <p class="sub" data-ui="guideConnect"></p>
-<label><span data-ui="guideSearch">Chip, Messgröße oder I²C-Adresse</span>
-<input type="search" id="driverSearch" maxlength="48" placeholder="SHT41, VL53L0X, 0x29" oninput="renderSensorGuide()" autocomplete="off" spellcheck="false"></label>
+<label><span data-ui="guideSearch">Name, Chip, Anschluss, Messgröße oder I²C-Adresse</span>
+<input type="search" id="driverSearch" maxlength="96" placeholder="SHT41, VL53L0X, 0x29" oninput="renderSensorGuide()" autocomplete="off" spellcheck="false"></label>
 <p id="driverStatus" class="sub" role="status" hidden></p>
 <button id="driverRetry" type="button" hidden onclick="loadSensorGuide()" data-ui="guideRetry">Liste neu laden</button>
 <div id="driverMatches"></div>
@@ -342,19 +343,20 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p class="sub" id="sensorPortHint"></p><div id="sensorPortGrid"></div></details>
 <div class="stack" id="sensorList"></div>
 <div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList"></div></div>
-<details id="sensorNameBackup" ontoggle="gateSensorNameBackup()"><summary data-ui="sensorNamesTransfer">Sensornamen übertragen</summary>
+<details id="sensorNameBackup" ontoggle="gateSensorSettingsBackup()"><summary data-ui="sensorNamesTransfer">Sensornamen und Füllstände übertragen</summary>
 <p class="sub" data-ui="sensorNamesHelp"></p>
 <p class="sub" id="sensorNameAvailability"></p>
 <div class="actions">
-<button type="button" id="downloadSensorNames" disabled data-ui="sensorNamesExport" onclick="downloadSensorNames()">Namen sichern</button>
+<button type="button" id="downloadSensorNames" disabled data-ui="sensorNamesExport" onclick="downloadSensorSettings()">Namen sichern</button>
+<button type="button" id="downloadDistanceSettings" disabled data-ui="tankExport" onclick="downloadSensorSettings('monitors')">Füllstände sichern</button>
 <button type="button" id="openSensorNames" disabled data-ui="sensorNamesOpen" onclick="el('sensorNameFile').click()">Datei prüfen</button>
-<input type="file" id="sensorNameFile" hidden accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewSensorNames(file)">
+<input type="file" id="sensorNameFile" hidden accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewSensorSettings(file)">
 </div>
 <p class="sub" id="sensorNameNotice" role="status"></p>
 <div id="sensorNameReview" hidden><p class="sub" data-ui="sensorNamesReview"></p>
-<div id="sensorNameChoices" onchange="gateSensorNameBackup()"></div>
-<div class="actions"><button type="button" class="primary" id="applySensorNames" disabled data-ui="sensorNamesApply" onclick="applySensorNames()">Auswahl übernehmen</button>
-<button type="button" data-ui="editCancel" onclick="clearSensorNameDraft()">Abbrechen</button></div>
+<div id="sensorNameChoices" onchange="gateSensorSettingsBackup()"></div>
+<div class="actions"><button type="button" class="primary" id="applySensorNames" disabled data-ui="sensorNamesApply" onclick="applySensorSettings()">Auswahl übernehmen</button>
+<button type="button" data-ui="editCancel" onclick="clearSensorSettingsDraft()">Abbrechen</button></div>
 </div></details></section>
 <fieldset data-admin>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>

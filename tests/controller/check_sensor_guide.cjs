@@ -8,6 +8,7 @@ const {chromium}=require(args['--playwright']||'playwright');
 const html=require('./dashboard_source.cjs').loadDashboard();
 const drivers=[
  ...[68,69].map(address=>({model:'SHT4x',address,signals:['climate.temperature_c','climate.humidity_pct']})),
+ {model:'SCD41',address:98,signals:['climate.co2_ppm']},
  {model:'VL53L0X',address:41,signals:['distance.mm']},
  {model:'BME280',address:118,signals:['climate.temperature_c','climate.humidity_pct','climate.pressure_hpa']},
  {model:'BMP280',address:118,signals:['climate.temperature_c','climate.pressure_hpa']},
@@ -46,6 +47,8 @@ async function exercise(browser,width,lang){
  await page.addInitScript(({language,cube,name})=>{
   localStorage.setItem('grova.uiLanguage',language);
   localStorage.setItem('grova.sensor-name.v1:'+cube+':SHT4x@ch4/0x44',name);
+  localStorage.setItem('grova.sensor-name.v1:'+cube+':SHT4x@ch3/0x44','Süd Gewächshaus 4 0x45');
+  localStorage.setItem('grova.sensor-name.v1:'+cube+':SHT4x@ch7/0x44','Süd Außen');
   const interval=window.setInterval.bind(window);
   window.setInterval=(callback,...args)=>callback.name==='pollStatus'?0:interval(callback,...args);
  },{language:lang,cube:d.cube_id,name});
@@ -54,13 +57,13 @@ async function exercise(browser,width,lang){
  await loc('#nav-sensors').click();
  assert.equal(reads,0);
  await heading.click();await results.locator('.row').first().waitFor();
- assert.equal(await results.locator('.row').count(),5);
+ assert.equal(await results.locator('.row').count(),6);
  assert.match(await results.innerText(),/SHT4x.*SHT41.*0x44.*0x45/s);
  assert.match(await loc('#sensorGuide').innerText(),de?/Spannung und Pinbelegung/:/voltage and pinout/);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(args['--screenshots'])await loc('#sensorGuide').screenshot({path:args['--screenshots']+'/guide-'+lang+'-'+width+'.png'});
  for(const [query,model] of [['SHT41','SHT4x'],['vl53l0x','VL53L0X'],[de?'Abstand':'Distance','VL53L0X'],
-  ['0X29','VL53L0X'],['0x4f','AnotherChip'],['0X08','AnotherChip'],['SHt41  sht4x 0X45','SHT4x'],
+  ['CO₂','SCD41'],['co2','SCD41'],['0X29','VL53L0X'],['0x4f','AnotherChip'],['0X08','AnotherChip'],['SHt41  sht4x 0X45','SHT4x'],
   ['0X29 '+(de?'Abstand':'Distance'),'VL53L0X']]){
   await search.fill(query);
   assert.equal(await results.locator('.row').count(),1);
@@ -92,6 +95,34 @@ async function exercise(browser,width,lang){
  assert((await target(first.source).innerText()).includes(name));
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(args['--screenshots'])await loc('#sensorGuide').screenshot({path:args['--screenshots']+'/ports-'+width+'.png'});
+ // Two named sensors share both the model and address. Test mixed queries
+ // against each real port, including digits that also occur in the names.
+ const greenhouse=detected('SHT4x',68,3),outdoor=detected('SHT4x',68,7);
+ d.devices.push(greenhouse,outdoor);
+ await refresh(page);
+ await search.fill('Süd');
+ assert.equal(await results.getByRole('button').count(),2);
+ for(const query of ['SHT41 Anschluss 3','Port 3 0x44','ch3','Sued Gewaechshaus','sud gewachshaus',
+                     'SÜD i²c-port 3',de?'Gewächshaus Temperatur':'gewächshaus temperature']){
+  await search.fill(query);
+  assert.equal(await results.locator('.row').count(),1,query);
+  assert.equal(await results.getByRole('button').getAttribute('data-guide-source'),greenhouse.source,query);
+  assert.doesNotMatch(await results.locator('.row>span').first().innerText(),/0x45/);
+ }
+ await search.fill('Aussen ch7');
+ assert.equal(await results.getByRole('button').getAttribute('data-guide-source'),outdoor.source);
+ for(const query of ['port 3 0x45','Süd 0x45','süd Anschluss 4','ch3 außen','0x76 ch7','port 8','ch0']){
+  await search.fill(query);
+  assert.equal(await results.locator('.row').count(),0,query);
+ }
+ // A new name applies to an open search without waiting for another status poll.
+ await search.fill('Aussen');
+ await loc('#sensorCard [data-name-source="'+outdoor.source+'"]').click();
+ await loc('dialog.sensor-name-editor input').fill('Nord');
+ await loc('dialog.sensor-name-editor button.primary').click();
+ assert.equal(await results.locator('.row').count(),0);
+ await search.fill('nord');
+ assert.equal(await results.getByRole('button').getAttribute('data-guide-source'),outdoor.source);
  await search.fill('SHT41 0x45');
  assert.equal(await results.getByRole('button').count(),1);
  assert.doesNotMatch(await results.innerText(),/0x44/);
@@ -109,6 +140,8 @@ async function exercise(browser,width,lang){
  assert.equal(await results.getByRole('button').count(),0);
  assert.equal(await page.evaluate(()=>document.activeElement.id),'driverSearch');
  assert.match(await results.innerText(),/SHT4x/); // supported even after disconnection
+ await search.fill('sued');
+ assert.equal(await results.locator('.row').count(),0); // remembered display names are not live sources
  await search.fill('0x08');
  assert.match(await target(root.source).innerText(),de?/Systembus.*0x08/:/System bus.*0x08/);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

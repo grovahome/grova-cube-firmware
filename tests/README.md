@@ -27,9 +27,12 @@ The result is a single page with one inline script. Both HTTP variants
 are generated at build time. `tools/preview_web.py` uses the same source.
 To try the sensor assistant, generate an offline HTML file from a
 synthetic blank status. The preview includes a simulated VL53L0X and
-a distance slider. Select the two-sensor preset to add an SHT4x on port
-3. Use its setup button to pin temperature and humidity together or
-search for `SHT41 0x44` in the sensor guide. The preview uses the local
+a distance slider. Select **Tankbeispiel öffnen** to prepare a 20 L
+example when no calibration exists. Save, then move the slider to 650 mm
+to see the low-level warning. Choose the two-sensor preset and select
+**Messausfall des VL53L0X simulieren**. The SHT4x on port 3 still supplies
+temperature and humidity. Clear the checkbox to restore the distance.
+Try `SHT41 port 3` in the sensor guide. The preview uses the local
 driver inventory. It has no controller connection or output control.
 
 ```sh

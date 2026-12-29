@@ -212,7 +212,7 @@ function updateOnboarding(){
  renderSensorCount(fresh);
  el('sensorPorts').hidden=!fresh;
  gateSensorGuide(fresh);
- gateSensorNameBackup();
+ gateSensorSettingsBackup();
  gateDistanceMonitor();
  gateSensorHealth();
  renderSensorChange(fresh,!intro.hidden);

@@ -48,9 +48,9 @@ function previewPreset(value){
  previewState=structuredClone(distance?previewSnapshots.blank:previewSnapshots[value]);
  equipmentDirty=false;equipmentRevision=-1;pendingEquipment=null;
  if(previewRange){
-  previewRange.disabled=!distance;
+  document.getElementById('previewBlocked').checked=false;
   document.getElementById('previewClimate').hidden=value!=='mixed';
-  document.getElementById('previewDistanceControls').hidden=previewRange.disabled;
+  document.getElementById('previewDistanceControls').hidden=!distance;
   document.getElementById('previewValue').textContent='–';
   if(distance)previewDistance();
   if(value==='mixed'){
@@ -66,15 +66,30 @@ function previewSignal(id,source,value){
  return Object.assign(previewState.signals.find(s=>s.id===id),{source,age_ms:0,value,valid:true,quality:'OK'});
 }
 function previewDistance(){
- const value=previewRange.valueAsNumber,source='VL53L0X@ch6/0x29';
+ const valid=!document.getElementById('previewBlocked').checked;
+ const value=valid?previewRange.valueAsNumber:null,source='VL53L0X@ch6/0x29';
  const signal=previewSignal('distance.mm',source,value);
- previewState.devices[0]={source,channel:6,address:41,type:'VL53L0X',ready:true,valid:true,age_ms:0,signals:[signal]};
+ if(!valid)Object.assign(signal,{valid:false,quality:'INVALID'});
+ previewState.devices[0]={source,channel:6,address:41,type:'VL53L0X',ready:true,valid,age_ms:0,
+  reading_issue:valid?undefined:'invalid_range',signals:[signal]};
  previewState.environment.distance_mm=value;
- document.getElementById('previewValue').textContent=value+' mm';
+ previewRange.disabled=document.getElementById('previewTank').disabled=!valid;
+ document.getElementById('previewValue').textContent=valid?value+' mm':'Keine Messung';
+}
+function previewTank(){
+ if(distanceDialog||!previewState.devices[0]?.valid)return;
+ openDistanceMonitor(previewState.devices[0].source);
+ // Only suggest an example in an empty draft. The regular dialog owns validation and saving.
+ const form=document.querySelector('dialog.distance-monitor[open] form');
+ if(!form||[...form.querySelectorAll('input')].some(field=>field.value))return;
+ for(const [id,value] of Object.entries({empty:800,full:200,lowPercent:25,capacityLitres:20}))
+  form.elements['distance-'+id].value=value;
+ form.querySelector('details').open=true;
+ form.dispatchEvent(new Event('input'));
 }
 async function previewSetup(index=0){
  const target=previewState.devices[index];
- if(!previewRange||previewRange.disabled||!target)return;
+ if(!previewRange||document.getElementById('previewDistanceControls').hidden||!target)return;
  await refresh();
  if(previewState.devices[index]===target)openSensorAssistant(target.source);
 }
@@ -112,11 +127,15 @@ def preview(blank, example=None, sensor_demo=False):
 <input id="previewMm" type="range" style="accent-color:var(--accent);padding:0" min="{low}" max="{high}" value="500"
  oninput="previewDistance();refresh()"></label>
 <p class="distance-status" data-distance-source="VL53L0X@ch6/0x29" hidden></p>
-<button type="button" class="primary" id="previewSetup" onclick="previewSetup()">Sensor einrichten</button>
+<div class="actions">
+<button type="button" class="primary" id="previewTank" onclick="previewTank()">Tankbeispiel öffnen</button>
+<button type="button" id="previewSetup" onclick="previewSetup()">Sensor einrichten</button>
 <button type="button" id="previewClimate" hidden onclick="previewSetup(1)">SHT4x einrichten</button>
-<p class="sub">Wähle „Abstand und Füllstand“. Speichere 800 mm für leer und 200 mm für voll.
-Für einen geraden Tank kannst du zusätzlich 20 Liter und eine Warnung bei 25 % eintragen.
-Bewege dann hier den Regler.</p></fieldset>'''
+</div>
+<p class="sub">Speichere das 20-Liter-Beispiel und schiebe den Regler auf 650 mm. Bei 25 % erscheint die Warnung.
+Bereits gespeicherte Tankwerte haben Vorrang.</p>
+<label class="port-toggle"><input type="checkbox" id="previewBlocked" onchange="previewDistance();refresh()">
+Messausfall des VL53L0X simulieren</label></fieldset>'''
     banner = f'''<section class="card" id="previewBanner" style="border-color:var(--accent)">
 <strong>Offline-Vorschau · Keine Hardware</strong>
 <p class="sub">Alle Messwerte sind simuliert. Ausgänge, Verlauf und Netzwerk bleiben inaktiv.</p>

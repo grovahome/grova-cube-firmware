@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .583 · Search connected sensors by name and port. Show one card
+  when an automatic and a pinned reading have the same source and quantity.
+  Transfer local distance settings with review. Try a tank example and a
+  missing distance sample in the offline demo. Browse supported signals,
+  units, addresses and limits with `python tools/new_sensor.py --list`.
+  [Validation notes](docs/software-validation.md#founder-583-sensor-settings-and-overview).
 - Founder .582 · Jump from a driver search result to a connected sensor.
   Keep two-digit I²C addresses throughout setup. Expire readings between
   polls and add optional low-level warnings and volume estimates to the

@@ -386,13 +386,33 @@ async function exercisePreview(browser){
   build('--sensor-demo');
   await page.reload();
   await page.waitForFunction(()=>connected&&!statusBusy);
+  const bannerNote=page.locator('#previewBanner .distance-status');
+  const calibration=()=>page.evaluate(()=>localStorage.getItem(distanceKey('VL53L0X@ch6/0x29')));
+  await page.click('#previewTank');
+  const dialog=page.locator('dialog.distance-monitor');
+  assert.match(await dialog.locator('[role=status]').innerText(),/50 %.*≈ 10 L/);
+  assert(await page.locator('#distance-lowPercent').isVisible());
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+  assert.equal(await calibration(),null);
+  assert(await bannerNote.isHidden());
+  await page.click('#previewTank');
+  await dialog.locator('button.primary').click();
+  assert.deepEqual(JSON.parse(await calibration()),{empty:800,full:200,minimum:null,lowPercent:25,capacityLitres:20});
+  await page.fill('#previewMm','650');
+  await page.waitForFunction(()=>el('previewBanner').querySelector('.distance-status.notice')?.textContent.includes('25 %'));
+  assert.match(await bannerNote.innerText(),/25 %.*≈ 5 L/);
+  await page.fill('#previewMm','500');
   await page.click('#previewSetup');
   await page.locator('#assistantValue').waitFor();
   assert.match(await page.innerText('#assistantValue'),/500.*mm/);
   await page.click('#assistantDistance');
-  await page.fill('#distance-empty','800');
-  await page.fill('#distance-full','200');
+  await page.fill('#distance-lowPercent','30');
   await page.click('dialog.distance-monitor button.primary');
+  await page.click('#previewTank');
+  assert.equal(await page.inputValue('#distance-lowPercent'),'30');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
   const note=page.locator('#sensorList .distance-status');
   assert.match(await note.innerText(),/50 %/);
   assert.match(await page.innerText('#assistantDistanceStatus'),/50 %/);
@@ -413,6 +433,22 @@ async function exercisePreview(browser){
    visibleSourceCards.has('SHT4x@ch3/0x44|'+signal))));
   await page.fill('#previewMm','650');
   await page.waitForFunction(()=>state.environment.distance_mm===650&&state.devices.length===2);
+  await page.check('#previewBlocked');
+  await page.waitForFunction(()=>state.devices[0].reading_issue==='invalid_range');
+  assert(await bannerNote.isHidden());
+  assert(await page.isDisabled('#previewTank')&&await page.isDisabled('#previewMm'));
+  assert.match(await page.innerText('#assistantValue'),/23[,.]5/);
+  await page.click('#previewSetup');
+  await page.waitForFunction(()=>sensorAssistant?.source===state.devices[0].source);
+  assert.equal(await page.innerText('#assistantAdvice'),await page.evaluate(()=>uiText('rangeCheckView')));
+  assert(await page.isDisabled('#assistantDistance'));
+  await page.click('#previewClimate');
+  await page.waitForFunction(()=>sensorAssistant?.source===state.devices[1].source);
+  assert.match(await page.innerText('#assistantValue'),/23[,.]5/);
+  await page.uncheck('#previewBlocked');
+  await bannerNote.waitFor();
+  assert.match(await bannerNote.innerText(),/25 %.*≈ 5 L/);
+  assert(await page.isEnabled('#previewTank')&&await page.isEnabled('#previewMm'));
   await page.click('#sensorGuide summary');
   await page.fill('#driverSearch','SHT41 0x44');
   await page.click('[data-guide-source="SHT4x@ch3/0x44"]');
@@ -422,7 +458,7 @@ async function exercisePreview(browser){
   assert(await page.locator('#assistantValue').isHidden());
   assert(await page.locator('#previewSetup').isHidden());
   assert.deepEqual(issues,[]);
-  console.log('Offline preview passed with simulated distance, fill height and removal');
+  console.log('Offline preview passed with tank draft, distance loss, climate and recovery');
  }finally{await page.close();fs.rmSync(temp,{recursive:true,force:true});}
 }
 (async()=>{

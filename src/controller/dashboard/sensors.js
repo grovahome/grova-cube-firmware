@@ -44,12 +44,13 @@ function focusSensorName(key){
 }
 function refreshSensorNames(){
  renderSensors(state);
+ gateSensorGuide(freshSetupStatus());
  updateSensorAssistant();
  refreshSensorOptions();
  renderVirtualClimate(state.virtual_climate);
  const catalog=trendCatalog();
  if(catalog.length)renderTrendSeries(catalog);
- gateSensorNameBackup();
+ gateSensorSettingsBackup();
 }
 let reviewSensorName=null,sensorNameRefresh=null;
 window.addEventListener('storage',event=>{

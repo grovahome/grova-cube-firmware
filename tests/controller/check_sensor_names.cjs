@@ -66,7 +66,31 @@ async function exercise(browser,width,lang){
  },lang);
  await open();
  const name='Kräuter <b>Nord</b>',mqttName='M'.repeat(32);
+ const cards=key=>loc('#signals a[data-series="'+key+'"]');
  await pin(physical);await pin(feed);
+ assert.equal(await cards(physical).count(),1);
+ assert(!(await loc('#sharedCardHint').evaluate(n=>n.hidden)));
+ // Both selections remain editable. Either width wins, even with the
+ // exact card first. The pin supplies the label and a single history link.
+ await page.evaluate(([key,id])=>{
+  dashboardCardOrder=[key,id];wideOverviewSignals.add(id);renderSensors(state);
+ },[physical,temperature]);
+ assert.equal(await cards(physical).count(),1);
+ assert(await cards(physical).evaluate(a=>a.closest('article').classList.contains('card-wide')));
+ await page.evaluate(()=>{dashboardCardOrder=[];wideOverviewSignals.clear();renderSensors(state);});
+ // Equal values at another port are distinct when the automatic source changes.
+ const second=other+'|'+temperature;
+ d.signals=d.devices[1].signals;await refresh(page);
+ assert.equal(await cards(physical).count(),1);
+ assert.equal(await cards(second).count(),1);
+ assert(await loc('#sharedCardHint').evaluate(n=>n.hidden));
+ d.signals=d.devices[0].signals;await refresh(page);
+ assert.equal(await cards(second).count(),0);
+ assert.equal(await cards(physical).count(),1);
+ await pin(physical);
+ assert.equal(await cards(physical).count(),1);
+ assert(await loc('#sharedCardHint').evaluate(n=>n.hidden));
+ await pin(physical);
  await edit(sensor).click();
  assert.match(await dialog.innerText(),de?/diesem Port/:/this port/);
  assert(await field.evaluate(n=>n===document.activeElement));

@@ -1,5 +1,30 @@
 # Software validation
 
+## Founder .583 sensor settings and overview
+
+29 December 2026 · Hardware-free validation. PlatformIO reports
+135,756 bytes of static RAM and 2,525,829 bytes of flash for the standard
+Founder S3 application. The application file is 2,526,192 bytes.
+
+- Browser fixtures check that a pinned and an automatic card for the same
+  reading share one history link. Switching the automatic source to another
+  port restores both cards, even when their numeric values are identical.
+- The guide combines a local name, model, measurement, address and port.
+  Two identical chips on different ports remain separate results. The
+  command-line catalogue also includes locally added drivers.
+- Browser transfer tests use separate sender and receiver storage. The
+  receiver checks the Core identity, exact source, live reading, sensor
+  bounds and selected entries. Tests cover duplicate keys, a changed
+  MQTT measurement, another tab saving a newer configuration, stale
+  samples and a pending sensor replacement. The original name-only
+  format remains readable.
+- The offline example fills an empty calibration form. Only Save changes
+  storage. Simulated distance loss hides the estimate and leaves climate
+  readings available. Restoring the sample restores the estimate.
+
+The last board test remains .562. Real sensor placement, bus recovery,
+memory reserves under load and physical protection still require bench work.
+
 ## Founder .582 live sensor selection
 
 29 December 2026 · Hardware-free checks. The standard ESP32-S3 build

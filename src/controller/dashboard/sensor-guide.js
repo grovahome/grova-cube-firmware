@@ -43,6 +43,14 @@ async function loadSensorGuide(){
   return gateSensorGuide(freshSetupStatus());
  renderSensorGuide();
 }
+function guideWords(text){
+ return settingsWords(text).replace(/[₂²]/g,'2').trim();
+}
+function guideIndex(text){
+ // Also accept both "sud" and "sued" for a name like "Süd".
+ const alias=text.replace(/([äöü])/gi,'$1e');
+ return guideWords(alias===text?text:text+' '+alias);
+}
 function sensorGuideSources(){
  const models=new Map();
  for(const sensor of state.devices){
@@ -51,18 +59,17 @@ function sensorGuideSources(){
   // BME280 and BMP280 share addresses. An ACK or a remembered card alone
   // is insufficient, even when the model looks plausible.
   if(!sensor.ready||!ref||ref.type!==type||ref.channel!==channel||ref.address!==address)continue;
-  const hex=sensorAddress(address),port=sensorPort(sensor)+' · '+hex;
-  const label=sourceWithName(source,port)+' · '+uiText(sensorStatus(sensor));
+  const hex=sensorAddress(address),port=sourceWithName(source,sensorPort(sensor));
+  const label=port+' · '+hex+' · '+uiText(sensorStatus(sensor));
   if(!models.has(type))models.set(type,[]);
-  models.get(type).push({source,address:hex,label});
+  models.get(type).push({source,address:hex,channel,location:guideIndex(port),label});
  }
  return models;
 }
 function renderSensorGuide(){
  if(!freshSetupStatus())sensorGuideRequest=null;
  const request=sensorGuideRequest,list=el('driverMatches'),status=el('driverStatus');
- const normalize=text=>text.toLowerCase().replaceAll('₂','2').trim();
- const query=normalize(el('driverSearch').value);
+ const query=guideWords(el('driverSearch').value).replace(/\b(?:i2c\s*)?(?:anschluss|port|ch)\s*(\d+)\b/g,'ch$1');
  const devices=request?.models?sensorGuideSources():new Map();
  // Ignore ordinary changes in values and ages. Preserve keyboard focus if
  // a sensor changes status or disappears while the guide is open.
@@ -84,14 +91,22 @@ function renderSensorGuide(){
  for(const {model,signals,addresses} of request.models){
   const title=model==='SHT4x'?'SHT4x (SHT41)':model;
   const readings=signals.map(uiSignal).join(' · ');
-  const text=normalize([title,readings,...signals].join(' '));
-  // Keep an address search specific, including models that support two addresses.
-  const matches=addresses.filter(address=>words.every(word=>normalize(address).includes(word)||
-   !word.startsWith('0x')&&text.includes(word)));
+  const text=guideIndex([title,readings,...signals].join(' '));
+  // A name, port and address must all refer to the same chip. Never infer a
+  // port from a digit in the model, address or display name.
+  function matchesQuery(address,device){
+   const hex=address.toLowerCase();
+   return words.every(word=>{
+    if(/^ch\d+$/.test(word))return device&&word==='ch'+device.channel;
+    if(hex.includes(word))return true;
+    return !word.startsWith('0x')&&(text.includes(word)||device?.location.includes(word));
+   });
+  }
+  const detected=(devices.get(model)||[]).filter(d=>addresses.includes(d.address)&&matchesQuery(d.address,d));
+  const matches=addresses.filter(address=>matchesQuery(address)||detected.some(d=>d.address===address));
   if(!matches.length)continue;
   const entry=row(list,title+' · '+matches.join(' / '),readings);
-  const detected=devices.get(model)?.filter(d=>matches.includes(d.address));
-  if(!detected?.length)continue;
+  if(!detected.length)continue;
   const actions=document.createElement('span');
   actions.className='actions';
   entry.lastElementChild.append(actions);

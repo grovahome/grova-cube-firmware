@@ -74,8 +74,8 @@ and environmental measurements relate.
 ### Connect a GROVA sensor
 
 Open **Sensors → Which I²C sensors work?** to search the current Core's
-driver list by chip, measurement or address. For example, search for
-`VL53L0X` or `0x29`.
+driver list by chip, measurement or address. Try `VL53L0X` or `0x29`.
+For a connected sensor, add its port or display name, e.g. `SHT41 port 3`.
 
 With the Core powered off, plug a [supported sensor](docs/i2c-discovery.md#founder-esp32-s3)
 into a free I²C port. Power up and open **Sensors**. Readings appear
@@ -84,8 +84,9 @@ same model. Select **Add to dashboard** on an individual reading to keep
 both readings in view. Existing automation rules keep their assigned ports.
 
 Open **I²C ports** to jump to the right sensor. Use **Add name** to label
-it in this browser and **Transfer sensor names** to copy names to another
-browser on the same Core.
+it in this browser. **Transfer sensor names and fill levels** lets you
+copy names or distance settings to another browser on the same Core.
+Review the mounting height and tank before accepting a calibration.
 
 Choose **Set up** to see the suggested next step. On a combination
 sensor, **Add all** puts the current readings on your dashboard. Select
