@@ -1,19 +1,52 @@
-"""Create a reviewable patch for one fixed-duration, single-value Founder I²C driver."""
+"""Explore the local catalogue or prepare a fixed-duration, single-value Founder I²C driver."""
 
 import argparse
 from difflib import unified_diff
 from pathlib import Path
 import re
 
-from founder_sensor_contract import PHYSICAL_SIGNALS
+from founder_sensor_contract import PHYSICAL_SIGNALS, SENSOR_BOUNDS
 from generate_physical_signals import identifier
-from sensor_inventory import ADDRESSES
+from sensor_inventory import ADDRESSES, SIGNAL_MODELS
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = Path("src/controller/sensor_catalog.h")
 INVENTORY = Path("tools/sensor_inventory.py")
 TEST_DRIVERS = Path("tests/controller/extension/controller")
 RESERVED = {0x70: "I²C multiplexer", 0x51: "RTC", 0x3C: "OLED", 0x3D: "OLED"}
+
+
+def catalogue_lines(query):
+    """Match all terms on the same model, address and measurement."""
+    words = query.casefold().replace("₂", "2").replace("°c", "c").split()
+    units = {spec.unit.casefold() for spec in PHYSICAL_SIGNALS.values()}
+
+    def matches(signal, unit, label="", address=None):
+        for word in words:
+            if word.startswith("0x"):
+                if address is None or word not in (hex(address), f"0x{address:02x}"):
+                    return False
+            elif word in units:  # The unit C must not match every climate.* signal.
+                if word != unit.casefold():
+                    return False
+            elif word not in signal and word not in label.casefold():
+                return False
+        return True
+
+    for signal, (unit, models) in SIGNAL_MODELS.items():
+        drivers = []
+        for model in models:
+            label = "SHT4x (SHT41)" if model == "SHT4x" else model
+            addresses = [f"0x{address:02X}" for address in ADDRESSES[model]
+                         if matches(signal, unit, label, address)]
+            if addresses:
+                bounds = SENSOR_BOUNDS.get(model)
+                limit = f" ({bounds[1]}..{bounds[2]} {unit})" if bounds and bounds[0] == signal else ""
+                drivers.append(f"  {label}  {', '.join(addresses)}{limit}")
+        if drivers or (not models and matches(signal, unit)):
+            spec = PHYSICAL_SIGNALS[signal]
+            yield f"{signal}  (MQTT {spec.minimum}..{spec.maximum} {unit})"
+            yield from drivers
 
 
 def parse_address(value):
@@ -116,17 +149,31 @@ def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("model", help="New model name, e.g. RoomLux")
-    parser.add_argument("address", type=parse_address, help="Free 7-bit I²C address, e.g. 0x23")
-    parser.add_argument("signal", choices=PHYSICAL_SIGNALS)
-    parser.add_argument("--conversion-ms", type=int, required=True, help="Maximum conversion time in ms")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     usage="%(prog)s --list [FILTER]\n"
+                                           "       %(prog)s model address signal --conversion-ms MS (--check | --output FILE)")
+    parser.add_argument("model", nargs="?", help="New model name, e.g. RoomLux")
+    parser.add_argument("address", nargs="?", type=parse_address, help="Free 7-bit I²C address, e.g. 0x23")
+    parser.add_argument("signal", nargs="?", choices=PHYSICAL_SIGNALS)
+    parser.add_argument("--conversion-ms", type=int, metavar="MS", help="Maximum conversion time in ms")
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--list", nargs="?", const="", metavar="FILTER",
+                      help="Show signals, units and drivers. Filter by model, signal, unit or 0x address")
     mode.add_argument("--check", action="store_true", help="Check the proposal offline without writing a patch")
     mode.add_argument("--output", type=Path, help="New patch file to create")
     args = parser.parse_args()
+    proposal = (args.model, args.address, args.signal, args.conversion_ms)
+    if args.list is not None:
+        if any(value is not None for value in proposal):
+            parser.error("--list accepts only an optional filter")
+        print("Local catalogue. No bus scan. Ranges show software input limits.")
+        lines = list(catalogue_lines(args.list))
+        print("\n".join(lines) or "No matches. Run with --list to see all signals and drivers.")
+        return
+    if None in proposal:
+        parser.error("--check and --output require model, address, signal and --conversion-ms")
     try:
-        patch = sensor_patch(args.model, args.address, args.signal, args.conversion_ms)
+        patch = sensor_patch(*proposal)
         if args.check:
             print(f"{args.model} at 0x{args.address:02X} is available in the local catalogue. No bus scan.")
             print(f"{args.signal} ({PHYSICAL_SIGNALS[args.signal].unit}), {args.conversion_ms} ms")

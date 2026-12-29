@@ -68,6 +68,57 @@ class SensorKitTest(unittest.TestCase):
             self.assertIn('return false;', (root / "src/controller/testlux_sensor.h").read_text())
             self.assertNotIn("TestLux", ADDRESSES)
             self.assertNotIn('"TestLux"', (ROOT / new_sensor.CATALOG).read_text())
+            listing = subprocess.check_output([sys.executable, root / "tools/new_sensor.py", "--list", "TestLux"],
+                                              cwd=root, text=True)
+            self.assertIn("light.lux", listing)
+            self.assertIn(f"TestLux  0x{example_address():02X}", listing)
+
+    def test_list_uses_registered_signals_and_distinguishes_chip_limits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            command = [sys.executable, ROOT / "tools/new_sensor.py", "--list"]
+            listing = subprocess.check_output(command, cwd=temp, text=True)
+            self.assertIn("No bus scan", listing)
+            for signal, spec in new_sensor.PHYSICAL_SIGNALS.items():
+                self.assertIn(f"{signal}  (MQTT {spec.minimum}..{spec.maximum} {spec.unit})", listing)
+            for model in MODELS:
+                self.assertIn(model, listing)
+            distance = subprocess.check_output([*command, "mm"], cwd=temp, text=True)
+            self.assertIn("distance.mm  (MQTT 0..100000 mm)", distance)
+            self.assertIn("VL53L0X  0x29 (30..2000 mm)", distance)
+            self.assertNotIn("light.lux", distance)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_filters_match_a_single_driver_and_address(self):
+        def lookup(query):
+            return "\n".join(new_sensor.catalogue_lines(query))
+
+        shared = lookup("0x76")
+        self.assertIn("BMP280", shared)
+        self.assertIn("BME280", shared)
+        self.assertNotIn("0x77", shared)
+        self.assertNotIn("BMP280", lookup("humidity 0x76"))
+        self.assertIn("BME280", lookup("humidity 0x76"))
+        climate = lookup("sHt41 0X44 °C")
+        self.assertIn("SHT4x (SHT41)  0x44", climate)
+        self.assertIn("climate.temperature_c", climate)
+        self.assertNotIn("climate.humidity_pct", climate)
+        self.assertNotIn("0x45", climate)
+        self.assertIn("climate.co2_ppm", lookup("CO₂"))
+        self.assertEqual(lookup("0x44 0x45"), "")
+        self.assertEqual(lookup("SHT41 0x76"), "")
+
+    def test_cli_rejects_mixed_modes_and_incomplete_proposals(self):
+        with tempfile.TemporaryDirectory() as temp:
+            command = [sys.executable, ROOT / "tools/new_sensor.py"]
+            proposal = [self.model, hex(example_address()), "light.lux"]
+            for options in (["--list", "--output", "draft.patch"], ["--list", "--check"],
+                            ["--list", "--conversion-ms", "0"], [*proposal, "--list"],
+                            [*proposal, "--check"], ["--conversion-ms", "25", "--output", "draft.patch"]):
+                with self.subTest(options=options):
+                    result = subprocess.run([*command, *options], cwd=temp, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(list(Path(temp).iterdir()), [])
 
     def test_check_mode_shows_unit_address_and_example_without_a_patch(self):
         with tempfile.TemporaryDirectory() as temp:

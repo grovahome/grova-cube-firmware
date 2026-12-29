@@ -8,6 +8,23 @@ Der Baukasten eignet sich für einen neuen Chip mit **einer bekannten Messgröß
 eigener Adresse und fester Messdauer**. Du brauchst das Datenblatt für die
 Erkennung, den Messbefehl und die Umrechnung. Das Beispiel `RoomLux` ist fiktiv.
 
+## Messgröße und vorhandene Treiber finden
+
+```sh
+python tools/new_sensor.py --list
+python tools/new_sensor.py --list lx
+python tools/new_sensor.py --list "SHT41 0x44"
+```
+
+Ohne Suchbegriff zeigt `--list` den gesamten lokalen Katalog. Suche nach Modell,
+Messgröße, Einheit oder Hexadresse. Bei `0x76` erscheinen BMP280 und BME280.
+Für das Beispiel liefert `lx` die Kennung `light.lux`. Übernimm sie in den
+nächsten Befehl. Die Suche greift weder auf den Bus noch auf das Netzwerk zu.
+
+Die Grenzen bei der Messgröße gelten für MQTT-Eingänge. Engere Softwaregrenzen
+stehen direkt beim jeweiligen Modell, etwa 30 bis 2.000 mm beim VL53L0X.
+Den verlässlichen Messbereich des eigenen Sensors prüfst du am Gerät.
+
 ## 1. Vorschau prüfen und Entwurf anlegen
 
 Prüfe den Vorschlag zuerst im Projektverzeichnis mit Python 3. Die Messzeit
@@ -37,8 +54,7 @@ git apply roomlux.patch
 
 Das Werkzeug erstellt eine neue Patchdatei und lässt vorhandene Dateien
 unangetastet. Erst `git apply` legt den Treiber an und ergänzt die
-Firmware- und Prüfwerkzeugkataloge. `python tools/new_sensor.py --help`
-listet die verfügbaren Messgrößen. Eine bereits belegte Adresse braucht
+Firmware- und Prüfwerkzeugkataloge. Eine bereits belegte Adresse braucht
 eine gemeinsame Erkennung wie bei BME280 und BMP280.
 
 ## 2. Drei Funktionen ausfüllen
