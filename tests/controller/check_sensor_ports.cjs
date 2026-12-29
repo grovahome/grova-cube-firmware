@@ -14,6 +14,7 @@ async function exercise(browser,width,lang){
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),de=lang==='de',errors=[],writes=[];
  const primary=chip(7,68),second=chip(7,69),pending={...chip(0,68),source:'',ready:false,valid:false,signals:[]};
  const configured=chip(3,68).source;
+ let role;
  d.devices=[chip(-1,68),primary,second,pending];
  d.virtual_climate={input_mode:'fixed',temperature_source:configured,humidity_source:configured,quality:'MISSING'};
  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600,isMobile:width<600});
@@ -23,12 +24,16 @@ async function exercise(browser,width,lang){
   const req=route.request(),url=new URL(req.url());
   if(req.method()!=='GET'||url.pathname==='/api/v1/control'){writes.push(url.pathname);return route.abort();}
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
-  if(url.pathname==='/api/v1/status')return route.fulfill({json:d});
+  if(url.pathname==='/api/v1/status')return route.fulfill({json:d,headers:role?{'X-GROVA-Role':role}:{}});
   if(url.pathname==='/api/v1/history')return route.fulfill({json:{samples:[],series:[]}});
   return route.fulfill({status:404,json:{}});
  });
  const name='X'.repeat(32);
  await page.addInitScript(({lang,key,name})=>{
+  // This fixture drives its own polls. A scheduled request must not overwrite
+  // the aging sample immediately before its freshness deadline.
+  const interval=window.setInterval.bind(window);
+  window.setInterval=(callback,...args)=>callback.name==='pollStatus'?0:interval(callback,...args);
   localStorage.setItem('grova.uiLanguage',lang);localStorage.setItem(key,name);
  },{lang,key:'grova.sensor-name.v1:'+d.cube_id+':'+primary.source,name});
  await page.goto('http://grova.test/');
@@ -62,6 +67,45 @@ async function exercise(browser,width,lang){
  assert.match(await target(second.source).innerText(),de?/Nicht mehr erkannt/:/No longer detected/);
  d.boot_session_id='beefbeefbeefbeef';await refresh(page);
  assert.equal(await target(second.source).count(),0);
+ // A third-party driver can use an address below 0x10 and a 28-character
+ // model. Keep the same canonical address throughout setup and port changes.
+ const type='LongProbe'.padEnd(28,'X'),quantity='climate.temperature_c';
+ const lower={...chip(4,8),type,source:type+'@ch4/0x08'};
+ const higher={...chip(4,10),type,source:type+'@ch4/0x0A'};
+ const card=source=>page.locator('#sensorList article[data-sensor-source="'+source+'"]');
+ await page.evaluate(sources=>{
+  for(const source of sources)localStorage.setItem(sensorNameKey(source),'North');
+ },[lower.source,higher.source]);
+ d.equipment_revision=1;d.devices=[lower,higher];role='admin';await refresh(page);
+ for(const sensor of d.devices){
+  const suffix=sensor.source.slice(-4),link=target(sensor.source);
+  const climate=page.locator('#climateTemperatureSource option[value="'+sensor.source+'"]');
+  const rule=await page.evaluate(key=>new Map(sensorOptions()).get(key),sensor.source+'|'+quantity);
+  for(const text of [await link.innerText(),await card(sensor.source).innerText(),await climate.textContent(),rule]){
+   assert(text.includes(suffix)&&text.includes(type)&&text.includes('North'),text);
+  }
+ }
+ await target(higher.source).focus();
+ d.devices.reverse();role='viewer';await refresh(page);
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.portSource),higher.source);
+ await page.keyboard.press('Enter');
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),higher.source);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ d.devices=[lower];await refresh(page);
+ assert((await page.locator('#openSensorChange').textContent()).includes('0x0A'));
+ assert.match(await target(higher.source).innerText(),de?/Nicht mehr erkannt/:/No longer detected/);
+ d.devices.push(higher);await refresh(page);
+ // Expiry between two polls must not leave an obsolete value on the port
+ // map or affect the neighbour with the same name and a different address.
+ for(const aging of [higher.signals[0],higher]){
+  aging.age_ms=9950;await refresh(page);
+  await target(higher.source).filter({hasText:de?/veraltet/i:/stale/i}).waitFor();
+  assert.doesNotMatch(await card(higher.source).innerText(),/19 °C/);
+  assert.match(await target(lower.source).innerText(),de?/Messbereit/:/Ready/);
+  assert.match(await card(lower.source).innerText(),/19 °C/);
+  aging.age_ms=0;await refresh(page);
+  assert.match(await card(higher.source).innerText(),/19 °C/);
+ }
  d.i2c_root_scan.mux_state='isolation_required';await refresh(page);
  assert.equal(await ports.count(),0);
  assert.match(await panel.innerText(),de?/nicht erreichbar/:/unavailable/);

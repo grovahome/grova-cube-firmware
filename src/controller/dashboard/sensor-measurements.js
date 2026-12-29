@@ -51,9 +51,11 @@ function measurementCurrent(age){
   measurementExpiry=expiry;
   measurementTimer=setTimeout(()=>{
    measurementExpiry=Infinity;
-   gateDistanceMonitor();
-   gateSensorHealth();
-   updateSensorAssistant();
+   if(!freshReadingStatus())return; // The status timeout handles a disconnected Core.
+   renderReadingCards(state);
+   if(currentView==='sensors')renderSensorList(state,sensorInventory);
+   if(el('mqttInputs').open)renderMqttInputs();
+   updateOnboarding();
    refreshSensorOptions();
   },Math.ceil(remaining));
  }
@@ -92,7 +94,7 @@ function sensorOptions(allowClimateSignals=false){
  // Prefer a live local reading. Keep offline choices visible for deliberate configuration.
  for(const sensor of state?.devices||[]){
   if(typeof sensor?.source!=='string'||!sensor.source||!Number.isInteger(sensor.address)||!Number.isInteger(sensor.channel))continue;
-  const location=sourceWithName(sensor.source,sensor.type+' · '+(sensor.channel<0?uiText('bus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16));
+  const location=physicalSourceLabel(sensor.source);
   const ready=deviceAvailable(sensor);
   for(const reading of sensor.signals||[]){
    if(!reading?.id||!Object.hasOwn(physicalSignals,reading.id))continue;

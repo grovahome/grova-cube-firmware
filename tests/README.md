@@ -27,7 +27,10 @@ The result is a single page with one inline script. Both HTTP variants
 are generated at build time. `tools/preview_web.py` uses the same source.
 To try the sensor assistant, generate an offline HTML file from a
 synthetic blank status. The preview includes a simulated VL53L0X and
-a slider. It has no controller connection or output control.
+a distance slider. Select the two-sensor preset to add an SHT4x on port
+3. Use its setup button to pin temperature and humidity together or
+search for `SHT41 0x44` in the sensor guide. The preview uses the local
+driver inventory. It has no controller connection or output control.
 
 ```sh
 python tests/controller/run_tests.py --blank-output .cache/blank.json

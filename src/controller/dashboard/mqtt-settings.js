@@ -108,12 +108,12 @@ function mqttReadingStatus(d,input){
  if(!(d.mqtt.connected??d.mqtt_connected))return 'bindingConnect';
  if(!d.time_synced)return 'bindingClock';
  const age=input.age_upper_bound_ms;
- if(input.quality==='STALE'||age>=10000)return 'bindingStale';
+ if(input.quality==='STALE'||(isUint32(age)&&!measurementCurrent(age)))return 'bindingStale';
  const limits=physicalSignals[input.signal];
  if(!limits||input.quality!=='OK'||!Number.isFinite(input.value)||input.unit!==limits.unit||
   input.value<limits.min||input.value>limits.max||
   (input.source!==undefined&&input.source!=='mqtt/'+input.id)||
-  (age!==undefined&&(!Number.isSafeInteger(age)||age<0)))return 'bindingWaiting';
+  (age!==undefined&&!isUint32(age)))return 'bindingWaiting';
  return 'bindingReceived';
 }
 let mqttSensorDraft=null;

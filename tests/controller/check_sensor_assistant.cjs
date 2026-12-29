@@ -403,6 +403,20 @@ async function exercisePreview(browser){
   assert.match(await page.innerText('#assistantDistanceStatus'),/75 %/);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(args['--screenshots'])await page.screenshot({path:args['--screenshots']+'/preview.png'});
+  // A second simulated sensor uses the same lookup and selection path as a Core.
+  await page.selectOption('#previewMode','mixed');
+  await page.waitForFunction(()=>state.devices.length===2);
+  await page.click('#previewClimate');
+  await page.waitForSelector('#assistantPinAll');
+  await page.click('#assistantPinAll');
+  assert(await page.evaluate(()=>['climate.temperature_c','climate.humidity_pct'].every(signal=>
+   visibleSourceCards.has('SHT4x@ch3/0x44|'+signal))));
+  await page.fill('#previewMm','650');
+  await page.waitForFunction(()=>state.environment.distance_mm===650&&state.devices.length===2);
+  await page.click('#sensorGuide summary');
+  await page.fill('#driverSearch','SHT41 0x44');
+  await page.click('[data-guide-source="SHT4x@ch3/0x44"]');
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),'SHT4x@ch3/0x44');
   await page.selectOption('#previewMode','blank');
   await page.waitForFunction(()=>!state.devices.length);
   assert(await page.locator('#assistantValue').isHidden());

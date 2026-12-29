@@ -2,6 +2,25 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .582 · 29. Dezember 2026 · Sensoren finden und Füllstände überwachen
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest ist .562. Die Hardwareprüfungen SEC-004 und TEST-004 bleiben offen.
+
+- Die [Treibersuche](i2c-discovery.md#founder-esp32-s3) verknüpft die
+  unterstützten Modelle mit erkannten Sensoren. Modell, Anschluss und
+  Adresse müssen übereinstimmen. Ein Klick öffnet die passende Karte.
+- Die Übersicht und die Anschlussliste berücksichtigen abgelaufene
+  Messwerte zwischen zwei Statusantworten. Adressen wie `0x08` bleiben
+  in der gesamten Einrichtung zweistellig.
+- Beim VL53L0X lassen sich eine untere Füllstandswarnung und bei konstantem
+  Tankquerschnitt das Nutzvolumen in Litern ergänzen. Die Anzeige bleibt
+  lokal. Die [Offline-Demo](../tests/README.md#dashboard-assembly-and-history-load)
+  simuliert auf Wunsch zusätzlich einen SHT4x.
+- Der [Treiberbaukasten](sensor-driver-kit.md) prüft mit `--check` vor der
+  Patch-Erstellung den Namen, die Adresse, die Messgröße und die Messzeit.
+  [Prüfumfang und Grenzen](software-validation.md#founder-582-live-sensor-selection).
+
 ### Founder .581 · 29. Dezember 2026 · Sensoren ergänzen und Ausfälle prüfen
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

@@ -1,4 +1,5 @@
-// The list describes drivers compiled into this Core, independent of the live inventory.
+// Driver support comes from the Core's catalogue. Only the latest status can
+// tell us which of these drivers has actually identified a connected chip.
 let sensorGuideRequest=null;
 function gateSensorGuide(fresh){
  const panel=el('sensorGuide');
@@ -8,9 +9,10 @@ function gateSensorGuide(fresh){
   if(panel.open)renderSensorGuide();
   return;
  }
+ if(currentView!=='sensors')return;
  const request=sensorGuideRequest;
  if(request?.cube!==state.cube_id||request.boot!==state.boot_session_id)loadSensorGuide();
- else if(request.language!==uiLanguage||request.role!==dashboardRole)renderSensorGuide();
+ else renderSensorGuide();
 }
 async function loadSensorGuide(){
  if(!freshSetupStatus()||!el('sensorGuide').open)return;
@@ -22,14 +24,17 @@ async function loadSensorGuide(){
   if(sensorGuideRequest!==request)return;
   if(!response.ok||data?.version!==1||data.cube_id!==request.cube||data.boot_session_id!==request.boot||
    !Array.isArray(data.i2c_drivers)||!data.i2c_drivers.length)throw Error();
-  const models=new Map();
+  const models=new Map(),seen=new Set();
   for(const {model,address,signals} of data.i2c_drivers){
    if(typeof model!=='string'||!/^[A-Za-z0-9]{1,28}$/.test(model)||!Number.isInteger(address)||
     address<8||address>119||!Array.isArray(signals)||!signals.length||
     signals.some(s=>typeof s!=='string'||!s))throw Error();
+   const identity=model+'@'+address;
+   if(seen.has(identity))throw Error();
+   seen.add(identity);
    const key=JSON.stringify([model,signals]);
    if(!models.has(key))models.set(key,{model,signals,addresses:[]});
-   models.get(key).addresses.push('0x'+address.toString(16).toUpperCase());
+   models.get(key).addresses.push(sensorAddress(address));
   }
   request.models=[...models.values()];
  }catch{request.failed=true;}
@@ -38,28 +43,69 @@ async function loadSensorGuide(){
   return gateSensorGuide(freshSetupStatus());
  renderSensorGuide();
 }
+function sensorGuideSources(){
+ const models=new Map();
+ for(const sensor of state.devices){
+  const {type,source,channel,address}=sensor;
+  const ref=parseSensorSource(source);
+  // BME280 and BMP280 share addresses. An ACK or a remembered card alone
+  // is insufficient, even when the model looks plausible.
+  if(!sensor.ready||!ref||ref.type!==type||ref.channel!==channel||ref.address!==address)continue;
+  const hex=sensorAddress(address),port=sensorPort(sensor)+' · '+hex;
+  const label=sourceWithName(source,port)+' · '+uiText(sensorStatus(sensor));
+  if(!models.has(type))models.set(type,[]);
+  models.get(type).push({source,address:hex,label});
+ }
+ return models;
+}
 function renderSensorGuide(){
+ if(!freshSetupStatus())sensorGuideRequest=null;
  const request=sensorGuideRequest,list=el('driverMatches'),status=el('driverStatus');
+ const normalize=text=>text.toLowerCase().replaceAll('₂','2').trim();
+ const query=normalize(el('driverSearch').value);
+ const devices=request?.models?sensorGuideSources():new Map();
+ // Ignore ordinary changes in values and ages. Preserve keyboard focus if
+ // a sensor changes status or disappears while the guide is open.
+ const signature=JSON.stringify([uiLanguage,dashboardRole,query,!!request?.models,request?.failed,[...devices]]);
+ if(request&&request.signature===signature)return;
+ if(request)request.signature=signature;
+ const focused=list.contains(document.activeElement)?document.activeElement.dataset.guideSource:null;
  list.replaceChildren();
  el('driverGateway').hidden=true;
  el('driverRetry').hidden=!request?.failed;
  status.hidden=false;
- if(!request){status.textContent=uiText('redOffline');return;}
- request.language=uiLanguage;
- request.role=dashboardRole;
- if(!request.models){
-  status.textContent=uiText(request.failed?'refMissing':'guideLoading');
+ if(!request?.models){
+  status.textContent=uiText(!request?'redOffline':request.failed?'refMissing':'guideLoading');
+  if(focused)el('driverSearch').focus({preventScroll:true});
   return;
  }
- const normalize=text=>text.toLowerCase().replaceAll('₂','2').trim();
- const query=normalize(el('driverSearch').value);
+ const words=query.split(/\s+/);
+ let restore;
  for(const {model,signals,addresses} of request.models){
   const title=model==='SHT4x'?'SHT4x (SHT41)':model;
   const readings=signals.map(uiSignal).join(' · ');
-  const ports=addresses.join(' / ');
-  if(query&&!normalize([title,readings,ports,...signals].join(' ')).includes(query))continue;
-  row(list,title+' · '+ports,readings);
+  const text=normalize([title,readings,...signals].join(' '));
+  // Keep an address search specific, including models that support two addresses.
+  const matches=addresses.filter(address=>words.every(word=>normalize(address).includes(word)||
+   !word.startsWith('0x')&&text.includes(word)));
+  if(!matches.length)continue;
+  const entry=row(list,title+' · '+matches.join(' / '),readings);
+  const detected=devices.get(model)?.filter(d=>matches.includes(d.address));
+  if(!detected?.length)continue;
+  const actions=document.createElement('span');
+  actions.className='actions';
+  entry.lastElementChild.append(actions);
+  for(const {source,label} of detected){
+   const link=button(actions,label,()=>{
+    if(sensorGuideRequest===request&&freshSetupStatus()&&link.isConnected)openSensor(source);
+   });
+   link.type='button';
+   link.dataset.guideSource=source;
+   link.setAttribute('aria-label',model+' · '+label);
+   if(source===focused)restore=link;
+  }
  }
+ if(focused)(restore||el('driverSearch')).focus({preventScroll:true});
  status.hidden=!!list.childElementCount;
  if(!status.hidden){
   status.textContent=uiText('guideEmpty');

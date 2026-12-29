@@ -9,8 +9,7 @@ function climateSourceOptions(select,id,selected){
  const options=[['',uiText('selectSource')]];
  for(const sensor of state.devices){
   if(sensor.source&&sensor.signals?.some(signal=>signal.id===id)){
-   const location=sensor.type+' · '+(sensor.channel<0?uiText('bus'):'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
-   options.push([sensor.source,sourceWithName(sensor.source,location)]);
+   options.push([sensor.source,physicalSourceLabel(sensor.source)]);
   }
  }
  if(selected&&!options.some(([source])=>source===selected))options.push([selected,uiText('disconnected')+displaySignalSource(selected)]);

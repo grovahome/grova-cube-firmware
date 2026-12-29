@@ -26,10 +26,17 @@ function overviewReadings(d){
 }
 function resolveOverviewReading(alias,devices){
  const pinned=!alias.exact&&dashboardCardSources.get(alias.id);
- if(!pinned)return alias;
- const device=devices.find(candidate=>candidate.source===pinned);
- const sample=device?.signals?.find(reading=>reading.id===alias.id);
- return {...alias,...sample,source:pinned,valid:sample?.valid===true};
+ const device=devices.get(pinned||alias.source);
+ let reading=alias;
+ if(pinned){
+  const sample=device?.signals?.find(item=>item.id===alias.id);
+  // Never inherit quality or age from the automatic source when a card is pinned.
+  reading={...alias,...sample,source:pinned,valid:sample?.valid===true,age_ms:sample?.age_ms,quality:sample?.quality};
+ }
+ if(device?.binding_required)return {...reading,valid:false,quality:'MISSING'};
+ if(reading.valid&&physicalReadingExpired(device||{},reading))
+  return {...reading,valid:false,quality:'STALE'};
+ return reading;
 }
 function overviewOrigin(signal,valid,counts,climate){
  if(!signal.source)return '';
@@ -88,13 +95,14 @@ function makeReadingCard(titleText,signal,key,origin,valid,trendVisible){
 function renderReadingCards(d){
  const cards=el('signals');
  const {signals,sourceCounts,hasSources}=overviewReadings(d);
+ const devices=new Map(d.devices.filter(device=>device.source).map(device=>[device.source,device]));
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  const trendVisible=!hiddenOverviewSignals.has('widget.metrics')&&!hiddenOverviewSignals.has('widget.trends');
  const historyByKey=liveHistoryByKey();
  let index=0,focusTarget;
  for(const alias of signals){
   if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
-  const signal=resolveOverviewReading(alias,d.devices);
+  const signal=resolveOverviewReading(alias,devices);
   const valid=signal.quality!=='STALE'&&signal.valid&&Number.isFinite(signal.value);
   if(valid||signal.quality==='STALE'||alias.exact||dashboardCardSources.has(alias.id)||
     dashboardCardOrder.includes(signal.id)||sourceCounts.has(alias.id))seenOverviewSignals.add(signal.id);

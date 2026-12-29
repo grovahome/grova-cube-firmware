@@ -1003,7 +1003,7 @@ The owner approved the [three future roles](founder-access.md#approved-local-rol
 on 18 December 2026. The existing LAN policy remains in force on
 development devices.
 
-The [separate lab profile](founder-access.md#paired-lab-profile) in .581
+The [separate lab profile](founder-access.md#paired-lab-profile) in .582
 requires a USB-issued grant per client. Configuration, device control
 and read access use different permissions. The S3 accepts HTTP Basic only
 over [verified HTTPS](founder-https.md) on port 443. Two request slots

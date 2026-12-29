@@ -1,5 +1,32 @@
 # Software validation
 
+## Founder .582 live sensor selection
+
+29 December 2026 · Hardware-free checks. The standard ESP32-S3 build
+uses 135,756 bytes of static RAM and 2,519,109 bytes of flash. The
+application file contains 2,519,472 bytes. Compared with .581, static
+RAM is unchanged and flash use increases by 8,272 bytes.
+
+- Driver lookup checks the chip, port and address against current status.
+  Browser fixtures cover two Bosch models sharing one address, multiple
+  identical local names, addresses `0x08` and `0x0A`, a 28-character
+  model name and a role change during setup.
+- Browser checks let one reading expire before the next poll. The overview,
+  physical ports, gateway settings and sensor assistant use the reported
+  sample age plus elapsed browser time. They retain fresh neighbours and
+  pending inputs. This does not measure transport latency.
+- The local distance monitor checks the low-level threshold at and
+  around the boundary. An empty distance of 800 mm, full distance of
+  200 mm and a usable volume of 12.5 L give 6.25 L at 500 mm in a tank
+  of constant cross-section. Expired readings and out-of-range samples
+  cannot supply a volume estimate. No actuator receives a command.
+- The driver kit stages the generated test header separately from installed
+  drivers. Its test profile chooses an unoccupied address starting at
+  `0x08`. A catalogue check cannot establish actual bus availability.
+
+The last physical run remains .562. Confirm sensor placement, real
+accuracy and independent overflow and dry-run protection at the bench.
+
 ## Founder .581 sensor setup and capacity
 
 29 December 2026 · Hardware-free checks on the Founder development branch.

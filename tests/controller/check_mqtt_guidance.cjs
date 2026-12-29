@@ -59,6 +59,20 @@ async function exercise(browser,width,lang){
   assert.doesNotMatch(await settings.textContent(),/0 %/);
   assert(await topic.isVisible()&&await topic.evaluate(n=>n===window.reviewNode));
  };
+ // A paused poll cannot extend the last gateway reading. The settings and
+ // sensor list must expire it together without discarding the input draft.
+ await page.waitForFunction(()=>{
+  if(statusBusy)return false;
+  statusBusy=true;
+  setupReceivedAt=performance.now();
+  state.mqtt.inputs[0].age_upper_bound_ms=9950;
+  renderMqttInputs();
+  return true;
+ });
+ await room.filter({hasText:de?/veraltet/:/stale/}).waitFor({timeout:2200});
+ assert.doesNotMatch(await settings.textContent(),/0 %/);
+ assert.equal(await draft.inputValue(),'draft');
+ await page.evaluate(()=>{statusBusy=false;});
  d.mqtt.connected=false;
  await checkHidden(/MQTT[- ]broker/i);
  d.mqtt.connected=true;d.time_synced=false;

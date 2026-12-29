@@ -5,6 +5,7 @@ from pathlib import Path
 
 from embed_dashboard import read_dashboard
 from founder_sensor_contract import SENSOR_BOUNDS
+from sensor_inventory import MODELS
 
 
 MOCK = r'''<script>
@@ -17,10 +18,10 @@ window.fetch=async(url,opts={})=>{
  if(!opts.method||opts.method==='GET'){
   if(path==='/api/v1/status')return previewReply(previewState);
   if(path==='/api/v1/history')return previewReply({volatile:true,samples:[],series:[],capacity:120,interval_s:30,max_series:64,omitted:0});
-  if(path==='/api/v1/sensors/descriptors'&&previewRange&&!previewRange.disabled){
+  if(path==='/api/v1/sensors/descriptors'&&previewRange){
    const {cube_id,boot_session_id}=previewState;
    return previewReply({version:1,cube_id,boot_session_id,items:[],
-    i2c_drivers:[{model:'VL53L0X',address:41,signals:['distance.mm']}]});
+    i2c_drivers:previewSnapshots.drivers});
   }
  }
  if(path!=='/api/v1/control'||opts.method!=='POST')return previewReply({ok:false},404);
@@ -43,30 +44,44 @@ window.fetch=async(url,opts={})=>{
 };
 function previewPreset(value){
  if(wizard)closeWizard();
- previewState=structuredClone(value==='distance'?previewSnapshots.blank:previewSnapshots[value]);
+ const distance=value==='distance'||value==='mixed';
+ previewState=structuredClone(distance?previewSnapshots.blank:previewSnapshots[value]);
  equipmentDirty=false;equipmentRevision=-1;pendingEquipment=null;
  if(previewRange){
-  previewRange.disabled=value!=='distance';
+  previewRange.disabled=!distance;
+  document.getElementById('previewClimate').hidden=value!=='mixed';
   document.getElementById('previewDistanceControls').hidden=previewRange.disabled;
   document.getElementById('previewValue').textContent='–';
-  if(!previewRange.disabled)previewDistance();
+  if(distance)previewDistance();
+  if(value==='mixed'){
+   const source='SHT4x@ch3/0x44';
+   const signals=[previewSignal('climate.temperature_c',source,23.5),previewSignal('climate.humidity_pct',source,60)];
+   previewState.devices.push({source,channel:3,address:68,type:'SHT4x',ready:true,valid:true,age_ms:0,signals});
+   Object.assign(previewState.environment,{temperature_c:23.5,humidity_pct:60,temperature_source:source,humidity_source:source});
+  }
  }
  refresh();
 }
+function previewSignal(id,source,value){
+ return Object.assign(previewState.signals.find(s=>s.id===id),{source,age_ms:0,value,valid:true,quality:'OK'});
+}
 function previewDistance(){
  const value=previewRange.valueAsNumber,source='VL53L0X@ch6/0x29';
- const signal=previewState.signals.find(s=>s.id==='distance.mm');
- Object.assign(signal,{source,age_ms:0,value,valid:true,quality:'OK'});
- previewState.devices=[{source,channel:6,address:41,type:'VL53L0X',ready:true,valid:true,age_ms:0,signals:[signal]}];
+ const signal=previewSignal('distance.mm',source,value);
+ previewState.devices[0]={source,channel:6,address:41,type:'VL53L0X',ready:true,valid:true,age_ms:0,signals:[signal]};
  previewState.environment.distance_mm=value;
  document.getElementById('previewValue').textContent=value+' mm';
 }
-async function previewSetup(){
- if(!previewRange||previewRange.disabled)return;
+async function previewSetup(index=0){
+ const target=previewState.devices[index];
+ if(!previewRange||previewRange.disabled||!target)return;
  await refresh();
- if(!previewRange.disabled)openSensorAssistant(previewState.devices[0].source);
+ if(previewState.devices[index]===target)openSensorAssistant(target.source);
 }
-if(previewRange)previewDistance();
+if(previewRange){
+ document.getElementById('previewMode').value='distance';
+ previewDistance();
+}
 document.querySelector('a[href="/wifi"]').addEventListener('click',event=>event.preventDefault());
 </script>'''
 
@@ -85,14 +100,22 @@ def preview(blank, example=None, sensor_demo=False):
         if blank['devices'] or not any(s['id'] == 'distance.mm' for s in blank['signals']):
             raise ValueError('Expected an empty Founder fixture with distance support')
         _, low, high = SENSOR_BOUNDS['VL53L0X']
+        snapshots['drivers'] = [
+            dict(model=name, address=address, signals=signals)
+            for name, (addresses, signals) in MODELS.items() for address in addresses
+        ]
         options += '<option value="distance" selected>VL53L0X an Anschluss 6</option>'
+        if {'climate.temperature_c', 'climate.humidity_pct'} <= {s['id'] for s in blank['signals']}:
+            options += '<option value="mixed">VL53L0X (6) und SHT4x (3)</option>'
         controls = f'''<fieldset id="previewDistanceControls" style="border:0;padding:0;min-width:0;margin:0">
 <label>Abstand · <output id="previewValue" for="previewMm"></output>
 <input id="previewMm" type="range" style="accent-color:var(--accent);padding:0" min="{low}" max="{high}" value="500"
  oninput="previewDistance();refresh()"></label>
 <p class="distance-status" data-distance-source="VL53L0X@ch6/0x29" hidden></p>
 <button type="button" class="primary" id="previewSetup" onclick="previewSetup()">Sensor einrichten</button>
+<button type="button" id="previewClimate" hidden onclick="previewSetup(1)">SHT4x einrichten</button>
 <p class="sub">Wähle „Abstand und Füllstand“. Speichere 800 mm für leer und 200 mm für voll.
+Für einen geraden Tank kannst du zusätzlich 20 Liter und eine Warnung bei 25 % eintragen.
 Bewege dann hier den Regler.</p></fieldset>'''
     banner = f'''<section class="card" id="previewBanner" style="border-color:var(--accent)">
 <strong>Offline-Vorschau · Keine Hardware</strong>

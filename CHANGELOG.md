@@ -6,6 +6,13 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .582 · Jump from a driver search result to a connected sensor.
+  Keep two-digit I²C addresses throughout setup. Expire readings between
+  polls and add optional low-level warnings and volume estimates to the
+  local distance monitor. Try the SHT4x and VL53L0X together in the
+  [offline demo](tests/README.md#dashboard-assembly-and-history-load).
+  Check new driver proposals with `tools/new_sensor.py --check`.
+  [Validation notes](docs/software-validation.md#founder-582-live-sensor-selection).
 - Founder .581 · Show a suggested next step for detected sensors, pin
   multiple readings together and search accessible settings. Keep focus
   and trends on live cards. Add a [driver kit](docs/sensor-driver-kit.md)

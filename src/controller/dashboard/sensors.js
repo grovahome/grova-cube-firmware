@@ -155,16 +155,27 @@ function sensorQuality(key){
  const labels=eventLanguages[uiLanguage].quality;
  return Object.hasOwn(labels,key)?labels[key]:uiText('invalidValue');
 }
+function sensorAddress(address){return '0x'+address.toString(16).toUpperCase().padStart(2,'0');}
+function parseSensorSource(source){
+ const match=/^([A-Za-z0-9]{1,28})@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
+ if(!match)return null;
+ return {type:match[1],channel:match[2]==='root0'?-1:Number(match[2][2]),address:parseInt(match[3],16)};
+}
 function sensorPort(sensor){return sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel;}
 function sensorQuantities(sensor){return [...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];}
+// Samples can reach their age limit between two status responses. Use the
+// same clock as setup and rules, including the older of the two reported ages.
+function physicalReadingExpired(sensor,reading){
+ return reading.quality==='STALE'||(reading.valid&&(!measurementCurrent(sensor.age_ms)||!measurementCurrent(reading.age_ms)));
+}
 function sensorStatus(sensor){
  if(sensor.binding_required)return 'sensorBindingHeld';
  if(!sensor.source)return 'sensorIdentifying';
  if(!sensor.ready)return 'sensorUnavailable';
- if(sensor.valid&&sensor.signals?.some(r=>r.valid&&r.quality!=='STALE'&&Number.isFinite(r.value)))return 'sensorReady';
+ if(sensor.valid&&sensor.signals?.some(r=>r.valid&&Number.isFinite(r.value)&&!physicalReadingExpired(sensor,r)))return 'sensorReady';
  if(sensor.reading_issue==='out_of_range')return 'rangeOutside';
  if(sensor.reading_issue==='invalid_range')return 'rangeRejected';
- return sensor.signals?.some(r=>r.quality==='STALE')?'stale':'waitReading';
+ return sensor.signals?.some(r=>physicalReadingExpired(sensor,r))?'stale':'waitReading';
 }
 // Compare two received inventories, never a language change or a layout redraw.
 // Only keep the last group of changes. Resolve its readings from the current status.
@@ -210,7 +221,7 @@ function renderSensorChange(fresh,introVisible){
  const sensor=current||rememberedPhysicalSensors.get(source);
  if(!sensor){panel.hidden=true;return;}
  el('setupDetected').hidden=!single||!current||current.binding_required||!current.signals?.length;
- const heading=single?uiText(label)+' · '+sourceWithName(source,sensorPort(sensor)):uiFormat('sensorChanges',{n:sensorChanges.length});
+ const heading=single?uiText(label)+' · '+physicalSourceLabel(source):uiFormat('sensorChanges',{n:sensorChanges.length});
  const details=single?sensorQuantities(sensor):[uiText('sensorTitle')];
  if(single&&current)details.push(uiText(sensorStatus(current)));
  panel.lang=uiLanguage;
@@ -412,9 +423,9 @@ function collectSensorInventory(d){
   if(presentSources.has(source))continue;
   let sensor=missing.get(source);
   if(!sensor){
-   const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])\/0x([0-9A-F]{2})$/.exec(source);
-   if(!match)continue;
-   sensor={source,type:match[1],channel:match[2]==='root0'?-1:Number(match[2][2]),address:parseInt(match[3],16),signals:[]};
+   const location=parseSensorSource(source);
+   if(!location)continue;
+   sensor={source,...location,signals:[]};
    missing.set(source,sensor);
   }
   if(!sensor.signals.some(signal=>signal.id===id)){
@@ -428,11 +439,13 @@ function updateSensorInventory(d){
  if(currentView==='sensors')renderSensorList(d,sensorInventory);
 }
 function measurementText(sensor,reading,absent,status){
- const valid=!absent&&!sensor.binding_required&&reading.quality!=='STALE'&&reading.valid&&Number.isFinite(reading.value);
- const age=valid&&Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
  if(absent)return uiText('missing');
  if(sensor.binding_required)return uiText('sensorBindingHeld');
- if(valid)return uiMeasure(reading.value,reading.unit)+age;
+ if(physicalReadingExpired(sensor,reading))return sensorQuality('STALE');
+ if(reading.valid&&Number.isFinite(reading.value)){
+  const age=Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
+  return uiMeasure(reading.value,reading.unit)+age;
+ }
  if(status==='rangeOutside'||status==='rangeRejected')return '—';
  return reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
 }
@@ -504,7 +517,7 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   }
   const location=document.createElement('p');
   location.className='sub';
-  location.textContent=(name||quantities.length?sensor.type+' · ':'')+sensorPort(sensor)+' · '+uiText('address')+' 0x'+sensor.address.toString(16).toUpperCase();
+  location.textContent=(name||quantities.length?sensor.type+' · ':'')+sensorPort(sensor)+' · '+uiText('address')+' '+sensorAddress(sensor.address);
   const details=document.createElement('div');
   details.className='actions sensor-location';details.append(location);
   sensorNameButton(details,sensor.source);

@@ -85,6 +85,9 @@ body[data-wizard-quick="true"][data-wizard-step="mode"] .identity-field{display:
 dialog{max-width:min(480px,calc(100% - 24px));color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
 .distance-monitor,.sensor-health,.sensor-assistant{max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
 .distance-monitor label,.sensor-assistant label{display:block;margin-top:8px}
+.distance-level::after{content:"";display:block;height:5px;border-radius:5px;margin-top:6px;background:linear-gradient(to right,var(--accent) var(--tank-fill),var(--line) var(--tank-fill))}
+.distance-level.notice::after{--accent:#eba24e}
+.distance-monitor details{margin-top:12px}
 dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 @media(max-width:740px){.app-layout{display:block}nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}nav button{text-align:center;padding:7px 2px;font-size:13px}}
 @media(max-width:520px){main{padding:12px}.controller-layout{grid-template-columns:minmax(0,1fr)}.map-ports{grid-template-columns:repeat(2,minmax(0,1fr))}.map-ports button{padding:6px}.card{padding:12px}}

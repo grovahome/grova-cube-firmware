@@ -97,6 +97,20 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
       await refreshFixture();
       assert.equal(await first.locator('.metric').textContent(),oldValue);
       await historyLink.blur();
+      // Let a sample expire between polls, then publish a fresh one. A
+      // neighbouring reading on the same module keeps its own lifetime.
+      const neighbour=page.locator('#signals article').nth(1).locator('.metric');
+      const priorHumidity=await neighbour.innerText();
+      await page.evaluate(()=>{
+        state.signals[0].age_ms=9950;
+        setupReceivedAt=performance.now();
+        renderReadingCards(state);
+      });
+      await first.locator('.metric').filter({hasText:'—'}).waitFor({timeout:2600});
+      assert.equal(await first.locator('[data-target]').count(),0);
+      assert.equal(await neighbour.innerText(),priorHumidity);
+      await refreshFixture();
+      assert.equal(await first.locator('.metric').textContent(),oldValue);
     }
     // Reuse the four-reading fixture so a comparison starts from identical data.
     async function dailyOverview(lang,width){

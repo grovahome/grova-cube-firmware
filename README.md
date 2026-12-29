@@ -92,8 +92,9 @@ sensor, **Add all** puts the current readings on your dashboard. Select
 one reading to check the last 15 minutes or start a rule. Choose the target,
 review the response and save in Pause. For a downward-facing VL53L0X,
 **Distance and fill level** turns two distances into a fill percentage.
-The [height display and minimum distance warning](docs/i2c-discovery.md#set-up-a-reading)
-stay in this browser.
+You can set a low-level warning and estimate litres for a tank with
+a constant cross-section. The [display and warnings](docs/i2c-discovery.md#set-up-a-reading)
+stay in this browser and cannot stop a pump.
 
 A third-party board with a supported chip and address follows the same
 setup after checking voltage and pinout. For an MQTT gateway, open

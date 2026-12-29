@@ -45,7 +45,9 @@ async function exercise(browser,width,lang){
  const empty=loc('#distance-empty'),full=loc('#distance-full'),minimum=loc('#distance-minimum');
  const save=dialog.locator('button.primary'),capture=dialog.getByRole('button',{name:de?/Messwert für/:/Use current/});
  const stored=()=>page.evaluate(source=>JSON.parse(localStorage.getItem(distanceKey(source))),first.source);
- const preview=dialog.getByRole('status'),error=dialog.getByRole('alert');
+ const preview=dialog.getByRole('status',{includeHidden:true}),error=dialog.getByRole('alert');
+ const low=loc('#distance-lowPercent'),capacity=loc('#distance-capacityLitres');
+ const bar=target=>target.evaluate(node=>node.style.getPropertyValue('--tank-fill'));
  const alert=de?/Warnung ·/:/Warning ·/,outside=de?/Außerhalb/:/Outside/;
  const value=async mm=>{sample.value=mm;await refresh(page);};
  const commit=async()=>{await save.click();await dialog.waitFor({state:'detached'});};
@@ -132,7 +134,50 @@ async function exercise(browser,width,lang){
  const reset=dialog.getByRole('button',{name:de?'Felder leeren':'Clear fields'});
  await reset.click();await cancel();assert.equal((await stored()).full,100);
  await open();await reset.click();await commit();assert.equal(await stored(),null);
- assert(await card(first.source).isHidden());assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+ assert(await card(first.source).isHidden());
+ // A tank warning is independent of the minimum distance alert. It can only
+ // be evaluated inside a valid calibration and never affects the other port.
+ await open();
+ await dialog.locator('summary').click();
+ await low.fill('25');assert(await save.isDisabled());
+ assert.match(await error.innerText(),de?/leer und voll/:/empty and full/);
+ await empty.fill('800');await full.fill('200');
+ for(const limit of ['-1','101']){
+  await low.fill(limit);assert(await save.isDisabled());assert.match(await error.innerText(),/100/);
+ }
+ await low.fill('25');
+ for(const size of ['0','-2']){
+  await capacity.fill(size);assert(await save.isDisabled());assert.match(await error.innerText(),de?/Volumen/:/Volume/);
+ }
+ await capacity.fill('12.5');
+ await value(500);
+ assert.match(await preview.innerText(),de?/≈ 6,25 L/:/≈ 6\.25 L/);
+ assert.equal(await bar(preview),'50%');
+ assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await commit();
+ assert.deepEqual(await stored(),{empty:800,full:200,minimum:null,lowPercent:25,capacityLitres:12.5});
+ const note=card(first.source);
+ assert(await card(other.source).isHidden());
+ await value(649);assert.doesNotMatch(await note.innerText(),alert);
+ await value(650);assert.match(await note.innerText(),alert);
+ assert.match(await loc('#assistantDistanceStatus').innerText(),alert);
+ assert.equal(await bar(note),'25%');
+ assert.equal(await bar(loc('#signals [data-distance-source="'+first.source+'"]')),'25%');
+ await value(800);assert.match(await note.innerText(),/≈ 0 L/);assert.match(await note.innerText(),alert);
+ await value(200);assert.match(await note.innerText(),de?/≈ 12,5 L/:/≈ 12\.5 L/);
+ for(const mm of [199,801]){
+  await value(mm);assert.match(await note.innerText(),outside);
+  assert.doesNotMatch(await note.innerText(),/%|≈/);assert.equal(await bar(note),'');
+ }
+ await value(500);await go();await open();
+ assert(await low.isVisible());assert.equal(await low.inputValue(),'25');assert.equal(await capacity.inputValue(),'12.5');
+ sample.quality='STALE';await refresh(page);
+ assert(await preview.isHidden());assert.equal(await bar(preview),'');assert(await save.isDisabled());
+ sample.quality='OK';await refresh(page);
+ await capacity.fill('');await low.fill('0');await commit();await value(800);
+ assert.match(await note.innerText(),alert);assert.doesNotMatch(await note.innerText(),/≈/);
+ await open();await reset.click();await commit();assert.equal(await stored(),null);
+ assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
  await page.close();
 }
 (async()=>{

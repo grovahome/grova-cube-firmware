@@ -8,7 +8,7 @@ function renderSensorPorts(d,missing){
  function add(sensor,status){
   const {channel,source,type,address}=sensor;
   if(!Number.isInteger(channel)||!ports[channel])return; // System bus has its own cards.
-  const label=source?sourceWithName(source,type+' · 0x'+address.toString(16).toUpperCase()):'';
+  const label=source?sourceWithName(source,type+' · '+sensorAddress(address)):'';
   ports[channel].push({source,label,status});
  }
  for(const sensor of d.devices)add(sensor,sensorStatus(sensor));

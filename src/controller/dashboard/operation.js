@@ -147,6 +147,8 @@ function unusedCore(d){
 function setupStatus(received){
  setupReceivedAt=received?performance.now():-Infinity;
  clearTimeout(setupExpiry);
+ clearTimeout(measurementTimer);
+ measurementExpiry=Infinity;
  if(received)setupExpiry=setTimeout(updateOnboarding,setupFreshMs+50);
  else updateOnboarding();
 }

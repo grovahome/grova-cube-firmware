@@ -3,9 +3,12 @@
 ## Founder ESP32-S3
 
 **Sensors → Which I²C sensors work?** searches the drivers installed on
-the connected Core. Try `SHT41`, `distance` or `0x76`. One address can
-match several chips. Check the marking on the board to distinguish, for
-example, a BME280 with humidity sensing from a BMP280 without it.
+the connected Core. Try `SHT41 0x44`, `distance` or `0x76`. Each match
+lists the measurements supported by that driver. An identified sensor
+also has a button showing its port, address and status. Select it to
+open that sensor. Several chips can share an address. The link requires
+the model and port to match as well, so a BMP280 cannot be mistaken
+for a BME280 on the same address.
 
 With the Core **powered off**, plug each supported GROVA sensor into
 its own free I²C port. Power up and open **Sensors**. The Core starts
@@ -112,11 +115,21 @@ browser asks before replacing the other tab's name.
 For **Distance and fill level**, aim the sensor down at the surface.
 Measure the empty and full distances in millimetres or capture each from
 a fresh reading. Empty must be farther away. With 800 mm empty and 200 mm
-full, 500 mm means 50% of the calibrated **height**. Volume depends on tank
-shape. A reading outside the two endpoints shows a warning. A separate
-minimum distance warning appears at or below your limit. Both settings
-belong to this browser, Core and source. These displays cannot stop a pump.
-Use a suitable independent interlock for overflow protection.
+full, 500 mm means 50% of the calibrated **height**. The minimum
+distance warning is useful near the top of a tank.
+
+Open **Low level and litres (optional)** for a warning at or below a
+chosen fill height. For example, 25% corresponds to 650 mm with the
+distances above. If the tank has a constant cross-section, such as an
+upright cylinder, enter its usable volume between empty and full. For
+20 L, a reading of 500 mm gives approximately 10 L. Leave this field
+blank for tapered or horizontal cylindrical tanks. The warning still
+uses the height percentage.
+
+Outside the two endpoints you see a range warning. Stale samples lose
+their level display. These settings stay in this browser for this Core
+and exact source. They cannot stop a pump. Provide independent overflow
+and dry-run protection.
 
 For a serial-number change on a supported sensor, **Review sensor assignment**
 shows the identities and affected assignments. Verify the replacement,

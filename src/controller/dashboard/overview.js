@@ -447,9 +447,8 @@ function renderDashboardChoices(signals,devices){
  filterDashboardChoices();
 }
 function physicalSourceLabel(source,quantity){
- const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
- const connection=match?(match[2]==='root0'?uiText('bus'):uiText('channel')+match[2][2]):'';
- const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
+ const sensor=parseSensorSource(source);
+ const location=sensor?sensor.type+' · '+sensorPort(sensor)+' · '+sensorAddress(sensor.address):source;
  return sourceWithName(source,location,quantity);
 }
 function physicalCardLabel(quantity,source){
