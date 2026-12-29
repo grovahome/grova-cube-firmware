@@ -19,16 +19,19 @@ from sensor_inventory import ADDRESSES, MODELS, SIGNAL_MODELS
 def example_address():
     # Avoid reserving a real production address for a test-only chip.
     used = {addr for addresses in ADDRESSES.values() for addr in addresses}
-    return next(addr for addr in range(0x20, 0x30) if addr not in used)
+    return next(addr for addr in range(0x08, 0x78) if addr not in used and addr not in new_sensor.RESERVED)
 
 
 def extra_sensor_profile(directory):
     """Apply the real CLI's patch to an isolated tree, never to the working copy."""
-    for path in (new_sensor.CATALOG, new_sensor.INVENTORY):
+    # Generate TestLux in a copy without the test-only override header.
+    cli = Path("tools/new_sensor.py")
+    for path in (new_sensor.CATALOG, new_sensor.INVENTORY, cli,
+                 Path("tools/generate_physical_signals.py"), Path("tools/founder_sensor_contract.py")):
         (directory / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, directory / path)
     output = directory / "driver.patch"
-    subprocess.run([sys.executable, ROOT / "tools/new_sensor.py", "TestLux", hex(example_address()),
+    subprocess.run([sys.executable, directory / cli, "TestLux", hex(example_address()),
                     "light.lux", "--conversion-ms", "25", "--output", output], check=True,
                    stdout=subprocess.PIPE)
     # Temporary directories can be inside another checkout.
@@ -48,6 +51,10 @@ def check_extra_inventory(metadata, inventory):
 
 
 class SensorKitTest(unittest.TestCase):
+    # A real driver using the former example name Trial1 must not break the suite.
+    model = next(f"Trial{n}" for n in range(1, len(MODELS) + 2)
+                 if f"trial{n}" not in {m.lower() for m in MODELS})
+
     def test_generated_patch_applies_with_no_registered_driver_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -62,11 +69,48 @@ class SensorKitTest(unittest.TestCase):
             self.assertNotIn("TestLux", ADDRESSES)
             self.assertNotIn('"TestLux"', (ROOT / new_sensor.CATALOG).read_text())
 
+    def test_check_mode_shows_unit_address_and_example_without_a_patch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            # A previous user extension may already use 0x08. Always exercise
+            # leading zero parsing, then choose a free address to test the CLI.
+            self.assertEqual([new_sensor.parse_address(value) for value in ["0x08", "08", "8"]], [8] * 3)
+            target = f"0x{example_address():02X}"
+            command = [sys.executable, ROOT / "tools/new_sensor.py", self.model, target,
+                       "light.lux", "--conversion-ms", "25", "--check"]
+            result = subprocess.run(command, cwd=temp, check=True, capture_output=True, text=True)
+            self.assertIn("local catalogue", result.stdout)
+            self.assertIn("light.lux (lx), 25 ms", result.stdout)
+            self.assertIn(f"{self.model}@ch0/{target}", result.stdout)
+            self.assertIn(str(new_sensor.driver_path(self.model)), result.stdout)
+            result = subprocess.run([*command, "--output", "draft.patch"], cwd=temp, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(list(directory.iterdir()), [])
+
+    def test_cli_conflicts_explain_owners_and_block_preview_and_creation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for model, address, issue in [
+                ("testLUX", hex(example_address()), "testlux_sensor.h"),
+                ("sht4X", hex(example_address()), "SHT4x is already registered at 0x44, 0x45"),
+                (self.model, "0x76", "BMP280, BME280"),
+                (self.model, "0x51", "RTC"),
+                (self.model, "invalid", "35 or 0x23"),
+            ]:
+                for mode in (["--check"], ["--output", "draft.patch"]):
+                    with self.subTest(model=model, address=address, mode=mode):
+                        cmd = [sys.executable, ROOT / "tools/new_sensor.py", model, address,
+                               "light.lux", "--conversion-ms", "25", *mode]
+                        result = subprocess.run(cmd, cwd=temp, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertIn(issue, result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
     def test_every_quantity_uses_its_registered_symbol_and_unit(self):
         for name, spec in new_sensor.PHYSICAL_SIGNALS.items():
             with self.subTest(name=name):
-                content = new_sensor.sensor_patch("Trial1", example_address(), name, 0)
-                self.assertIn(f'("Trial1", {new_sensor.identifier(name)})', content)
+                content = new_sensor.sensor_patch(self.model, example_address(), name, 0)
+                self.assertIn(f'("{self.model}", {new_sensor.identifier(name)})', content)
                 self.assertIn(f"{name} in {spec.unit}", content)
 
     def test_reject_names_colliding_with_an_existing_source_or_header(self):
@@ -74,28 +118,28 @@ class SensorKitTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 new_sensor.sensor_patch(name, example_address(), "light.lux", 1)
         with tempfile.TemporaryDirectory() as temp:
-            conflict = Path(temp) / "src/controller/trial1_sensor.h"
+            conflict = Path(temp) / f"src/controller/{self.model}_Sensor.h"
             conflict.parent.mkdir(parents=True)
             conflict.write_text("manual")
             with self.assertRaisesRegex(ValueError, "already exists"):
-                new_sensor.sensor_patch("Trial1", example_address(), "light.lux", 1, Path(temp))
+                new_sensor.sensor_patch(self.model, example_address(), "light.lux", 1, Path(temp))
 
     def test_conflicting_addresses_and_invalid_timing_are_rejected(self):
         for address in (True, -1, 0, 7, 0x78, 0x80, 0x100, 0x3C, 0x3D, 0x70, 0x51,
                         *(a for group in ADDRESSES.values() for a in group)):
             with self.subTest(address=address), self.assertRaises(ValueError):
-                new_sensor.sensor_patch("Trial1", address, "light.lux", 25)
+                new_sensor.sensor_patch(self.model, address, "light.lux", 25)
         for delay in (-1, 0.5, True, 10000, 65536):
             with self.subTest(delay=delay), self.assertRaises(ValueError):
-                new_sensor.sensor_patch("Trial1", example_address(), "light.lux", delay)
+                new_sensor.sensor_patch(self.model, example_address(), "light.lux", delay)
         with self.assertRaises(ValueError):
-            new_sensor.sensor_patch("Trial1", example_address(), "custom.temperature", 25)
+            new_sensor.sensor_patch(self.model, example_address(), "custom.temperature", 25)
 
     def test_cli_never_clobbers_a_patch_or_writes_on_invalid_input(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "driver.patch"
             for address in ("0x29", hex(example_address())):
-                result = subprocess.run([sys.executable, ROOT / "tools/new_sensor.py", "Trial1", address,
+                result = subprocess.run([sys.executable, ROOT / "tools/new_sensor.py", self.model, address,
                                          "light.lux", "--conversion-ms", "25", "--output", output],
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 2)

@@ -12,20 +12,38 @@ from sensor_inventory import ADDRESSES
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = Path("src/controller/sensor_catalog.h")
 INVENTORY = Path("tools/sensor_inventory.py")
+TEST_DRIVERS = Path("tests/controller/extension/controller")
+RESERVED = {0x70: "I²C multiplexer", 0x51: "RTC", 0x3C: "OLED", 0x3D: "OLED"}
+
+
+def parse_address(value):
+    try:
+        return int(value, 10 if value.isdecimal() else 0)
+    except ValueError:
+        raise argparse.ArgumentTypeError("Use a decimal or hexadecimal I²C address, e.g. 35 or 0x23") from None
+
+
+def driver_path(model):
+    return CATALOG.parent / f"{model.lower()}_sensor.h"
 
 
 def validate(model, address, signal, conversion_ms):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,27}", model):
         raise ValueError("Use 1–28 ASCII letters and digits starting with a letter")
-    if any(model.lower() == name.lower() for name in ADDRESSES):
-        raise ValueError(f"Model {model} is already registered")
+    for name, addresses in ADDRESSES.items():
+        if model.lower() == name.lower():
+            ports = ", ".join(f"0x{a:02X}" for a in addresses)
+            raise ValueError(f"Model {name} is already registered at {ports}")
     # Mirror catalog::sensorAddress for early feedback. The C++ catalogue
     # checks every assignment again, including explicitly registered drivers.
-    if type(address) is not int or not 0x08 <= address < 0x78 or address in (0x70, 0x51, 0x3C, 0x3D):
-        raise ValueError("Reserved I²C address. Use a free 7-bit sensor address")
-    for name, addresses in ADDRESSES.items():
-        if address in addresses:
-            raise ValueError(f"0x{address:02X} is already used by {name}. A shared address needs a joint probe")
+    if type(address) is not int or not 0x08 <= address < 0x78:
+        raise ValueError("Choose a 7-bit sensor address from 0x08 to 0x77")
+    if address in RESERVED:
+        raise ValueError(f"0x{address:02X} is reserved for the {RESERVED[address]}")
+    owners = [name for name, addresses in ADDRESSES.items() if address in addresses]
+    if owners:
+        raise ValueError(f"0x{address:02X} is already used by {', '.join(owners)}. "
+                         "A shared address needs a joint probe")
     if signal not in PHYSICAL_SIGNALS:
         raise ValueError("Choose a registered physical signal")
     if type(conversion_ms) is not int or not 0 <= conversion_ms < 10000:
@@ -70,9 +88,14 @@ def append_entry(text, start, end, entry):
 
 def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
     validate(model, address, signal, conversion_ms)
-    header = Path(f"src/controller/{model.lower()}_sensor.h")
-    if (root / header).exists():
-        raise ValueError(f"{header} already exists")
+    header = driver_path(model)
+    # A host profile can override a real header via include path precedence.
+    # Compare filenames case-insensitively even on Linux.
+    for directory in (header.parent, TEST_DRIVERS):
+        if (root / directory).is_dir():
+            for path in (root / directory).iterdir():
+                if path.name.lower() == header.name:
+                    raise ValueError(f"{path.relative_to(root)} already exists. Choose a different model name")
     catalog = (root / CATALOG).read_text(encoding="utf-8")
     inventory = (root / INVENTORY).read_text(encoding="utf-8")
     anchor = '#include "controller/single_sensor.h"'
@@ -94,20 +117,28 @@ def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("model", help="New model name, e.g. TestLux")
-    parser.add_argument("address", type=lambda value: int(value, 0), help="Free 7-bit I²C address, e.g. 0x23")
+    parser.add_argument("model", help="New model name, e.g. RoomLux")
+    parser.add_argument("address", type=parse_address, help="Free 7-bit I²C address, e.g. 0x23")
     parser.add_argument("signal", choices=PHYSICAL_SIGNALS)
     parser.add_argument("--conversion-ms", type=int, required=True, help="Maximum conversion time in ms")
-    parser.add_argument("--output", type=Path, required=True, help="New patch file to create")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true", help="Check the proposal offline without writing a patch")
+    mode.add_argument("--output", type=Path, help="New patch file to create")
     args = parser.parse_args()
     try:
         patch = sensor_patch(args.model, args.address, args.signal, args.conversion_ms)
+        if args.check:
+            print(f"{args.model} at 0x{args.address:02X} is available in the local catalogue. No bus scan.")
+            print(f"{args.signal} ({PHYSICAL_SIGNALS[args.signal].unit}), {args.conversion_ms} ms")
+            print(f"Source on port 0 would be {args.model}@ch0/0x{args.address:02X}")
+            print(f"The proposed driver would use {driver_path(args.model)}")
+            return
         with args.output.open("x", encoding="utf-8", newline="\n") as output:
             output.write(patch)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Created {args.output}. Review with git apply --stat, then apply with git apply.")
-    print(f"Implement identify, start and read in src/controller/{args.model.lower()}_sensor.h before testing.")
+    print(f"Implement identify, start and read in {driver_path(args.model)} before testing.")
 
 
 if __name__ == "__main__":

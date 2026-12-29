@@ -8,10 +8,25 @@ Der Baukasten eignet sich für einen neuen Chip mit **einer bekannten Messgröß
 eigener Adresse und fester Messdauer**. Du brauchst das Datenblatt für die
 Erkennung, den Messbefehl und die Umrechnung. Das Beispiel `RoomLux` ist fiktiv.
 
-## 1. Entwurf anlegen
+## 1. Vorschau prüfen und Entwurf anlegen
 
-Im Projektverzeichnis mit Python 3 und Git ausführen. Die Zeit in Millisekunden
-muss zur längsten Wandlung im gewählten Messmodus passen.
+Prüfe den Vorschlag zuerst im Projektverzeichnis mit Python 3. Die Messzeit
+in Millisekunden muss zur längsten Wandlung im gewählten Messmodus passen.
+
+```sh
+python tools/new_sensor.py RoomLux 0x23 light.lux --conversion-ms 25 --check
+```
+
+Die Vorschau zeigt die Einheit `lx`, die Beispielquelle `RoomLux@ch0/0x23`
+und den geplanten Dateinamen. Sie prüft den lokalen Katalog und erzeugt
+keine Patchdatei. Welche Geräte am Bus angeschlossen sind, kann sie nicht
+feststellen. Bei Adresskonflikten nennt sie die registrierten Modelle oder
+die reservierte Funktion. Die Angaben `0x08` und `8` bezeichnen dieselbe Adresse.
+
+Für dein Modul wählst du einen eigenen Namen aus 1 bis 28 Buchstaben
+(A–Z, a–z) und Ziffern, beginnend mit einem Buchstaben. `TestLux` gehört
+zum Testprofil. Wenn die Vorschau passt, ersetze `--check` durch `--output`
+und den Namen der Patchdatei. Die folgenden Schritte benötigen Git.
 
 ```sh
 python tools/new_sensor.py RoomLux 0x23 light.lux --conversion-ms 25 --output roomlux.patch
