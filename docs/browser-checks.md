@@ -33,11 +33,13 @@ allen drei Browsern, dass bei einem neuen Messwert Fokus und Trendgrafik
 erhalten bleiben und sich der Zielvergleich aktualisiert.
 
 GitHub Actions erzeugt die Statusdatei und das komprimierte Dashboard
-im Job `build`. Während der S3-Build läuft, installiert Playwright die
-Chromium Headless Shell, Firefox und WebKit. Der Job wartet auf beide
-Vorgänge und meldet jeden Fehler. Die Jobs `offline-tools` und
-`firmware-profiles` laufen davon unabhängig. Bei einem Fehler einer
-Browser-Suite liefern die weiteren Browser eigene Ergebnisse.
+im Job `build`. Parallel zum S3-Build lädt der Job die Chromium Headless
+Shell und das offizielle Containerabbild zur installierten Playwright-Version.
+Firefox und WebKit laufen darin ohne Netzwerkzugriff mit schreibgeschütztem
+Projektverzeichnis. Damit entfällt die Installation ihrer Systempakete auf
+dem Runner. Der Job prüft beide Browser auch dann, wenn eine andere
+Browser-Suite fehlschlägt. Die Jobs `offline-tools` und `firmware-profiles`
+laufen davon unabhängig.
 
 ## Sensoren
 
