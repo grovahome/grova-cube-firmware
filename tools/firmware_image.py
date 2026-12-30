@@ -109,7 +109,7 @@ def pause_evidence(status, *, require_healthy=False):
         # These stores also contribute to the firmware's aggregate settings_ok.
         if "equipment_settings_ok" in status and status["equipment_settings_ok"] is not True:
             raise ValueError("Expected equipment_settings_ok to confirm healthy settings")
-        for store in ("equipment", "clock", "fan", "wifi"):
+        for store in ("equipment", "clock", "fan", "wifi", "sensor_profiles"):
             if store in checks and checks[store] is not True:
                 raise ValueError(f"Expected settings_checks.{store} to confirm healthy settings")
         details = status.get("equipment_storage_checks", {})

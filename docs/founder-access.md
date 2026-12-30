@@ -3,7 +3,7 @@
 SEC-001 · 28 December 2026 · Founder .579
 
 The [local access decision](architecture.md#founder-local-access-decision)
-keeps LAN access open on regular `founder-dev.20261230.587` devices.
+keeps LAN access open on regular `founder-dev.20261230.588` devices.
 These devices have no individual HTTP accounts or role checks. A matching
 request header identifies a local request or its intended controller. It
 cannot establish the person's identity.
@@ -123,7 +123,7 @@ implements the role and transport checks for lab builds.
 
 [Prepare the certificate and build the paired image](founder-https.md#create-a-short-lived-identity)
 with `GROVA_HTTPS_DIR` set. Check the USB fingerprint and look for
-`access-lab.20261230.587` on the intended Core before the trial. Use a
+`access-lab.20261230.588` on the intended Core before the trial. Use a
 dedicated board with loads disconnected. ArduinoOTA stays disabled.
 Keep USB under physical control for updates and recovery. The separate
 [signed OTA qualification](founder-signing.md) uses a different build.

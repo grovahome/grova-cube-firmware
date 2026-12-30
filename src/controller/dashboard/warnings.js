@@ -3,6 +3,7 @@ const warningCaptions={
  unknown:['Warnstatus unbekannt','Warning status unknown'],
  caution:['Achtung: ','Caution: '],one:[' aktive Warnung',' active warning'],many:[' aktive Warnungen',' active warnings'],
  protection:['Schutzmeldungen','Protection messages'],
+ profiles:['Meine Sensoren prüfen','Check my sensors'],
  system:['Zur Systemdiagnose','Open system diagnostics'],rule:['Zur Regeldiagnose','Open rule diagnostics'],
  check:['Board prüfen','Check board'],settings:['Einstellungen oder Speicher prüfen','Check settings or storage'],
  OUTPUT_INIT:['Ausgangstreiber nicht bereit','Output driver unavailable'],FAN_FAULT:['Drehzahlfehler','Fan speed fault'],
@@ -63,7 +64,7 @@ function equipmentStorageHints(d,lang='de'){
  return hints;
 }
 function failedSettingsLabels(d,lang='de'){
- const labels=lang==='en'?{application:'Application',equipment:'Equipment',pause:'Pause',clock:'Clock',fan:'Fan',wifi:'Wi-Fi'}:settingsCheckLabels;
+ const labels=lang==='en'?{application:'Application',equipment:'Equipment',pause:'Pause',clock:'Clock',fan:'Fan',wifi:'Wi-Fi',sensor_profiles:'I²C sensor profiles'}:settingsCheckLabels;
  return Object.entries(labels).filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
 }
 function failedOptionalSettingsLabels(d,lang='de'){
@@ -246,7 +247,9 @@ function renderWarnings(d,received=false){
  protection.hidden=!messages.length;
  protection.querySelector('h2').textContent=t('protection');
  warningParagraphs(protection.querySelector('div'),messages);
- protection.querySelector('button').textContent=t('system');
+ el('warningSystem').textContent=t('system');
+ el('warningProfiles').hidden=d.settings_checks?.sensor_profiles!==false;
+ el('warningProfiles').textContent=t('profiles');
  details.hidden=!count;
  if(!count)details.open=false;
  const label=count?t('caution')+count+t(count===1?'one':'many'):'';

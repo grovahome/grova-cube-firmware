@@ -54,7 +54,7 @@ function refreshSensorNames(){
 }
 let reviewSensorName=null,sensorNameRefresh=null;
 window.addEventListener('storage',event=>{
- if(!state?.cube_id||coreChanged||event.storageArea!==localStorage)return;
+ if(!state?.cube_id||coreChanged||!isLocalStorageEvent(event))return;
  if(event.key===null)sensorNames.clear();
  else if(event.key.startsWith(sensorNamePrefix()))sensorNames.delete(event.key);
  else return;

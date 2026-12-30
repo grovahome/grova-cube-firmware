@@ -70,9 +70,16 @@ int main() {
   assert(!founderDevices::supportsReference(a) && !signalRegistry_read(a.quantity).valid);
   assert(submit("save", 3, 4) == Result::Invalid);
   assert(submit("save", 3) == Result::Accepted);
+  run(700);
   assert(submit("test", 4, 4) == Result::Accepted);
   complete();
+  const auto first = founderDevices::readInstance(a);
+  assert(first.value == 145);
   assert(job.state == State::Done && job.value == 225 && submit("save", 4, 4) == Result::Accepted);
+  run(1);
+  assert(founderDevices::readInstance(a).sampledAtMs == first.sampledAtMs);
+  assert(signalRegistry_read(a.quantity).value == 145);
+  assert(founderDevices::readInstance(b).quality != grovaSignal::Quality::Valid);
   run(700);
   assert(founderDevices::supportsReference(a) && founderDevices::supportsReference(b));
   assert(!founderDevices::supportsReference({a.source, SIGNAL_DISTANCE_MM}));
@@ -91,6 +98,7 @@ int main() {
   begin(storage, true);
   assert(founderDevices::supportsReference(a));
   founderDevices::begin();
+  assert(founderDevices::readInstance(a).quality != grovaSignal::Quality::Valid);
   run(600);
   static unsigned seen = 0;
   founderDevices::forEachSignal(clockMs, [](const char*, SignalId id, const founderDevices::SignalSample& sample) {
@@ -110,8 +118,23 @@ int main() {
   assert(submit("scan", 5) == Result::Accepted);
   complete();
   assert(job.state == State::Error);
-  Wire.rootTimeoutAddress = -1;
+  // A fault on a built-in address must not freeze the custom isolation check.
+  const auto before = founderDevices::rootScanStatus();
+  Wire.rootTimeoutAddress = 0x44;
   run(3200);
+  const auto after = founderDevices::rootScanStatus();
+  assert(after.transportFailures > before.transportFailures && after.completed == before.completed);
+  assert(founderDevices::readInstance(a).value == 145);
+  assert(signalRegistry_read(a.quantity).value == 145);
+  // A previously clear address must also be rechecked after an aborted sweep.
+  for (unsigned i = 0; i < 2200 && founderDevices::rootScanStatus().transportFailures == after.transportFailures; ++i)
+    run(1);
+  assert(founderDevices::rootScanStatus().transportFailures > after.transportFailures);
+  Wire.rootTimeoutAddress = Wire.testLuxAddress;
+  run(500);
+  assert(!signalRegistry_read(a.quantity).valid);
+  Wire.rootTimeoutAddress = -1;
+  run(3000);
   assert(signalRegistry_read(a.quantity).valid);
   JsonDocument remove;
   remove["cmd"] = "sensor_profile";
@@ -119,9 +142,33 @@ int main() {
   remove["expected_revision"] = 2;
   remove["action"] = "remove";
   remove["source"] = a.source;
+  const auto retained = founderDevices::readInstance(b);
+  assert(retained.value == 225);
   assert(change(storage, remove.as<JsonObjectConst>()) == Result::Accepted);
-  run(800);
+  run(1);
   assert(!founderDevices::supportsReference(a) && !founderDevices::knowsInstance(a));
+  assert(founderDevices::readInstance(b).sampledAtMs == retained.sampledAtMs);
+  assert(signalRegistry_read(b.quantity).value == 225);
+  run(800);
   assert(founderDevices::readInstance(b).value == 225);
+  // Reuse the first slot while the other channel continues to serve readings.
+  assert(submit("test", 6) == Result::Accepted);
+  complete();
+  assert(submit("save", 6) == Result::Accepted);
+  run(1);
+  assert(founderDevices::readInstance(a).quality != grovaSignal::Quality::Valid);
+  assert(founderDevices::readInstance(b).value == 225);
+  // Remove the other module between first conversion and its scheduled publication.
+  const auto* installed = founderDevices::findSignal(a);
+  assert(installed);
+  for (unsigned i = 0; i < 500 && !installed->sensor().pending(); ++i) run(1);
+  assert(installed->sensor().pending());
+  const auto conversionAt = clockMs;
+  remove["expected_revision"] = registry().table.revision;
+  remove["source"] = b.source;
+  assert(change(storage, remove.as<JsonObjectConst>()) == Result::Accepted);
+  run(100);
+  assert(founderDevices::readInstance(a).value == 145);
+  assert(founderDevices::readInstance(a).sampledAtMs == conversionAt);
   std::cout << "Runtime profiles: isolated scan, test, live install, history, loss, reboot and removal passed\n";
 }

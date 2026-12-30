@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .588 · [Find and reuse installed I²C profiles](docs/sensor-profiles.md).
+  Change the suggested chip while keeping the scanned port and address.
+  Unrelated readings survive profile changes. An unreadable table blocks
+  release and the warning opens recovery. Update checks now compare saved
+  profiles. History tabs share target ranges and light references while
+  protecting unfinished edits.
+  [Validation notes](docs/software-validation.md#founder-588-sensor-and-history-reliability)
+
 - Founder .587 · [Install I²C profiles directly on the Core](docs/sensor-profiles.md).
   Scan the eight ports, test a reading and save up to four additional sensors.
   Choose BH1750, TMP102 or MCP9808, import a `.grovasensor` file or define a

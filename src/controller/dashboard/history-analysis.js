@@ -1,28 +1,81 @@
-let historySummaryRequest=0, historyTargetKey='', historyTarget=null;
-const historyTargets=new Map(),maxHistoryTargets=64;
+// Track the values that were shown when editing started. An incoming change
+// updates the analysis immediately, but must not overwrite a draft.
+function analysisFields(first,second,note){
+ const fields=[el(first),el(second)],result=el(note);
+ let baseline=[];
+ const changed=pair=>fields.some((field,i)=>baseline[i]!==String(pair?.[i]??''));
+ return {
+  sync(pair,force=false){
+   if(!force){
+    if(!changed(pair))return;
+    if(fields.some((field,i)=>field.validity.badInput||field.value!==baseline[i])){
+     analysisNote(result,'analysisConflict');
+     return;
+    }
+   }
+   baseline=fields.map((_,i)=>String(pair?.[i]??''));
+   fields.forEach((field,i)=>field.value=baseline[i]);
+   analysisNote(result);
+  },
+  // Read again before writing, even when a storage event is still queued.
+  canWrite(read){
+   const pair=read();
+   if(!changed(pair))return true;
+   analysisNote(result,'analysisConflict');
+   return confirm(chartText('analysisOverwrite'))&&JSON.stringify(pair)===JSON.stringify(read());
+  }
+ };
+}
+const rangeFields=analysisFields('trendTargetLower','trendTargetUpper','trendTargetError');
+const photonFields=analysisFields('photonLux','photonPpfd','photonCalibrationResult');
+let historySummaryRequest=0, historyTargetKey='', historyTargets=new Map();
+const temporaryTargets=new Map(),maxHistoryTargets=64;
 function historyTargetsStorageKey(cubeId){return 'grova.history.analysis-ranges.v1:'+cubeId;}
 function loadHistoryTargets(cubeId){
- historyTargets.clear();
- if(!cubeId)return;
+ historyTargetKey='';
+ temporaryTargets.clear();
+ historyTargets=readHistoryTargets(cubeId)||new Map();
+}
+function readHistoryTargets(cubeId){
+ if(!cubeId)return null;
+ const targets=new Map();
+ let raw;
+ try{raw=localStorage.getItem(historyTargetsStorageKey(cubeId));}catch{return null;}
  try{
-  const ranges=JSON.parse(localStorage.getItem(historyTargetsStorageKey(cubeId))||'[]');
-  if(!Array.isArray(ranges))return;
+  const ranges=JSON.parse(raw);
+  if(!Array.isArray(ranges))return targets;
   for(const entry of ranges.slice(-maxHistoryTargets)){
    if(!Array.isArray(entry))continue;
    const [key,target]=entry;
    if(typeof key==='string'&&key.length<=160&&typeof target?.lower==='string'&&target.lower.trim()&&
       typeof target.upper==='string'&&target.upper.trim()&&Number.isFinite(Number(target.lower))&&
       Number.isFinite(Number(target.upper))&&Number(target.lower)<=Number(target.upper)){
-    historyTargets.set(key,target);
+    targets.set(key,{lower:target.lower,upper:target.upper});
    }
   }
- }catch(e){/* A blocked or corrupt browser store leaves the ranges empty. */}
+ }catch(e){/* Ignore malformed data. */}
+ return targets;
 }
-function saveHistoryTargets(){
- if(!state?.cube_id)return;
- try{
-  localStorage.setItem(historyTargetsStorageKey(state.cube_id),JSON.stringify([...historyTargets]));
- }catch(e){/* The current page can still use the range. */}
+function setHistoryRange(targets,key,target){
+ targets.delete(key);
+ if(target)targets.set(key,target);
+ if(targets.size>maxHistoryTargets)targets.delete(targets.keys().next().value);
+}
+function syncHistoryTargets(){
+ const stored=readHistoryTargets(state?.cube_id);
+ if(stored){
+  historyTargets=new Map(stored);
+  // Session-only edits survive unrelated changes and never leak into other saves.
+  for(const [key,{base,value}] of temporaryTargets){
+   if(JSON.stringify(stored.get(key))!==base)temporaryTargets.delete(key);
+   else setHistoryRange(historyTargets,key,value);
+  }
+ }
+ return stored;
+}
+function rangePair(){
+ const target=historyTargets.get(historyTargetKey);
+ return target?[target.lower,target.upper]:null;
 }
 function configuredHistoryRange(series){
  if(!connected||state?.equipment_settings_ok!==true||series?.kind!=='sensor')return {};
@@ -52,31 +105,40 @@ function updateCardTargets(){
 }
 let lightThreshold=null,historySpikeDelta=null;
 function clearHistoryTarget(){
- el('trendTargetLower').value=el('trendTargetUpper').value='';
- applyHistoryTarget();
+ applyHistoryTarget(true);
 }
-function applyHistoryTarget(){
- const low=el('trendTargetLower').value,high=el('trendTargetUpper').value,error=el('trendTargetError');
- analysisNote(error);
- if(!low&&!high){
-  historyTarget=null;
-  historyTargets.delete(historyTargetKey);
- }else if(!low||!high||!Number.isFinite(Number(low))||!Number.isFinite(Number(high))||Number(low)>Number(high)){
+function applyHistoryTarget(clear=false){
+ const lower=el('trendTargetLower').value,upper=el('trendTargetUpper').value,error=el('trendTargetError');
+ const key=historyTargetKey,cube=state?.cube_id;
+ if(!key||key!==el('trendSeries').value||!cube)return;
+ const target=clear||(!lower&&!upper)?null:{lower,upper};
+ if(target&&(!lower||!upper||!Number.isFinite(Number(lower))||!Number.isFinite(Number(upper))||Number(lower)>Number(upper))){
   analysisNote(error,'badLimits');
   return;
- }else{
-  historyTarget={lower:low,upper:high};
-  historyTargets.delete(historyTargetKey);
-  historyTargets.set(historyTargetKey,historyTarget);
-  if(historyTargets.size>maxHistoryTargets)historyTargets.delete(historyTargets.keys().next().value);
  }
- saveHistoryTargets();
+ let stored;
+ if(rangeFields.canWrite(()=>{stored=syncHistoryTargets();return rangePair();})){
+  const base=JSON.stringify(stored?.get(key));
+  setHistoryRange(historyTargets,key,target);
+  rangeFields.sync(rangePair(),true);
+  if(stored){
+   setHistoryRange(stored,key,target);
+   try{
+    localStorage.setItem(historyTargetsStorageKey(cube),JSON.stringify([...stored]));
+    temporaryTargets.delete(key);
+   }catch{stored=null;}
+  }
+  if(!stored){
+   temporaryTargets.set(key,{base,value:target});
+   analysisNote(error,'referenceTemporary');
+  }
+ }
  updateCardTargets();
  drawHistory();
  refreshHistorySummary();
 }
 let activePhotonKey='';
-const photonReferences=new Map();
+const temporaryPhotonReferences=new Map();
 function photonKey(source){
  return source&&state?.cube_id?'grova.photon-reference.v1:'+state.cube_id+':'+source:'';
 }
@@ -87,18 +149,20 @@ function validPhotonPair(pair){
 function photonReference(source){
  const key=photonKey(source);
  if(!key)return null;
- if(photonReferences.has(key))return photonReferences.get(key);
- try{const pair=JSON.parse(localStorage.getItem(key));return validPhotonPair(pair)?pair:null;}catch(e){return null;}
+ let raw;
+ try{raw=localStorage.getItem(key);}catch{}
+ const temp=temporaryPhotonReferences.get(key);
+ if(temp&&(raw===undefined||temp.base===raw))return temp.value;
+ temporaryPhotonReferences.delete(key);
+ try{const pair=JSON.parse(raw);return validPhotonPair(pair)?pair:null;}catch(e){return null;}
 }
 function showPhotonCalibration(series){
  const source=series?.signal==='light.lux'?series.source:null,key=photonKey(source);
  el('photonCalibrationForm').hidden=!key;
- if(activePhotonKey===key)return;
- activePhotonKey=key;
  const pair=photonReference(source);
- el('photonLux').value=pair?.[0]??'';el('photonPpfd').value=pair?.[1]??'';
+ photonFields.sync(pair,activePhotonKey!==key);
+ activePhotonKey=key;
  el('removePhotonCalibration').disabled=!pair;
- analysisNote(el('photonCalibrationResult'));
 }
 function savePhotonCalibration(clear){
  const key=activePhotonKey,source=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value&&s.signal==='light.lux')?.source;
@@ -106,16 +170,38 @@ function savePhotonCalibration(clear){
  const pair=clear?null:[Number(el('photonLux').value),Number(el('photonPpfd').value)];
  const result=el('photonCalibrationResult');
  if(!clear&&!validPhotonPair(pair)){analysisNote(result,'badReference');return;}
- photonReferences.set(key,pair);
+ if(!photonFields.canWrite(()=>photonReference(source))){renderHistoryAnalysis();return;}
+ photonFields.sync(pair,true);
+ let base;
  try{
+  base=localStorage.getItem(key);
   if(clear)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(pair));
+  temporaryPhotonReferences.delete(key);
   analysisNote(result,clear?'referenceRemoved':'referenceSaved');
- }catch(e){analysisNote(result,'referenceTemporary');}
- if(clear){el('photonLux').value='';el('photonPpfd').value='';}
+ }catch(e){
+  temporaryPhotonReferences.set(key,{base,value:pair});
+  analysisNote(result,'referenceTemporary');
+ }
  el('removePhotonCalibration').disabled=clear;
- refreshHistorySummary();
- if(periodResult?.series.source===source)loadTrendAggregate(false);
+ renderHistoryAnalysis();
 }
+window.addEventListener('storage',event=>{
+ if(!state?.cube_id||!isLocalStorageEvent(event))return;
+ const key=event.key;
+ if(key===null||key===historyTargetsStorageKey(state.cube_id)){
+  const before=rangePair();
+  syncHistoryTargets();
+  updateCardTargets();
+  drawHistory();
+  if(JSON.stringify(before)!==JSON.stringify(rangePair()))refreshHistorySummary();
+ }
+ if(activePhotonKey&&(key===null||key===activePhotonKey)){
+  showPhotonCalibration(historyAnalysis?.series);
+  renderHistoryAnalysis();
+ }
+ if(periodResult?.series.signal==='light.lux'&&(key===null||key===photonKey(periodResult.series.source)))
+  renderPeriodHistory(periodResult.series,periodResult.data);
+});
 function calibratedPpfd(source,lux){
  const pair=photonReference(source);
  if(!pair||!Number.isFinite(lux)||lux<0)return null;
@@ -335,17 +421,16 @@ async function refreshHistorySummary(){
  const series=historyData?.series.find(item=>seriesKey(item)===selected);
  analysisNote(el('trendSpikeResult'));
  el('lightThresholdResult').textContent='';
- if(selected!==historyTargetKey){
+ const changed=selected!==historyTargetKey;
+ if(changed){
   historyTargetKey=selected;
-  historyTarget=historyTargets.get(selected)||null;
   lightThreshold=null;
   historySpikeDelta=null;
   el('lightThreshold').value='';
   el('trendSpikeDelta').value='';
-  el('trendTargetLower').value=historyTarget?.lower||'';
-  el('trendTargetUpper').value=historyTarget?.upper||'';
-  analysisNote(el('trendTargetError'));
  }
+ const historyTarget=historyTargets.get(selected);
+ rangeFields.sync(rangePair(),changed);
  el('trendTargetForm').hidden=!series;
  el('clearTrendTarget').disabled=!historyTarget;
  el('lightThresholdForm').hidden=series?.signal!=='light.lux';

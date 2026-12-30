@@ -499,7 +499,8 @@ void bootSafetyBegin(const char* resetReason) {
 }
 static bool allSettingsReady() {
   return applicationSettingsReady() && founderEquipment::settingsReady() && restMode_settingsReady() &&
-         time_settingsReady() && fanPolicy_settingsReady() && wifiOTA_storageReady();
+         time_settingsReady() && fanPolicy_settingsReady() && wifiOTA_storageReady() &&
+         founderProfiles::registry().ready;
 }
 
 static void checkPendingRelease() {
@@ -1066,6 +1067,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     channels["FAN2"] = fanPolicy_channelReady(2);
   }
   checks["wifi"] = wifiOTA_storageReady();
+  checks["sensor_profiles"] = founderProfiles::registry().ready;
   if (settingsReady) {
     auto optionalChecks = j["optional_settings_checks"].to<JsonObject>();
     optionalChecks["climate_inputs"] = climateInputsOk;
@@ -1090,6 +1092,8 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     founderUsage::appendRecord(records);
     const auto& offsets = founderOffsets::registry();
     founderStorage::appendRecord(records, "sensor_offsets", offsets.ready, offsets.table);
+    const auto& profiles = founderProfiles::registry();
+    founderStorage::appendRecord(records, "sensor_profiles", profiles.ready, profiles.table);
     founderEquipment::appendPumpRecords(j["pump_records"].to<JsonObject>());
   }
   j["oled_present"] = founderDisplay::present();

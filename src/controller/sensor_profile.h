@@ -74,6 +74,7 @@ class Sensor final : public founderDevices::SingleSensor {
     if (enabled_) profile_ = profile;
     reset();
   }
+  bool matches(const Profile& profile) const { return enabled_ && same(profile_, profile); }
   void reset() override {
     ready_ = converting_ = first_ = false;
     issue_ = Issue::None;

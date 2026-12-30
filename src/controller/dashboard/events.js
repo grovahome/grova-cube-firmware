@@ -1,5 +1,5 @@
 const settingsCheckLabels={application:'Anwendung',equipment:'Geräte',pause:'Pausenmodus',
- clock:'Uhrzeit',fan:'Lüfter',wifi:'WLAN'};
+ clock:'Uhrzeit',fan:'Lüfter',wifi:'WLAN',sensor_profiles:'I²C-Sensorprofile'};
 const optionalSettingsCheckLabels={climate_inputs:'Klimaquellen',targets:'Angezeigte Sollwerte'};
 const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'Software-Neustart',
   PANIC:'Firmware-Absturz',INTERRUPT_WATCHDOG:'Interrupt-Watchdog',TASK_WATCHDOG:'Task-Watchdog',

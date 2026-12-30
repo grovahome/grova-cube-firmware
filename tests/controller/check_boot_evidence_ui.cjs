@@ -16,6 +16,7 @@ const html = require('./dashboard_source.cjs').loadDashboard();
   d.firmware_ota={running_slot:'ota_1',state:'valid',acceptance:'accepted'};
   d.boot_nvs={total_entries:630,free_entries:127,used_entries:377,namespace_count:4};
   delete d.pump_records; // Status before .484
+  delete d.settings_checks.sensor_profiles; // Legacy status with three local records.
   d.local_records={profile_phase:[0,0],usage_meters:[0,0],sensor_offsets:[1,123456789]};
   await page.route('**/*',route=>{
    const req=route.request(),url=new URL(req.url());
@@ -40,6 +41,16 @@ const html = require('./dashboard_source.cjs').loadDashboard();
   assert.match(initial,/377 belegt · 127 frei · 630 gesamt · 4 Namensräume/);
   assert.match(initial,/1 gespeichert · 2 leer/);
   assert(!initial.includes('123456789'));
+  d.settings_checks.sensor_profiles=true;
+  assert.match(await current(),/Nicht lesbar/);
+  d.local_records.sensor_profiles=[1,987654321];
+  const withProfiles=await current();
+  assert.match(withProfiles,/2 gespeichert · 2 leer/);
+  assert(!withProfiles.includes('987654321'));
+  d.local_records.sensor_profiles=null;
+  assert.match(await current(),/Nicht lesbar/);
+  delete d.settings_checks.sensor_profiles;
+  delete d.local_records.sensor_profiles;
   const language=page.locator('#bootLanguage');
   const evidence=page.locator('#bootEvidence');
   assert.equal(await language.inputValue(),'de');

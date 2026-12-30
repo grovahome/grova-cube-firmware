@@ -14,7 +14,8 @@
 <section id="warningPanel" aria-label="Warnungen" hidden>
 <p id="warningUnknown" role="status" hidden></p>
 <div id="warningProtection" hidden><h2></h2><div role="alert"></div>
-<button type="button" onclick="openWarningSystem()"></button></div>
+<button type="button" id="warningSystem" onclick="openWarningSystem()"></button>
+<button type="button" id="warningProfiles" hidden onclick="openDriverWizard('', 'manage')"></button></div>
 <details id="warningDetails" hidden>
 <summary><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3 1.5 21h21Z M12 9v5 M12 17v.2"/></svg><span id="warningCount" aria-live="polite"></span></summary>
 <p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div>
@@ -117,9 +118,9 @@
 <input type="file" id="profileImport" hidden accept=".grovasensor,.json,application/json" onchange="openSensorProfiles('file',this.files[0]);this.value=''">
 </div>
 <p class="sub" id="driverModelHint" data-ui="driverChipHelp"></p>
-<label><span data-ui="driverModelLabel"></span><input type="text" id="driverModel" aria-describedby="driverModelHint driverError" placeholder="BH1750, VL53L0X" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label><span data-ui="driverModelLabel"></span><input type="text" id="driverModel" onkeydown="driverModelKey(event)" aria-describedby="driverModelHint driverError" placeholder="BH1750, VL53L0X" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 <div id="driverKnown"><div id="driverRecognition" role="status"></div><div id="driverLinks"></div></div>
-<button type="button" id="profileDirect" hidden class="primary" onclick="openSensorProfiles('model',this.dataset.profileModel)"></button>
+<button type="button" id="profileDirect" hidden class="primary" onclick="openSensorProfiles('model',this.dataset.profileModel,this.dataset.profileSource)"></button>
 <button type="button" id="profileCreate" class="primary" hidden onclick="openSensorProfiles('custom')" data-ui="spCustom"></button>
 <p class="sub" data-ui="driverNew" id="driverNew"></p>
 <button type="button" id="driverSample" onclick="tryDriverExample()" data-ui="driverSample"></button>
@@ -159,6 +160,10 @@
 <div class="profile-grid">
 <label><span data-ui="spPort"></span><select id="profileChannel"></select></label>
 <label><span data-ui="driverBusLabel"></span><input id="profileAddress" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="0x4F"></label>
+</div>
+<div id="profileSwap" class="profile-grid" hidden>
+<button type="button" id="profileOther" onclick="otherSensorProfile()" data-ui="spOther"></button>
+<button type="button" id="profilePickFile" onclick="el('profileImport').click()" data-ui="spOpen"></button>
 </div>
 <div id="profileRegisterForm" hidden>
 <label><span data-ui="driverModelLabel"></span><input id="profileModel" type="text" maxlength="64" placeholder="LM75B" autocomplete="off" spellcheck="false"></label>

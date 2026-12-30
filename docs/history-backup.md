@@ -143,6 +143,10 @@ Enter both bounds under **Zeit im Zielbereich** and select **Zielbereich
 auswerten**. The results show the estimated time inside and outside the range
 in the selected window. Time without adjacent measurements is shown separately
 as **unbekannt**. Each browser range belongs to its selected series.
+From .588 other tabs on the same origin update the analysis when a saved
+range changes. Edits to a different series survive a later save. If you
+are editing the same range, the page keeps your draft and asks before
+replacing a newer value.
 **Analysebereich entfernen** removes that saved range. The live chart shades the visible part of
 the primary series target band. Targets entirely outside the current scale
 are named under the chart. The scale remains based on plotted measurements.
@@ -1303,6 +1307,9 @@ roll back the entire import.
 Select a `light.lux` series and enter simultaneous readings from the
 installed lux sensor and a PPFD reference meter under the same spectrum.
 The browser stores that pair for the selected controller and source.
+Changing or removing the reference in another tab updates open estimates
+and the daily report. An unsaved draft stays in the input fields.
+Browser-only settings may last just for the current page if storage is blocked.
 From Founder .323 the window summary also shows the last measured lux and
 its estimated PPFD in µmol/m²/s. For example, a paired reference of 1000 lx
 and 25 µmol/m²/s gives 6 µmol/m²/s at a measured 240 lx. A valid zero

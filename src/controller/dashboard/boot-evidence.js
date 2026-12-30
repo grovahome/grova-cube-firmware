@@ -251,6 +251,8 @@ function renderBootEvidence(d){
  row(panel,t('nvs'),known?number(n.used_entries)+' '+t('used')+' · '+number(n.free_entries)+' '+t('free')+' · '+
   number(n.total_entries)+' '+t('total')+' · '+number(n.namespace_count)+' '+t('spaces'):t('unavailable'));
  const keys=['profile_phase','usage_meters','sensor_offsets'];
+ if(Object.hasOwn(d.settings_checks||{},'sensor_profiles')||Object.hasOwn(d.local_records||{},'sensor_profiles'))
+  keys.push('sensor_profiles');
  const records=keys.map(key=>d.local_records?.[key]).map(pair=>Array.isArray(pair)&&pair.length===2&&
   pair.every(isUint32)&&(pair[0]||!pair[1])?pair:null);
  const saved=records.filter(pair=>pair?.[0]).length;

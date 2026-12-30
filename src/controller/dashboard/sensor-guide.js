@@ -79,9 +79,30 @@ function sensorGuideSources(){
   const hex=sensorAddress(address),port=sourceWithName(source,sensorPort(sensor));
   const label=port+' · '+hex+' · '+uiText(sensorStatus(sensor));
   if(!models.has(type))models.set(type,[]);
-  models.get(type).push({source,address:hex,channel,location:guideIndex(port),label});
+  const signals=(sensor.signals||[]).map(s=>s.id).filter(id=>Object.hasOwn(physicalSignals,id));
+  models.get(type).push({source,address:hex,channel,location:guideIndex(port),label,signals});
  }
  return models;
+}
+// Supplement the search with live profiles only. Keep the driver catalogue
+// separate, since its addresses are reserved across every port.
+function liveProfileSource(model,d){
+ return !Object.hasOwn(driverKit.models,model)&&profilePort(d.channel)&&d.signals.length===1;
+}
+function guideModels(models,devices){
+ const profiles=new Map();
+ for(const [model,sources] of devices){
+  if(models.some(m=>m.model===model))continue;
+  for(const d of sources){
+   if(!liveProfileSource(model,d))continue;
+   const key=JSON.stringify([model,d.signals]);
+   if(!profiles.has(key))profiles.set(key,{model,signals:d.signals,addresses:[],sources:[]});
+   const entry=profiles.get(key);
+   if(!entry.addresses.includes(d.address))entry.addresses.push(d.address);
+   entry.sources.push(d);
+  }
+ }
+ return [...models,...profiles.values()];
 }
 function renderSensorGuide(){
  if(!freshSetupStatus())sensorGuideRequest=null;
@@ -105,12 +126,12 @@ function renderSensorGuide(){
  }
  const words=query.split(/\s+/);
  let restore;
- for(const {model,signals,addresses} of request.models){
+ for(const {model,signals,addresses,sources} of guideModels(request.models,devices)){
   const title=sensorModelTitle(model);
   const readings=signals.map(uiSignal).join(' · ');
   const text=guideIndex([title,readings,...signals].join(' '));
   const matchesQuery=(address,device)=>sensorMatches(words,text,address,device);
-  const detected=(devices.get(model)||[]).filter(d=>addresses.includes(d.address)&&matchesQuery(d.address,d));
+  const detected=(sources||devices.get(model)||[]).filter(d=>addresses.includes(d.address)&&matchesQuery(d.address,d));
   const matches=addresses.filter(address=>matchesQuery(address)||detected.some(d=>d.address===address));
   if(!matches.length)continue;
   const entry=row(list,title+' · '+matches.join(' / '),readings);

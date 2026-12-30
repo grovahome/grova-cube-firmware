@@ -2,6 +2,105 @@
 const fs=require('fs'),assert=require('assert');
 const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=process.argv[i+1];
 const {chromium}=require(args['--playwright']||'playwright');
+async function checkSharedAnalysis(context,page){
+ const tab=await context.newPage();
+ await tab.goto('http://grova.test/');
+ await tab.waitForFunction(()=>historyData&&!historyBusy);
+ await tab.click('#nav-history');
+ await tab.locator('#historyTools > summary').click();
+ await tab.locator('#trendAnalysis > summary').click();
+ const light='VEML7700@ch2/0x10|light.lux',temp='SHT4x@ch0/0x44|climate.temperature_c';
+ await tab.locator('#trendSeries').selectOption(light);
+ const saveLight=async value=>{
+  await tab.locator('#photonLux').fill('1000');
+  await tab.locator('#photonPpfd').fill(value);
+  await tab.locator('#photonCalibrationForm button[type=submit]').click();
+ };
+ const saveRange=async(lower,upper)=>{
+  await tab.locator('#trendTargetLower').fill(lower);
+  await tab.locator('#trendTargetUpper').fill(upper);
+  await tab.locator('#trendTargetForm button[type=submit]').click();
+ };
+ const answer=async(tab,selector,accept)=>{
+  let question;
+  tab.once('dialog',dialog=>{
+   question=dialog.message();
+   return accept?dialog.accept():dialog.dismiss();
+  });
+  await tab.locator(selector).click();
+  assert.match(question,/anderer Tab/);
+ };
+ // Recompute from the saved pair while keeping a local draft for review.
+ await page.locator('#photonPpfd').fill('40');
+ await saveLight('50');
+ await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('PPFD 12 '));
+ assert.match(await page.locator('#photonCalibrationResult').innerText(),/anderer Tab/);
+ assert.equal(await page.locator('#photonPpfd').inputValue(),'40');
+ await answer(page,'#removePhotonCalibration',false);
+ assert.deepEqual(await tab.evaluate(()=>JSON.parse(localStorage.getItem(activePhotonKey))),[1000,50]);
+ await answer(page,'#photonCalibrationForm button[type=submit]',true);
+ await tab.waitForFunction(()=>el('photonPpfd').value==='40');
+ await tab.evaluate(()=>localStorage.setItem(activePhotonKey,'[1000,45]'));
+ await page.waitForFunction(()=>el('photonPpfd').value==='45');
+ await answer(tab,'#removePhotonCalibration',true);
+ await page.waitForFunction(()=>el('removePhotonCalibration').disabled&&!el('photonPpfd').value);
+ assert.doesNotMatch(await page.locator('#trendWindowSummary').innerText(),/PPFD|Photonenmenge/);
+ // A session storage event can arrive even when accessing localStorage itself throws.
+ await page.evaluate(()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(window,'localStorage');
+  try{
+   Object.defineProperty(window,'localStorage',{configurable:true,get(){throw new DOMException('Blocked','SecurityError');}});
+   window.dispatchEvent(new StorageEvent('storage',{storageArea:sessionStorage}));
+  }finally{Object.defineProperty(window,'localStorage',descriptor);}
+ });
+ // An unavailable store keeps both edits local. Other saves must not persist them.
+ await page.evaluate(()=>{
+  const write=Storage.prototype.setItem;
+  try{
+   Storage.prototype.setItem=()=>{throw Error('quota');};
+   el('photonLux').value=1000;el('photonPpfd').value=30;savePhotonCalibration(false);
+   el('trendTargetLower').value=10;el('trendTargetUpper').value=20;applyHistoryTarget();
+  }finally{Storage.prototype.setItem=write;}
+ });
+ await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('PPFD 7,2 '));
+ for(const id of ['photonCalibrationResult','trendTargetError'])
+  assert.match(await page.locator('#'+id).innerText(),/diese Sitzung/);
+ await saveLight('25');
+ await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('0,000135 mol/m²'));
+ assert.equal(await page.locator('#photonPpfd').inputValue(),'25');
+ await tab.locator('#trendSeries').selectOption(temp);
+ await saveRange('22','26');
+ await page.waitForFunction(key=>historyTargets.has(key),temp);
+ assert.equal(await page.locator('#trendTargetLower').inputValue(),'10');
+ const ranges=()=>page.evaluate(()=>Object.fromEntries(JSON.parse(localStorage.getItem(historyTargetsStorageKey(state.cube_id)))));
+ assert.deepEqual(await ranges(),{[temp]:{lower:'22',upper:'26'}});
+ // Simulate a write whose storage event is still queued, first for another
+ // series and then for this one. Neither may be overwritten by a stale tab.
+ await tab.evaluate(key=>{
+  const id=historyTargetsStorageKey(state.cube_id);
+  const entries=JSON.parse(localStorage.getItem(id));
+  entries.push([key,{lower:'120',upper:'250'}]);
+  localStorage.setItem(id,JSON.stringify(entries));
+ },light);
+ await saveRange('23','27');
+ await page.waitForFunction(()=>el('trendTargetLower').value==='120'&&historyAnalysis.data?.target?.upper===250);
+ assert.deepEqual(await ranges(),{[light]:{lower:'120',upper:'250'},[temp]:{lower:'23',upper:'27'}});
+ await page.locator('#trendTargetUpper').fill('300');
+ await tab.locator('#trendSeries').selectOption(light);
+ await saveRange('130','260');
+ await page.waitForFunction(()=>historyAnalysis.data?.target?.lower===130);
+ assert.equal(await page.locator('#trendTargetUpper').inputValue(),'300');
+ await answer(page,'#trendTargetForm button[type=submit]',false);
+ assert.deepEqual((await ranges())[light],{lower:'130',upper:'260'});
+ await answer(page,'#clearTrendTarget',true);
+ await tab.waitForFunction(()=>el('clearTrendTarget').disabled);
+ await tab.locator('#trendSeries').selectOption(temp);
+ await tab.evaluate(()=>localStorage.setItem(historyTargetsStorageKey(state.cube_id),'[]'));
+ await answer(tab,'#clearTrendTarget',false);
+ assert.deepEqual(await ranges(),{});
+ await tab.close();
+ await page.bringToFront();
+}
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[],scoreRequests=[];
  let scoreCoverage=true,periodReads=0,alterScore=null,recipeRequests=0;
@@ -26,8 +125,10 @@ const {chromium}=require(args['--playwright']||'playwright');
  const html = require('./dashboard_source.cjs').loadDashboard();
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
-  const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
-  await page.addInitScript(()=>{
+  const context=await browser.newContext({viewport:{width:1100,height:950}});
+  context.on('page',tab=>tab.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);}));
+  const page=await context.newPage();
+  await context.addInitScript(()=>{
    const schedule=window.setInterval.bind(window);
    // Drive the actual history poll at known points. A wall-clock tick can
    // clear an analysis result mid-assertion or replace the rollover fixture.
@@ -36,7 +137,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     window.testPollHistory=()=>callback(...args);
    };
   });
-  await page.route('http://grova.test/**',async route=>{
+  await context.route('http://grova.test/**',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
     ++periodReads;
@@ -485,6 +586,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(await page.evaluate(()=>[0,null,-1].map(lux=>calibratedPpfd('VEML7700@ch2/0x10',lux))),[0,null,null]);
   assert.equal(await page.evaluate(()=>calibratedPpfd('VEML7700@ch1/0x10',240)),null);
   assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch1/0x10',1.5)),null);
+  await checkSharedAnalysis(context,page);
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Zu wenig Lichtmessungen'));
   assert.match(await page.locator('#lightThresholdResult').innerText(),
@@ -934,6 +1036,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   await changeLanguage('en');
   assert.match(await page.locator('#calendarYesterday').innerText(),/Sampled light exposure 2,160 lx·h.*0\.1944 mol/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Not enough data for light exposure/);
+  // Refresh the already loaded calendar when another tab changes or removes
+  // the reference, without requesting more history from the controller.
+  const storageTab=await context.newPage();
+  await storageTab.route('http://grova.test/storage',route=>route.fulfill({contentType:'text/html',body:'<title>Storage</title>'}));
+  await storageTab.goto('http://grova.test/storage');
+  const key=await page.evaluate(()=>photonKey(periodResult.series.source));
+  const priorPeriods=periodReads;
+  await storageTab.evaluate(key=>localStorage.setItem(key,'[1000,50]'),key);
+  await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('0.3888 mol'));
+  await storageTab.evaluate(key=>localStorage.removeItem(key),key);
+  await page.waitForFunction(()=>!el('calendarYesterday').textContent.includes('mol/m²'));
+  assert.match(await page.locator('#calendarYesterday').innerText(),/Sampled light exposure 2,160 lx·h/);
+  assert.equal(periodReads,priorPeriods);
+  await storageTab.close();
   await changeLanguage('de');
   await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
   await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Mittel 23 °C'));
@@ -1285,6 +1401,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await retained.innerText(),'Board offline.');
   assert.equal(packets.length,3);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
-  assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');
+  assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, shared browser ranges and photon references, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

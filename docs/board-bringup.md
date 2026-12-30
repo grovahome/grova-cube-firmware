@@ -3136,7 +3136,10 @@ images also add `--require-local-settings` to the offline handoff or
 recovery command. This requires both results and an unchanged OLED
 language. Inspect phase, corrections, totals and language on the
 device after restart. Older captures cannot prove retention of missing
-fields. The configuration ZIP does not restore these records. A saved
+fields. When both images support .588 records, require
+`sensor_profiles_matched` too. For the first upgrade from .587, keep the
+profile files and check the port assignments and live readings after
+restart. The configuration ZIP does not restore these records. A saved
 meter with positive on-time and zero starts fails the progress check
 even when the reported and saved values agree.
 

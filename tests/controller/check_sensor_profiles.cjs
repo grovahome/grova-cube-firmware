@@ -49,7 +49,7 @@ async function exercise(browser,width,lang){
    if(req.headers()['x-grova-local-request']!=='1'||req.headers()['x-grova-core']!==d.cube_id)
     errors.push('Missing local request context');
    if(action==='scan'){
-    profiles.job={id,state:'done',found:[{channel,address:35}]};
+    profiles.job={id,state:'done',found:[{channel,address:35},{channel:5,address:72}]};
     pending=true;
    }else if(action==='test'){
     profiles.job=failTest?{id,state:'error'}:{id,state:'done',value:375};
@@ -75,7 +75,26 @@ async function exercise(browser,width,lang){
   }
   return route.fulfill({status:404,json:{}});
  });
- await page.goto(url);await idle();await click('#nav-sensors');await click('#openDriverWizard');
+ await page.goto(url);await idle();
+ // The warning opens recovery directly. No reset is submitted just by inspecting the fault.
+ const healthy=structuredClone(d);
+ Object.assign(d,{healthy:false,settings_ok:false,warning:'SETTINGS',active_faults:['SETTINGS']});
+ d.settings_checks.sensor_profiles=false;
+ profiles.ready=false;
+ await refresh(page);
+ assert.match(await loc('#warningProtection').innerText(),lang==='de'?/I²C-Sensorprofile/:/I²C sensor profiles/);
+ await click('#warningProfiles');
+ await loc('#profileReset').waitFor();
+ await fit();
+ await click('#profileReset');
+ await loc('#profileConfirmReset').waitFor();
+ await click('#driverClose');
+ assert.deepEqual(writes,[]);
+ Object.assign(d,healthy);
+ profiles.ready=true;
+ await refresh(page);
+ assert(await loc('#warningProfiles').isHidden());
+ await click('#nav-sensors');await click('#openDriverWizard');
  await loc('#profileLibrary').waitFor();
  assert.match(await loc('#profileLibrary').innerText(),lang==='de'?/Sensordatenbank/i:/library/i);
  await fit();
@@ -95,8 +114,11 @@ async function exercise(browser,width,lang){
  await loc('#profileAddress').fill('0x29');
  await blocked(test);await fit();await click('#profileBack');
  // A custom 11-bit temperature register must produce the same portable file as the example.
- await click('#profileCustom');
- await loc('#profileModel').fill('LM75B');
+ // Enter follows the primary action, leaving driver generation to its explicit button.
+ await loc('#driverModel').fill('LM75B');
+ await loc('#driverModel').press('Enter');
+ await loc('#profileModel').waitFor();
+ assert.equal(await loc('#profileModel').inputValue(),'LM75B');
  await loc('#profileAddress').fill('0x4F');
  await loc('#profileChannel').selectOption('7');
  await loc('#profileSignal').selectOption('climate.temperature_c');
@@ -108,6 +130,7 @@ async function exercise(browser,width,lang){
  await loc('#profileScale').fill(lang==='de'?'0,125':'0.125');
  assert.deepEqual(await download(),library.LM75B);
  await fit();await click('#profileBack');
+ await loc('#driverModel').fill('');
  for(const model of ['TMP102','MCP9808','LM75B']){
   await loc('#profileImport').setInputFiles(example(model));
   await test.waitFor();await fit();
@@ -123,6 +146,32 @@ async function exercise(browser,width,lang){
  }
  assert.deepEqual(writes,[]);
  await click('#profileScan');
+ // The same address can belong to a TMP102 or an LM75B. Reuse the scan,
+ // keep the chosen port, and never send a measurement on our own.
+ const ambiguous=loc('[data-profile-channel="5"][data-profile-address="72"]');
+ await ambiguous.click();
+ assert.match(await loc('#profileHeading').innerText(),/TMP102/);
+ await fit();await click('#profileOther');
+ assert.equal(await loc('#profileModel').inputValue(),'');
+ assert.equal(await loc('#profileChannel').inputValue(),'5');
+ assert.equal(await loc('#profileAddress').inputValue(),'0x48');
+ await blocked(test);await fit();
+ const openScanned=async model=>{
+  const [picker]=await Promise.all([page.waitForEvent('filechooser'),click('#profilePickFile')]);
+  await picker.setFiles(example(model));
+ };
+ await openScanned('LM75B');
+ await page.waitForFunction(()=>el('profileModel').value==='LM75B');
+ assert.match(await loc('#profileHint').innerText(),/0x4F.*0x48/);
+ assert.deepEqual(await download(),{...library.LM75B,address:72});
+ assert.equal(await loc('#profileChannel').inputValue(),'5');
+ assert(await test.isEnabled());await blocked(save);
+ await click('#profileBack');await ambiguous.click();
+ await openScanned('BH1750');
+ await loc('#profileError').waitFor();
+ await blocked(test);await blocked(save);
+ await click('#profileBack');
+ assert.deepEqual(writes.map(p=>p.action),['scan']);
  await click('[data-profile-channel="2"][data-profile-address="35"]');
  assert.equal(await loc('#profileChannel').inputValue(),'2');
  assert.deepEqual(await download(),profile);
@@ -147,6 +196,29 @@ async function exercise(browser,width,lang){
  assert(await page.evaluate(key=>visibleSourceCards.has(key),source+'|light.lux'));
  // The same address is blocked only on this port. Opening a file cannot replace the sensor.
  await click('#assistantClose');await click('#openDriverWizard');
+ const model=loc('#driverModel'),live=loc('[data-driver-source="'+source+'"]');
+ await model.fill('bh1750');await live.waitFor();
+ assert.match(await live.innerText(),/Licht Nord/);
+ // Never pick an arbitrary device when two ports report the same model.
+ const [first]=d.devices,other='BH1750@ch4/0x23';
+ d.devices.push({...first,source:other,channel:4,signals:[{...measurement,source:other}]});
+ await refresh(page);await model.press('Enter');
+ assert.equal(await loc('[data-driver-source]').count(),2);
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.driverSource),source);
+ const previous=await live.elementHandle();
+ d.devices=[];await refresh(page);
+ assert.equal(await loc('[data-driver-source]').count(),0);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'driverModel');
+ await previous.evaluate(b=>b.click());assert(await dialog.isVisible());
+ d.devices=[first];await refresh(page);await live.waitFor();
+ assert.match(await loc('#profileDirect').innerText(),lang==='de'?/weiterem Anschluss/:/another port/);
+ await click('#profileDirect');await test.waitFor();
+ assert.equal(await loc('#profileChannel').inputValue(),'');await blocked(test);
+ assert.deepEqual(await download(),profile);
+ await click('#profileBack');
+ await model.press('Enter');
+ assert.equal(await loc('#assistantSource').getAttribute('title'),source);
+ await click('#assistantClose');await click('#openDriverWizard');
  const loadLight=async()=>{
   await loc('#profileOpen').waitFor();
   await loc('#profileImport').setInputFiles(example('BH1750'));
@@ -156,6 +228,12 @@ async function exercise(browser,width,lang){
  assert.match(await loc('#profileLimit').innerText(),lang==='de'?/vergeben/:/assigned/);
  await loc('#profileChannel').selectOption('1');assert(await test.isEnabled());
  await click('#profileBack');await click('#profileManage');
+ const setup=loc('[data-profile-setup="'+source+'"]');
+ await setup.waitFor();assert(await setup.isEnabled());
+ const [device]=d.devices;
+ d.devices=[];await refresh(page);assert(await setup.isDisabled());
+ d.devices=[{...device,channel:1}];await refresh(page);assert(await setup.isDisabled());
+ d.devices=[device];await refresh(page);assert(await setup.isEnabled());
  await click('[data-profile-remove="'+source+'"]');await fit();
  assert.equal(writes.length,4);
  await click('#profileConfirmRemove');
@@ -211,6 +289,16 @@ async function preview(browser){
   assert.match(await page.innerText('#assistantValue'),expected);
  }
  assert.equal(await page.evaluate(()=>state.devices.length),7);
+ await page.click('#assistantClose');
+ await page.click('#sensorGuide summary');await page.fill('#driverSearch','lm75b ch7');
+ const source='LM75B@ch7/0x4F';
+ await page.waitForSelector('[data-guide-source="'+source+'"]');
+ await page.click('#openDriverWizard');await page.fill('#driverModel','lm75b');
+ await page.waitForSelector('[data-driver-source="'+source+'"]');
+ await page.click('#profileDirect');await page.waitForSelector('#profileModel');
+ assert.equal(await page.inputValue('#profileModel'),'LM75B');
+ assert.equal(await page.inputValue('#profileScale'),'0.125');
+ assert.equal(await page.inputValue('#profileChannel'),'');
  assert.deepEqual(errors,[]);
  await page.close();
 }

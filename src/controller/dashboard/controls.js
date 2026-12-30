@@ -1,4 +1,8 @@
 const el=id=>document.getElementById(id);
+function isLocalStorageEvent(event){
+ // Accessing the browser's storage object can itself throw when persistence is disabled.
+ try{return event.storageArea===localStorage;}catch{return false;}
+}
 let selectedConnector='all', currentView='overview', bulkOpen=false, wizard=null, equipmentSaving=false;
 let state=null,initialized=false,busy=false,connected=false,equipmentRevision=-1,equipmentDirty=false;
 let equipmentBoot='',equipmentStale=false;

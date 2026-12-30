@@ -233,10 +233,16 @@ def local_record_evidence(record):
         if record["oled_language"] not in ("de", "en"):
             raise ValueError("Invalid OLED language")
         evidence["oled_language"] = record["oled_language"]
-    if "local_records" not in record:
+    checks = record.get("settings_checks", {})
+    has_profiles = isinstance(checks, dict) and "sensor_profiles" in checks
+    if "local_records" not in record and not has_profiles:
         return evidence
-    saved = record["local_records"]
-    if not isinstance(saved, dict) or set(saved) != {"profile_phase", "usage_meters", "sensor_offsets"}:
+    saved = record.get("local_records")
+    required = {"profile_phase", "usage_meters", "sensor_offsets"}
+    # Receipts retain the pairs without the detailed settings checks. Legacy devices report three.
+    if has_profiles or (isinstance(saved, dict) and "sensor_profiles" in saved):
+        required.add("sensor_profiles")
+    if not isinstance(saved, dict) or saved.keys() != required:
         raise ValueError("Incomplete local record evidence")
     for name, pair in saved.items():
         if (not isinstance(pair, list) or len(pair) != 2 or

@@ -2482,6 +2482,31 @@ int main(int argc, char** argv) {
     command["expected_revision"] = 1;
     assert(!submit(true) && submit() && db.table.revision == 2);
     assert(!supports({"BH1750@ch4/0x23", SIGNAL_LIGHT_LUX}));
+    const auto saved = statusJson();
+    assert(saved["settings_checks"]["sensor_profiles"] == true && founderApp::canResume());
+    assert(saved["local_records"]["sensor_profiles"][0] == 2 &&
+           saved["local_records"]["sensor_profiles"][1] == db.table.checksum);
+
+    // A damaged table blocks release before any writes, but local recovery in Pause still works.
+    testNvs::data.at("founder-app/i2c-profiles").back() ^= 1;
+    Preferences storage;
+    assert(storage.begin("founder-app", false));
+    founderProfiles::begin(storage, true);
+    const auto damaged = statusJson();
+    assert(damaged["healthy"] == false && damaged["settings_ok"] == false);
+    assert(damaged["settings_checks"]["sensor_profiles"] == false);
+    assert(damaged["local_records"]["sensor_profiles"].isNull());
+    const auto blockedWrites = testNvs::writeAttempts;
+    assert(!founderApp::canResume() && !founderApp::setRest(false));
+    assert(restMode_isEnabled() && testNvs::writeAttempts == blockedWrites);
+    command.remove("source");
+    command["action"] = "reset";
+    command["expected_revision"] = 0;
+    assert(!submit());
+    command["confirm"] = true;
+    assert(!submit(true) && submit() && !submit());
+    assert(restMode_isEnabled() && founderApp::canResume());
+    assert(statusJson()["settings_checks"]["sensor_profiles"] == true);
     return 0;
   }
   if (!strcmp(mode, "--sensor-offsets")) {

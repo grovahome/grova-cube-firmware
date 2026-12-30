@@ -107,6 +107,7 @@ function distanceSettingsChanged(){
  if(sensorAssistant?.selected===distanceSignal)updateSensorAssistant();
 }
 window.addEventListener('storage',event=>{
+ if(!isLocalStorageEvent(event))return;
  if(event.key===null||event.key.startsWith('grova.distance-monitor.v1:'))distanceSettingsChanged();
 });
 function openDistanceMonitor(source){

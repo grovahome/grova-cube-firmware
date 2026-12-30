@@ -74,9 +74,16 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
             raise ValueError("OLED language changed or is unavailable after boot")
         evidence["oled_language_matched"] = True
     if "local_records" in evidence:
-        if evidence.pop("local_records") != result.get("local_records"):
+        previous = evidence.pop("local_records")
+        current = result.get("local_records", {})
+        # A new firmware can add the first profile checksum. Only grade records present before boot.
+        if result["boot_changed"] and "sensor_profiles" not in previous:
+            current = {name: pair for name, pair in current.items() if name != "sensor_profiles"}
+        if previous != current:
             raise ValueError("Saved local records changed or are unavailable after boot")
         evidence["local_records_matched"] = True
+        if "sensor_profiles" in previous:
+            evidence["sensor_profiles_matched"] = True
     if "pump_records" in evidence:
         if evidence.pop("pump_records") != result.get("pump_records"):
             raise ValueError("Pump journals or daily budget changed or are unavailable")

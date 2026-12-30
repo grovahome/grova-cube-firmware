@@ -1,5 +1,34 @@
 # Software validation
 
+## Founder .588 sensor and history reliability
+
+30 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM
+and 2,655,617 bytes of flash. The application file is 2,655,984 bytes.
+Static RAM is unchanged from .587. Flash use increased by 12,136 bytes.
+
+- [Sensor scheduling](../tests/controller/sensor_profile_devices_test.cpp)
+  preserves pending measurements and sample ages in unaffected slots.
+  A failed built-in probe no longer suppresses the next isolation check
+  for an installed profile. The simulated bus covers both a new conflict
+  and recovery after it clears.
+- [Application checks](../tests/controller/app_test.cpp) corrupt a saved
+  table, reject release without writes and recover in confirmed Pause.
+  [Update comparisons](../tests/controller/soak_update_test.py) check
+  profile revisions and checksums and allow the first legacy upgrade
+  without claiming that the old image verified a profile. In a separate
+  native check, .587 and .588 read each other’s full four-profile tables
+  with identical descriptors and no startup writes.
+- [Wizard tests](../tests/controller/check_sensor_profiles.cjs) cover
+  keyboard selection, a shared address, profile reuse and the direct
+  recovery link. [History tests](../tests/controller/check_history_ui.cjs)
+  open two tabs, change ranges and light references, protect drafts and
+  exercise blocked browser storage. Exactly simultaneous writes across
+  processes cannot be made atomic with browser local storage alone.
+
+These are software checks. The last documented board run remains .562.
+Verify port wiring, bus faults, reference readings and profile retention
+through a real update on the bench.
+
 ## Founder .587 runtime sensor profiles
 
 30 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM

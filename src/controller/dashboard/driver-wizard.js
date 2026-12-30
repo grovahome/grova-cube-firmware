@@ -3,7 +3,7 @@
 let driverDraft=null;
 const driverPages=['driverChip','driverBus','driverSignals','driverDuration','driverReview'];
 const driverTitles=['driverChipTitle','driverBusTitle','driverSignalTitle','driverTimeTitle','driverCheckTitle'];
-function openDriverWizard(model=''){
+function openDriverWizard(model='',mode=''){
  const dialog=el('driverWizard');
  if(dialog.open)return;
  el('driverForm').reset();
@@ -20,10 +20,10 @@ function openDriverWizard(model=''){
  }
  dialog.lang=uiLanguage;
  dialog.showModal();
- loadDriverModels();
+ loadDriverModels(mode);
 }
-async function loadDriverModels(){
- const request={cube:state?.cube_id,boot:state?.boot_session_id,role:dashboardRole,step:0};
+async function loadDriverModels(mode=driverDraft?.mode){
+ const request={mode,cube:state?.cube_id,boot:state?.boot_session_id,role:dashboardRole,step:0};
  driverDraft=request;
  gateDriverWizard();
  if(request.stale)return;
@@ -34,6 +34,7 @@ async function loadDriverModels(){
  }catch{request.failed=true;}
  if(driverDraft!==request||!gateDriverWizard())return;
  showDriverStep(0);
+ if(mode==='manage')await openSensorProfiles(mode);
 }
 function gateDriverWizard(){
  const draft=driverDraft;
@@ -58,39 +59,61 @@ function matchingDriver(model){
  return driverDraft.models.find(item=>item.model.toLowerCase()===lower||
   (item.model==='SHT4x'&&lower==='sht41'));
 }
+function driverModelKey(event){
+ if(event.key!=='Enter'||event.isComposing)return;
+ event.preventDefault();
+ if(event.repeat||!gateDriverWizard()||driverDraft.runtime||driverDraft.step)return;
+ const links=el('driverLinks');
+ if(links.childElementCount===1)return links.firstElementChild.click();
+ if(links.childElementCount)return links.firstElementChild.focus();
+ if(!el('profileDirect').hidden)el('profileDirect').click();
+ else if(!el('profileCreate').hidden&&!el('driverError').textContent)el('profileCreate').click();
+}
 function showKnownDriver(model){
  const known=matchingDriver(model),summary=el('driverRecognition'),links=el('driverLinks');
  const preset=!known&&sensorProfilePreset(model);
+ const sources=model?sensorGuideSources():new Map();
+ const active=!known&&[...sources.keys()].find(type=>type.toLowerCase()===model.toLowerCase());
+ const devices=known?(sources.get(known.model)||[]).filter(d=>known.addresses.includes(d.address)):
+  active?sources.get(active).filter(d=>liveProfileSource(active,d)):[];
+ const installed=!known&&devices.length>0;
  el('profileHome').hidden=!!model;
  el('driverModelHint').hidden=!!model;
- el('profileDirect').hidden=!preset;
- el('profileCreate').hidden=!model||!!known||!!preset;
- if(preset){
-  el('profileDirect').dataset.profileModel=preset.model;
-  el('profileDirect').textContent=uiFormat('spUse',{model:preset.model});
- }else delete el('profileDirect').dataset.profileModel;
- el('driverNew').hidden=!!known||!!preset||!model;
+ const direct=el('profileDirect');
+ const copy=installed&&devices.length===1;
+ direct.hidden=!preset&&!copy;
+ el('profileCreate').hidden=!model||!!known||!direct.hidden;
+ if(preset)direct.dataset.profileModel=preset.model;
+ else delete direct.dataset.profileModel;
+ if(copy)direct.dataset.profileSource=devices[0].source;
+ else delete direct.dataset.profileSource;
+ if(!direct.hidden)direct.textContent=installed?uiText('spAnother'):uiFormat('spUse',{model:preset.model});
+ direct.classList.toggle('primary',!installed);
+ el('profileCreate').classList.toggle('primary',!installed);
+ el('driverNew').hidden=!!known||!!preset||installed||!model;
  el('driverSample').hidden=!!model;
- if(!known){
+ el('driverNext').hidden=!model||!!known||!!preset||installed;
+ const focused=links.contains(document.activeElement)?document.activeElement.dataset.driverSource:null;
+ if(!known&&!installed){
   if(summary.childElementCount){summary.replaceChildren();links.replaceChildren();}
+  if(focused)el('driverModel').focus({preventScroll:true});
   driverDraft.known=null;
   return;
  }
- const devices=(sensorGuideSources().get(known.model)||[]).filter(d=>known.addresses.includes(d.address));
  const signature=JSON.stringify([known,devices]);
  if(driverDraft.known===signature)return;
  driverDraft.known=signature;
  const title=document.createElement('strong'),caption=document.createElement('p');
- title.textContent=uiFormat('driverKnown',{name:sensorModelTitle(known.model)});
- caption.textContent=[known.addresses.join(' / '),...known.signals.map(uiSignal)].join(' · ');
- const focused=links.contains(document.activeElement)?document.activeElement.dataset.driverSource:null;
+ title.textContent=known?uiFormat('driverKnown',{name:sensorModelTitle(known.model)}):uiFormat('spConnected',{name:active});
+ caption.textContent=known?[known.addresses.join(' / '),...known.signals.map(uiSignal)].join(' · '):
+  [...new Set(devices.flatMap(d=>d.signals))].map(uiSignal).join(' · ');
  let restore;
  summary.replaceChildren(title,caption);
  links.replaceChildren();
  if(!devices.length)summary.append(uiText('driverConnect'));
  for(const {source,label} of devices){
   const link=button(links,uiFormat('driverUse',{name:label}),()=>{
-   if(!gateDriverWizard()||driverDraft.step!==0||!link.isConnected)return;
+   if(!gateDriverWizard()||driverDraft.runtime||driverDraft.step!==0||!link.isConnected)return;
    el('driverWizard').close();
    openSensorAssistant(source);
   });
@@ -154,14 +177,14 @@ function reviewDriver(){
  if(!gateDriverWizard())return;
  updateDriverFields(driverInputs());
 }
-function updateDriverFields({address,errors,valid,known}){
+function updateDriverFields({address,errors,valid}){
  const {step}=driverDraft;
  const message=errors[step]||'';
  el('driverError').textContent=message;
  const input=el(driverPages[step]).querySelector('input[type=text]');
  if(input)input.setAttribute('aria-invalid',String(!!message));
  if(step===1)el('driverDecoded').textContent=valid[1]?sensorAddress(address)+' = '+address:'';
- el('driverNext').hidden=step===4||step===0&&(!!known||!el('profileDirect').hidden||!el('profileHome').hidden);
+ if(step)el('driverNext').hidden=step===4;
  el('driverNext').classList.toggle('primary',step!==0);
  if(!step)el('driverNext').textContent=uiText('spAdvanced');
  el('driverNext').disabled=!valid[step];

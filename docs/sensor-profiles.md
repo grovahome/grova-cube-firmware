@@ -13,7 +13,10 @@ Chips wie den VL53L0X genügt die normale automatische Erkennung.
 2. **Prüfen.** Wähle **Sensoren → Eigenen Sensor hinzufügen → I²C-Anschlüsse prüfen**.
    Der Scan zeigt freie Zuordnungen an den Ports 0 bis 7. Vergleiche den
    vorgeschlagenen Chip mit der Aufschrift auf dem Modul. Verschiedene
-   Chiptypen können dieselbe Adresse haben. Tippe auf **Messung testen**
+   Chiptypen können dieselbe Adresse haben. Passt der Vorschlag nicht,
+   wähle ab .588 **Anderer Chip** oder **Profil öffnen**. GROVA behält
+   den gefundenen Port und die Adresse bei. Prüfe eine Abweichung von
+   der Datei vor der Messung. Tippe auf **Messung testen**
    und prüfe Wert und Einheit.
 3. **Speichern.** Gib bei Bedarf einen Namen ein, wähle **Zum Dashboard
    hinzufügen** und dann **Sensor speichern**. In der Sensoransicht
@@ -38,13 +41,27 @@ wählst du **Profil öffnen**, die Datei und den Port. Das Beispiel geht von
 A0, A1 und A2 auf High aus. Prüfe die tatsächliche Adresse am Modul.
 Ändere bei Bedarf die Adresse vor dem Test.
 
+## Eingerichtete Sensoren wiederfinden
+
+Ab .588 zeigt die Suche auch aktive eigene Modelle. Gib im Assistenten
+den Modellnamen ein und drücke die Eingabetaste. Bei mehreren Treffern
+wählst du den Anschluss. Bei einem einzelnen aktiven Profil kannst du mit
+**An weiterem Anschluss einrichten** die Messparameter übernehmen.
+Wähle den neuen Port und teste den Sensor vor dem Speichern.
+
 Unter **Meine Sensoren** kannst du ein gespeichertes Profil als
 `.grovasensor` herunterladen oder entfernen. Vor dem Entfernen löst du
 seine Bindungen in den Regeln, Klimaeinstellungen und virtuellen Sensoren.
 Ein Profil enthält nur die Messparameter. Auf einem anderen Core wählst
-du den Anschluss erneut und testest die Messung. Bei einem Lesefehler
-versuche zuerst erneut zu laden. Das angebotene Zurücksetzen löscht
-alle zusätzlichen Sensorprofile und erfordert eine eigene Bestätigung.
+du den Anschluss erneut und testest die Messung. Die Messungen anderer
+Sensoren laufen beim Hinzufügen und Entfernen weiter.
+
+Bei einem Lesefehler sperrt der Core ab .588 die Betriebsfreigabe.
+Öffne **Meine Sensoren prüfen** in der Warnung und lade zuerst neu.
+Sichere wieder lesbare Profile als Dateien. **Zurücksetzen löscht alle
+zusätzlichen Sensorprofile** und erfordert eine eigene Bestätigung in
+Pause. Prüfe nach der Neueinrichtung die Zuordnungen und Regeln, bevor
+du den Betrieb wieder freigibst.
 
 ## Einfachen Registersensor selbst anlegen
 

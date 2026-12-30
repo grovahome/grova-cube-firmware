@@ -424,6 +424,14 @@ class CheckOtaTest(unittest.TestCase):
         result, output, error = self.run_check(dict(STATUS, local_records=records))
         self.assertEqual((result, error), (0, ""))
         self.assertEqual(json.loads(output)["local_records"], records)
+        modern = dict(STATUS, settings_checks={"sensor_profiles": True})
+        extended = dict(records, sensor_profiles=[1, 27])
+        result, output, error = self.run_check(dict(modern, local_records=extended))
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["local_records"], extended)
+        self.assertEqual(self.run_check(modern)[0], 2)
+        for invalid in (records, dict(records, sensor_profiles=None), dict(records, sensor_profiles=[0, 9])):
+            self.assertEqual(self.run_check(dict(modern, local_records=invalid))[0], 2)
         for invalid in (None, {}, dict(records, usage_meters=None), dict(records, sensor_offsets=[0, 9]),
                         dict(records, profile_phase=[False, 0]), dict(records, extra=[4, 5])):
             with self.subTest(invalid=invalid):

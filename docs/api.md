@@ -1959,11 +1959,14 @@ inconsistent read and absent from MQTT status. Capture it with
 `check_ota.py --require-boot-nvs` alongside the boot ID and ELF.
 Occupancy can change between boots. The counters are diagnostic only.
 
-From Founder .466, the local status includes `local_records`. The three
-keys `profile_phase`, `sensor_offsets` and `usage_meters` each provide a
-pair of unsigned 32-bit values, the saved revision and its storage
-checksum. Missing records yield `[0,0]`. An unreadable or unverified
-record yields null and prevents a positive OTA check. Only the saved
+From Founder .466, the local status includes `local_records` for
+`profile_phase`, `sensor_offsets` and `usage_meters`. Founder .588 adds
+`sensor_profiles`. Each pair of unsigned 32-bit values contains the saved
+revision and its storage checksum. The offline update check compares
+every preflight pair. An upgrade from a three-record version cannot
+establish profile continuity. The result includes `sensor_profiles_matched`
+only when both records were available and identical. Missing records
+yield `[0,0]`. An unreadable or unverified record yields null and prevents a positive OTA check. Only the saved
 phase position, plan and elapsed time enter the phase checksum. Time
 since the last save, live meter deltas and armed states are excluded.
 These checksums detect storage changes. They provide no authentication
@@ -2309,9 +2312,13 @@ diagnostics download include this count when it is a positive uint32.
 Snapshots from older builds can omit the field.
 
 `GET /api/v1/status` also reports `settings_checks` booleans for application,
-equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
-checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
-of the current clock synchronization and Wi-Fi connection.
+equipment, pause, clock, fan and Wi-Fi configuration. Founder .588 adds
+`settings_checks.sensor_profiles`. An unreadable profile table blocks
+release and keeps `settings_ok` and `healthy` false. The local confirmed
+reset remains available in Pause. An absent table passes as empty.
+These checks contribute to `settings_ok`. Clock and Wi-Fi storage
+readiness are independent of the current clock synchronization and
+Wi-Fi connection.
 On Founder .434, the first member of newly stored equipment JSON is
 `_fnv1`, an eight-digit lowercase FNV-1a checksum of the exact remaining
 object including its opening brace. The two derived fan readiness flags
@@ -2392,7 +2399,7 @@ requests. They receive `CONTROL_CHANGED` and must be submitted anew.
 The System view lists failed checks. The central settings warning names
 the failed checks when available and opens the System diagnostics.
 The diagnostics download includes only
-the six documented boolean fields inside `settings_checks`. The separate
+the seven documented boolean fields inside `settings_checks`. The separate
 `mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
 From Founder .419 a conflicting broker or input key lookup makes that
 check false. A conflicting input lookup also sets `mqtt.inputs_ok` to

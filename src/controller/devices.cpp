@@ -81,17 +81,30 @@ static struct DeviceList {
 static void reloadProfiles() {
   const auto& data = founderProfiles::registry();
   devices.profileRevision = data.ready ? data.table.revision : 0;
-  devices.count = catalog::DeviceCount;
-  if (!data.ready) return;
-  for (const auto& e : data.table.entries) {
-    if (!e.active()) continue;
-    const unsigned index = devices.count - catalog::DeviceCount;
+  // Keep protocol state and source strings in their stable storage slots.
+  // Only the scheduler list is compact, in slot order for source priority.
+  unsigned pos = catalog::DeviceCount;
+  for (unsigned index = 0; index < founderProfiles::Capacity; ++index) {
+    const auto& e = data.table.entries[index];
+    const bool existing = pos < devices.count && devices[pos].catalogIndex == CandidateCount + index;
+    if (!data.ready || !e.active()) {
+      if (existing) {
+        --devices.count;
+        for (unsigned n = pos; n < devices.count; ++n) devices[n] = devices[n + 1];
+      }
+      continue;
+    }
+    if (!existing) {
+      for (unsigned n = devices.count; n > pos; --n) devices[n] = devices[n - 1];
+      ++devices.count;
+    }
+    auto& d = devices[pos++];
     auto& p = profiles[index];
+    p.rootChecked = false;
+    if (existing && d.lane == int(e.channel) && p.sensor.matches(e.profile)) continue;
     p.sensor.configure(e.profile);
     p.model = {e.profile.model, catalog::NoClimate, false, e.profile.signal};
     e.source(p.source);
-    p.rootChecked = false;
-    auto& d = devices[devices.count++];
     d = Device{};
     d.type = SINGLE;
     d.lane = e.channel;
@@ -537,6 +550,7 @@ void begin() {
       d.configure(n);
     }
   }
+  devices.count = catalog::DeviceCount;
   reloadProfiles();
   refreshed = millis() - 10000;
   rootProbe = CandidateCount;
@@ -559,7 +573,6 @@ static void scanRootAddress() {
   rootScan[rootProbe] = result == ProbeResult::Present;
   if (++rootProbe == CandidateCount) {
     for (unsigned n = 0; n < CandidateCount; ++n) root[Candidates[n].address] = rootScan[n];
-    for (auto& p : profiles) p.rootChecked = false;
     rootInventoryKnown = true;
     ++scanStatus.completed;
     scanStatus.completedAtMs = millis();
@@ -627,6 +640,8 @@ void loop() {
   if (millis() - refreshed >= 10000) {
     refreshed = millis();
     founderBus::refresh();
+    // Custom addresses need a fresh isolation check even if a built-in probe fails.
+    for (auto& p : profiles) p.rootChecked = false;
     rootProbe = 0;
     publish();
     return;

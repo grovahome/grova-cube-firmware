@@ -383,12 +383,14 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #profileFeedback:not(:empty){background:var(--selected);padding:10px 12px;border-radius:10px;font-weight:600}
 #profileError,#profileConfirmRemove,#profileConfirmReset{color:light-dark(#a1232d,#ffadb2)}
 #profileEdit .profile-grid label{margin-top:6px}
-#profileHome .profile-grid button{padding:9px}
+#profileSwap{margin-top:8px}
+#profileSwap button[hidden]+button{grid-column:1/-1}
+#profileSwap button,#profileHome .profile-grid button{padding:9px}
 #profileDecoder{margin:12px 0}
 #profileDecoder summary{color:var(--accent);font-weight:600;padding:9px 0}
 #driverWizard #driverNext:not(.primary){width:100%}
 @media(max-width:374px){
- #profileHome .profile-grid button{font-size:14px;padding:7px 3px}
+ #profileSwap button,#profileHome .profile-grid button{font-size:14px;padding:7px 3px}
  #profilePanel select{padding-inline:5px;font-size:15px}
  #profileEdit .profile-grid label{font-size:14px}
 }

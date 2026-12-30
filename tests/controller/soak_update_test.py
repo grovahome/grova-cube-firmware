@@ -87,6 +87,17 @@ class SoakUpdateTest(unittest.TestCase):
             grade(pinned, current)
         self.assertTrue(grade(pinned, dict(current, local_records=records))["local_records_matched"])
         self.assertNotIn("local_records_matched", grade(previous, dict(current, local_records=records)))
+        extended = dict(records, sensor_profiles=[1, 27])
+        upgraded = dict(current, local_records=extended)
+        legacy = grade(pinned, upgraded)
+        self.assertTrue(legacy["local_records_matched"])
+        self.assertNotIn("sensor_profiles_matched", legacy)
+        self.assertEqual(legacy["local_records"], extended)
+        new_pin = dict(previous, local_records=extended)
+        self.assertTrue(grade(new_pin, upgraded)["sensor_profiles_matched"])
+        for bad in (records, dict(extended, sensor_profiles=[1, 26]), dict(extended, sensor_profiles=[2, 27])):
+            with self.assertRaisesRegex(ValueError, "local record"):
+                grade(new_pin, dict(current, local_records=bad))
         for key in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed", "healthy",
                     "settings_ok", "all_outputs_off", "analog_setpoints_v", "application_sha256", "paused",
                     "chip_revision", "checked_chip_revision", "firmware_ota"):
@@ -164,7 +175,7 @@ class SoakUpdateTest(unittest.TestCase):
 
     def test_health_requires_consistent_storage(self):
         result = self.check(self.after)
-        for key in ("equipment", "clock", "fan", "wifi"):
+        for key in ("equipment", "clock", "fan", "wifi", "sensor_profiles"):
             for value in (False, 1, None, "true"):
                 bad = dict(self.after, settings_checks={key: value})
                 with self.subTest(key=key, value=value):

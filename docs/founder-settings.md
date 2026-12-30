@@ -1,6 +1,6 @@
 # Founder settings and recovery
 
-This inventory covers the `grova_founder_s3` application at .449.
+This inventory covers the `grova_founder_s3` application, starting with .449.
 The [build filter](../platformio.ini) selects the controller and the
 shared fan, Rest and Wi-Fi services. Each store has its own version.
 A firmware version alone cannot identify which legacy records are still
@@ -9,11 +9,12 @@ credentials and pump journals off portable configuration exports.
 
 ## Release and recovery
 
-The six fields of `settings_checks` cover the application, equipment,
-Pause, clock, fan and Wi-Fi storage. The [application](../src/controller/app.cpp)
-initializes the outputs off. An automatic start requires an open Rest
+The fields of `settings_checks` cover the application, equipment,
+Pause, clock, fan, Wi-Fi storage and, from .588, saved I²C profiles.
+The [application](../src/controller/app.cpp) initializes the outputs off. An automatic start requires an open Rest
 byte and a valid Run. Current Run records bind the equipment revision,
-portable configuration fingerprint, timezone and virtual registry. A
+portable configuration fingerprint, timezone and virtual registry. From
+.587 this also includes the checksum of a saved I²C profile table. A
 clock that has yet to synchronize, provisioning and an active service
 test can delay a start. A failed mandatory store revokes a pending
 release. Inspect [local diagnostics](api.md#equipment-storage-diagnostics)
@@ -94,6 +95,7 @@ These checks confer no access control.
 | `founder-app` | `virtual-sensors` | [Registry](../src/controller/virtual_sensors.cpp) validates sizes for v1–8, names, graph and sources. Named leaf air links use v8. Other saves use v7. | A failed load or unconfirmed write cannot supply a release fingerprint. Restore or reset in Pause. |
 | `founder-app` | `dashboard` | [Layout](../src/controller/dashboard_layout.cpp) reads plain legacy JSON or a GDL2 prefix and checksum with up to 8,192 JSON bytes. | Recover the layout independently of operation. |
 | `founder-app` | `history-limit` | Four bytes hold version 1, its complement, the maximum tier index 0–3 and its complement. An explicit change in Pause verifies the write. | Missing preserves the original monthly cap. A failed read or uncertain write disables the aggregate tiers until recovery. The short ring and release policy are independent. |
+| `founder-app` | `i2c-profiles` | The 220-byte v1 table stores a revision, four profiles with ports and a checksum. | Missing starts empty. Unverified data blocks release. Only a confirmed reset in Pause can clear an unreadable table. Keep separate [profile files](sensor-profiles.md). |
 | `founder-app` | `sensor-offsets` | The checked 332-byte v1 table contains a revision and eight source, serial, quantity and offset entries. Empty slots contain zeros. | Missing starts empty. Unverified data disables corrections. A confirmed reset in Pause is available only for an unverified table. Raw readings and control remain independent. |
 | `founder-devices` | `configuration` | [Equipment configuration](../src/controller/equipment_config.cpp) accepts schemas 1–9 up to 12,288 bytes. Zone IDs require schema 9. New saves and baseline updates use a checked first member. | A blank assignment owns no outputs. An invalid assignment blocks release. Restore a reviewed backup in Pause. |
 | `founder-devices` | `events`, `events-used` | Manual journal v1 holds 16 event IDs and slots with a checked cursor. An eight-byte marker records first use. | A damaged journal or marker, or a marked missing journal, blocks release. Preserve for inspection. |

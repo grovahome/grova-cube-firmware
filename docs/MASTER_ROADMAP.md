@@ -2,6 +2,22 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .588 · 30. Dezember 2026 · Sensorbetrieb und Verlauf
+
+**115/117 entwickelt · 42/117 final validiert.** Letzter dokumentierter
+Boardtest .562. SEC-004 und TEST-004 benötigen weiter den Prüfstand.
+
+- Der [Sensorassistent](sensor-profiles.md) behält die gefundene Adresse
+  und den Port bei einem Modellwechsel. Aktive Profile sind durchsuchbar.
+  Unabhängige Messungen bleiben bei Profiländerungen erhalten.
+- Bei unlesbaren Profilen bleibt die Freigabe gesperrt. Die Warnung führt
+  zur Verwaltung. Ab .588 auf beiden Seiten prüft der Updatevergleich
+  auch die gespeicherten Profile.
+- Der Verlauf aktualisiert Zielbereiche und Lichtreferenzen zwischen
+  Tabs und schützt offene Eingaben. [Softwaretests](software-validation.md#founder-588-sensor-and-history-reliability)
+  decken diese Fälle ab. Am Core bleiben Busfehler, Messgenauigkeit,
+  Wiederanlauf und Profilübernahme beim Update zu prüfen.
+
 ### Founder .587 · 30. Dezember 2026 · Sensorprofile direkt auf dem Core
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
