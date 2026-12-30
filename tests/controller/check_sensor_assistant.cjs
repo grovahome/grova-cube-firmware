@@ -491,6 +491,12 @@ async function exercisePreview(browser){
   assert.equal(await page.inputValue('#previewMode'),'starter');
   assert.equal(await page.evaluate(()=>state.environment.distance_mm),500);
   assert.equal(await calibration(),null);
+  await page.evaluate(()=>location.hash='#eigener-sensor');
+  await page.reload();
+  await page.locator('#driverModel').waitFor();
+  assert(await page.locator('#view-sensors').isVisible());
+  await page.click('#driverSample');
+  assert(await page.locator('#driverDownload').isVisible());
   assert.deepEqual(issues,[]);
   console.log('Offline preview passed with tank draft, distance loss, recovery, climate and three-sensor startup');
  }finally{await page.close();fs.rmSync(temp,{recursive:true,force:true});}

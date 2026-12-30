@@ -1,5 +1,27 @@
 # Software validation
 
+## Founder .586 custom sensor wizard
+
+30 December 2026 · The standard S3 build uses 135,756 bytes of static RAM
+and 2,590,549 bytes of flash. The application file is 2,590,912 bytes.
+Flash use increased by 33,104 bytes since .585. Static RAM is unchanged.
+
+- The [wizard test](../tests/controller/check_driver_wizard.cjs) checks
+  German and English at 320, 390 and 1,280 pixels. It covers a recognised
+  SHT41, removal of a connected sensor, address conflicts, example edits,
+  a different boot session and download after review. The wizard sends
+  no commands to the controller.
+- The [driver kit tests](../tests/controller/new_sensor_test.py) compare
+  the dashboard and terminal patches byte for byte across all seven
+  physical measurements. The generated template must match the current
+  source files and catalogues.
+- The [offline preview test](../tests/controller/check_sensor_assistant.cjs)
+  opens the example from `#eigener-sensor` with the simulated starter kit.
+
+[Try the example](sensor-commissioning.md#eigenen-sensor-ausprobieren) ·
+A draft still needs the chip protocol and hardware validation.
+The last documented board test remains .562.
+
 ## Founder .585 reading selection and local layouts
 
 30 December 2026 · The standard S3 build uses 135,756 bytes of static RAM

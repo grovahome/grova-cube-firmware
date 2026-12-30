@@ -18,7 +18,7 @@ window.fetch=async(url,opts={})=>{
  if(!opts.method||opts.method==='GET'){
   if(path==='/api/v1/status')return previewReply(previewState);
   if(path==='/api/v1/history')return previewReply({volatile:true,samples:[],series:[],capacity:120,interval_s:30,max_series:64,omitted:0});
-  if(path==='/api/v1/sensors/descriptors'&&previewRange){
+  if(path==='/api/v1/sensors/descriptors'){
    const {cube_id,boot_session_id}=previewState;
    return previewReply({version:1,cube_id,boot_session_id,items:[],
     i2c_drivers:previewSnapshots.drivers});
@@ -109,6 +109,11 @@ if(previewRange){
  document.getElementById('previewMode').value=previewSnapshots.start;
  previewSensors(previewSnapshots.start);
 }
+if(location.hash==='#eigener-sensor')window.addEventListener('load',async()=>{
+ await (statusRequest||refresh());
+ showView('sensors');
+ openDriverWizard();
+});
 document.querySelector('a[href="/wifi"]').addEventListener('click',event=>event.preventDefault());
 </script>'''
 
@@ -117,7 +122,10 @@ def preview(blank, example=None, sensor_demo=False, starter_kit=False):
     if (blank['equipment'] or any(f['enabled'] for f in blank['fan_ports']) or
             not blank['rest_mode']['enabled'] or any(o['percent'] for o in blank['outputs'])):
         raise ValueError('Expected an empty, paused test board')
-    snapshots = {'blank': blank}
+    snapshots = {'blank': blank, 'drivers': [
+        dict(model=name, address=address, signals=signals)
+        for name, (addresses, signals) in MODELS.items() for address in addresses
+    ]}
     options = '<option value="blank">Leeres Board (Erststart)</option>'
     controls = ''
     if example is not None:
@@ -128,10 +136,6 @@ def preview(blank, example=None, sensor_demo=False, starter_kit=False):
         if blank['devices'] or 'distance.mm' not in signals:
             raise ValueError('Expected an empty Founder fixture with distance support')
         _, low, high = SENSOR_BOUNDS['VL53L0X']
-        snapshots['drivers'] = [
-            dict(model=name, address=address, signals=signals)
-            for name, (addresses, signals) in MODELS.items() for address in addresses
-        ]
         climate = {'climate.temperature_c', 'climate.humidity_pct'} <= signals
         starter = climate and 'light.lux' in signals
         if starter_kit and not starter:

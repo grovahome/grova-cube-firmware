@@ -60,6 +60,15 @@ def driver_path(model):
     return CATALOG.parent / f"{model.lower()}_sensor.h"
 
 
+def driver_headers(root=ROOT):
+    # A host profile can override a real header via include path precedence.
+    for directory in (CATALOG.parent, TEST_DRIVERS):
+        if (root / directory).is_dir():
+            for path in (root / directory).iterdir():
+                if path.name.lower().endswith("_sensor.h"):
+                    yield path.relative_to(root)
+
+
 def validate_model(model, root=ROOT):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,27}", model):
         raise ValueError("Use 1–28 ASCII letters and digits starting with a letter")
@@ -68,13 +77,9 @@ def validate_model(model, root=ROOT):
             ports = ", ".join(f"0x{a:02X}" for a in addresses)
             raise ValueError(f"Model {name} is already registered at {ports}")
     header = driver_path(model)
-    # A host profile can override a real header via include path precedence.
-    # Compare filenames case-insensitively even on Linux.
-    for directory in (header.parent, TEST_DRIVERS):
-        if (root / directory).is_dir():
-            for path in (root / directory).iterdir():
-                if path.name.lower() == header.name:
-                    raise ValueError(f"{path.relative_to(root)} already exists. Choose a different model name")
+    for path in driver_headers(root):
+        if path.name.lower() == header.name:
+            raise ValueError(f"{path} already exists. Choose a different model name")
 
 
 def validate_address(address):
@@ -132,7 +137,7 @@ def wizard():
     return model, address, signal, duration
 
 
-def driver_header(model, signal):
+def driver_header(model, signal, unit):
     return f'''#pragma once
 
 #include "controller/single_conversion_sensor.h"
@@ -152,7 +157,7 @@ struct {model}Protocol {{
   }}
 
   static ConversionReading read(uint8_t /*address*/, float& /*value*/) {{
-    // Check length, status, integrity and range. Assign {signal} in {PHYSICAL_SIGNALS[signal].unit}.
+    // Check length, status, integrity and range. Assign {signal} in {unit}.
     // Use Invalid for rejected results and Failed for bus or identity errors.
     return ConversionReading::Failed;
   }}
@@ -170,6 +175,12 @@ def append_entry(text, start, end, entry):
 
 def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
     validate(model, address, signal, conversion_ms, root)
+    return render_patch(model, f"0x{address:02X}", signal, conversion_ms, identifier(signal),
+                        PHYSICAL_SIGNALS[signal].unit, root)
+
+
+def render_patch(model, address, signal, conversion_ms, symbol, unit, root=ROOT):
+    """Format validated CLI fields or placeholders for the embedded dashboard."""
     header = driver_path(model)
     catalog = (root / CATALOG).read_text(encoding="utf-8")
     inventory = (root / INVENTORY).read_text(encoding="utf-8")
@@ -177,12 +188,12 @@ def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
     if catalog.count(anchor) != 1:
         raise ValueError("Review the changed sensor catalogue includes")
     updated = catalog.replace(anchor, anchor + f'\n#include "controller/{header.name}"')
-    driver = f"SingleConversionSensor<{model}Protocol, 0x{address:02X}, {conversion_ms}>"
+    driver = f"SingleConversionSensor<{model}Protocol, {address}, {conversion_ms}>"
     updated = append_entry(updated, "constexpr Candidate Candidates[] = {", "};",
-                           f'single<{driver}>("{model}", {identifier(signal)})')
-    models = append_entry(inventory, "\nMODELS = {", "\n}", f'"{model}": ((0x{address:02X},), ("{signal}",)),')
+                           f'single<{driver}>("{model}", {symbol})')
+    models = append_entry(inventory, "\nMODELS = {", "\n}", f'"{model}": (({address},), ("{signal}",)),')
     patch = []
-    for path, before, after in ((header, "", driver_header(model, signal)),
+    for path, before, after in ((header, "", driver_header(model, signal, unit)),
                                 (CATALOG, catalog, updated), (INVENTORY, inventory, models)):
         name = path.as_posix()
         patch.extend(unified_diff(before.splitlines(True), after.splitlines(True),
@@ -241,6 +252,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Created {args.output}. Review with git apply --stat, then apply with git apply.")
+    print("After applying it, refresh the dashboard template with python tools/generate_driver_kit.py")
     print(f"Implement identify, start and read in {driver_path(model)} before testing.")
 
 

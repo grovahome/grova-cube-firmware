@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .586 · Open **Sensors → Add your own sensor** to find a
+  connected chip or prepare a [driver draft](docs/sensor-driver-kit.md)
+  for a new I²C sensor. Try an example, check the address, choose a
+  measurement and review the file before downloading it locally.
+  [Validation notes](docs/software-validation.md#founder-586-custom-sensor-wizard)
+
 - Founder .585 · Find live readings by name, model, address, port or
   quantity. Undo pinning directly after setup. The dashboard detects
   changes saved by another tab. Tank calibration points to the fields

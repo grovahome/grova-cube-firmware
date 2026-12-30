@@ -8,7 +8,25 @@ Der Baukasten eignet sich für einen neuen Chip mit **einer bekannten Messgröß
 eigener Adresse und fester Messdauer**. Du brauchst das Datenblatt für die
 Erkennung, den Messbefehl und die Umrechnung. Das Beispiel `RoomLux` ist fiktiv.
 
-## Geführter Einstieg
+## Direkt im Dashboard
+
+Öffne **Sensoren → Eigenen Sensor hinzufügen**. Der Assistent prüft
+Modell und Adresse gegen den Katalog. Bei einem bekannten Chip hilft
+dir die vorhandene Einrichtung. Für einen neuen Chip wählst du die
+Messgröße und gibst die maximale Messdauer aus dem Datenblatt an.
+
+Mit **Beispiel ausprobieren** siehst du direkt einen fertigen Entwurf
+mit Testwerten. Tippe auf eine Zeile, um den Wert zu ändern. Wähle
+danach **Entwurf prüfen** und **Treiberentwurf herunterladen**. Der Browser erzeugt die Patchdatei lokal. Die Firmware
+auf dem Core bleibt unverändert.
+
+Lege die Datei im Projektverzeichnis des passenden Quellcodestands ab.
+Gehe direkt zu den Git-Befehlen in Schritt 1. Ersetze dabei
+`roomlux.patch` durch deinen Dateinamen. Der Entwurf bereitet die
+Einbindung vor. Für die Messung braucht der Chip noch die drei
+Funktionen aus Schritt 2 und eine neu gebaute Firmware.
+
+## Geführter Einstieg im Terminal
 
 ```sh
 python tools/new_sensor.py --wizard
@@ -59,19 +77,34 @@ die reservierte Funktion. Die Angaben `0x08` und `8` bezeichnen dieselbe Adresse
 Für dein Modul wählst du einen eigenen Namen aus 1 bis 28 Buchstaben
 (A–Z, a–z) und Ziffern, beginnend mit einem Buchstaben. `TestLux` gehört
 zum Testprofil. Wenn die Vorschau passt, ersetze `--check` durch `--output`
-und den Namen der Patchdatei. Die folgenden Schritte benötigen Git.
+und den Namen der Patchdatei.
 
 ```sh
 python tools/new_sensor.py RoomLux 0x23 light.lux --conversion-ms 25 --output roomlux.patch
-git apply --stat roomlux.patch
-git apply --check roomlux.patch
-git apply roomlux.patch
 ```
 
-Das Werkzeug erstellt eine neue Patchdatei und lässt vorhandene Dateien
-unangetastet. Erst `git apply` legt den Treiber an und ergänzt die
-Firmware- und Prüfwerkzeugkataloge. Eine bereits belegte Adresse braucht
-eine gemeinsame Erkennung wie bei BME280 und BMP280.
+**Patchdatei prüfen** · Die folgenden Befehle gelten für Entwürfe aus
+dem Dashboard und aus dem Terminal. Prüfe die betroffenen Dateien und
+ob der Entwurf auf deinen Quellcodestand passt.
+
+```sh
+git apply --stat roomlux.patch
+git apply --check roomlux.patch
+```
+
+Wenn beide Prüfungen erfolgreich waren, übernimm den Entwurf und
+aktualisiere die Vorlage für den nächsten Sensor.
+
+```sh
+git apply roomlux.patch
+python tools/generate_driver_kit.py
+```
+
+`git apply` legt den Treiber an und ergänzt die Firmware- und
+Prüfwerkzeugkataloge. Das Python-Skript erstellt daraus
+`src/controller/dashboard/driver-kit.js`. Nimm diese Datei mit in
+deine Änderung auf. Eine bereits belegte Adresse braucht eine gemeinsame
+Erkennung wie bei BME280 und BMP280.
 
 ## 2. Drei Funktionen ausfüllen
 

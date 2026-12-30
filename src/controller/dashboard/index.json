@@ -17,6 +17,8 @@
   "sensor-ports.js",
   "sensor-name-backup.js",
   "sensor-guide.js",
+  "driver-kit.js",
+  "driver-wizard.js",
   "sensor-assistant.js",
   "sensor-plan.js",
   "sensor-health.js",

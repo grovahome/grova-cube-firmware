@@ -310,7 +310,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #quickSensors .row span:first-child{color:var(--text);font-weight:600}
 #setupSensors:has(span[hidden]){margin-bottom:0}
 #quickHint:not(:empty){margin:12px 0}
-#openSensorPlan{width:100%;margin:0 0 14px;color:var(--accent);background:var(--selected)}
+#openSensorPlan{color:var(--accent);background:var(--selected)}
 #sensorExpert>summary{font-weight:600}
 #sensorPlan{width:min(480px,calc(100% - 24px));overflow-wrap:anywhere}
 #sensorPlan .heading{margin:0 0 10px;align-items:center;gap:8px;flex-wrap:nowrap}
@@ -331,3 +331,37 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #planTanks{border-top:1px solid var(--line);margin-top:15px}
 #planNotice{font-weight:600}
 #planRows[inert]{opacity:.65}
+#sensorStart{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:9px;margin:0 0 14px}
+#sensorStart button,#driverCreate,#driverWizard button{margin:0;white-space:normal;overflow-wrap:anywhere;min-height:44px}
+#driverWizard{width:min(474px,calc(100% - 24px));max-height:92dvh;overflow:auto;overflow-wrap:anywhere;padding:clamp(15px,4vw,24px)}
+.driver-header{display:flex;align-items:center;gap:9px;color:var(--accent)}
+.driver-header svg{flex-shrink:0}
+#driverWizard #driverClose{margin-left:auto;font-size:23px;line-height:1;background:transparent;min-width:44px;padding:6px}
+#driverHeading{font-size:clamp(21px,5vw,25px);line-height:1.2;letter-spacing:-.02em;margin:5px 0 14px;outline:none}
+#driverWizard p{margin:10px 0}
+#driverWizard p:empty{display:none}
+#driverWizard label{display:block;font-size:15px;font-weight:600;margin-top:14px}
+#driverWizard input[type=text]{width:100%;min-width:0;padding:12px;margin-top:6px;font-size:17px}
+#driverWizard input[aria-invalid=true]{border-color:light-dark(#a1232d,#ffadb2)}
+#driverWizard #driverError{color:light-dark(#a1232d,#ffadb2);font-size:15px}
+#driverWizard #driverSample{background:transparent;color:var(--accent);padding:8px 12px}
+#driverNew,#driverExample{padding:10px 12px;background:var(--selected);border-radius:10px}
+#driverKnown:has(strong){margin-top:16px;padding:14px;background:var(--selected);border-radius:12px}
+#driverKnown button{display:block;width:100%;margin-top:8px}
+#driverSignals,#driverFields{display:grid;gap:7px;grid-template-columns:minmax(0,1fr)}
+#driverSignals label,#driverFields button{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:10px;padding:10px 12px;border:1px solid var(--line);margin:0;min-height:46px;cursor:pointer}
+#driverSignals input{width:19px;height:19px;flex:none;accent-color:var(--accent);margin:0}
+#driverSignals small{margin-left:auto;font-size:14px;color:var(--muted)}
+#driverSignals label:has(:checked),#driverFields button:hover{background:var(--selected);border-color:var(--accent)}
+#driverFields button{display:grid;grid-template-columns:auto minmax(0,1fr) 12px;gap:8px;text-align:left;padding:7px 10px}
+#driverFields strong{text-align:right}
+#driverFields small{color:var(--muted);font-weight:400}
+#driverFields button::after{content:'›';grid-area:1/3;color:var(--accent);font-size:24px}
+#driverReview summary{font-weight:600;color:var(--accent);padding:8px 0}
+#driverReview ol{padding-left:22px}
+#driverReview li{margin:9px 0}
+#driverReview code{display:block;white-space:pre-wrap;background:var(--bg);border-radius:6px;margin-top:6px;padding:10px;user-select:all;font-size:14px}
+#driverActions{display:flex;gap:8px;margin-top:18px}
+#driverActions button.primary{flex:1 1 150px}
+#driverActions:not(:has(>button:not([hidden]))){display:none}
+#driverReceipt{color:var(--accent)}

@@ -14,29 +14,31 @@ function gateSensorGuide(fresh){
  if(request?.cube!==state.cube_id||request.boot!==state.boot_session_id)loadSensorGuide();
  else renderSensorGuide();
 }
+async function fetchSensorModels({cube,boot}){
+ const {response,data}=await apiRequest('/api/v1/sensors/descriptors',{cache:'no-store'});
+ if(!response.ok||data?.version!==1||data.cube_id!==cube||data.boot_session_id!==boot||
+  !Array.isArray(data.i2c_drivers)||!data.i2c_drivers.length)throw Error();
+ const models=new Map(),seen=new Set();
+ for(const {model,address,signals} of data.i2c_drivers){
+  if(typeof model!=='string'||!/^[A-Za-z0-9]{1,28}$/.test(model)||!Number.isInteger(address)||
+   address<8||address>119||!Array.isArray(signals)||!signals.length||
+   signals.some(s=>typeof s!=='string'||!s))throw Error();
+  const identity=model+'@'+address;
+  if(seen.has(identity))throw Error();
+  seen.add(identity);
+  const key=JSON.stringify([model,signals]);
+  if(!models.has(key))models.set(key,{model,signals,addresses:[]});
+  models.get(key).addresses.push(sensorAddress(address));
+ }
+ return [...models.values()];
+}
 async function loadSensorGuide(){
  if(!freshSetupStatus()||!el('sensorGuide').open)return;
  const request={cube:state.cube_id,boot:state.boot_session_id};
  sensorGuideRequest=request;
  renderSensorGuide();
  try{
-  const {response,data}=await apiRequest('/api/v1/sensors/descriptors',{cache:'no-store'});
-  if(sensorGuideRequest!==request)return;
-  if(!response.ok||data?.version!==1||data.cube_id!==request.cube||data.boot_session_id!==request.boot||
-   !Array.isArray(data.i2c_drivers)||!data.i2c_drivers.length)throw Error();
-  const models=new Map(),seen=new Set();
-  for(const {model,address,signals} of data.i2c_drivers){
-   if(typeof model!=='string'||!/^[A-Za-z0-9]{1,28}$/.test(model)||!Number.isInteger(address)||
-    address<8||address>119||!Array.isArray(signals)||!signals.length||
-    signals.some(s=>typeof s!=='string'||!s))throw Error();
-   const identity=model+'@'+address;
-   if(seen.has(identity))throw Error();
-   seen.add(identity);
-   const key=JSON.stringify([model,signals]);
-   if(!models.has(key))models.set(key,{model,signals,addresses:[]});
-   models.get(key).addresses.push(sensorAddress(address));
-  }
-  request.models=[...models.values()];
+  request.models=await fetchSensorModels(request);
  }catch{request.failed=true;}
  if(sensorGuideRequest!==request)return;
  if(!freshSetupStatus()||request.cube!==state.cube_id||request.boot!==state.boot_session_id)
@@ -93,7 +95,7 @@ function renderSensorGuide(){
  if(request)request.signature=signature;
  const focused=list.contains(document.activeElement)?document.activeElement.dataset.guideSource:null;
  list.replaceChildren();
- el('driverGateway').hidden=true;
+ el('driverCreate').hidden=el('driverGateway').hidden=true;
  el('driverRetry').hidden=!request?.failed;
  status.hidden=false;
  if(!request?.models){
@@ -130,6 +132,7 @@ function renderSensorGuide(){
  status.hidden=!!list.childElementCount;
  if(!status.hidden){
   status.textContent=uiText('guideEmpty');
+  el('driverCreate').hidden=false;
   el('driverGateway').hidden=!!dashboardRole;
  }
 }

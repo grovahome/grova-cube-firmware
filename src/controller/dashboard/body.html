@@ -92,6 +92,52 @@
 <section class="card" data-layout-widget="widget.zones" aria-labelledby="zoneWidgetHeading" hidden>
 <h3 id="zoneWidgetHeading" data-ui="zoneWidgetHeading"></h3><ul id="overviewZones" data-widget-content></ul></section>
 </div></section>
+<dialog id="driverWizard" aria-labelledby="driverName" onclose="if(!this.open)driverDraft=null">
+<div class="driver-header">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+<rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>
+<strong id="driverName" data-ui="driverTitle"></strong><button id="driverClose" type="button" onclick="el('driverWizard').close()">×</button>
+</div>
+<div id="driverWait"><p id="driverStatusNote" role="status"></p>
+<button id="driverReload" type="button" onclick="loadDriverModels()" data-ui="guideRetry" hidden></button></div>
+<form id="driverForm" novalidate onsubmit="event.preventDefault(); advanceDriver()" oninput="reviewDriver()" hidden>
+<div class="wizard-bar" id="driverProgress" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+<p id="driverStep" class="sub"></p>
+<h2 tabindex="-1" id="driverHeading" aria-describedby="driverStep"></h2>
+<section id="driverChip">
+<p class="sub" id="driverModelHint" data-ui="driverChipHelp"></p>
+<label><span data-ui="driverModelLabel"></span><input type="text" id="driverModel" aria-describedby="driverModelHint driverError" placeholder="RoomLux" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<div id="driverKnown"><div id="driverRecognition" role="status"></div><div id="driverLinks"></div></div>
+<p class="sub" data-ui="driverNew" id="driverNew"></p>
+<button type="button" id="driverSample" onclick="tryDriverExample()" data-ui="driverSample"></button>
+</section>
+<section id="driverBus">
+<p class="sub" id="driverAddressHint" data-ui="driverBusHelp"></p>
+<label><span data-ui="driverBusLabel"></span><input type="text" id="driverAddress" placeholder="0x23" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="driverAddressHint driverDecoded driverError"></label>
+<p id="driverDecoded" class="sub"></p>
+</section>
+<div id="driverSignals" role="radiogroup" aria-labelledby="driverHeading"></div>
+<section id="driverDuration">
+<p class="sub" id="driverTimeHint" data-ui="driverTimeHelp"></p>
+<label><span data-ui="driverTimeLabel"></span><input type="text" id="driverTime" inputmode="numeric" placeholder="25" maxlength="10" autocomplete="off" aria-describedby="driverTimeHint driverError"></label>
+</section>
+<section id="driverReview">
+<p class="sub" id="driverExample" data-ui="driverExample" hidden></p>
+<p class="sub" data-ui="driverEdit"></p>
+<div id="driverFields"></div>
+<p class="sub" data-ui="driverScope"></p>
+<details><summary data-ui="driverSteps"></summary>
+<ol><li id="driverCheck"></li><li data-ui="driverCode"></li><li data-ui="driverBuild"></li></ol></details>
+</section>
+<p role="alert" id="driverError"></p>
+<div class="actions" id="driverActions">
+<button type="button" id="driverBack" onclick="showDriverStep(driverDraft.step-1)" data-ui="editBack"></button>
+<button type="submit" id="driverNext" class="primary"></button>
+<button type="button" id="driverDownload" class="primary" onclick="downloadDriver()" data-ui="driverDownload"></button>
+</div>
+<p id="driverReceipt" role="status"></p>
+</form>
+</dialog>
 <dialog id="sensorPlan" aria-labelledby="planHeading" onclose="sensorPlan=null">
 <div class="heading"><h3 id="planHeading" data-ui="planTitle"></h3>
 <button type="button" id="planClose" onclick="el('sensorPlan').close()">×</button></div>
@@ -333,7 +379,10 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </section></fieldset></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div>
 <fieldset data-admin><button type="button" id="addMqttSensor" hidden data-ui="bindingSensor" onclick="openSetting('mqttInputId')">Sensor per MQTT hinzufügen</button></fieldset></div>
+<div id="sensorStart" class="actions">
+<button id="openDriverWizard" type="button" aria-haspopup="dialog" class="primary" onclick="openDriverWizard()"><span aria-hidden="true">＋</span> <span data-ui="driverAdd"></span></button>
 <button id="openSensorPlan" type="button" data-ui="planTitle" onclick="openSensorPlan()" hidden></button>
+</div>
 <section class="card" id="sensorAssistant" hidden aria-labelledby="assistantTitle">
 <div class="heading"><h3 id="assistantTitle" tabindex="-1" data-ui="assistantTitle">Sensor einrichten</h3>
 <button id="assistantClose" type="button" data-ui="assistantDone" onclick="closeSensorAssistant()">Fertig</button></div>
@@ -373,6 +422,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p id="driverStatus" class="sub" role="status" hidden></p>
 <button id="driverRetry" type="button" hidden onclick="loadSensorGuide()" data-ui="guideRetry">Liste neu laden</button>
 <div id="driverMatches"></div>
+<button id="driverCreate" type="button" aria-haspopup="dialog" hidden onclick="openDriverWizard(el('driverSearch').value.trim())" data-ui="driverAdd"></button>
 <fieldset data-admin><button id="driverGateway" type="button" hidden onclick="openSetting('mqttInputId')" data-ui="guideGateway">Über MQTT-Gateway hinzufügen</button></fieldset>
 </details>
 <section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p>

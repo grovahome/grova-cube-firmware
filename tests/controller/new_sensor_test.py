@@ -1,5 +1,6 @@
 """Exercise the offline driver kit and prepare the native TestLux profile."""
 
+import json
 import os
 from pathlib import Path
 import runpy
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+import generate_driver_kit
 import new_sensor
 from sensor_inventory import ADDRESSES, MODELS, SIGNAL_MODELS
 
@@ -54,6 +56,30 @@ class SensorKitTest(unittest.TestCase):
     # A real driver using the former example name Trial1 must not break the suite.
     model = next(f"Trial{n}" for n in range(1, len(MODELS) + 2)
                  if f"trial{n}" not in {m.lower() for m in MODELS})
+
+    def test_dashboard_kit_is_current(self):
+        saved = generate_driver_kit.OUTPUT.read_text(encoding="utf-8")
+        self.assertEqual(saved, generate_driver_kit.dashboard(),
+                         "Run python tools/generate_driver_kit.py to refresh driver-kit.js")
+        self.assertNotIn("\0", saved)
+        self.assertNotIn("</script", saved.lower())
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to run the dashboard generator")
+    def test_browser_and_cli_generate_identical_patches(self):
+        used = {address for addresses in ADDRESSES.values() for address in addresses}
+        free = [a for a in range(8, 120) if a not in new_sensor.RESERVED and a not in used]
+        cases = [(self.model, addr, signal, ms) for signal in new_sensor.PHYSICAL_SIGNALS
+                 for addr, ms in [(free[0], 0), (free[-1], 9999)]]
+        kit = generate_driver_kit.OUTPUT
+        script = (kit.with_name("physical-signals.js").read_text(encoding="utf-8")
+                  + kit.read_text(encoding="utf-8")
+                  + f"const patches={json.dumps(cases)}.map(args=>driverPatch(...args));"
+                  + "process.stdout.write(JSON.stringify({driverKit,patches}));")
+        result = json.loads(subprocess.check_output(["node", "-"], input=script, text=True))
+        self.assertIn("testlux", result["driverKit"]["blocked"])
+        self.assertEqual(result["driverKit"]["models"], {model: list(addrs) for model, addrs in ADDRESSES.items()})
+        self.assertEqual(result["driverKit"]["reserved"], {str(k): v for k, v in new_sensor.RESERVED.items()})
+        self.assertEqual(result["patches"], [new_sensor.sensor_patch(*case) for case in cases])
 
     def test_generated_patch_applies_with_no_registered_driver_changes(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -21,6 +21,20 @@ eigenes Browserprofil. Die Demo simuliert die Sensoren und lässt alle Ausgänge
    verschwindet. Klima und Licht bleiben verfügbar. Entferne das Häkchen und
    prüfe, ob der Füllstand wieder erscheint.
 
+### Eigenen Sensor ausprobieren
+
+Wähle **Sensoren → Eigenen Sensor hinzufügen**. In der Offline-Demo
+öffnet der Zusatz `#eigener-sensor` am Ende der Adresse direkt den
+Assistenten. Probiere zwei Wege aus.
+
+1. Gib `VL53L0X` ein. Im Starter-Set bietet GROVA den erkannten
+   Abstandssensor an Port 6 zur Einrichtung an.
+2. Leere das Feld und wähle **Beispiel ausprobieren**. Tippe auf
+   **I²C-Adresse**. Bei `0x29` siehst du, welcher Chip die Adresse
+   bereits belegt. Mit `0x23` kommst du zurück zum Entwurf.
+   [Die folgenden Schritte](sensor-driver-kit.md) erklären, was für
+   ein echtes Modul noch programmiert und getestet werden muss.
+
 ### Gezielte Auswahl ausprobieren
 
 1. Öffne **Sensoren → Dashboard zusammenstellen** und suche nach

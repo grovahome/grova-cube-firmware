@@ -1,9 +1,12 @@
 function downloadJson(payload,name,maxBytes=Infinity,indent=2){
  const file=new Blob([JSON.stringify(payload,null,indent)],{type:'application/json'});
  if(file.size>maxBytes)return false;
+ downloadFile(file,name);
+ return true;
+}
+function downloadFile(file,name){
  const url=URL.createObjectURL(file),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
- return true;
 }
 let virtualBackupDraft=null,virtualBackupRequest=0;
 function restoreContext(){

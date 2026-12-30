@@ -113,10 +113,13 @@ the ID and measurement yourself. Use **Convert units** to check a sample
 from the gateway. Review the details and select **Add input**.
 [Supported chips and external readings](docs/i2c-discovery.md#founder-esp32-s3)
 
-For a new I²C chip with one measurement and a fixed conversion time,
-run `python tools/new_sensor.py --wizard` to check the proposed driver
-offline. The [driver kit](docs/sensor-driver-kit.md) shows how to create
-a patch and implement the chip protocol. To try a sensor
+Open **Sensors → Add your own sensor** to check the chip model.
+GROVA links supported chips to their existing setup. For a new I²C chip
+with one measurement and a fixed conversion time, use **Try an example**
+or enter the data sheet values and download a driver draft. The
+[driver kit](docs/sensor-driver-kit.md) explains how to implement the chip
+protocol and rebuild the firmware. The terminal wizard
+`python tools/new_sensor.py --wizard` produces the same patch. To try a sensor
 failure and recovery on your computer, use the [virtual Core](docs/virtual-core.md).
 
 ## Built around real hardware

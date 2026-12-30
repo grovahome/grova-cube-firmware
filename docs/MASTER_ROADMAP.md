@@ -2,6 +2,20 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .586 · 30. Dezember 2026 · Eigene Sensoren im Dashboard
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest bleibt .562. SEC-004 und TEST-004 benötigen den Prüfstand.
+
+- Unter **Sensoren → Eigenen Sensor hinzufügen** führt ein bekannter
+  Chip zur Einrichtung des angeschlossenen Geräts. Für einen neuen Chip
+  mit einer Messgröße und fester Messdauer erstellt der
+  [Assistent](sensor-driver-kit.md) einen Treiberentwurf.
+- Das Beispiel funktioniert in der Offline-Demo. Der Download bleibt
+  lokal. Das Chipprotokoll und der Test am Modul stehen für jeden neuen
+  Treiber separat an.
+- [Softwareprüfung](software-validation.md#founder-586-custom-sensor-wizard)
+
 ### Founder .585 · 30. Dezember 2026 · Messwerte finden und anheften
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
