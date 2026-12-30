@@ -365,3 +365,30 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #driverActions button.primary{flex:1 1 150px}
 #driverActions:not(:has(>button:not([hidden]))){display:none}
 #driverReceipt{color:var(--accent)}
+#driverWizard .profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#profileHome{border-bottom:1px solid var(--line);padding:0 0 15px}
+#profileHome button,#profileCreate,#profileDirect,#profileBack,#profileActions button{display:block;width:100%}
+#driverWizard #profileScan{margin:8px 0}
+#driverWizard #profileCreate,#driverWizard #profileDirect,#driverWizard #profileBack{margin-top:10px}
+#driverWizard #profileHeading{font-size:22px;line-height:1.2;letter-spacing:-.02em;margin:12px 0;outline:none}
+#profileControls{padding:0;margin:0;border:0;min-width:0}
+#profilePanel select{display:block;width:100%;min-width:0;margin-top:6px;min-height:51px;font-size:16px}
+#profilePanel .profile-check{display:flex;align-items:center;gap:8px;min-height:42px;margin-top:6px}
+#profilePanel input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+#profileActions,#profileChoices{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#profileChoices button{text-align:left;background:var(--bg);width:100%}
+#profileChoices small{display:block;color:var(--muted);font-size:14px;margin-top:3px}
+#profileChoices section{padding:10px;background:var(--bg);border-radius:10px}
+#profileChoices section button{text-align:center;margin-top:9px}
+#profileFeedback:not(:empty){background:var(--selected);padding:10px 12px;border-radius:10px;font-weight:600}
+#profileError,#profileConfirmRemove,#profileConfirmReset{color:light-dark(#a1232d,#ffadb2)}
+#profileEdit .profile-grid label{margin-top:6px}
+#profileHome .profile-grid button{padding:9px}
+#profileDecoder{margin:12px 0}
+#profileDecoder summary{color:var(--accent);font-weight:600;padding:9px 0}
+#driverWizard #driverNext:not(.primary){width:100%}
+@media(max-width:374px){
+ #profileHome .profile-grid button{font-size:14px;padding:7px 3px}
+ #profilePanel select{padding-inline:5px;font-size:15px}
+ #profileEdit .profile-grid label{font-size:14px}
+}

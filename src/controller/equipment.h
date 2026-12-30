@@ -36,6 +36,7 @@ void appendPumpRecords(JsonObject records);
 bool requiresExtendedPlanLedger();
 bool hasAssignments();
 bool fanEnabled(unsigned fan);
+bool usesSensor(const char* source);
 bool usesVirtualSource(const char* source, int signal = -1);
 bool setFanManual(unsigned fan, unsigned percent);
 bool fanControlled(unsigned fan);

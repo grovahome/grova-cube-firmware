@@ -4,6 +4,10 @@ Ein bereits unterstütztes Modul braucht keinen neuen Treiber. Die [I²C-Übersi
 zeigt, welche Chips die Firmware kennt. Liefert ein externes Gerät fertige Werte,
 kann der [MQTT-Eingang](api.md#external-mqtt-sensor-inputs) genügen.
 
+Prüfe zuerst, ob du das Modul als [Sensorprofil](sensor-profiles.md)
+einrichten kannst. Damit lassen sich kompatible Sensoren ab .587 direkt
+auf dem Core speichern.
+
 Der Baukasten eignet sich für einen neuen Chip mit **einer bekannten Messgröße,
 eigener Adresse und fester Messdauer**. Du brauchst das Datenblatt für die
 Erkennung, den Messbefehl und die Umrechnung. Das Beispiel `RoomLux` ist fiktiv.
@@ -15,7 +19,7 @@ Modell und Adresse gegen den Katalog. Bei einem bekannten Chip hilft
 dir die vorhandene Einrichtung. Für einen neuen Chip wählst du die
 Messgröße und gibst die maximale Messdauer aus dem Datenblatt an.
 
-Mit **Beispiel ausprobieren** siehst du direkt einen fertigen Entwurf
+Mit **Treiberbeispiel für Entwickler** siehst du direkt einen fertigen Entwurf
 mit Testwerten. Tippe auf eine Zeile, um den Wert zu ändern. Wähle
 danach **Entwurf prüfen** und **Treiberentwurf herunterladen**. Der Browser erzeugt die Patchdatei lokal. Die Firmware
 auf dem Core bleibt unverändert.

@@ -251,6 +251,7 @@ with build_directory('grova-founder-tests-') as temp:
     for mode in ('--usage-meter', '--usage-meter-load'):
         subprocess.run([str(api_binary), mode, Path(temp) / 'meter-nvs.bin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--sensor-offsets'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--sensor-profiles'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--sensor-replacement'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--api-error-contract'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--timezone-command'], cwd=root, check=True)
@@ -483,6 +484,11 @@ with build_directory('grova-founder-tests-') as temp:
                     "-Itests/controller/include", "-Itests/host/include", "-Isrc", "-Iinclude", source,
                     "src/controller/i2c_bus.cpp", "src/modules/signal_registry.cpp", "-o", binary]
         subprocess.run(command, cwd=root, check=True)
+
+    for test in ("sensor_profile_test", "sensor_profile_store_test", "sensor_profile_devices_test"):
+        binary = Path(temp) / (test + ".exe")
+        compile_sensor_profile(f"tests/controller/{test}.cpp", binary)
+        subprocess.run([str(binary)], cwd=root, check=True)
 
     inventory_binary = Path(temp) / "founder_inventory.exe"
     inventory = Path(temp) / "device_catalog.json"

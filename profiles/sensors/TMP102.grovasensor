@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "model": "TMP102",
+  "address": 72,
+  "signal": "climate.temperature_c",
+  "protocol": "tmp102"
+}

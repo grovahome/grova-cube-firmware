@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .587 · [Install I²C profiles directly on the Core](docs/sensor-profiles.md).
+  Scan the eight ports, test a reading and save up to four additional sensors.
+  Choose BH1750, TMP102 or MCP9808, import a `.grovasensor` file or define a
+  one- or two-byte register. The profile follows the port across restarts.
+  [Validation notes](docs/software-validation.md#founder-587-runtime-sensor-profiles)
+
 - Founder .586 · Open **Sensors → Add your own sensor** to find a
   connected chip or prepare a [driver draft](docs/sensor-driver-kit.md)
   for a new I²C sensor. Try an example, check the address, choose a

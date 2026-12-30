@@ -186,6 +186,12 @@ voltage, pinout and I²C address. If compatible, connect it as above.
 The [catalogue](../src/controller/sensor_catalog.h) matches chips
 independently of the board manufacturer.
 
+**Additional I²C profile** · With outputs paused on Founder .587, choose
+**Sensors → Add your own sensor → Scan I²C ports**. Check the suggested
+model and take a trial reading. Save a compatible profile directly on
+the Core. The three library protocols and the simple register reader
+are described in the [profile guide](sensor-profiles.md).
+
 **Sensor on an MQTT gateway** · Connect the Core and gateway to the same
 broker and set both clocks. On the regular or signed Founder profile,
 

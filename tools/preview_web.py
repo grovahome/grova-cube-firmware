@@ -21,13 +21,14 @@ window.fetch=async(url,opts={})=>{
   if(path==='/api/v1/sensors/descriptors'){
    const {cube_id,boot_session_id}=previewState;
    return previewReply({version:1,cube_id,boot_session_id,items:[],
-    i2c_drivers:previewSnapshots.drivers});
+    i2c_drivers:previewSnapshots.drivers,sensor_profiles:previewProfiles});
   }
  }
  if(path!=='/api/v1/control'||opts.method!=='POST')return previewReply({ok:false},404);
  const p=JSON.parse(opts.body);
  let ok=true,message='Vorschau aktualisiert';
- if(p.cmd==='configure_equipment'){
+ if(p.cmd==='sensor_profile')ok=previewProfileAction(p);
+ else if(p.cmd==='configure_equipment'){
   if(p.expected_revision!==previewState.equipment_revision){ok=false;message='Belegung veraltet';}
   else{
    previewState.equipment=p.equipment.map(e=>({...e,max_runtime_ms:e.max_runtime_ms||0,
@@ -42,7 +43,52 @@ window.fetch=async(url,opts={})=>{
  else{ok=false;message='Diese Vorschau führt keine Gerätebefehle aus.';}
  return previewReply({ok,message});
 };
+// The offline demo owns an in-memory rack of example modules. Trial readings
+// stay outside the device list until the matching profile is confirmed.
+const previewRack=[
+ {channel:4,address:35,protocol:'bh1750',value:640},
+ {channel:5,address:72,protocol:'tmp102',value:23.5},
+ {channel:2,address:24,protocol:'mcp9808',value:21.25},
+ {channel:7,address:79,protocol:'register',value:22.5}
+];
+const previewProfiles={capacity:4,ready:true,revision:0,items:[],job:{id:0,state:'idle'}};
+let previewTrial;
+function previewProfileAction({action,id,profile,channel,source,boot_session_id,expected_revision}){
+ const data=previewProfiles;
+ if(boot_session_id!==previewState.boot_session_id||!previewState.rest_mode.enabled||
+    expected_revision!==data.revision)return false;
+ const free=chip=>!data.items.some(e=>e.channel===chip.channel&&e.profile.address===chip.address);
+ if(action==='scan'){
+  data.job={id,state:'done',found:previewRack.filter(free).map(({channel,address})=>({channel,address}))};
+  return true;
+ }
+ if(action==='test'){
+  const chip=previewRack.find(c=>c.channel===channel&&c.address===profile.address&&c.protocol===profile.protocol&&free(c));
+  const match=chip&&(chip.protocol!=='register'||(profile.register===0&&profile.bytes===2&&profile.endian==='be'));
+  const value=match&&chip.protocol==='register'?((0x1680>>profile.shift)*profile.scale+profile.offset):chip?.value;
+  data.job=match&&Number.isFinite(value)?{id,state:'done',value}:{id,state:'error'};
+  previewTrial={channel,profile,at:Date.now()};
+  return true;
+ }
+ if(action==='save'){
+  if(data.job.id!==id||data.job.state!=='done'||!Number.isFinite(data.job.value)||
+    data.items.length>=data.capacity||previewTrial?.channel!==channel||Date.now()-previewTrial.at>120000||
+    JSON.stringify(previewTrial.profile)!==JSON.stringify(profile))return false;
+  const {address,model:type,signal}=profile;
+  source=type+'@ch'+channel+'/'+sensorAddress(address);
+  const entry={...previewState.signals.find(s=>s.id===signal),source,valid:true,quality:'OK',age_ms:0,value:data.job.value};
+  previewState.devices.push({source,type,address,channel,valid:true,ready:true,age_ms:0,signals:[entry]});
+  data.items.push({source,channel,profile});
+ }else if(action==='remove'){
+  if(!data.items.some(e=>e.source===source))return false;
+  data.items=data.items.filter(e=>e.source!==source);
+  previewState.devices=previewState.devices.filter(e=>e.source!==source);
+ }else return false;
+ data.revision++;data.job={id:0,state:'idle'};
+ return true;
+}
 function previewPreset(value){
+ Object.assign(previewProfiles,{items:[],job:{id:0,state:'idle'},revision:previewProfiles.revision+1});
  if(wizard)closeWizard();
  previewState=structuredClone(previewSnapshots[value]||previewSnapshots.blank);
  equipmentDirty=false;equipmentRevision=-1;pendingEquipment=null;

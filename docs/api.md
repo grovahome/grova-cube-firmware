@@ -1171,6 +1171,43 @@ apply, including 0–100000 mm for distance. Loading existing settings at
 boot preserves the stored rules. Review out-of-range values before the
 next save.
 
+### Runtime I²C sensor profiles
+
+Founder .587 adds `sensor_profiles` to `GET /api/v1/sensors/descriptors`.
+The object contains `ready`, `revision`, `capacity` (4), `items` and `job`.
+Each item contains the portable [profile](../profiles/sensors/), its
+`channel` (0–7) and its canonical `source`. The built-in driver list stays
+separate. The status device inventory and exact signal references follow
+the same format as built-in modules. Top-level signals, MQTT and Home
+Assistant retain the existing selection of a reading per quantity.
+
+Use the local control endpoint while paused. The paired profile requires
+administrator access. Each request includes `cmd: "sensor_profile"`,
+the current `boot_session_id`, `expected_revision` and an `action`.
+
+| Action | Additional fields | Result |
+| --- | --- | --- |
+| `scan` | fresh positive uint32 `id` | Probe unassigned addresses in short steps. Up to 16 `found` port/address pairs, plus `truncated`. |
+| `test` | fresh `id`, `channel`, `profile` | Trial reading without installation. Returns the measured `value` through the job. |
+| `save` | successful test `id`, same channel and profile | Commit the tested profile within 120 seconds of trial start. |
+| `remove` | exact `source` | Remove an unused profile. Unlink dependent rules, fixed climate inputs and virtual sensors first. |
+| `reset` | `confirm: true` | Clear only an unreadable profile bank. A healthy bank rejects this request. |
+
+Read the descriptors again after each command. For a scan or test, match
+the job ID and revision. Wait for `busy` to become `done` or `error`.
+Only one job can run at once. Never treat a command acknowledgement as a
+measurement. For a write, verify the new revision and installed items.
+
+Version 1 profiles use `model`, numeric `address`, physical `signal` and
+`protocol` (`bh1750`, `tmp102`, `mcp9808` or `register`). Register profiles
+also require an eight-bit `register`, `bytes` of 1 or 2, boolean `signed`,
+`endian` of `be` or `le`, right `shift` below the bit width, nonzero `scale`
+and `offset`. Shift first, interpret the remaining sign bit if enabled,
+then multiply and add. Both numeric parameters have magnitude at most
+1,000,000. The allowed physical ranges match the external input table.
+The device accepts no scripts or arbitrary write sequences. See the
+[walkthrough](sensor-profiles.md) for addressing and protocol limitations.
+
 ### Physical signal references
 
 From .578, `GET /api/v1/sensors/descriptors` includes `i2c_drivers` even

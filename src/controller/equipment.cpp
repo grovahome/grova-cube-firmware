@@ -69,6 +69,16 @@ bool usesVirtualSource(const char* source, int signal) {
   }
   return false;
 }
+bool usesSensor(const char* source) {
+  const auto references = [source](const founderAutomation::Config& config) {
+    for (unsigned n = 0; n < config.count; ++n)
+      if (!strcmp(config.rules[n].source, source)) return true;
+    return false;
+  };
+  for (const auto& fan : fanPorts) if (references(fan.automation)) return true;
+  for (const auto& d : devices) if (d.profile && references(d.automation)) return true;
+  return false;
+}
 static Preferences settings;
 static bool storage = false, configOk = false, eventsOk = false;
 static uint32_t revision = 0;

@@ -13,6 +13,7 @@
 #include "controller/sensor_catalog.h"
 #include "controller/sensor_offsets.h"
 #include "controller/sensor_source.h"
+#include "controller/sensor_profile_probe.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
 #include "modules/sensors.h"
@@ -22,6 +23,16 @@ using catalog::CandidateCount;
 using catalog::Candidates;
 enum class AhtPhase : uint8_t { Idle, Reset, Calibration, Measurement };
 enum class VemlPhase : uint8_t { Idle, PowerSave, Enable, Verify };
+// Keep the short built-in source buffers. Only installed profiles need
+// room for a 28-character user model and their own protocol state.
+struct ProfileDevice {
+  char source[SourceIdBytes] = {};
+  catalog::Model model{};
+  founderProfiles::Sensor sensor;
+  bool rootChecked = false;
+};
+static ProfileDevice profiles[founderProfiles::Capacity];
+static founderProfiles::Probe profileProbe;
 struct Device {
   int lane;
   Type type;
@@ -48,11 +59,47 @@ struct Device {
     address = c.address;
     bindingSlot = c.bindingSlot;
   }
-  SingleSensor& sensor() const { return Candidates[catalogIndex].onLane(lane + 1); }
+  bool custom() const { return catalogIndex >= CandidateCount; }
+  ProfileDevice& profile() const { return profiles[catalogIndex - CandidateCount]; }
+  const char* key() const { return custom() ? profile().source : source; }
+  SingleSensor& sensor() const {
+    if (custom()) return profile().sensor;
+    return Candidates[catalogIndex].onLane(lane + 1);
+  }
   // An ACK from another chip at the same address is not identification.
   bool listed() const { return present && (type != SINGLE || ready); }
 };
-static Device devices[catalog::DeviceCount];
+static struct DeviceList {
+  Device items[catalog::DeviceCount + founderProfiles::Capacity];
+  unsigned count = catalog::DeviceCount;
+  uint32_t profileRevision = 0;
+  Device* begin() { return items; }
+  Device* end() { return items + count; }
+  Device& operator[](unsigned n) { return items[n]; }
+} devices;
+
+static void reloadProfiles() {
+  const auto& data = founderProfiles::registry();
+  devices.profileRevision = data.ready ? data.table.revision : 0;
+  devices.count = catalog::DeviceCount;
+  if (!data.ready) return;
+  for (const auto& e : data.table.entries) {
+    if (!e.active()) continue;
+    const unsigned index = devices.count - catalog::DeviceCount;
+    auto& p = profiles[index];
+    p.sensor.configure(e.profile);
+    p.model = {e.profile.model, catalog::NoClimate, false, e.profile.signal};
+    e.source(p.source);
+    p.rootChecked = false;
+    auto& d = devices[devices.count++];
+    d = Device{};
+    d.type = SINGLE;
+    d.lane = e.channel;
+    d.address = e.profile.address;
+    d.bindingSlot = catalog::NoBinding;
+    d.catalogIndex = CandidateCount + index;
+  }
+}
 // Each lane has two possible SHT addresses and one SCD address.
 struct Descriptor {
   uint64_t serial = 0;
@@ -100,6 +147,7 @@ RootScanStatus rootScanStatus() {
   return scanStatus;
 }
 static const catalog::Model& model(const Device& d) {
+  if (d.custom()) return d.profile().model;
   return d.isBmp ? catalog::Bmp280 : Candidates[d.catalogIndex].model;
 }
 static uint8_t crc(const uint8_t* b) {
@@ -176,6 +224,7 @@ static void disconnect(Device& d) {
 
 static void markReady(Device& d) {
   d.ready = true;
+  if (d.custom()) return;  // Stable for the entire lifetime of the installed profile.
   char previousSource[sizeof(d.source)];
   strcpy(previousSource, d.source);
   catalog::formatSource(model(d), d.lane, d.address, d.source);
@@ -474,8 +523,8 @@ static void publish() {
     }
     // Do not make an old sample look fresh by publishing it on every loop.
     const auto current = signalRegistry_read(id);
-    if (current.source != d->source || current.updatedAtMs != d->sampled) {
-      signalRegistry_publishAt(id, measurement(*d, id), d->source, d->sampled);
+    if (current.source != d->key() || current.updatedAtMs != d->sampled) {
+      signalRegistry_publishAt(id, measurement(*d, id), d->key(), d->sampled);
     }
   }
 }
@@ -488,6 +537,7 @@ void begin() {
       d.configure(n);
     }
   }
+  reloadProfiles();
   refreshed = millis() - 10000;
   rootProbe = CandidateCount;
   rootInventoryKnown = false;
@@ -509,6 +559,7 @@ static void scanRootAddress() {
   rootScan[rootProbe] = result == ProbeResult::Present;
   if (++rootProbe == CandidateCount) {
     for (unsigned n = 0; n < CandidateCount; ++n) root[Candidates[n].address] = rootScan[n];
+    for (auto& p : profiles) p.rootChecked = false;
     rootInventoryKnown = true;
     ++scanStatus.completed;
     scanStatus.completedAtMs = millis();
@@ -520,8 +571,8 @@ static Device& nextDevice() {
   static unsigned pendingCursor = 0;
   static bool regularTurn = false;
   if (stepsPending && !regularTurn) {
-    for (unsigned n = 0; n < catalog::DeviceCount; ++n) {
-      auto& device = devices[pendingCursor++ % catalog::DeviceCount];
+    for (unsigned n = 0; n < devices.count; ++n) {
+      auto& device = devices[pendingCursor++ % devices.count];
       if (device.type == SINGLE && device.sensor().pending()) {
         regularTurn = true;
         return device;
@@ -530,7 +581,7 @@ static Device& nextDevice() {
     stepsPending = false;
   }
   regularTurn = false;
-  return devices[cursor++ % catalog::DeviceCount];
+  return devices[cursor++ % devices.count];
 }
 
 static void serviceSingle(Device& d) {
@@ -539,7 +590,10 @@ static void serviceSingle(Device& d) {
   uint32_t at = 0;
   switch (d.sensor().step(millis(), value, at)) {
     case Progress::Waiting: stepsPending = true; return;
-    case Progress::Ready: markReady(d); return;
+    case Progress::Ready:
+      markReady(d);
+      if (d.sensor().pending()) stepsPending = true;
+      return;
     case Progress::Sample: {
       if (!d.ready || !isfinite(value)) {
         d.valid = false;
@@ -559,6 +613,12 @@ static void serviceSingle(Device& d) {
 }
 
 void loop() {
+  const auto& data = founderProfiles::registry();
+  if (devices.profileRevision != (data.ready ? data.table.revision : 0)) reloadProfiles();
+  if (profileProbe.poll()) {
+    publish();
+    return;
+  }
   if (rootProbe < CandidateCount) {
     scanRootAddress();
     publish();
@@ -572,8 +632,19 @@ void loop() {
     return;
   }
   Device& d = nextDevice();
-  if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
+  if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown ||
+      ((!d.custom() || d.profile().rootChecked) && root[d.address]))) {
     if (d.present) disconnect(d);
+    publish();
+    return;
+  }
+  if (d.custom() && !d.profile().rootChecked) {
+    // Recheck bus isolation before touching an installed downstream device.
+    // Never issue its protocol to a chip responding on the system bus.
+    founderBus::Scope bus;
+    root[d.address] = !bus || founderBus::probeAddress(d.address) != founderBus::ProbeResult::Absent;
+    d.profile().rootChecked = true;
+    if (root[d.address]) disconnect(d);
     publish();
     return;
   }
@@ -635,7 +706,7 @@ static bool supported(const Device& d, SignalId id) {
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
   if (founderMqttInputs::isSource(ref.source)) return founderMqttInputs::supportsReference(ref);
-  return catalog::supportsPhysicalReference(ref);
+  return catalog::supportsPhysicalReference(ref) || founderProfiles::supports(ref);
 }
 static SignalSample readMeasurement(const Device& device, SignalId quantity, uint32_t now) {
   if (!hasSample(device, now)) {
@@ -658,7 +729,7 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
   }
   for (const auto& d : devices) {
     // Keep history aligned with exact rules and VPD while a removed source is still fresh.
-    if (!*d.source || (!d.listed() && !usable(d, now))) {
+    if (!*d.key() || (!d.listed() && !usable(d, now))) {
       continue;
     }
     for (int n = 0; n < SIGNAL_COUNT; ++n) {
@@ -667,14 +738,14 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
         continue;
       }
       const auto sample = readMeasurement(d, id, now);
-      visitor(d.source, id, sample);
+      visitor(d.key(), id, sample);
     }
   }
 }
 static const Device* findSignal(SignalRef ref) {
   if (ref.source && *ref.source) {
     for (const auto& device : devices) {
-      if (*device.source && !strcmp(device.source, ref.source) && supported(device, ref.quantity)) {
+      if (*device.key() && !strcmp(device.key(), ref.source) && supported(device, ref.quantity)) {
         return &device;
       }
     }
@@ -720,12 +791,12 @@ founderVirtualClimate::Reading readClimate(const char* source, uint32_t now) {
 
 void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
   for (const auto& device : devices) {
-    if (!*device.source || !supportsAirVpd(device)) {
+    if (!*device.key() || !supportsAirVpd(device)) {
       continue;
     }
     const auto climate = cachedClimate(device, now);
     if (climate.quality == grovaSignal::Quality::Valid) {
-      visitor(device.source, climate.values.vpdKpa, climate.ageMs);
+      visitor(device.key(), climate.values.vpdKpa, climate.ageMs);
     }
   }
 }
@@ -746,12 +817,12 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   }
   const auto signal = static_cast<SignalId>(id);
   for (const auto& device : devices) {
-    if (!device.listed() || !*device.source) continue;
+    if (!device.listed() || !*device.key()) continue;
     if (airVpd ? !supportsAirVpd(device) : !supported(device, signal)) continue;
     const char* quality = airVpd
         ? (cachedClimate(device, now).quality == grovaSignal::Quality::Valid ? "OK" : "UNAVAILABLE")
         : grovaSignal::label(readMeasurement(device, signal, now).quality);
-    if (!visitor(context, device.source, quality)) return false;
+    if (!visitor(context, device.key(), quality)) return false;
   }
   return true;
 }
@@ -766,7 +837,7 @@ static void serialText(const Device& device, char (&serial)[17]) {
 
 bool confirmReplacement(const char* source, const char* previous, const char* current, uint32_t replacements) {
   for (const auto& d : devices) {
-    if (!d.present || !d.ready || !hasSerial(d) || strcmp(d.source, source)) continue;
+    if (!d.present || !d.ready || !hasSerial(d) || strcmp(d.key(), source)) continue;
     auto& info = descriptor(d);
     if (!info.known || !info.binding.readable() || bound(d) ||
         replacements == UINT32_MAX || info.replacements != replacements) return false;
@@ -782,7 +853,7 @@ bool confirmReplacement(const char* source, const char* previous, const char* cu
 bool matchesSerial(const char* source, const char* serial) {
   for (const auto& d : devices) {
     if (!d.present || !d.ready || !hasSerial(d) || !descriptor(d).known ||
-        strcmp(d.source, source)) continue;
+        strcmp(d.key(), source)) continue;
     char current[17];
     serialText(d, current);
     return bound(d) && !strcmp(current, serial);
@@ -800,7 +871,7 @@ static void appendReferenceReading(JsonAppender& json, const Device& device, con
   json += "\",\"raw_value\":";
   if (sample.quality == grovaSignal::Quality::Valid) json.fixed<3>(sample.value);
   else json += "null";
-  if (const auto* offset = founderOffsets::lookup(device.source, serial, id)) {
+  if (const auto* offset = founderOffsets::lookup(device.key(), serial, id)) {
     json += ",\"offset_milli\":";
     json += offset->milli;
     json += ",\"corrected_value\":";
@@ -857,6 +928,7 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     }
   }
   json += ']';
+  if (!json.ok() || !founderProfiles::appendProfiles(output)) return false;
   const auto& offsets = founderOffsets::registry();
   json += ",\"display_offsets\":{\"revision\":";
   json += offsets.table.revision;
@@ -893,7 +965,7 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     if (comma) json += ',';
     comma = true;
     json += "{\"source\":\"";
-    json += d.source;
+    json += d.key();
     json += "\",\"serial_hex\":\"";
     json += serial;
     json += "\",\"replacements_since_boot\":";
@@ -981,14 +1053,14 @@ bool appendJson(String& output, uint32_t now) {
       j += ",\"humidity_pct\":";
       if (fresh && isfinite(d.humidity)) j.fixed<2>(d.humidity);
       else j += "null";
-      if (*d.source && supportsAirVpd(d)) {
+      if (*d.key() && supportsAirVpd(d)) {
         const auto climate = cachedClimate(d, now);
         j += ",\"air_vpd_kpa\":";
         if (climate.quality == grovaSignal::Quality::Valid) j.fixed<3>(climate.values.vpdKpa);
         else j += "null";
       }
       j += ",\"source\":\"";
-      j += d.source;
+      j += d.key();
       j += "\",\"signals\":[";
       bool signalComma = false;
       for (int id = 0; id < SIGNAL_COUNT; ++id) {

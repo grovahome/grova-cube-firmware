@@ -105,9 +105,22 @@
 <p id="driverStep" class="sub"></p>
 <h2 tabindex="-1" id="driverHeading" aria-describedby="driverStep"></h2>
 <section id="driverChip">
+<div id="profileHome">
+<p class="sub" data-ui="spStart"></p>
+<button type="button" id="profileScan" class="primary" onclick="openSensorProfiles('scan')" data-ui="spScan"></button>
+<div class="profile-grid">
+<button type="button" id="profileLibrary" onclick="openSensorProfiles('library')" data-ui="spLibrary"></button>
+<button type="button" id="profileOpen" onclick="el('profileImport').click()" data-ui="spOpen"></button>
+<button type="button" id="profileCustom" onclick="openSensorProfiles('custom')" data-ui="spCustom"></button>
+<button type="button" id="profileManage" onclick="openSensorProfiles('manage')" data-ui="spManage"></button>
+</div>
+<input type="file" id="profileImport" hidden accept=".grovasensor,.json,application/json" onchange="openSensorProfiles('file',this.files[0]);this.value=''">
+</div>
 <p class="sub" id="driverModelHint" data-ui="driverChipHelp"></p>
-<label><span data-ui="driverModelLabel"></span><input type="text" id="driverModel" aria-describedby="driverModelHint driverError" placeholder="RoomLux" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label><span data-ui="driverModelLabel"></span><input type="text" id="driverModel" aria-describedby="driverModelHint driverError" placeholder="BH1750, VL53L0X" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 <div id="driverKnown"><div id="driverRecognition" role="status"></div><div id="driverLinks"></div></div>
+<button type="button" id="profileDirect" hidden class="primary" onclick="openSensorProfiles('model',this.dataset.profileModel)"></button>
+<button type="button" id="profileCreate" class="primary" hidden onclick="openSensorProfiles('custom')" data-ui="spCustom"></button>
 <p class="sub" data-ui="driverNew" id="driverNew"></p>
 <button type="button" id="driverSample" onclick="tryDriverExample()" data-ui="driverSample"></button>
 </section>
@@ -137,6 +150,55 @@
 </div>
 <p id="driverReceipt" role="status"></p>
 </form>
+<section id="profilePanel" hidden aria-labelledby="profileHeading">
+<h2 tabindex="-1" id="profileHeading"></h2>
+<p class="sub" id="profileHint"></p>
+<fieldset id="profileControls">
+<div id="profileChoices"></div>
+<div id="profileEdit" oninput="editSensorProfile()" hidden>
+<div class="profile-grid">
+<label><span data-ui="spPort"></span><select id="profileChannel"></select></label>
+<label><span data-ui="driverBusLabel"></span><input id="profileAddress" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="0x4F"></label>
+</div>
+<div id="profileRegisterForm" hidden>
+<label><span data-ui="driverModelLabel"></span><input id="profileModel" type="text" maxlength="64" placeholder="LM75B" autocomplete="off" spellcheck="false"></label>
+<label><span data-ui="bindingSignal"></span><select id="profileSignal"></select></label>
+<details id="profileDecoder"><summary data-ui="spDecoder"></summary>
+<p class="sub" data-ui="spRegisterHelp"></p>
+<div class="profile-grid">
+<label><span data-ui="spRegister"></span><input id="profileRegister" type="text" maxlength="6" placeholder="0x00" autocomplete="off"></label>
+<label><span data-ui="spBytes"></span><select id="profileBytes"><option value="1">1 Byte</option><option value="2">2 Bytes</option></select></label>
+<label><span data-ui="spEndian"></span><select id="profileEndian"><option value="be">Big Endian</option><option value="le">Little Endian</option></select></label>
+<label><span data-ui="spShift"></span><input id="profileShift" type="text" inputmode="numeric" maxlength="2"></label>
+<label><span data-ui="spScale"></span><input id="profileScale" type="text" inputmode="decimal" maxlength="24"></label>
+<label><span data-ui="spOffset"></span><input id="profileOffset" type="text" inputmode="decimal" maxlength="24"></label>
+</div>
+<label class="profile-check"><input id="profileSigned" type="checkbox"><span data-ui="spSigned"></span></label>
+<p class="sub" data-ui="spFormula"></p>
+</details>
+</div>
+</div>
+<p id="profileFeedback" role="status" tabindex="-1"></p>
+<p id="profileError" role="alert" tabindex="-1"></p>
+<div id="profileLocal" hidden>
+<label><span data-ui="spName"></span><input type="text" id="profileName" maxlength="32" autocomplete="off"></label>
+<label class="profile-check"><input id="profilePin" type="checkbox"><span data-ui="addCard"></span></label>
+<p class="sub" data-ui="spLocal"></p>
+</div>
+<p class="sub" id="profileLimit"></p>
+<div id="profileActions">
+<button type="button" id="profileRetry" class="primary" data-ui="spReload" onclick="location.reload()" hidden></button>
+<button type="button" id="profileReset" data-ui="spReset" onclick="reviewProfileReset()" hidden></button>
+<button type="button" id="profileConfirmReset" data-ui="spConfirmReset" onclick="runSensorProfile('reset')" hidden></button>
+<button type="button" id="profileTest" class="primary" data-ui="spTest" onclick="runSensorProfile('test')" hidden></button>
+<button type="button" id="profileSave" class="primary" data-ui="spSave" onclick="runSensorProfile('save')" hidden></button>
+<button type="button" id="profileConfirmRemove" data-ui="spConfirmRemove" onclick="runSensorProfile('remove')" hidden></button>
+<button type="button" id="profileSetup" class="primary" data-ui="assistantSetup" onclick="setupProfileSensor()" hidden></button>
+<button type="button" id="profileExport" data-ui="spExport" onclick="exportSensorProfile()" hidden></button>
+</div>
+</fieldset>
+<button type="button" id="profileBack" data-ui="editBack" onclick="closeSensorProfiles()"></button>
+</section>
 </dialog>
 <dialog id="sensorPlan" aria-labelledby="planHeading" onclose="sensorPlan=null">
 <div class="heading"><h3 id="planHeading" data-ui="planTitle"></h3>

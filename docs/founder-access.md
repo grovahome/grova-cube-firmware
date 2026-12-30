@@ -3,7 +3,7 @@
 SEC-001 · 28 December 2026 · Founder .579
 
 The [local access decision](architecture.md#founder-local-access-decision)
-keeps LAN access open on regular `founder-dev.20261230.586` devices.
+keeps LAN access open on regular `founder-dev.20261230.587` devices.
 These devices have no individual HTTP accounts or role checks. A matching
 request header identifies a local request or its intended controller. It
 cannot establish the person's identity.
@@ -98,6 +98,7 @@ an equipment assignment, deadline, revision check or safety interlock.
 | Administrator | `test_output` | HTTP | Address a raw output for service. |
 | Administrator | `configure_equipment`, `reset_equipment`, `restore_equipment`, `profile_phase` | HTTP | Manage assignments, rules, schedules and profile phases. Saving with plan start is still a configuration change. |
 | Administrator | `repair_pump_budget`, `repair_fan_policy`, `usage_meter` | HTTP | Repair protection settings or change usage accounting. |
+| Administrator | `sensor_profile` | HTTP | Scan ports, test, install or remove a local I²C profile, or reset an unreadable profile table while paused. |
 | Administrator | `confirm_sensor_replacement`, `set_sensor_offset`, `reset_sensor_offsets`, `set_climate_inputs` | HTTP | Change sensor bindings or calibration. |
 | Administrator | `save_virtual_sensor`, `delete_virtual_sensor`, `reset_virtual_sensors`, `restore_virtual_sensors` | HTTP | Manage computed signals. |
 | Administrator | `set_targets`, `set_rtc_config`, `set_display_config` | HTTP and MQTT | Change climate targets, RTC or display geometry. Selecting a display controller requires HTTP. |
@@ -122,7 +123,7 @@ implements the role and transport checks for lab builds.
 
 [Prepare the certificate and build the paired image](founder-https.md#create-a-short-lived-identity)
 with `GROVA_HTTPS_DIR` set. Check the USB fingerprint and look for
-`access-lab.20261230.586` on the intended Core before the trial. Use a
+`access-lab.20261230.587` on the intended Core before the trial. Use a
 dedicated board with loads disconnected. ArduinoOTA stays disabled.
 Keep USB under physical control for updates and recovery. The separate
 [signed OTA qualification](founder-signing.md) uses a different build.

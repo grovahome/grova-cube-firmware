@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder .587 runtime sensor profiles
+
+30 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM
+and 2,643,481 bytes of flash. The application file is 2,643,840 bytes.
+Compared with .586 this adds 1,320 bytes of RAM and 52,932 bytes of flash.
+
+- The [protocol tests](../tests/controller/sensor_profile_test.cpp) load
+  all four example files, exercise timed conversions, identity checks,
+  sign extension, scaling and transport faults on a scripted bus.
+- The [device tests](../tests/controller/sensor_profile_devices_test.cpp)
+  exercise the production scheduler, same-address modules on separate
+  ports, history enumeration, outages, root bus failures, reboot and
+  removal. The [storage tests](../tests/controller/sensor_profile_store_test.cpp)
+  cover stale changes, test expiry, capacity, corrupted records, uncertain
+  commits and confirmed recovery.
+- The command harness checks local Pause and boot gates. The
+  [browser suite](../tests/controller/check_sensor_profiles.cjs) exercises
+  the German and English UI, trial values, imports, dashboard setup,
+  stale responses, permissions and the [offline demo](sensor-commissioning.md).
+
+No new board result. Before commissioning, check supply voltage, actual
+addresses, measurement accuracy, bus timing and reconnect behaviour with
+the intended modules. The last documented board test remains .562.
+
 ## Founder .586 custom sensor wizard
 
 30 December 2026 · The standard S3 build uses 135,756 bytes of static RAM

@@ -1,5 +1,5 @@
-// Build the same local patch as tools/new_sensor.py. The live catalogue is
-// read only. A known chip goes straight to its existing setup assistant.
+// Known chips open their assistant. Runtime profiles are handled separately.
+// The advanced driver path builds the same local patch as tools/new_sensor.py.
 let driverDraft=null;
 const driverPages=['driverChip','driverBus','driverSignals','driverDuration','driverReview'];
 const driverTitles=['driverChipTitle','driverBusTitle','driverSignalTitle','driverTimeTitle','driverCheckTitle'];
@@ -42,13 +42,15 @@ function gateDriverWizard(){
  if(!fresh||draft.cube!==state.cube_id||draft.boot!==state.boot_session_id||draft.role!==dashboardRole)draft.stale=true;
  const ready=!!draft.models&&!draft.stale;
  el('driverWait').hidden=ready;
- el('driverForm').hidden=!ready;
+ el('driverForm').hidden=!ready||!!draft.runtime;
+ el('profilePanel').hidden=!ready||!draft.runtime;
  if(!ready){
   const message=uiText(!fresh?'redOffline':draft.stale?'driverStale':draft.failed?'driverLoadError':'guideLoading');
   const note=el('driverStatusNote');
   if(note.textContent!==message)note.textContent=message;
   el('driverReload').hidden=!fresh||!(draft.failed||draft.stale);
- }else if(!draft.step)showKnownDriver(el('driverModel').value.trim());
+ }else if(draft.runtime)gateSensorProfiles(draft.runtime);
+ else if(!draft.step)showKnownDriver(el('driverModel').value.trim());
  return ready;
 }
 function matchingDriver(model){
@@ -58,7 +60,16 @@ function matchingDriver(model){
 }
 function showKnownDriver(model){
  const known=matchingDriver(model),summary=el('driverRecognition'),links=el('driverLinks');
- el('driverNew').hidden=!!known;
+ const preset=!known&&sensorProfilePreset(model);
+ el('profileHome').hidden=!!model;
+ el('driverModelHint').hidden=!!model;
+ el('profileDirect').hidden=!preset;
+ el('profileCreate').hidden=!model||!!known||!!preset;
+ if(preset){
+  el('profileDirect').dataset.profileModel=preset.model;
+  el('profileDirect').textContent=uiFormat('spUse',{model:preset.model});
+ }else delete el('profileDirect').dataset.profileModel;
+ el('driverNew').hidden=!!known||!!preset||!model;
  el('driverSample').hidden=!!model;
  if(!known){
   if(summary.childElementCount){summary.replaceChildren();links.replaceChildren();}
@@ -115,7 +126,7 @@ function driverInputs(){
  return {model,address,signal,ms,errors,valid,known};
 }
 function showDriverStep(step,editing=false){
- if(!gateDriverWizard())return;
+ if(!gateDriverWizard()||driverDraft.runtime)return;
  const data=driverInputs();
  if(step===4&&!data.valid.every(Boolean))step=data.valid.indexOf(false);
  driverDraft.step=step;
@@ -126,6 +137,7 @@ function showDriverStep(step,editing=false){
   el(id).hidden=step!==i;
   bars[i].classList.toggle('done',i<=step);
  }
+ el('driverProgress').hidden=el('driverStep').hidden=step===0;
  el('driverStep').textContent=uiFormat('driverStep',{n:step+1});
  heading.textContent=uiText(driverTitles[step]);
  el('driverNext').textContent=uiText(editing||step===3?'driverReviewAction':'wNext');
@@ -149,12 +161,15 @@ function updateDriverFields({address,errors,valid,known}){
  const input=el(driverPages[step]).querySelector('input[type=text]');
  if(input)input.setAttribute('aria-invalid',String(!!message));
  if(step===1)el('driverDecoded').textContent=valid[1]?sensorAddress(address)+' = '+address:'';
- el('driverNext').hidden=step===4||step===0&&!!known;
+ el('driverNext').hidden=step===4||step===0&&(!!known||!el('profileDirect').hidden||!el('profileHome').hidden);
+ el('driverNext').classList.toggle('primary',step!==0);
+ if(!step)el('driverNext').textContent=uiText('spAdvanced');
  el('driverNext').disabled=!valid[step];
  el('driverDownload').disabled=step!==4||!valid.every(Boolean);
 }
 function advanceDriver(){
- if(!gateDriverWizard()||driverDraft.step===4)return;
+ if(!gateDriverWizard()||driverDraft.runtime||driverDraft.step===4)return;
+ if(!driverDraft.step&&!el('profileDirect').hidden)return el('profileDirect').click();
  const data=driverInputs();
  if(!data.valid[driverDraft.step])return updateDriverFields(data);
  showDriverStep(driverDraft.editing?4:driverDraft.step+1);

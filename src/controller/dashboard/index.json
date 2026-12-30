@@ -19,6 +19,7 @@
   "sensor-guide.js",
   "driver-kit.js",
   "driver-wizard.js",
+  "sensor-profiles.js",
   "sensor-assistant.js",
   "sensor-plan.js",
   "sensor-health.js",

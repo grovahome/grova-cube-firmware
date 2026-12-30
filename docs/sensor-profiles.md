@@ -1,0 +1,73 @@
+# Eigene I²C-Sensoren in GROVA einrichten
+
+Ab Founder .587 speichert der Core bis zu vier zusätzliche Sensorprofile.
+Ein älterer Core braucht dafür einmalig ein Firmware-Update. Danach kannst
+du passende Module im Dashboard einrichten. Für bereits unterstützte
+Chips wie den VL53L0X genügt die normale automatische Erkennung.
+
+## In drei Schritten zum Messwert
+
+1. **Anschließen.** Prüfe Versorgungsspannung und Pinbelegung. Schalte den
+   Core aus, verbinde das Modul mit einem freien I²C-Port und starte den
+   Core. Pausiere die Ausgänge und warte auf die Bestätigung.
+2. **Prüfen.** Wähle **Sensoren → Eigenen Sensor hinzufügen → I²C-Anschlüsse prüfen**.
+   Der Scan zeigt freie Zuordnungen an den Ports 0 bis 7. Vergleiche den
+   vorgeschlagenen Chip mit der Aufschrift auf dem Modul. Verschiedene
+   Chiptypen können dieselbe Adresse haben. Tippe auf **Messung testen**
+   und prüfe Wert und Einheit.
+3. **Speichern.** Gib bei Bedarf einen Namen ein, wähle **Zum Dashboard
+   hinzufügen** und dann **Sensor speichern**. In der Sensoransicht
+   findest du den Messwert und seine genaue Quelle für Verlauf und Regeln.
+
+Der Core speichert Profil und Port. Name und Auswahl für das Dashboard
+gelten für diesen Browser. Bei einer Änderung der Messparameter, nach
+einem Neustart oder nach zwei Minuten ist ein neuer Test nötig. In der
+Offline-Demo setzt ein Neuladen die simulierten Anschlüsse zurück.
+
+## Welches Profil passt?
+
+| Chip | Messgröße | Adresse | Beispiel in der Demo |
+| --- | --- | --- | --- |
+| [BH1750](../profiles/sensors/BH1750.grovasensor) | Helligkeit | 0x23 oder 0x5C | Port 4 · 640 lx |
+| [TMP102](../profiles/sensors/TMP102.grovasensor) | Temperatur | 0x48 bis 0x4B | Port 5 · 23,5 °C |
+| [MCP9808](../profiles/sensors/MCP9808.grovasensor) | Temperatur | 0x18 bis 0x1F | Port 2 · 21,25 °C |
+| [LM75B](../profiles/sensors/LM75B.grovasensor) | Temperatur | 0x4F im Beispiel | Port 7 · 22,5 °C |
+
+Die ersten drei Modelle stehen in der **Sensordatenbank**. Beim LM75B
+wählst du **Profil öffnen**, die Datei und den Port. Das Beispiel geht von
+A0, A1 und A2 auf High aus. Prüfe die tatsächliche Adresse am Modul.
+Ändere bei Bedarf die Adresse vor dem Test.
+
+Unter **Meine Sensoren** kannst du ein gespeichertes Profil als
+`.grovasensor` herunterladen oder entfernen. Vor dem Entfernen löst du
+seine Bindungen in den Regeln, Klimaeinstellungen und virtuellen Sensoren.
+Ein Profil enthält nur die Messparameter. Auf einem anderen Core wählst
+du den Anschluss erneut und testest die Messung. Bei einem Lesefehler
+versuche zuerst erneut zu laden. Das angebotene Zurücksetzen löscht
+alle zusätzlichen Sensorprofile und erfordert eine eigene Bestätigung.
+
+## Einfachen Registersensor selbst anlegen
+
+Öffne **Profil erstellen**, wenn der Sensor von sich aus misst und das
+Datenblatt ein direkt lesbares Register beschreibt. GROVA sendet ein
+Byte als Registeradresse und liest ein oder zwei Bytes. Nutze das nur
+für Module, die genau diesen Zugriff vertragen. Ein einzelnes Byte kann
+bei anderen Chips bereits einen Befehl auslösen.
+
+Für den LM75B wählst du Temperatur, Register 0, zwei Bytes, höherwertiges
+Byte zuerst, vorzeichenbehaftet, fünf Stellen nach rechts schieben,
+Faktor 0,125 und Offset 0. So wird aus dem Registerwert `0x1680` der
+Zahlenwert 180 und daraus 22,5 °C. Vergleiche auch negative Werte mit
+einem Referenzgerät, bevor du Regeln darauf aufbaust.
+
+Jedes Profil liefert eine Messgröße. Möglich sind Temperatur,
+Luftfeuchtigkeit, Luftdruck, CO₂, Helligkeit, UV-Index und Abstand.
+GROVA schützt die Systemadressen und die Adressen eingebauter Treiber.
+Gleiche Adressen auf getrennten Ports sind möglich. Ein Antwortsignal
+auf dem Systembus sperrt diese Adresse auf den Ports.
+
+Der Scan erkennt Adressen. Ein plausibler Testwert allein garantiert
+weder die Identität noch die Genauigkeit des Sensors. Unbekannte
+Chipprotokolle mit eigenen Messbefehlen, Prüfsummen oder komplexer
+Kalibrierung benötigen gegebenenfalls einen [eigenen Treiber](sensor-driver-kit.md)
+oder ein [MQTT-Gateway](api.md#external-mqtt-sensor-inputs).

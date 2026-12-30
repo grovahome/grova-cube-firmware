@@ -9,6 +9,7 @@ class Preferences;
 
 namespace founderVirtualSensors {
 void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix);
+bool usesSensor(const char* source);
 bool isNamedSource(const char* source);
 bool sourceMissingFromRegistry(const char* source);
 enum class Quantity : uint8_t {

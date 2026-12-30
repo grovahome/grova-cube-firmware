@@ -15,7 +15,7 @@ enum class Command : uint8_t {
   ResetVirtualSensors, RestoreVirtualSensors, SetTargets, SetRtcConfig, SetDisplayConfig,
   SetManualTime, SetScheduleTimezone, ResetClimateTargets, SetDashboardLayout,
   ResetDashboardLayout, SetHistoryRetention, SetMqttConfig, SetMqttInputs, RestoreMqttInputs,
-  SetOtaHostname, RestoreSetting, SetFanAuto, SetFanPolicy,
+  SetOtaHostname, RestoreSetting, SetFanAuto, SetFanPolicy, SensorProfile,
 };
 
 struct CommandSpec {
@@ -45,6 +45,7 @@ inline const CommandSpec* commandSpec(const char* command) {
       {"repair_fan_policy", Command::RepairFanPolicy, Role::Administrator, false},
       {"usage_meter", Command::UsageMeter, Role::Administrator, false},
       {"confirm_sensor_replacement", Command::ConfirmSensorReplacement, Role::Administrator, false},
+      {"sensor_profile", Command::SensorProfile, Role::Administrator, false},
       {"set_sensor_offset", Command::SetSensorOffset, Role::Administrator, false},
       {"reset_sensor_offsets", Command::ResetSensorOffsets, Role::Administrator, false},
       {"set_climate_inputs", Command::SetClimateInputs, Role::Administrator, false},

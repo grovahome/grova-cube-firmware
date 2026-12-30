@@ -29,6 +29,7 @@
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/sensor_offsets.h"
+#include "controller/sensor_profiles.h"
 #include "controller/local_records.h"
 #include "controller/nvs_capacity.h"
 #include "controller/json_response.h"
@@ -432,13 +433,23 @@ static bool storeRecoveryBlock(bool blocked) {
   return confirmed;
 }
 
+// Preserve the release record for installations without runtime profiles.
+// Once in use, a missing or changed profile bank must not resume an old plan.
+static bool sensorFingerprint(uint32_t& value) {
+  const auto& profiles = founderProfiles::registry();
+  if (!profiles.ready || !founderVirtualSensors::releaseFingerprint(value)) return false;
+  if (profiles.table.revision)
+    value = founderStorage::bytesChecksum(&profiles.table.checksum, sizeof(profiles.table.checksum), value);
+  return true;
+}
+
 static bool saveOperationIntent(bool paused) {
   using founderOperation::Intent;
   Intent next(Intent::Scope::Pause);
   if (!paused) {
     next.scope = Intent::Scope::Registry;
     if (!founderEquipment::releaseFingerprint(next.equipment) ||
-        !founderVirtualSensors::releaseFingerprint(next.registry)) return false;
+        !sensorFingerprint(next.registry)) return false;
     next.timezone = founderClock::timezoneIndex();
     if (next.timezone >= founderClock::TimezoneCount) return false;
     next.revision = founderEquipment::localRevision();
@@ -499,7 +510,7 @@ static void checkPendingRelease() {
   if (!restMode_hasSavedRelease() || !allSettingsReady() ||
       (release.hasTimezone() && release.timezone != founderClock::timezoneIndex()) ||
       (release.hasRevision() && release.revision != founderEquipment::localRevision()) ||
-      !founderVirtualSensors::releaseFingerprint(registry) ||
+      !sensorFingerprint(registry) ||
       (release.hasRegistry() ? release.registry != registry : founderEquipment::usesVirtualSource(nullptr)) ||
       (release.hasEquipment() && (!founderEquipment::releaseFingerprint(fingerprint) ||
                                     release.equipment != fingerprint))) {
@@ -657,6 +668,7 @@ void settingsBegin() {
   founderHistory::loadRetention(prefs, settingsReady);
   founderPhases::begin(prefs, settingsReady);
   founderUsage::begin(prefs, settingsReady);
+  founderProfiles::begin(prefs, settingsReady);
   founderOffsets::begin(prefs, settingsReady);
   recoveryBlock = loadRecoveryBlock() ? RecoveryBlock::Inherited : RecoveryBlock::Clear;
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
@@ -764,6 +776,9 @@ static const char* scheduleResumeBlocker(const founderClock::CalendarTime& calen
 }
 
 void loop() {
+  auto& job = founderProfiles::registry().job;
+  if (job.state != founderProfiles::State::Idle && (!pausedForMaintenance() || founderOutputTest::running()))
+    job = founderProfiles::Job{};
   const auto calendar = founderClock::calendar();
   if (intentActive && restMode_isEnabled() && !resumeFailed) {
     resumePlans = true;
@@ -1753,6 +1768,26 @@ static bool dispatchLocalCommand(JsonObjectConst j, Command kind, String& respon
     return result(response, true, "Dashboard layout saved");
   } else if (kind == Command::ConfirmSensorReplacement) {
     return confirmSensorCommand(j, response, operationChanged);
+  } else if (kind == Command::SensorProfile) {
+    if (maintenanceBlocked(operationChanged))
+      return result(response, false, "Confirm Pause before sensor setup", "PAUSE_REQUIRED");
+    if (bootField.isUnbound()) return result(response, false, "Refresh the sensor list", "BOOT_SESSION_REQUIRED");
+    if (j["action"] == "remove") {
+      const auto* source = j["source"].as<const char*>();
+      uint32_t fingerprint;
+      if (!source || !*source || !founderEquipment::settingsReady() || !climateInputsOk ||
+          !founderVirtualSensors::releaseFingerprint(fingerprint) ||
+          !strcmp(source, climateInputs.temperature) || !strcmp(source, climateInputs.humidity) ||
+          founderEquipment::usesSensor(source) || founderVirtualSensors::usesSensor(source))
+        return result(response, false, "Check climate, rules and virtual sensor bindings", "SENSOR_IN_USE");
+    }
+    const auto change = founderProfiles::change(prefs, j);
+    if (change == founderProfiles::Result::Storage)
+      return result(response, false, "Sensor storage unconfirmed. Review settings", "SETTINGS_STORAGE");
+    if (change == founderProfiles::Result::Conflict)
+      return result(response, false, "Refresh the port and profile list", "SENSOR_CONFLICT");
+    const bool accepted = change == founderProfiles::Result::Accepted;
+    return result(response, accepted, accepted ? "Accepted" : "Check profile and repeat the test");
   } else if (kind == Command::SetSensorOffset || kind == Command::ResetSensorOffsets) {
     if (maintenanceBlocked(operationChanged))
       return result(response, false, "Confirm Pause before changing sensor display offsets", "PAUSE_REQUIRED");

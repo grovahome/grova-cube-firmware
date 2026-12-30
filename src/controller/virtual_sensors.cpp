@@ -711,6 +711,17 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
   updateKeys();
 }
 
+bool usesSensor(const char* source) {
+  for (unsigned i = 0; i < Capacity; ++i) {
+    const auto& d = settings.definitions[i];
+    if (d.id && (!strcmp(d.temperature, source) || !strcmp(d.humidity, source) ||
+        !strcmp(stored.margins[i].surface, source) || !strcmp(stored.leaves[i].temperature, source) ||
+        !strcmp(stored.co2[i].source, source) || !strcmp(stored.co2[i].reference, source) ||
+        !strcmp(stored.drying[i].local, source) || !strcmp(stored.drying[i].reference, source))) return true;
+  }
+  return false;
+}
+
 bool releaseFingerprint(uint32_t& value) {
   value = registryFingerprint;
   return settingsValid && !writeUnverified;

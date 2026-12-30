@@ -39,6 +39,7 @@
 #include "controller/usage_meter.h"
 #include "controller/timed_digital.h"
 #include "controller/sensor_offsets.h"
+#include "controller/sensor_profiles.h"
 #include "controller/history_policy.h"
 #include "controller/http_request.h"
 #include "controller/mqtt_inputs.h"
@@ -2431,6 +2432,56 @@ int main(int argc, char** argv) {
     assert(founderDevices::replacementCalls == 1 && restMode_isEnabled());
     command["serial_hex"] = "00000000";
     assert(!submit() && founderDevices::replacementCalls == 2);
+    return 0;
+  }
+  if (!strcmp(mode, "--sensor-profiles")) {
+    using namespace founderProfiles;
+    JsonDocument command;
+    command["cmd"] = "sensor_profile";
+    command["action"] = "scan";
+    command["expected_revision"] = 0;
+    command["id"] = 5;
+    const auto submit = [&](bool remote = false) {
+      String body;
+      serializeJson(command, body);
+      return run(body.c_str(), remote);
+    };
+    auto& db = registry();
+    assert(db.ready && !db.table.revision && !submit());
+    command["boot_session_id"] = "wrong";
+    assert(!submit());
+    command["boot_session_id"] = founderApp::bootSession();
+    assert(founderApp::setRest(false) && !submit());
+    assert(founderApp::setRest(true));
+    const auto writes = testNvs::writeAttempts;
+    assert(!submit(true) && submit() && !submit());
+    assert(db.job.state == State::Busy && db.job.scan && db.job.id == 5);
+    assert(testNvs::writeAttempts == writes);
+    db.job.state = State::Done;
+    command["action"] = "test";
+    command["id"] = 6;
+    command["channel"] = 4;
+    auto item = command["profile"].to<JsonObject>();
+    item["version"] = 1;
+    item["model"] = "BH1750";
+    item["address"] = 35;
+    item["signal"] = "light.lux";
+    item["protocol"] = "bh1750";
+    assert(submit() && !db.job.scan && db.job.id == 6);
+    command["action"] = "save";
+    assert(!submit() && testNvs::writeAttempts == writes);
+    db.job.state = State::Done;
+    db.job.value = 640;
+    assert(submit() && !submit() && db.table.revision == 1);
+    assert(supports({"BH1750@ch4/0x23", SIGNAL_LIGHT_LUX}));
+    command.remove("id");
+    command.remove("profile");
+    command.remove("channel");
+    command["action"] = "remove";
+    command["source"] = "BH1750@ch4/0x23";
+    command["expected_revision"] = 1;
+    assert(!submit(true) && submit() && db.table.revision == 2);
+    assert(!supports({"BH1750@ch4/0x23", SIGNAL_LIGHT_LUX}));
     return 0;
   }
   if (!strcmp(mode, "--sensor-offsets")) {

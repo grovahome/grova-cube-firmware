@@ -25,15 +25,16 @@ eigenes Browserprofil. Die Demo simuliert die Sensoren und lässt alle Ausgänge
 
 Wähle **Sensoren → Eigenen Sensor hinzufügen**. In der Offline-Demo
 öffnet der Zusatz `#eigener-sensor` am Ende der Adresse direkt den
-Assistenten. Probiere zwei Wege aus.
+Assistenten. Probiere diese drei Wege aus.
 
-1. Gib `VL53L0X` ein. Im Starter-Set bietet GROVA den erkannten
-   Abstandssensor an Port 6 zur Einrichtung an.
-2. Leere das Feld und wähle **Beispiel ausprobieren**. Tippe auf
-   **I²C-Adresse**. Bei `0x29` siehst du, welcher Chip die Adresse
-   bereits belegt. Mit `0x23` kommst du zurück zum Entwurf.
-   [Die folgenden Schritte](sensor-driver-kit.md) erklären, was für
-   ein echtes Modul noch programmiert und getestet werden muss.
+1. Wähle **I²C-Anschlüsse prüfen → I²C-Port 4 → Messung testen**.
+   Der simulierte BH1750 zeigt 640 lx. Gib „Beleuchtung oben“ ein,
+   setze **Zum Dashboard hinzufügen** und wähle **Sensor speichern**.
+2. Öffne den Assistenten erneut. Wähle **Profil öffnen** und die
+   [LM75B-Datei](../profiles/sensors/LM75B.grovasensor). Teste an Port 7
+   die Temperatur von 22,5 °C. [Weitere Profile](sensor-profiles.md)
+3. Gib im Startfenster `VL53L0X` ein. Im Starter-Set bietet GROVA den
+   automatisch erkannten Abstandssensor an Port 6 zur Einrichtung an.
 
 ### Gezielte Auswahl ausprobieren
 
