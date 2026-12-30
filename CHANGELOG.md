@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .585 · Find live readings by name, model, address, port or
+  quantity. Undo pinning directly after setup. The dashboard detects
+  changes saved by another tab. Tank calibration points to the fields
+  to correct. For a new single-value I²C chip, try
+  [the guided driver setup](docs/sensor-driver-kit.md) with
+  `python tools/new_sensor.py --wizard`.
+  [Validation notes](docs/software-validation.md#founder-585-reading-selection-and-local-layouts)
+
 - Founder .584 · Set up several sensors together. Choose a local dashboard
   for room climate, lighting or a water tank. Sensor cards give recovery
   guidance and group advanced tools. Build the card editor on demand.

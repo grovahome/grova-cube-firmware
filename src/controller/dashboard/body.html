@@ -99,7 +99,14 @@
 <p class="sub" data-ui="planHelp"></p>
 <label><span data-ui="planProfile"></span>
 <select id="planProfile" onchange="chooseSensorProfile(this.value)"></select></label>
-<div id="planRows" onchange="reviewSensorPlan()"></div>
+<div id="planFilter">
+<label><span data-ui="planSearch"></span><input id="planSearch" type="search" placeholder="SHT41, Port 3, 0x29" spellcheck="false" maxlength="96" autocomplete="off" oninput="filterSensorPlan()"></label>
+<div id="planMatches" hidden>
+<small id="planMatchCount" role="status"></small>
+<div class="actions"><button type="button" id="planOnly" onclick="selectPlanMatches()" data-ui="planOnly"></button>
+<button type="button" id="planClear" onclick="clearPlanFilter()" data-ui="planShowAll"></button></div>
+</div></div>
+<div id="planRows" onchange="planSelectionChanged()"></div>
 <label class="plan-option"><input type="checkbox" id="planFirst"><span data-ui="planFirst"></span></label>
 <p class="sub" id="planWidget" data-ui="planWidget" hidden></p>
 </div>
@@ -107,6 +114,7 @@
 <div class="actions">
 <button class="primary" type="button" id="planApply" onclick="applySensorPlan()" data-ui="planApply"></button>
 <button type="button" id="planRefresh" onclick="openSensorPlan()" hidden data-ui="planRefresh"></button>
+<button type="button" id="planUndo" hidden onclick="undoSensorPlan()" data-ui="planUndo"></button>
 <button class="primary" type="button" id="planDone" hidden onclick="finishSensorPlan()" data-ui="onboardingOverview"></button>
 </div>
 <div id="planTanks" hidden><p class="sub" data-ui="planTankHelp"></p><div class="actions"></div></div>
@@ -120,7 +128,7 @@
 <div id="dashboardCardChoices"></div>
 <button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled data-ui="resetDashboardCards"></button>
 <div class="actions">
-<button type="button" onclick="if(saveDashboardCards())layoutNote('localSaved')" data-ui="saveHere"></button>
+<button type="button" onclick="if(!saveDashboardCards())layoutNote('localSaved')" data-ui="saveHere"></button>
 <button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled data-ui="loadSharedDashboard"></button>
 <fieldset data-admin>
 <button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled data-ui="saveSharedDashboard"></button>

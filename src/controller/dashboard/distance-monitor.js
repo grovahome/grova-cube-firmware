@@ -16,13 +16,19 @@ function distanceReading(source){
  if(reading?.unit!=='mm'||!inDistanceRange(reading.value,distanceBounds(source)))return null;
  return reading.value;
 }
-function distanceIssue({empty,full,minimum,lowPercent,capacityLitres},bounds){
- if([empty,full,minimum].some(mm=>mm!==null&&!inDistanceRange(mm,bounds)))return 'distanceBoundsError';
- if((empty===null)!==(full===null)||empty!==null&&empty<=full)return 'distanceOrderError';
- if(empty===null&&(lowPercent!==undefined||capacityLitres!==undefined))return 'distanceNeedsRange';
- if(lowPercent!==undefined&&(!Number.isFinite(lowPercent)||lowPercent<0||lowPercent>100))return 'distanceLowError';
- if(capacityLitres!==undefined&&(!Number.isFinite(capacityLitres)||capacityLitres<=0))return 'distanceCapacityError';
- return '';
+function distanceIssue(config,bounds){
+ const {empty,full,lowPercent,capacityLitres}=config;
+ const outside=['empty','full','minimum'].filter(id=>config[id]!==null&&!inDistanceRange(config[id],bounds));
+ if(outside.length)return {message:'distanceBoundsError',fields:outside};
+ if((empty===null)!==(full===null))return {message:'distanceOrderError',fields:[empty===null?'empty':'full']};
+ if(empty!==null&&empty<=full)return {message:'distanceOrderError',fields:['empty','full']};
+ if(empty===null&&(lowPercent!==undefined||capacityLitres!==undefined))
+  return {message:'distanceNeedsRange',fields:['empty','full']};
+ if(lowPercent!==undefined&&(!Number.isFinite(lowPercent)||lowPercent<0||lowPercent>100))
+  return {message:'distanceLowError',fields:['lowPercent']};
+ if(capacityLitres!==undefined&&(!Number.isFinite(capacityLitres)||capacityLitres<=0))
+  return {message:'distanceCapacityError',fields:['capacityLitres']};
+ return null;
 }
 function validDistanceSettings(config,bounds){
  return !!config&&typeof config==='object'&&!Array.isArray(config)&&
@@ -123,7 +129,7 @@ function openDistanceMonitor(source){
   const label=document.createElement('label'),input=document.createElement('input');
   label.textContent=uiText(title);
   parent.append(label);
-  Object.assign(input,{id:'distance-'+id,type:'number',step:'any',value:original?.[id]??''});
+  Object.assign(input,{id:'distance-'+id,name:id,type:'number',step:'any',value:original?.[id]??''});
   if(parent===form)Object.assign(input,{min:bounds.min,max:bounds.max});
   label.append(input);
   if(capture){
@@ -151,7 +157,7 @@ function openDistanceMonitor(source){
  const fields=[empty,full,minimum,low,capacity];
  const preview=line('p','');preview.setAttribute('role','status');
  line('small',uiText('distanceLocal'),'sub');
- const error=line('p','','sub');error.setAttribute('role','alert');
+ const error=line('p','','sub');error.id='distanceError';error.setAttribute('role','alert');
  const actions=line('div','','actions');
  const save=button(actions,uiText('vSave'),null);save.className='primary';
  const reset=button(actions,uiText('distanceClear'),()=>{for(const input of fields)input.value='';edited();});
@@ -166,6 +172,21 @@ function openDistanceMonitor(source){
   if(capacityLitres!==null)config.capacityLitres=capacityLitres;
   return config;
  }
+ function markFields(problem){
+  for(const input of fields){
+   const invalid=!!problem?.fields.includes(input.name);
+   if(invalid===input.hasAttribute('aria-invalid'))continue;
+   if(invalid){
+    input.setAttribute('aria-invalid','true');
+    input.setAttribute('aria-describedby',input===capacity?error.id+' '+hint.id:error.id);
+    if(extra.contains(input))extra.open=true;
+   }else{
+    input.removeAttribute('aria-invalid');
+    if(input===capacity)input.setAttribute('aria-describedby',hint.id);
+    else input.removeAttribute('aria-describedby');
+   }
+  }
+ }
  function update(){
   const same=!coreChanged&&state?.boot_session_id===boot&&distanceKey(source)===key;
   const mm=same?distanceReading(source):null;
@@ -178,7 +199,9 @@ function openDistanceMonitor(source){
   }
   for(const btn of captures)btn.disabled=!!issue;
   const config=values(),clear=Object.values(config).every(value=>value===null);
-  if(!issue)issue=distanceIssue(config,bounds);
+  const problem=issue?null:distanceIssue(config,bounds);
+  markFields(problem);
+  if(problem)issue=problem.message;
   current.textContent=uiFormat('distanceCurrent',{value:mm===null?'—':uiMeasure(mm,'mm')});
   const message=issue?uiFormat(issue,bounds):writeFailed?uiText('distanceStorage'):'';
   error.hidden=!message;

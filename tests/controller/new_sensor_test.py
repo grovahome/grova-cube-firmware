@@ -113,12 +113,55 @@ class SensorKitTest(unittest.TestCase):
             proposal = [self.model, hex(example_address()), "light.lux"]
             for options in (["--list", "--output", "draft.patch"], ["--list", "--check"],
                             ["--list", "--conversion-ms", "0"], [*proposal, "--list"],
+                            ["--wizard", "--list"], ["--wizard", "--conversion-ms", "0"],
+                            [*proposal, "--wizard"], [*proposal, "--conversion-ms", "25"],
                             [*proposal, "--check"], ["--conversion-ms", "25", "--output", "draft.patch"]):
                 with self.subTest(options=options):
-                    result = subprocess.run([*command, *options], cwd=temp, capture_output=True, text=True)
+                    result = subprocess.run([*command, *options], cwd=temp, input="", capture_output=True, text=True)
                     self.assertEqual(result.returncode, 2)
                     self.assertNotIn("Traceback", result.stderr)
             self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_wizard_retries_only_the_invalid_field_and_previews_without_writing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            number = list(new_sensor.PHYSICAL_SIGNALS).index("light.lux") + 1
+            answers = ["testLux", "sht4x", self.model, "bad", "0x51", "0x29", str(example_address()),
+                       "0", "unknown", str(number), "1.2", "10000", "25"]
+            result = subprocess.run([sys.executable, ROOT / "tools/new_sensor.py", "--wizard"],
+                                    cwd=temp, input="\n".join(answers), capture_output=True, text=True, check=True)
+            for hint in ("testlux_sensor.h", "SHT4x", "RTC", "VL53L0X", "Choose a registered",
+                         "0–9999", "light.lux (lx), 25 ms", "No files written"):
+                self.assertIn(hint, result.stdout)
+            for i, (name, spec) in enumerate(new_sensor.PHYSICAL_SIGNALS.items(), 1):
+                self.assertIn(f"{i}. {name} ({spec.unit})", result.stdout)
+            self.assertIn(f"{self.model} 0x{example_address():02X} light.lux --conversion-ms 25 "
+                          f"--output {self.model.lower()}.patch", result.stdout)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_wizard_only_creates_the_requested_patch_and_never_overwrites_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "driver.patch"
+            cli = [sys.executable, ROOT / "tools/new_sensor.py", "--wizard", "--output", output]
+            answers = f"{self.model}\n{hex(example_address())}\ndistance.mm\n0\n"
+            expected = new_sensor.sensor_patch(self.model, example_address(), "distance.mm", 0)
+            subprocess.run(cli, cwd=temp, input=answers, capture_output=True, text=True, check=True)
+            self.assertEqual(output.read_text(), expected)
+            result = subprocess.run(cli, cwd=temp, input=answers.replace("distance.mm", "light.lux"),
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(output.read_text(), expected)
+            self.assertEqual(list(Path(temp).iterdir()), [output])
+
+    def test_wizard_cancel_and_eof_leave_no_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cli = [sys.executable, ROOT / "tools/new_sensor.py", "--wizard", "--output", "driver.patch"]
+            for answers in ("", f"{self.model}\n{example_address()}\n", f"{self.model}\n/cancel\n"):
+                with self.subTest(answers=answers):
+                    result = subprocess.run(cli, cwd=temp, input=answers, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("Cancelled", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(list(Path(temp).iterdir()), [])
 
     def test_check_mode_shows_unit_address_and_example_without_a_patch(self):
         with tempfile.TemporaryDirectory() as temp:

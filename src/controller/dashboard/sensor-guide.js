@@ -51,6 +51,22 @@ function guideIndex(text){
  const alias=text.replace(/([äöü])/gi,'$1e');
  return guideWords(alias===text?text:text+' '+alias);
 }
+function sensorSearchQuery(value){
+ return guideWords(value).replace(/\b(?:i2c\s*)?(?:anschluss|port|ch)\s*(\d+)\b/g,'ch$1');
+}
+function sensorModelTitle(model){
+ return model==='SHT4x'?'SHT4x (SHT41)':model;
+}
+// Always match a name, port and address on the same device. A digit in a
+// model name must never be mistaken for a port.
+function sensorMatches(words,text,address,device){
+ const hex=address.toLowerCase();
+ return words.every(word=>{
+  if(/^ch\d+$/.test(word))return device&&word==='ch'+device.channel;
+  if(hex.includes(word))return true;
+  return !word.startsWith('0x')&&(text.includes(word)||device?.location.includes(word));
+ });
+}
 function sensorGuideSources(){
  const models=new Map();
  for(const sensor of state.devices){
@@ -68,7 +84,7 @@ function sensorGuideSources(){
 function renderSensorGuide(){
  if(!freshSetupStatus())sensorGuideRequest=null;
  const request=sensorGuideRequest,list=el('driverMatches'),status=el('driverStatus');
- const query=guideWords(el('driverSearch').value).replace(/\b(?:i2c\s*)?(?:anschluss|port|ch)\s*(\d+)\b/g,'ch$1');
+ const query=sensorSearchQuery(el('driverSearch').value);
  const devices=request?.models?sensorGuideSources():new Map();
  // Ignore ordinary changes in values and ages. Preserve keyboard focus if
  // a sensor changes status or disappears while the guide is open.
@@ -88,19 +104,10 @@ function renderSensorGuide(){
  const words=query.split(/\s+/);
  let restore;
  for(const {model,signals,addresses} of request.models){
-  const title=model==='SHT4x'?'SHT4x (SHT41)':model;
+  const title=sensorModelTitle(model);
   const readings=signals.map(uiSignal).join(' · ');
   const text=guideIndex([title,readings,...signals].join(' '));
-  // A name, port and address must all refer to the same chip. Never infer a
-  // port from a digit in the model, address or display name.
-  function matchesQuery(address,device){
-   const hex=address.toLowerCase();
-   return words.every(word=>{
-    if(/^ch\d+$/.test(word))return device&&word==='ch'+device.channel;
-    if(hex.includes(word))return true;
-    return !word.startsWith('0x')&&(text.includes(word)||device?.location.includes(word));
-   });
-  }
+  const matchesQuery=(address,device)=>sensorMatches(words,text,address,device);
   const detected=(devices.get(model)||[]).filter(d=>addresses.includes(d.address)&&matchesQuery(d.address,d));
   const matches=addresses.filter(address=>matchesQuery(address)||detected.some(d=>d.address===address));
   if(!matches.length)continue;

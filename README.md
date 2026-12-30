@@ -86,8 +86,11 @@ both readings in view. Existing automation rules keep their assigned ports.
 At first start, **Set up all** pins the listed readings to the local
 dashboard. **Customize** lets you pick individual readings. Reopen
 **Sensors → Build your dashboard** at any time to choose room climate,
-lighting or water tank readings. Try the [three-sensor demo and bench
-worksheet](docs/sensor-commissioning.md) without a connected Core.
+lighting or water tank readings. Search for `SHT41 port 3` to check
+the live values, then choose **Select matches only**. **Undo pinning**
+restores the previous layout while the confirmation is open. Try the
+[three-sensor demo and bench worksheet](docs/sensor-commissioning.md)
+without a connected Core.
 
 Open **I²C ports** to jump to the right sensor. Use **Add name** to label
 it in this browser. **Transfer sensor names and fill levels** lets you
@@ -111,7 +114,9 @@ from the gateway. Review the details and select **Add input**.
 [Supported chips and external readings](docs/i2c-discovery.md#founder-esp32-s3)
 
 For a new I²C chip with one measurement and a fixed conversion time,
-start with the [driver kit](docs/sensor-driver-kit.md). To try a sensor
+run `python tools/new_sensor.py --wizard` to check the proposed driver
+offline. The [driver kit](docs/sensor-driver-kit.md) shows how to create
+a patch and implement the chip protocol. To try a sensor
 failure and recovery on your computer, use the [virtual Core](docs/virtual-core.md).
 
 ## Built around real hardware

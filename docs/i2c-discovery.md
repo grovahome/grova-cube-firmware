@@ -212,8 +212,10 @@ external inputs.
 [Gateway format and limits](api.md#external-mqtt-sensor-inputs)
 
 **New I²C protocol** · The Core needs a matching driver to read the
-chip. An address alone cannot identify its data format. See
-[adding a driver](architecture.md#adding-a-founder-sensor).
+chip. An address alone cannot identify its data format. For a single
+reading with a fixed conversion time, run `python tools/new_sensor.py --wizard`
+to check the proposal offline. See the [driver kit](sensor-driver-kit.md)
+or the [driver architecture](architecture.md#adding-a-founder-sensor).
 
 ## Legacy PCB v1
 

@@ -38,7 +38,8 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
   const browser=await playwright[engine].launch({headless:true,executablePath:args['--browser']});
   try{
     // Firefox supports touch and narrow viewports but not mobile viewport emulation.
-    const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'light',isMobile:engine!=='firefox',hasTouch:true});
+    const context=await browser.newContext({viewport:{width:390,height:844},colorScheme:'light',isMobile:engine!=='firefox',hasTouch:true});
+    const page=await context.newPage();
     // This fixture refreshes explicitly. Avoid aborting a background status
     // request during reload, which WebKit reports as a page error.
     await page.addInitScript(()=>{
@@ -270,6 +271,48 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
     assert.match(await physical.innerText(),/23\.4 °C · 1\.2 s ago/);
     assert.equal(await physical.getByRole('link',{name:'History: Temperature'}).count(),1);
     assert.equal(await physical.getByRole('button',{name:'Add to dashboard: Temperature'}).count(),1);
+
+    // A stale tab must never overwrite a newer layout from this same origin.
+    const other=await context.newPage();
+    await other.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<title>Second tab</title>'}));
+    await other.goto('http://grova.test/');
+    await page.bringToFront();
+    const storageKey=await page.evaluate(()=>dashboardCardsStorageKey(state.cube_id));
+    const saveOther=value=>other.evaluate(([key,value])=>{
+      if(value===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,JSON.stringify(value));
+    },[storageKey,value]);
+    const persisted=()=>other.evaluate(key=>JSON.parse(localStorage.getItem(key)),storageKey);
+    const newer={...originalLayout,wide:['light.lux']};
+    await saveOther(newer);
+    const add=physical.getByRole('button',{name:'Add to dashboard: Temperature'});
+    await add.click();
+    assert.match(await page.innerText('#message'),/another tab/);
+    assert.deepEqual(await persisted(),newer);
+    assert.deepEqual(await layout(),newer);
+    await add.click();
+    const pinned={...newer,sourceCards:[status.signals[0].source+'|climate.temperature_c']};
+    assert.deepEqual(await persisted(),pinned);
+    await refreshFixture();
+    await physical.locator('[data-setup-source]').click();
+    await saveOther(originalLayout);
+    await page.click('#assistantPinAll');
+    assert.match(await page.innerText('#assistantFeedback'),/another tab/);
+    assert.deepEqual(await persisted(),originalLayout);
+    assert.deepEqual(await layout(),originalLayout);
+    await page.click('#assistantClose');
+    await page.click('#nav-overview');await page.click('#editLayout');
+    await saveOther(pinned);
+    await page.getByRole('button',{name:'Move down: Temperature',exact:true}).click();
+    assert.match(await page.innerText('#dashboardLayoutStatus'),/another tab/);
+    assert.deepEqual(await persisted(),pinned);
+    assert.deepEqual(await layout(),pinned);
+    await saveOther(null);
+    await page.click('#resetDashboardCards');
+    assert.equal(await persisted(),null);
+    assert.deepEqual(await layout(),originalLayout);
+    await page.locator('#dashboardSettings .heading button').click();
+    await other.close();
     assert.match(await page.locator('#namedClimateStatus').textContent(),/of 8 saved/);
     await page.click('#nav-history');
     assert.equal(await page.locator('#historyRecipe > summary').textContent(),'Custom measurement');

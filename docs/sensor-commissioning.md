@@ -15,10 +15,31 @@ eigenes Browserprofil. Die Demo simuliert die Sensoren und lässt alle Ausgänge
    Unter **Erweiterte Sensorfunktionen** findest du Referenzprüfung und Redundanz.
 3. Wähle **Tankbeispiel öffnen**. Bestätige für den Probelauf 800 mm leer,
    200 mm voll, 20 Liter und 25 % Warnschwelle. Bei 500 mm sind es etwa
-   10 Liter. Schiebe den Regler auf 650 mm und prüfe die Warnung bei 5 Litern.
+   10 Liter. Bei einer falschen Eingabe markiert der Dialog die betreffenden
+   Felder und nennt die Korrektur. Schiebe den Regler auf 650 mm und prüfe die Warnung bei 5 Litern.
 4. Aktiviere **Messausfall des VL53L0X simulieren**. Die Füllstandsschätzung
    verschwindet. Klima und Licht bleiben verfügbar. Entferne das Häkchen und
    prüfe, ob der Füllstand wieder erscheint.
+
+### Gezielte Auswahl ausprobieren
+
+1. Öffne **Sensoren → Dashboard zusammenstellen** und suche nach
+   `SHT41 Port 3`. Im Starter-Set siehst du Temperatur und Luftfeuchtigkeit
+   samt aktuellem Messwert. Auch Anzeigenamen, Messgrößen und Adressen wie
+   `0x29` lassen sich kombinieren.
+2. Die Suche allein verändert keine Häkchen. Sind ausgewählte Werte
+   ausgeblendet, zeigt **Alle anzeigen** wieder die ganze Liste.
+   **Nur Treffer auswählen** setzt die Häkchen ausschließlich bei den
+   gefundenen Werten und öffnet die vollständige Auswahl zur Kontrolle.
+3. Wähle **Auswahl übernehmen**. Wenn sich das Dashboard geändert hat,
+   kannst du direkt in der Bestätigung **Anheften rückgängig** wählen.
+   Dabei bleiben Namen und Tankkalibrierungen erhalten. Mit dem Schließen
+   der Bestätigung endet diese Möglichkeit.
+
+Speichert ein zweiter Tab eine neue Ansicht, verwirft der Karteneditor den
+veralteten Versuch und zeigt die neuere Ansicht. Prüfe sie vor dem erneuten
+Bearbeiten. Bei einer offenen Sensorauswahl weist ein Hinweis auf das
+erforderliche Neuladen hin.
 
 **Demo selbst erzeugen** · Im Projektverzeichnis mit den
 [Testvoraussetzungen](../tests/README.md#dashboard-assembly-and-history-load)

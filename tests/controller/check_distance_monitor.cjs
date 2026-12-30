@@ -47,6 +47,14 @@ async function exercise(browser,width,lang){
  const stored=()=>page.evaluate(source=>JSON.parse(localStorage.getItem(distanceKey(source))),first.source);
  const preview=dialog.getByRole('status',{includeHidden:true}),error=dialog.getByRole('alert');
  const low=loc('#distance-lowPercent'),capacity=loc('#distance-capacityLitres');
+ const invalid=async(...names)=>{
+  const marked=await dialog.locator('input[aria-invalid="true"]').evaluateAll(nodes=>nodes.map(n=>n.name));
+  assert.deepEqual(marked,names);
+  const linked=await dialog.locator('input[aria-describedby~="distanceError"]').evaluateAll(nodes=>nodes.map(n=>n.name));
+  assert.deepEqual(linked,names);
+  if(names.length)assert.equal(await error.getAttribute('id'),'distanceError');
+  assert((await capacity.getAttribute('aria-describedby')).split(' ').includes('distanceShape'));
+ };
  const bar=target=>target.evaluate(node=>node.style.getPropertyValue('--tank-fill'));
  const alert=de?/Warnung ·/:/Warning ·/,outside=de?/Außerhalb/:/Outside/;
  const value=async mm=>{sample.value=mm;await refresh(page);};
@@ -56,12 +64,22 @@ async function exercise(browser,width,lang){
  assert.match(await dialog.innerText(),de?/kein Trockenlaufschutz/:/protect against dry running/);
  assert(await save.isDisabled());assert.equal(await capture.count(),2);
  await capture.first().click();assert.equal(await empty.inputValue(),'500');assert(await save.isDisabled());
+ await invalid('full');
  await full.fill('29');assert(await save.isDisabled());assert.match(await error.innerText(),/30.*2000/);
+ await invalid('full');
  await full.fill('500');assert(await save.isDisabled());
+ await invalid('empty','full');
  await full.fill('600');assert(await save.isDisabled());
  await value(100);await capture.last().click();assert.equal(await full.inputValue(),'100');
+ await invalid();
  await minimum.fill('2001');assert(await save.isDisabled());
+ await invalid('minimum');
+ await empty.fill('1');await invalid('empty','minimum');
+ await dialog.locator('form').evaluate(form=>form.requestSubmit());
+ assert.equal(await stored(),null);
+ await empty.fill('500');
  await minimum.fill('300');assert.match(await preview.innerText(),/100 %/);
+ await invalid();
  assert.match(await preview.innerText(),alert);
  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
  if(args['--screenshots'])await dialog.screenshot({path:args['--screenshots']+'/distance-'+lang+'.png'});
@@ -141,15 +159,25 @@ async function exercise(browser,width,lang){
  await dialog.locator('summary').click();
  await low.fill('25');assert(await save.isDisabled());
  assert.match(await error.innerText(),de?/leer und voll/:/empty and full/);
+ await invalid('empty','full');
+ await full.fill('200');await invalid('empty');
+ // The next error can concern an optional field hidden while fixing the main fields.
+ await low.fill('101');await dialog.locator('summary').click();assert(await low.isHidden());
  await empty.fill('800');await full.fill('200');
+ assert(await low.isVisible());await invalid('lowPercent');
  for(const limit of ['-1','101']){
   await low.fill(limit);assert(await save.isDisabled());assert.match(await error.innerText(),/100/);
  }
  await low.fill('25');
  for(const size of ['0','-2']){
   await capacity.fill(size);assert(await save.isDisabled());assert.match(await error.innerText(),de?/Volumen/:/Volume/);
+  await invalid('capacityLitres');
  }
+ sample.quality='STALE';await refresh(page);
+ await invalid();assert(await save.isDisabled());assert(await capture.first().isDisabled());
+ sample.quality='OK';await refresh(page);await invalid('capacityLitres');
  await capacity.fill('12.5');
+ await invalid();
  await value(500);
  assert.match(await preview.innerText(),de?/≈ 6,25 L/:/≈ 6\.25 L/);
  assert.equal(await bar(preview),'50%');

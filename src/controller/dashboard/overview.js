@@ -8,13 +8,16 @@ function dashboardLayoutChanged(){
  try{return !!state?.cube_id&&localStorage.getItem(dashboardCardsStorageKey(state.cube_id))!==loadedLayout;}
  catch{return false;} // The normal save path reports session-only storage.
 }
-function loadDashboardCards(cubeId){
+function useStoredLayout(value){
+ loadedLayout=value;
  let saved;
- try{
-  loadedLayout=cubeId?localStorage.getItem(dashboardCardsStorageKey(cubeId)):null;
-  saved=JSON.parse(loadedLayout||'[]');
- }catch(e){/* Show the default layout when browser storage is unavailable. */}
+ try{saved=JSON.parse(value);}catch{} // Fall back to the default layout.
  applyDashboardCards(saved);
+}
+function loadDashboardCards(cubeId){
+ let value=null;
+ try{if(cubeId)value=localStorage.getItem(dashboardCardsStorageKey(cubeId));}catch{}
+ useStoredLayout(value);
  layoutNote('');
  el('dashboardLayoutFile').value='';
  clearDashboardBackup();
@@ -124,23 +127,47 @@ async function checkDashboardBackup(){
 }
 function restoreDashboardLayout(){
  if(!dashboardBackup||!state?.cube_id)return;
- applyDashboardCards(dashboardBackup);
- const saved=saveDashboardCards();
- renderSensors(state);
- renderNamedClimate(state.virtual_sensors);
+ const issue=replaceDashboardLayout(dashboardBackup);
  if(el('dashboardCardChoices').childElementCount)refreshDashboardEditor();
+ if(issue==='layoutUpdated')return uiNote('dashboardBackupStatus',issue);
  clearDashboardBackup();
  el('dashboardLayoutFile').value='';
- uiNote('dashboardBackupStatus',saved?'layoutBackupApplied':'layoutBackupUnsaved');
+ uiNote('dashboardBackupStatus',issue?'layoutBackupUnsaved':'layoutBackupApplied');
 }
-function saveDashboardCards(){
- if(!state?.cube_id)return false;
+// A storage event can arrive after a click. Check the actual value immediately
+// before writing and discard only this attempted edit if another tab got there first.
+function storeDashboardLayout(write=true){
+ if(!state?.cube_id)return 'noStorage';
  try{
-  const value=JSON.stringify(dashboardCardLayout());
-  localStorage.setItem(dashboardCardsStorageKey(state.cube_id),value);
-  loadedLayout=value;
-  return true;
- }catch(e){layoutNote('noStorage');return false;}
+  const key=dashboardCardsStorageKey(state.cube_id),previous=localStorage.getItem(key);
+  if(previous!==loadedLayout){
+   useStoredLayout(previous);
+   return 'layoutUpdated';
+  }
+  if(write){
+   const value=JSON.stringify(dashboardCardLayout());
+   if(value!==loadedLayout)localStorage.setItem(key,value);
+   loadedLayout=value;
+  }
+  return '';
+ }catch{return 'noStorage';}
+}
+function redrawDashboardLayout(sources){
+ renderSensors(state);
+ if(sources){
+  renderNamedClimate(state.virtual_sensors);
+  updateSensorAssistant();
+ }
+}
+function saveDashboardCards(sources=false){
+ const issue=storeDashboardLayout();
+ layoutNote(issue);
+ redrawDashboardLayout(sources||issue==='layoutUpdated');
+ return issue;
+}
+function replaceDashboardLayout(layout){
+ applyDashboardCards(layout);
+ return saveDashboardCards(true);
 }
 let dashboardLayoutBusy=false;
 function selectResetScope(){
@@ -161,6 +188,7 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  const note=key=>layoutNote(key,status);
  const {cube_id,boot_session_id}=state;
  const layout=action==='save'?dashboardCardLayout():undefined;
+ const original=loadedLayout;
  dashboardLayoutBusy=true;
  gateDashboardLayout();
  note(action==='load'?'loading':'updating');
@@ -170,6 +198,12 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
    throw Error(uiText('changed'));
   }
   if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error(uiText('unavailable'));
+  // A local edit can also happen while the Core's request is in flight.
+  if(action!=='reset'&&loadedLayout!==original)throw Error(uiText('changed'));
+  if(action==='save'&&storeDashboardLayout(false)==='layoutUpdated'){
+   redrawDashboardLayout(true);
+   return note('layoutUpdated');
+  }
   if(action!=='load'){
    const cmd=action==='reset'?'reset_dashboard_layout':'set_dashboard_layout';
    const ok=await send({cmd,layout,expected_layout_revision:data.revision,boot_session_id,confirm:action==='reset'?true:undefined});
@@ -181,11 +215,7 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
    if(!validDashboardLayout(data.layout)){
     throw Error(uiText('invalidLayout'));
    }
-   applyDashboardCards(data.layout);
-   saveDashboardCards();
-   renderSensors(state);
-   renderNamedClimate(state.virtual_sensors);
-   note('loaded');
+   note(replaceDashboardLayout(data.layout)||'loaded');
   }
  }catch(error){note('');status.textContent=error.message;}
  finally{dashboardLayoutBusy=false;gateDashboardLayout();}
@@ -208,31 +238,24 @@ function setSourceCards(keys,show,plan=null){
   if(show){visibleSourceCards.add(key);hiddenOverviewSignals.delete(key);}
   else visibleSourceCards.delete(key);
  }
- const saved=saveDashboardCards();
- renderSensors(state);
- renderNamedClimate(state.virtual_sensors);
- updateSensorAssistant();
- return saved?'':'noStorage';
+ return saveDashboardCards(true);
 }
 function toggleDashboardCard(key){
  return setSourceCards([key],!visibleSourceCards.has(key));
 }
 function dashboardCardToggle(parent,key,title){
  const shown=visibleSourceCards.has(key);
- const toggle=button(parent,shown?uiText('removeCard'):uiText('addCard'),()=>toggleDashboardCard(key));
+ const toggle=button(parent,shown?uiText('removeCard'):uiText('addCard'),()=>{
+  const issue=toggleDashboardCard(key);
+  if(issue)uiNote('message',issue);
+ });
  toggle.className='dashboard-card-toggle';
  toggle.dataset.cardKey=key;
  toggle.setAttribute('aria-label',toggle.textContent+': '+title);
  return toggle;
 }
 function resetDashboardCards(){
- visibleSourceCards.clear();
- hiddenOverviewSignals.clear();
- wideOverviewSignals.clear();
- dashboardCardOrder=[];dashboardCardSources.clear();
- saveDashboardCards();
- renderSensors(state);
- renderNamedClimate(state.virtual_sensors);
+ replaceDashboardLayout(null);
  el('dashboardCardSearch').focus();
 }
 function filterDashboardChoices(){
@@ -353,7 +376,6 @@ function renderOverviewWidgets(){
     else if(hiddenOverviewSignals.size<64)hiddenOverviewSignals.add(input.value);
     else{input.checked=true;layoutNote('limit');return;}
     saveDashboardCards();
-    renderSensors(state);
    };
    label.append(input,' '+widget.label);
    choices.append(label);
@@ -425,9 +447,7 @@ function renderDashboardChoices(signals,devices){
     else visibleSourceCards.delete(id);
    }else if(input.checked)hiddenOverviewSignals.delete(id);
    else hiddenOverviewSignals.add(id);
-   saveDashboardCards();
-   renderSensors(state);
-   if(exact)renderNamedClimate(state.virtual_sensors);
+   saveDashboardCards(exact);
   };
   label.append(input,' '+labels[index]);
   item.append(label);
@@ -436,8 +456,7 @@ function renderDashboardChoices(signals,devices){
     const next=index+offset;
     dashboardCardOrder=[...ids];
     [dashboardCardOrder[index],dashboardCardOrder[next]]=[dashboardCardOrder[next],dashboardCardOrder[index]];
-    saveDashboardCards();
-    renderSensors(state);
+    if(saveDashboardCards()==='layoutUpdated')return;
     choices.querySelectorAll('input:not([data-width])')[next]?.focus({preventScroll:true});
    });
    move.disabled=index+offset<0||index+offset>=ids.length;
@@ -450,7 +469,6 @@ function renderDashboardChoices(signals,devices){
    if(widthInput.checked)wideOverviewSignals.add(id);
    else wideOverviewSignals.delete(id);
    saveDashboardCards();
-   renderSensors(state);
   };
   widthInput.setAttribute('aria-label',uiText('wide')+': '+labels[index]);
   widthLabel.append(widthInput,' '+uiText('wide'));
@@ -467,7 +485,6 @@ function renderDashboardChoices(signals,devices){
     if(select.value)dashboardCardSources.set(id,select.value);
     else dashboardCardSources.delete(id);
     saveDashboardCards();
-    renderSensors(state);
    };
    sourceLabel.append(select);
    item.append(sourceLabel);

@@ -48,7 +48,8 @@ async function exercise(browser,width,lang){
  const count=()=>page.evaluate(()=>window.layoutSaves);
  const checked=()=>loc('#planRows input:checked').evaluateAll(items=>items.map(item=>item.value));
  const profile=id=>loc('#planProfile').selectOption(id);
- const apply=loc('#planApply');
+ const apply=loc('#planApply'),search=loc('#planSearch'),values=loc('#planRows .plan-value');
+ const matches=()=>loc('#planRows input:visible').evaluateAll(items=>items.map(item=>item.value));
  await page.goto('http://grova.test/');
  await loc('#quickApply').waitFor();
  assert.equal(await loc('#quickSensors .row').count(),3);
@@ -56,6 +57,19 @@ async function exercise(browser,width,lang){
  await fit();await click('#quickPlan [data-ui=planEdit]');
  assert.deepEqual(await checked(),keys);
  await fit();
+ assert.deepEqual(await values.allTextContents(),[de?'23,5 °C':'23.5 °C','60 %','640 lx','500 mm']);
+ await search.fill('sht41 port 3 0x44 temp');await fit();
+ assert.deepEqual(await matches(),[keys[0]]);
+ assert.deepEqual(await checked(),keys); // Typing does not discard the remaining choices.
+ assert(await apply.isDisabled());
+ assert.match(await loc('#planNotice').innerText(),/3/);
+ await search.fill('SHT41 port 1');
+ assert.deepEqual(await matches(),[]);assert(await loc('#planOnly').isDisabled());
+ await search.fill('Port 6 mm');
+ await click('#planOnly');
+ assert.deepEqual(await checked(),[keys[3]]);
+ assert.equal(await loc('#planProfile').inputValue(),'custom');
+ assert.equal(await search.inputValue(),'');assert(await apply.isEnabled());
  await profile('climate');assert.deepEqual(await checked(),keys.slice(0,2));
  await profile('light');assert.deepEqual(await checked(),[keys[2]]);
  await profile('distance');assert.deepEqual(await checked(),[keys[3]]);
@@ -64,7 +78,11 @@ async function exercise(browser,width,lang){
  await loc('#planRows input').first().uncheck();
  // Reordering the bus response or updating values must leave the draft alone.
  d.devices.reverse();air.signals[0].value++;
+ await search.fill('SHT4x');
  await refresh(page);assert.deepEqual(await checked(),keys.slice(1));
+ assert.equal(await values.first().textContent(),de?'24,5 °C':'24.5 °C');
+ assert.equal(await search.inputValue(),'SHT4x');
+ await click('#planClear');assert(await apply.isEnabled());
  await page.keyboard.press('Escape');assert.equal(await count(),0);
  await click('#quickApply');
  await loc('#planDone').waitFor();await fit();
@@ -88,6 +106,7 @@ async function exercise(browser,width,lang){
  assert(await apply.isEnabled());assert.equal(await count(),0);
  // A blocked chip cannot supply a reading even with plausible numeric data.
  tank.binding_required=true;await refresh(page);
+ assert.deepEqual(await values.allTextContents(),['—','—','—','—']);
  assert(await apply.isDisabled());await click('#planRefresh');
  assert.deepEqual(await checked(),keys.slice(0,3));
  assert.equal(await loc('#planProfile option[value="distance"]').count(),0);
@@ -100,6 +119,18 @@ async function exercise(browser,width,lang){
  tank.binding_required=false;d.boot_session_id=oldBoot;
  const second=sensor('SHT4x',68,7,[['climate.temperature_c','C',23.5],['climate.humidity_pct','%',60]]);
  d.devices.push(second);await refresh(page);
+ await click('#nav-sensors');await click('#openSensorPlan');
+ // Undo restores the exact prior card order and source selection.
+ await search.fill('SHT41 Anschluss 7');await click('#planOnly');
+ assert.equal((await checked()).length,2);
+ await loc('#planFirst').check();
+ await apply.click();
+ assert.equal((await layout()).sourceCards.length,6);
+ await click('#planUndo');
+ assert.deepEqual(await layout(),pinned);
+ assert(await loc('#planUndo').isHidden());
+ await click('#planDone');
+ await page.reload();await loc('#setupIntro').waitFor();assert.deepEqual(await layout(),pinned);
  await click('#nav-sensors');await click('#openSensorPlan');await profile('climate');
  assert.equal((await checked()).length,4);
  assert.equal(await loc('#planFirst').isChecked(),false);
@@ -118,6 +149,14 @@ async function exercise(browser,width,lang){
  assert(await apply.isDisabled());await click('#planRefresh');await profile('light');
  await apply.click();await click('#planDone');
  assert.deepEqual(await layout(),pinned);
+ // Undo cannot overwrite a more recent tab, even before a storage event.
+ await click('#nav-sensors');await click('#openSensorPlan');await apply.click();
+ const writesBeforeUndo=await count();
+ await page.evaluate(()=>{localStorage.setItem(dashboardCardsStorageKey(state.cube_id),'[]');el('planUndo').click();});
+ assert.equal(await count(),writesBeforeUndo+1);
+ assert.equal(await page.evaluate(()=>localStorage.getItem(dashboardCardsStorageKey(state.cube_id))),'[]');
+ assert.match(await loc('#planNotice').innerText(),de?/anderen Tab/:/another tab/);
+ await click('#planDone');
  // Another tab's newer layout wins. No saving to the device or silent overwrite.
  await click('#nav-sensors');await click('#openSensorPlan');
  await page.evaluate(()=>{localStorage.setItem(dashboardCardsStorageKey(state.cube_id),'[]');el('planApply').click();});
@@ -143,6 +182,11 @@ async function exercise(browser,width,lang){
   await page.reload();await loc('#setupIntro').waitFor();
   assert(await loc('#quickApply').isHidden()); // Require review for larger inventories.
   await click('#quickPlan [data-ui=planEdit]');
+  assert.equal((await checked()).length,samples.length);
+  await search.fill('Port 7');
+  const found=await matches();
+  assert.equal(found.length,samples.length/8);assert(found.every(key=>key.includes('@ch7/')));
+  await click('#planClear');
   assert.equal((await checked()).length,samples.length);
   await fit();await apply.click();await click('#planDone');
   const saved=await layout();

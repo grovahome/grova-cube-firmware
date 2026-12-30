@@ -1096,6 +1096,23 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(sharedLayout.layout.sources,[['climate.temperature_c','SHT4x@ch3/0x44']]);
   await resetCards.click();
   assert.equal(await sourceSelect.inputValue(),'');
+  // A second tab can save while the layout revision request is in flight.
+  const storeLayout=layout=>page.evaluate(value=>{
+   localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify(value));
+  },layout);
+  const empty=await page.evaluate(()=>dashboardCardLayout());
+  const concurrent={...empty,wide:['climate.temperature_c']};
+  for(const [button,layout] of [[loadShared,concurrent],[saveShared,empty]]){
+   await page.route('**/api/v1/dashboard/layout',async route=>{
+    await storeLayout(layout);
+    await route.fulfill({json:sharedLayout});
+   },{times:1});
+   await button.click();
+   await page.waitForFunction(()=>!dashboardLayoutBusy&&el('dashboardLayoutStatus').textContent.includes('anderen Tab'));
+   assert.deepEqual(await page.evaluate(()=>dashboardCardLayout()),layout);
+   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id)))),layout);
+   assert.equal(packets.length,beforeLayout+2);
+  }
   await loadShared.click();
   await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Core übernommen.'));
   assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
@@ -1129,6 +1146,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await restoreLayout.isEnabled());
   await page.selectOption('#uiLanguage','de');
   assert.equal(await sourceSelect.inputValue(),'');
+  await storeLayout(concurrent);
+  await restoreLayout.click();
+  assert.match(await page.locator('#dashboardBackupStatus').innerText(),/anderen Tab/);
+  assert.deepEqual(await page.evaluate(()=>dashboardCardLayout()),concurrent);
+  assert.equal(await layoutFile.evaluate(input=>input.files[0].name),'layout.json');
+  assert(await restoreLayout.isEnabled());
   await restoreLayout.click();
   assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
   assert.equal(packets.length,beforeLayout+2);

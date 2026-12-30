@@ -8,6 +8,22 @@ Der Baukasten eignet sich für einen neuen Chip mit **einer bekannten Messgröß
 eigener Adresse und fester Messdauer**. Du brauchst das Datenblatt für die
 Erkennung, den Messbefehl und die Umrechnung. Das Beispiel `RoomLux` ist fiktiv.
 
+## Geführter Einstieg
+
+```sh
+python tools/new_sensor.py --wizard
+```
+
+Gib Modell, 7-Bit-Adresse, Messgröße und maximale Messdauer in Millisekunden
+ein. Für die Messgröße genügt die Nummer aus der angezeigten Liste oder die
+Kennung wie `light.lux`. Bei einem Konflikt fragt der Assistent nur die
+betroffene Angabe erneut ab. Mit `/cancel` kannst du jederzeit abbrechen.
+
+Der Assistent prüft deine Angaben lokal und zeigt dir den passenden Befehl
+zum Erstellen der Patchdatei. Du kannst auch direkt
+`python tools/new_sensor.py --wizard --output roomlux.patch` verwenden.
+Anschließend prüfst du die Datei mit Git wie in Schritt 1.
+
 ## Messgröße und vorhandene Treiber finden
 
 ```sh

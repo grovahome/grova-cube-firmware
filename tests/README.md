@@ -42,8 +42,11 @@ python tools/preview_web.py --blank-status .cache/blank.json --sensor-demo --out
 
 Add `--starter-kit` to launch with climate, light and distance. The
 [walkthrough](../docs/sensor-commissioning.md) includes a board worksheet.
-The browser suite `sensor_plan` also constructs one full inventory from
-the installed driver catalogue and checks the local layout after reload.
+The browser suite `sensor_plan` constructs a full inventory from the
+installed driver catalogue. It checks filtered selections, live values,
+undo and the local layout after reload. The `core_layout` suite uses a
+second tab to write a newer layout before an edit. The `ui` suite also
+covers conflicting updates during restore and Core synchronization.
 
 Omit both sensor options to open the empty test board instead.
 Run `python tests/controller/check_web.py` to compare the Python and Node

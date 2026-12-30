@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder .585 reading selection and local layouts
+
+30 December 2026 · The standard S3 build uses 135,756 bytes of static RAM
+and 2,557,445 bytes of flash. The application file is 2,557,808 bytes.
+Flash use increased by 9,328 bytes since .584. Static RAM is unchanged.
+
+- The [sensor plan test](../tests/controller/check_sensor_plan.cjs) checks
+  live values, filtering by chip, port and measurement, selection across
+  refreshes, and undo with an existing layout. Hidden selections require
+  review. The simulated inventory includes 144 readings on eight ports.
+- The [layout test](../tests/controller/check_core_layout.cjs) writes from
+  another tab before pinning, reordering or resetting. The
+  [dashboard test](../tests/controller/check_ui.cjs) covers changes while
+  reviewing a backup or fetching the shared layout revision. These tests
+  exercise a second write completed before the first tab saves.
+- The [distance test](../tests/controller/check_distance_monitor.cjs)
+  checks field-specific errors and their removal after correction or loss
+  of the sensor. The [driver tests](../tests/controller/new_sensor_test.py)
+  cover the guided setup, cancellation and refusal to overwrite files.
+
+[Offline walkthrough](sensor-commissioning.md) · There is no new hardware
+result. The last documented board test remains .562.
+
 ## Founder .584 multi-sensor setup
 
 30 December 2026 · The standard Founder S3 build uses 135,756 bytes of static

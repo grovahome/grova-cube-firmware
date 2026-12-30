@@ -60,13 +60,24 @@ def driver_path(model):
     return CATALOG.parent / f"{model.lower()}_sensor.h"
 
 
-def validate(model, address, signal, conversion_ms):
+def validate_model(model, root=ROOT):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,27}", model):
         raise ValueError("Use 1–28 ASCII letters and digits starting with a letter")
     for name, addresses in ADDRESSES.items():
         if model.lower() == name.lower():
             ports = ", ".join(f"0x{a:02X}" for a in addresses)
             raise ValueError(f"Model {name} is already registered at {ports}")
+    header = driver_path(model)
+    # A host profile can override a real header via include path precedence.
+    # Compare filenames case-insensitively even on Linux.
+    for directory in (header.parent, TEST_DRIVERS):
+        if (root / directory).is_dir():
+            for path in (root / directory).iterdir():
+                if path.name.lower() == header.name:
+                    raise ValueError(f"{path.relative_to(root)} already exists. Choose a different model name")
+
+
+def validate_address(address):
     # Mirror catalog::sensorAddress for early feedback. The C++ catalogue
     # checks every assignment again, including explicitly registered drivers.
     if type(address) is not int or not 0x08 <= address < 0x78:
@@ -77,10 +88,48 @@ def validate(model, address, signal, conversion_ms):
     if owners:
         raise ValueError(f"0x{address:02X} is already used by {', '.join(owners)}. "
                          "A shared address needs a joint probe")
+
+
+def validate_signal(signal):
     if signal not in PHYSICAL_SIGNALS:
         raise ValueError("Choose a registered physical signal")
+
+
+def validate_conversion(conversion_ms):
     if type(conversion_ms) is not int or not 0 <= conversion_ms < 10000:
         raise ValueError("Conversion time must fit the 10 s freshness window (0–9999 ms)")
+
+
+def validate(model, address, signal, conversion_ms, root=ROOT):
+    validate_model(model, root)
+    validate_address(address)
+    validate_signal(signal)
+    validate_conversion(conversion_ms)
+
+
+def wizard():
+    def ask(prompt, check, parse=str):
+        while True:
+            answer = input(prompt).strip()
+            if answer.casefold() == "/cancel":
+                raise EOFError
+            try:
+                value = parse(answer)
+                check(value)
+                return value
+            except (ValueError, argparse.ArgumentTypeError) as error:
+                print(error)
+
+    print("Single-value I²C driver. Use the chip datasheet. Enter /cancel at any prompt to stop.")
+    model = ask("1/4 New model name (e.g. RoomLux) > ", validate_model)
+    address = ask("2/4 7-bit I²C address (e.g. 0x23 or 35) > ", validate_address, parse_address)
+    choices = {str(i): name for i, name in enumerate(PHYSICAL_SIGNALS, 1)}
+    for number, name in choices.items():
+        print(f"  {number}. {name} ({PHYSICAL_SIGNALS[name].unit})")
+    signal = ask("3/4 Measurement number or ID > ", validate_signal, lambda s: choices.get(s, s))
+    duration = ask("4/4 Maximum conversion time in ms (0–9999) > ", validate_conversion,
+                   lambda s: int(s) if s.isdecimal() else None)
+    return model, address, signal, duration
 
 
 def driver_header(model, signal):
@@ -120,15 +169,8 @@ def append_entry(text, start, end, entry):
 
 
 def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
-    validate(model, address, signal, conversion_ms)
+    validate(model, address, signal, conversion_ms, root)
     header = driver_path(model)
-    # A host profile can override a real header via include path precedence.
-    # Compare filenames case-insensitively even on Linux.
-    for directory in (header.parent, TEST_DRIVERS):
-        if (root / directory).is_dir():
-            for path in (root / directory).iterdir():
-                if path.name.lower() == header.name:
-                    raise ValueError(f"{path.relative_to(root)} already exists. Choose a different model name")
     catalog = (root / CATALOG).read_text(encoding="utf-8")
     inventory = (root / INVENTORY).read_text(encoding="utf-8")
     anchor = '#include "controller/single_sensor.h"'
@@ -151,18 +193,22 @@ def sensor_patch(model, address, signal, conversion_ms, root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                      usage="%(prog)s --list [FILTER]\n"
+                                           "       %(prog)s --wizard [--check | --output FILE]\n"
                                            "       %(prog)s model address signal --conversion-ms MS (--check | --output FILE)")
     parser.add_argument("model", nargs="?", help="New model name, e.g. RoomLux")
     parser.add_argument("address", nargs="?", type=parse_address, help="Free 7-bit I²C address, e.g. 0x23")
     parser.add_argument("signal", nargs="?", choices=PHYSICAL_SIGNALS)
     parser.add_argument("--conversion-ms", type=int, metavar="MS", help="Maximum conversion time in ms")
-    mode = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--wizard", action="store_true", help="Guided check. Use --output to create a patch")
+    mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", nargs="?", const="", metavar="FILTER",
                       help="Show signals, units and drivers. Filter by model, signal, unit or 0x address")
     mode.add_argument("--check", action="store_true", help="Check the proposal offline without writing a patch")
     mode.add_argument("--output", type=Path, help="New patch file to create")
     args = parser.parse_args()
     proposal = (args.model, args.address, args.signal, args.conversion_ms)
+    if args.wizard and (args.list is not None or any(value is not None for value in proposal)):
+        parser.error("--wizard accepts only --check or --output FILE")
     if args.list is not None:
         if any(value is not None for value in proposal):
             parser.error("--list accepts only an optional filter")
@@ -170,22 +216,32 @@ def main():
         lines = list(catalogue_lines(args.list))
         print("\n".join(lines) or "No matches. Run with --list to see all signals and drivers.")
         return
-    if None in proposal:
-        parser.error("--check and --output require model, address, signal and --conversion-ms")
+    if not args.wizard:
+        if not args.check and args.output is None:
+            parser.error("Choose --list, --wizard, --check or --output FILE")
+        if None in proposal:
+            parser.error("--check and --output require model, address, signal and --conversion-ms")
     try:
-        patch = sensor_patch(*proposal)
-        if args.check:
-            print(f"{args.model} at 0x{args.address:02X} is available in the local catalogue. No bus scan.")
-            print(f"{args.signal} ({PHYSICAL_SIGNALS[args.signal].unit}), {args.conversion_ms} ms")
-            print(f"Source on port 0 would be {args.model}@ch0/0x{args.address:02X}")
-            print(f"The proposed driver would use {driver_path(args.model)}")
+        model, address, signal, duration = wizard() if args.wizard else proposal
+        patch = sensor_patch(model, address, signal, duration)
+        if args.output is None:
+            print(f"{model} at 0x{address:02X} is available in the local catalogue. No bus scan.")
+            print(f"{signal} ({PHYSICAL_SIGNALS[signal].unit}), {duration} ms")
+            print(f"Source on port 0 would be {model}@ch0/0x{address:02X}")
+            print(f"The proposed driver would use {driver_path(model)}")
+            if args.wizard:
+                print("No files written. To create the patch, run")
+                print(f"python tools/new_sensor.py {model} 0x{address:02X} {signal} "
+                      f"--conversion-ms {duration} --output {model.lower()}.patch")
             return
         with args.output.open("x", encoding="utf-8", newline="\n") as output:
             output.write(patch)
+    except (EOFError, KeyboardInterrupt):
+        parser.exit(1, "\nCancelled.\n")
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Created {args.output}. Review with git apply --stat, then apply with git apply.")
-    print(f"Implement identify, start and read in {driver_path(args.model)} before testing.")
+    print(f"Implement identify, start and read in {driver_path(model)} before testing.")
 
 
 if __name__ == "__main__":

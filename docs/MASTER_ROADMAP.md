@@ -2,6 +2,21 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .585 · 30. Dezember 2026 · Messwerte finden und anheften
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest bleibt .562. SEC-004 und TEST-004 benötigen den Prüfstand.
+
+- Im [Sensorassistenten](sensor-commissioning.md) lassen sich aktuelle
+  Messwerte gezielt suchen. Die Bestätigung bietet an, das Anheften
+  rückgängig zu machen. Eine zwischenzeitlich in einem anderen Tab
+  gespeicherte Ansicht bleibt erhalten.
+- Die Tankkalibrierung kennzeichnet unzulässige Eingaben am Feld.
+- Für einen neuen I²C-Chip mit einem Messwert prüft
+  [`python tools/new_sensor.py --wizard`](sensor-driver-kit.md) die
+  Treiberangaben schrittweise. Das Protokoll bleibt chipspezifisch.
+- [Softwareprüfung](software-validation.md#founder-585-reading-selection-and-local-layouts)
+
 ### Founder .584 · 30. Dezember 2026 · Mehrere Sensoren gemeinsam einrichten
 
 **115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte

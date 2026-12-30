@@ -250,10 +250,8 @@ function renderProfileBindings(parent,status,profile,report,controller){
    }
    layout.hidden=[...hidden];
    if(!validDashboardLayout(layout))return uiNote(feedback,'pfTooMany');
-   applyDashboardCards(layout);
-   const stored=saveDashboardCards();
-   renderSensors(state);
-   uiNote(feedback,stored?'pfApplied':'pfSession');
+   const issue=replaceDashboardLayout(layout);
+   uiNote(feedback,issue==='noStorage'?'pfSession':issue||'pfApplied');
   });
   parent.append(feedback);
  }
