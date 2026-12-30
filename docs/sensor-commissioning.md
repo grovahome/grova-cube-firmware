@@ -1,0 +1,72 @@
+# Klima, Licht und Abstand einrichten
+
+## Probelauf ohne Hardware
+
+Öffne die Offline-Demo und wähle unter **Ansicht** das **Starter-Set · Klima, Licht und Abstand**.
+Für einen Erststart ohne gespeicherte Namen, Karten oder Tankwerte verwende ein
+eigenes Browserprofil. Die Demo simuliert die Sensoren und lässt alle Ausgänge aus.
+
+1. Prüfe auf der Übersicht die drei erkannten Sensoren. Wähle **Alle einrichten**.
+   Über **Individuell anpassen** kannst du stattdessen einzelne Messwerte auswählen.
+   Temperatur (23,5 °C), Luftfeuchtigkeit (60 %), Licht (640 lx) und Abstand (500 mm)
+   sollen jeweils einmal erscheinen.
+2. Öffne **Sensoren → Dashboard zusammenstellen**. Prüfe die Auswahl für
+   **Raumklima**, **Beleuchtung**, **Wassertank** und **Alle Messwerte**.
+   Unter **Erweiterte Sensorfunktionen** findest du Referenzprüfung und Redundanz.
+3. Wähle **Tankbeispiel öffnen**. Bestätige für den Probelauf 800 mm leer,
+   200 mm voll, 20 Liter und 25 % Warnschwelle. Bei 500 mm sind es etwa
+   10 Liter. Schiebe den Regler auf 650 mm und prüfe die Warnung bei 5 Litern.
+4. Aktiviere **Messausfall des VL53L0X simulieren**. Die Füllstandsschätzung
+   verschwindet. Klima und Licht bleiben verfügbar. Entferne das Häkchen und
+   prüfe, ob der Füllstand wieder erscheint.
+
+**Demo selbst erzeugen** · Im Projektverzeichnis mit den
+[Testvoraussetzungen](../tests/README.md#dashboard-assembly-and-history-load)
+die folgenden Befehle ausführen. Danach `.cache/starter.html` im Browser öffnen.
+
+```sh
+mkdir -p .cache
+python tests/controller/run_tests.py --blank-output .cache/blank.json
+python tools/preview_web.py --blank-status .cache/blank.json --sensor-demo --starter-kit --output .cache/starter.html
+```
+
+## Prüfblatt für ein reales Board
+
+Eine Kopie pro Aufbau ausfüllen. Die Zahlen aus der Demo sind keine Sollwerte
+für die Werkbank. Die physische Prüfung steht aus.
+
+- Datum, Prüfer, Board-ID, Firmware und Boot-ID __________________________________
+- Messgeräte, Messunsicherheit und zulässige Abweichungen vor dem Test ____________
+- Prüfaufbau, Montagehöhe, Oberfläche und Umgebungslicht ________________________
+
+Lasten getrennt halten. Nur am **stromlosen** Core stecken. Nach dem Einschalten
+gespeicherte Pause und sieben ausgeschaltete Ausgänge prüfen. Bei unklarer Pause
+oder unerwarteter Aktivität abbrechen. Anzeigenamen, Anschluss und Modell
+unter **Sensoren → I²C-Anschlüsse** vergleichen. Referenz und Messwert gleichzeitig
+notieren. Pro Zeile bestanden, fehlgeschlagen oder offen vermerken.
+
+| Anschluss und Quelle | Prüfung | Referenz | Anzeige | Ergebnis |
+| --- | --- | --- | --- | --- |
+| 3 · `SHT4x@ch3/0x44` | Temperatur in °C | ____ | ____ | ____ |
+| 3 · `SHT4x@ch3/0x44` | Luftfeuchtigkeit in % | ____ | ____ | ____ |
+| 1 · `VEML7700@ch1/0x10` | Lux bei zwei Lichtstärken | ____ / ____ | ____ / ____ | ____ |
+| 6 · `VL53L0X@ch6/0x29` | Abstand in mm bei leer, halbvoll und voll | ____ / ____ / ____ | ____ / ____ / ____ | ____ |
+
+Bei konstantem Tankquerschnitt das reale Nutzvolumen zwischen leer und voll
+eintragen. Bei anderen Formen die Literangabe leer lassen. Die Anzeige ersetzt
+keinen Überlauf- oder Trockenlaufschutz.
+
+**Messausfall ohne Umstecken** · In derselben gespeicherten Pause das optische
+Ziel aus dem Sichtfeld bewegen und zurückstellen. Nur bei tatsächlich erfasstem
+Messausfall die drei vollständigen Antworten von `GET /api/v1/status` vor, während
+und nach der Störung als `before.json`, `loss.json` und `after.json` sichern.
+Aufsteigende Laufzeitsekunden im selben Start verwenden. Den neuen Messwert nach
+Ablauf der Ausfallsekunde abwarten. Mit der aufgezeichneten Board-ID in `BOARD`
+die [lokalen Dateien prüfen](board-bringup.md#offline-comparison-of-a-sensor-interruption).
+
+```sh
+python tools/check_sensor_recovery.py before.json loss.json after.json --board-id "$BOARD" --source VL53L0X@ch6/0x29 --signal distance.mm
+```
+
+- Klima und Licht während des Ausfalls, Zeitpunkt der Rückkehr ___________________
+- Dateipfade, Ergebnis des Vergleichs, offene Abweichungen ______________________

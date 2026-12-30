@@ -41,11 +41,21 @@ async function exercise(browser,width,lang){
  await page.locator('#nav-sensors').click();
  const panel=page.locator('#sensorPorts'),grid=panel.locator('#sensorPortGrid'),ports=grid.locator(':scope > div');
  const target=source=>grid.locator('[data-port-source="'+source+'"]');
+ const card=source=>page.locator('#sensorList article[data-sensor-source="'+source+'"]');
+ const advice=source=>card(source).locator('.sensor-advice');
+ const sameModel=de?/Gleiches Modell.*anderen Anschluss/:/same model.*another port/i;
+ const powerOff=de?/ausgeschaltetem Core|Schalte den Core aus/:/power off the Core/i;
  assert(!await panel.evaluate(n=>n.open));
  await panel.locator('summary').click();await ports.first().waitFor();
  assert.equal(await ports.count(),8);assert.equal(await grid.getByRole('button').count(),3);
  assert.match(await ports.nth(0).innerText(),de?/Anschluss wird geprüft/:/Checking connection/);
  assert.doesNotMatch(await ports.nth(0).innerText(),/SHT4x/);
+ assert.match(await advice('').innerText(),de?/Warte auf die Erkennung/:/Wait for identification/);
+ assert.doesNotMatch(await card('').innerText(),/SHT4x|19/);
+ assert.match(await advice(configured).innerText(),sameModel);
+ assert.match(await advice(configured).innerText(),powerOff);
+ assert.match(await advice(configured).innerText(),de?/Regeln bleiben/:/Rules stay/);
+ assert.equal(await advice(primary.source).count(),0);
  assert.match(await ports.nth(1).innerText(),de?/Kein Sensor erkannt/:/No sensor detected/);
  assert.match(await target(configured).innerText(),de?/Konfiguriert/:/Configured/);
  assert.equal(await ports.nth(7).getByRole('button').count(),2);
@@ -61,10 +71,42 @@ async function exercise(browser,width,lang){
  assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),primary.source);
  second.binding_required=true;await refresh(page);
  assert.match(await target(second.source).innerText(),de?/Messwerte gesperrt/:/Readings blocked/);
+ const review=card(second.source).getByRole('button',{name:de?'Sensorzuordnung prüfen':'Review sensor assignment'});
+ assert.match(await advice(second.source).innerText(),de?/Seriennummern/:/serial numbers/);
+ assert.doesNotMatch(await card(second.source).innerText(),/19 °C/);
+ assert(await review.isVisible());
+ await review.focus();
+ primary.ready=false;await refresh(page);
+ assert(await review.evaluate(node=>node===document.activeElement));
+ primary.ready=true;
+ role='viewer';await refresh(page);
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),second.source);
+ assert.match(await advice(second.source).innerText(),/admin/i);
+ assert.equal(await review.count(),0);
+ role='admin';await refresh(page);
+ assert(await review.isVisible());
+ await review.click();
+ assert(await page.locator('#sensorExpert').evaluate(node=>node.open));
+ const reference=page.locator('#sensorReference > summary');
+ assert(await reference.evaluate(node=>node===document.activeElement&&node.parentElement.open));
+ await reference.click();await page.locator('#sensorExpert > summary').click();
  await target(second.source).click();
  assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),second.source);
  d.devices=[primary];await refresh(page);
  assert.match(await target(second.source).innerText(),de?/Nicht mehr erkannt/:/No longer detected/);
+ assert.match(await advice(second.source).innerText(),powerOff);
+ assert.doesNotMatch(await advice(second.source).innerText(),sameModel);
+ // A matching address, pending probe or a conflicting source ID cannot establish a match.
+ const candidate=chip(2,69),wrong='AHT20@ch2/0x45';
+ for(const change of [{source:wrong,type:'AHT20'},{ready:false},{source:wrong},{source:''}]){
+  d.devices=[primary,{...candidate,...change}];await refresh(page);
+  assert.doesNotMatch(await advice(second.source).innerText(),sameModel);
+ }
+ d.devices=[primary,candidate];await refresh(page);
+ assert.match(await advice(second.source).innerText(),sameModel);
+ assert.equal(await page.evaluate(()=>state.virtual_climate.temperature_source),configured);
+ d.devices=[primary];await refresh(page);
+ assert.doesNotMatch(await advice(second.source).innerText(),sameModel);
  d.boot_session_id='beefbeefbeefbeef';await refresh(page);
  assert.equal(await target(second.source).count(),0);
  // A third-party driver can use an address below 0x10 and a 28-character
@@ -72,7 +114,6 @@ async function exercise(browser,width,lang){
  const type='LongProbe'.padEnd(28,'X'),quantity='climate.temperature_c';
  const lower={...chip(4,8),type,source:type+'@ch4/0x08'};
  const higher={...chip(4,10),type,source:type+'@ch4/0x0A'};
- const card=source=>page.locator('#sensorList article[data-sensor-source="'+source+'"]');
  await page.evaluate(sources=>{
   for(const source of sources)localStorage.setItem(sensorNameKey(source),'North');
  },[lower.source,higher.source]);
@@ -101,11 +142,28 @@ async function exercise(browser,width,lang){
   aging.age_ms=9950;await refresh(page);
   await target(higher.source).filter({hasText:de?/veraltet/i:/stale/i}).waitFor();
   assert.doesNotMatch(await card(higher.source).innerText(),/19 °C/);
+  assert.match(await advice(higher.source).innerText(),powerOff);
+  assert.equal(await advice(lower.source).count(),0);
   assert.match(await target(lower.source).innerText(),de?/Messbereit/:/Ready/);
   assert.match(await card(lower.source).innerText(),/19 °C/);
   aging.age_ms=0;await refresh(page);
   assert.match(await card(higher.source).innerText(),/19 °C/);
  }
+ // An invalid reading or an unavailable device must never expose the last number.
+ higher.ready=false;await refresh(page);
+ assert.match(await advice(higher.source).innerText(),powerOff);
+ assert.doesNotMatch(await card(higher.source).innerText(),/19 °C/);
+ higher.ready=true;
+ const sample=higher.signals[0];
+ for(const bad of [{quality:'INVALID',valid:false},{value:250},{unit:'mm'}]){
+  higher.signals=[{...sample,...bad}];await refresh(page);
+  assert.match(await advice(higher.source).innerText(),de?/Prüfe den Messbereich/:/Check the measurement range/);
+  assert.doesNotMatch(await card(higher.source).innerText(),/19 °C|250 °C|19 mm/);
+  assert.match(await card(lower.source).innerText(),/19 °C/);
+ }
+ higher.signals=[sample];await refresh(page);
+ assert.equal(await advice(higher.source).count(),0);
+ assert.match(await card(higher.source).innerText(),/19 °C/);
  d.i2c_root_scan.mux_state='isolation_required';await refresh(page);
  assert.equal(await ports.count(),0);
  assert.match(await panel.innerText(),de?/nicht erreichbar/:/unavailable/);

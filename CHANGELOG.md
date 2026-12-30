@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .584 · Set up several sensors together. Choose a local dashboard
+  for room climate, lighting or a water tank. Sensor cards give recovery
+  guidance and group advanced tools. Build the card editor on demand.
+  [Try three simulated sensors](docs/sensor-commissioning.md) or see the
+  [validation notes](docs/software-validation.md#founder-584-multi-sensor-setup).
 - Founder .583 · Search connected sensors by name and port. Show one card
   when an automatic and a pinned reading have the same source and quantity.
   Transfer local distance settings with review. Try a tank example and a

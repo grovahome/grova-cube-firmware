@@ -3,10 +3,16 @@ const rememberedPhysicalSensors=new Map();
 let dashboardCardOrder=[];
 const dashboardCardSources=new Map(),visibleSourceCards=new Set();
 function dashboardCardsStorageKey(cubeId){return 'grova.dashboard.hidden-signals.v1:'+cubeId;}
+let loadedLayout=null;
+function dashboardLayoutChanged(){
+ try{return !!state?.cube_id&&localStorage.getItem(dashboardCardsStorageKey(state.cube_id))!==loadedLayout;}
+ catch{return false;} // The normal save path reports session-only storage.
+}
 function loadDashboardCards(cubeId){
  let saved;
  try{
-  if(cubeId)saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(cubeId))||'[]');
+  loadedLayout=cubeId?localStorage.getItem(dashboardCardsStorageKey(cubeId)):null;
+  saved=JSON.parse(loadedLayout||'[]');
  }catch(e){/* Show the default layout when browser storage is unavailable. */}
  applyDashboardCards(saved);
  layoutNote('');
@@ -122,6 +128,7 @@ function restoreDashboardLayout(){
  const saved=saveDashboardCards();
  renderSensors(state);
  renderNamedClimate(state.virtual_sensors);
+ if(el('dashboardCardChoices').childElementCount)refreshDashboardEditor();
  clearDashboardBackup();
  el('dashboardLayoutFile').value='';
  uiNote('dashboardBackupStatus',saved?'layoutBackupApplied':'layoutBackupUnsaved');
@@ -129,7 +136,9 @@ function restoreDashboardLayout(){
 function saveDashboardCards(){
  if(!state?.cube_id)return false;
  try{
-  localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify(dashboardCardLayout()));
+  const value=JSON.stringify(dashboardCardLayout());
+  localStorage.setItem(dashboardCardsStorageKey(state.cube_id),value);
+  loadedLayout=value;
   return true;
  }catch(e){layoutNote('noStorage');return false;}
 }
@@ -181,11 +190,19 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  }catch(error){note('');status.textContent=error.message;}
  finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
-function setSourceCards(keys,show){
+function setSourceCards(keys,show,plan=null){
  // A multi-signal sensor is one layout edit, with a single save and redraw.
  if(show&&new Set([...visibleSourceCards,...keys]).size>512){
   layoutNote('layoutBackupLarge');
   return 'layoutBackupLarge';
+ }
+ if(plan){
+  if(plan.first){
+   const order=[...new Set([...keys,...dashboardCardOrder])];
+   if(order.length>512)return 'layoutBackupLarge';
+   dashboardCardOrder=order;
+  }
+  hiddenOverviewSignals.delete('widget.metrics');
  }
  for(const key of keys){
   if(show){visibleSourceCards.add(key);hiddenOverviewSignals.delete(key);}
@@ -342,10 +359,19 @@ function renderOverviewWidgets(){
    choices.append(label);
   }
  }
- updateWidgetVisibility();
  for(const [i,widget] of overviewWidgets.entries()){
-  choices.children[i].firstElementChild.checked=!hiddenOverviewSignals.has(widget.id);
+  const input=choices.children[i].firstElementChild,checked=!hiddenOverviewSignals.has(widget.id);
+  if(input.checked!==checked)input.checked=checked;
  }
+}
+function refreshDashboardEditor(){
+ renderDashboardChoices(overviewReadings(state,true).signals,state.devices);
+}
+function openDashboardSettings(){
+ if(!state)return;
+ refreshDashboardEditor();
+ el('dashboardSettings').showModal();
+ el('dashboardCardSearch').focus();
 }
 function renderDashboardChoices(signals,devices){
  const choices=el('dashboardCardChoices');
@@ -355,7 +381,6 @@ function renderDashboardChoices(signals,devices){
  const labels=available.map(signal=>signal.label||uiSignal(signal.id));
  const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
  renderOverviewWidgets();
- el('editLayout').hidden=!ids.length&&!overviewWidgets.length;
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  // Only aliases can have a source selector. Index the ports once, even on a
  // fully populated bus with many individually addressable cards.
@@ -377,9 +402,13 @@ function renderDashboardChoices(signals,devices){
  const signature=JSON.stringify([uiLanguage,ids,labels,sourceOptions]);
  if(choices.dataset.signature===signature){
   for(const input of choices.querySelectorAll('input')){
-   input.checked=input.dataset.width?wideOverviewSignals.has(input.value):visible(input.value);
+   const checked=input.dataset.width?wideOverviewSignals.has(input.value):visible(input.value);
+   if(input.checked!==checked)input.checked=checked;
   }
-  for(const select of choices.querySelectorAll('select'))select.value=dashboardCardSources.get(select.dataset.signal)||'';
+  for(const select of choices.querySelectorAll('select')){
+   const value=dashboardCardSources.get(select.dataset.signal)||'';
+   if(select.value!==value)select.value=value;
+  }
   return;
  }
  choices.dataset.signature=signature;
@@ -388,16 +417,17 @@ function renderDashboardChoices(signals,devices){
   const item=document.createElement('div');item.className='actions';
   item.dataset.searchLabel=labels[index].toLocaleLowerCase(eventLanguages[uiLanguage].locale);
   const label=document.createElement('label'),input=document.createElement('input');
+  const exact=available[index].exact;
   input.type='checkbox';input.value=id;input.checked=visible(id);
   input.onchange=()=>{
-   if(available[index].exact){
+   if(exact){
     if(input.checked)visibleSourceCards.add(id);
     else visibleSourceCards.delete(id);
    }else if(input.checked)hiddenOverviewSignals.delete(id);
    else hiddenOverviewSignals.add(id);
    saveDashboardCards();
    renderSensors(state);
-   if(available[index].exact)renderNamedClimate(state.virtual_sensors);
+   if(exact)renderNamedClimate(state.virtual_sensors);
   };
   label.append(input,' '+labels[index]);
   item.append(label);

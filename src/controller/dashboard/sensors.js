@@ -162,6 +162,10 @@ function parseSensorSource(source){
  if(!match)return null;
  return {type:match[1],channel:match[2]==='root0'?-1:Number(match[2][2]),address:parseInt(match[3],16)};
 }
+function sensorIdentityMatches({source,type,channel,address}){
+ const ref=parseSensorSource(source);
+ return !!ref&&ref.type===type&&ref.channel===channel&&ref.address===address;
+}
 function sensorPort(sensor){return sensor.channel<0?uiText('bus'):uiText('channel')+sensor.channel;}
 function sensorQuantities(sensor){return [...new Set((sensor.signals||[]).map(r=>uiSignal(r.id)))];}
 // Samples can reach their age limit between two status responses. Use the
@@ -173,10 +177,35 @@ function sensorStatus(sensor){
  if(sensor.binding_required)return 'sensorBindingHeld';
  if(!sensor.source)return 'sensorIdentifying';
  if(!sensor.ready)return 'sensorUnavailable';
- if(sensor.valid&&sensor.signals?.some(r=>r.valid&&Number.isFinite(r.value)&&!physicalReadingExpired(sensor,r)))return 'sensorReady';
+ if(sensor.signals?.some(r=>usablePhysicalReading(sensor,r)))return 'sensorReady';
  if(sensor.reading_issue==='out_of_range')return 'rangeOutside';
  if(sensor.reading_issue==='invalid_range')return 'rangeRejected';
- return sensor.signals?.some(r=>physicalReadingExpired(sensor,r))?'stale':'waitReading';
+ if(sensor.signals?.some(r=>physicalReadingExpired(sensor,r)))return 'stale';
+ return sensor.signals?.some(r=>r.quality==='INVALID'||r.valid)?'invalidValue':'waitReading';
+}
+// Only suggest checking the wiring. A matching model and address on another
+// port cannot prove identity, and existing rules must stay on their sources.
+function sensorAdvice(sensor,status=sensorStatus(sensor)){
+ switch(status){
+  case 'configuredOnly':
+  case 'removedSensor':{
+   const other=sensor.channel>=0&&state?.devices.some(device=>{
+    if(!device.ready||device.channel<0||device.channel===sensor.channel||
+       device.type!==sensor.type||device.address!==sensor.address)return false;
+    return sensorIdentityMatches(device);
+   });
+   return uiText(other?'sensorCheckPort':'sensorReconnect');
+  }
+  case 'sensorBindingHeld':return uiText(canConfigure?'sensorCheckBinding':'sensorAskAdmin');
+  case 'sensorIdentifying':return uiText('sensorWaitModel');
+  case 'sensorUnavailable':return uiText('sensorRetry')+' '+uiText('sensorCheckCable');
+  case 'stale':return uiText('sensorWaitFresh')+' '+uiText('sensorCheckCable');
+  case 'invalidValue':return uiText('sensorCheckRange');
+  case 'rangeOutside':return uiText('rangeCheckTarget');
+  case 'rangeRejected':return uiText('rangeCheckView');
+  case 'waitReading':return uiText('distanceUnavailable');
+  default:return '';
+ }
 }
 // Compare two received inventories, never a language change or a layout redraw.
 // Only keep the last group of changes. Resolve its readings from the current status.
@@ -443,11 +472,12 @@ function measurementText(sensor,reading,absent,status){
  if(absent)return uiText('missing');
  if(sensor.binding_required)return uiText('sensorBindingHeld');
  if(physicalReadingExpired(sensor,reading))return sensorQuality('STALE');
- if(reading.valid&&Number.isFinite(reading.value)){
+ if(usablePhysicalReading(sensor,reading)){
   const age=Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
   return uiMeasure(reading.value,reading.unit)+age;
  }
  if(status==='rangeOutside'||status==='rangeRejected')return '—';
+ if(reading.valid||reading.quality==='OK')return uiText('invalidValue');
  return reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
 }
 function renderSensorList(d,inventory=collectSensorInventory(d)){
@@ -456,9 +486,8 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
  const focusedName=document.activeElement?.dataset.nameSource;
  renderMqttSensors(d,usesByType);
  const list=el('sensorList');
- const focusedSource=list.contains(document.activeElement)?document.activeElement.dataset.sensorSource:undefined;
- const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
- const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
+ const focus=list.contains(document.activeElement)?document.activeElement.dataset:{};
+ const focusedSource=focus.sensorSource||focus.reviewSource;
  let sensorFocusTarget;
  // Only a change to the card structure needs new controls. Preserve focus
  // and update the value text nodes directly for ordinary sensor polls.
@@ -467,8 +496,8 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
   return {sensor,absent,status};
  });
- const shape=JSON.stringify([d.cube_id,d.boot_session_id,coreChanged,uiLanguage,
-  cards.map(({sensor:s,status})=>[s.source,s.type,s.channel,s.address,status,!!s.binding_required,
+ const shape=JSON.stringify([d.cube_id,d.boot_session_id,coreChanged,uiLanguage,canConfigure,
+  cards.map(({sensor:s,status})=>[s.source,s.type,s.channel,s.address,status,!!s.ready,
    localSensorName(s.source),(s.signals||[]).map(r=>[r.id,r.unit])]),
   usesByType.map(([,map])=>[...map].map(([key,names])=>[key,[...names]])),[...visibleSourceCards]]);
  if(cards.length&&shape===list.cardShape){
@@ -497,21 +526,30 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   box.dataset.sensorSource=sensor.source||'';
   box.tabIndex=-1;
   if(sensor.source&&sensor.source===focusedSource)sensorFocusTarget=box;
+  const quantities=sensor.source?sensorQuantities(sensor):[],name=localSensorName(sensor.source);
+  const title=sensor.source?name||quantities.slice(0,3).join(' · ')||sensor.type:sensorPort(sensor);
+  row(box,title,uiText(status));
+  const advice=sensorAdvice(sensor,status);
+  if(advice){
+   const note=document.createElement('p');
+   note.className='sub sensor-advice';note.textContent=advice;box.append(note);
+  }
   if(!sensor.source){
    // An address response alone cannot identify a chip or its measurements.
-   row(box,sensorPort(sensor),uiText('sensorIdentifying'));
    list.append(box);
    continue;
   }
-  const quantities=sensorQuantities(sensor),name=localSensorName(sensor.source);
-  row(box,name||quantities.slice(0,3).join(' · ')||sensor.type,uiText(status));
-  if(!absent&&sensor.binding_required){
+  if(canConfigure&&!absent&&sensor.binding_required){
    const review=document.createElement('button');
    review.type='button';
    review.textContent=uiText('sensorBindingReview');
+   review.dataset.reviewSource=sensor.source;
+   if(sensor.source===focus.reviewSource)sensorFocusTarget=review;
    review.onclick=()=>{
+    el('sensorExpert').open=true;
     const panel=el('sensorReference');
     if(panel.open)loadSensorReferences();else panel.open=true;
+    panel.querySelector('summary').focus({preventScroll:true});
     panel.scrollIntoView({block:'start'});
    };
    box.append(review);
@@ -524,12 +562,6 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   sensorNameButton(details,sensor.source);
   if(!absent&&!sensor.binding_required&&sensor.signals?.length)sensorSetupButton(details,sensor.source);
   box.append(details);
-  const rejected=status==='rangeOutside'||status==='rangeRejected';
-  if(rejected||status==='sensorUnavailable'||status==='removedSensor'||status==='configuredOnly'){
-   const note=document.createElement('p');
-   note.className='sub';note.textContent=uiText(status==='rangeOutside'?'rangeCheckTarget':
-    status==='rangeRejected'?'rangeCheckView':'sensorRetry');box.append(note);
-  }
   for(const reading of sensor.signals||[]){
    const value=measurementText(sensor,reading,absent,status);
    const title=uiSignal(reading.id);
@@ -552,10 +584,10 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
     }
     const link=sensorHistoryLink(key,title);
     measurement.lastElementChild.append(link);
-    if(!link.hidden&&key===focusedSensorSeries)sensorFocusTarget=link;
+    if(!link.hidden&&key===focus.series)sensorFocusTarget=link;
     if(!absent||visibleSourceCards.has(key)){
      const toggle=dashboardCardToggle(group,key,title);
-     if(key===focusedSensorCard)sensorFocusTarget=toggle;
+     if(key===focus.cardKey)sensorFocusTarget=toggle;
     }
    }
   }

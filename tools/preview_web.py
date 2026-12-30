@@ -44,23 +44,35 @@ window.fetch=async(url,opts={})=>{
 };
 function previewPreset(value){
  if(wizard)closeWizard();
- const distance=value==='distance'||value==='mixed';
- previewState=structuredClone(distance?previewSnapshots.blank:previewSnapshots[value]);
+ previewState=structuredClone(previewSnapshots[value]||previewSnapshots.blank);
  equipmentDirty=false;equipmentRevision=-1;pendingEquipment=null;
- if(previewRange){
-  document.getElementById('previewBlocked').checked=false;
-  document.getElementById('previewClimate').hidden=value!=='mixed';
-  document.getElementById('previewDistanceControls').hidden=!distance;
-  document.getElementById('previewValue').textContent='–';
-  if(distance)previewDistance();
-  if(value==='mixed'){
-   const source='SHT4x@ch3/0x44';
-   const signals=[previewSignal('climate.temperature_c',source,23.5),previewSignal('climate.humidity_pct',source,60)];
-   previewState.devices.push({source,channel:3,address:68,type:'SHT4x',ready:true,valid:true,age_ms:0,signals});
-   Object.assign(previewState.environment,{temperature_c:23.5,humidity_pct:60,temperature_source:source,humidity_source:source});
-  }
- }
+ if(previewRange)previewSensors(value);
  refresh();
+}
+function previewSensors(value){
+ const starter=value==='starter',climate=value==='mixed'||starter;
+ const distance=value==='distance'||climate;
+ document.getElementById('previewBlocked').checked=false;
+ document.getElementById('previewClimate').hidden=!climate;
+ document.getElementById('previewLight').hidden=!starter;
+ document.getElementById('previewDistanceControls').hidden=!distance;
+ document.getElementById('previewValue').textContent='–';
+ if(distance)previewDistance();
+ if(climate){
+  const source=previewSensor('SHT4x',3,{'climate.temperature_c':23.5,'climate.humidity_pct':60});
+  Object.assign(previewState.environment,{temperature_source:source,humidity_source:source});
+ }
+ if(starter)previewSensor('VEML7700',1,{'light.lux':640});
+}
+function previewSensor(type,channel,values){
+ const {address}=previewSnapshots.drivers.find(driver=>driver.model===type);
+ const source=type+'@ch'+channel+'/0x'+address.toString(16).toUpperCase().padStart(2,'0');
+ const signals=Object.entries(values).map(([id,value])=>{
+  previewState.environment[id.split('.')[1]]=value;
+  return previewSignal(id,source,value);
+ });
+ previewState.devices.push({source,channel,address,type,ready:true,valid:true,age_ms:0,signals});
+ return source;
 }
 function previewSignal(id,source,value){
  return Object.assign(previewState.signals.find(s=>s.id===id),{source,age_ms:0,value,valid:true,quality:'OK'});
@@ -94,14 +106,14 @@ async function previewSetup(index=0){
  if(previewState.devices[index]===target)openSensorAssistant(target.source);
 }
 if(previewRange){
- document.getElementById('previewMode').value='distance';
- previewDistance();
+ document.getElementById('previewMode').value=previewSnapshots.start;
+ previewSensors(previewSnapshots.start);
 }
 document.querySelector('a[href="/wifi"]').addEventListener('click',event=>event.preventDefault());
 </script>'''
 
 
-def preview(blank, example=None, sensor_demo=False):
+def preview(blank, example=None, sensor_demo=False, starter_kit=False):
     if (blank['equipment'] or any(f['enabled'] for f in blank['fan_ports']) or
             not blank['rest_mode']['enabled'] or any(o['percent'] for o in blank['outputs'])):
         raise ValueError('Expected an empty, paused test board')
@@ -111,17 +123,25 @@ def preview(blank, example=None, sensor_demo=False):
     if example is not None:
         snapshots['example'] = example
         options += '<option value="example">Beispielbelegung laden</option>'
-    if sensor_demo:
-        if blank['devices'] or not any(s['id'] == 'distance.mm' for s in blank['signals']):
+    if sensor_demo or starter_kit:
+        signals = {s['id'] for s in blank['signals']}
+        if blank['devices'] or 'distance.mm' not in signals:
             raise ValueError('Expected an empty Founder fixture with distance support')
         _, low, high = SENSOR_BOUNDS['VL53L0X']
         snapshots['drivers'] = [
             dict(model=name, address=address, signals=signals)
             for name, (addresses, signals) in MODELS.items() for address in addresses
         ]
-        options += '<option value="distance" selected>VL53L0X an Anschluss 6</option>'
-        if {'climate.temperature_c', 'climate.humidity_pct'} <= {s['id'] for s in blank['signals']}:
+        climate = {'climate.temperature_c', 'climate.humidity_pct'} <= signals
+        starter = climate and 'light.lux' in signals
+        if starter_kit and not starter:
+            raise ValueError('Starter kit requires temperature, humidity and light support')
+        snapshots['start'] = 'starter' if starter_kit else 'distance'
+        options += '<option value="distance">VL53L0X an Anschluss 6</option>'
+        if climate:
             options += '<option value="mixed">VL53L0X (6) und SHT4x (3)</option>'
+        if starter:
+            options += '<option value="starter">Starter-Set · Klima, Licht und Abstand</option>'
         controls = f'''<fieldset id="previewDistanceControls" style="border:0;padding:0;min-width:0;margin:0">
 <label>Abstand · <output id="previewValue" for="previewMm"></output>
 <input id="previewMm" type="range" style="accent-color:var(--accent);padding:0" min="{low}" max="{high}" value="500"
@@ -131,6 +151,7 @@ def preview(blank, example=None, sensor_demo=False):
 <button type="button" class="primary" id="previewTank" onclick="previewTank()">Tankbeispiel öffnen</button>
 <button type="button" id="previewSetup" onclick="previewSetup()">Sensor einrichten</button>
 <button type="button" id="previewClimate" hidden onclick="previewSetup(1)">SHT4x einrichten</button>
+<button type="button" id="previewLight" hidden onclick="previewSetup(2)">VEML7700 einrichten</button>
 </div>
 <p class="sub">Speichere das 20-Liter-Beispiel und schiebe den Regler auf 650 mm. Bei 25 % erscheint die Warnung.
 Bereits gespeicherte Tankwerte haben Vorrang.</p>
@@ -156,11 +177,12 @@ def main():
     parser.add_argument('--blank-status', type=Path, required=True)
     parser.add_argument('--example-status', type=Path)
     parser.add_argument('--sensor-demo', action='store_true', help='Start with an adjustable VL53L0X reading')
+    parser.add_argument('--starter-kit', action='store_true', help='Start the sensor demo with VL53L0X, SHT4x and VEML7700')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     blank = json.loads(args.blank_status.read_text(encoding='utf-8'))
     example = json.loads(args.example_status.read_text(encoding='utf-8')) if args.example_status else None
-    html = preview(blank, example, args.sensor_demo)
+    html = preview(blank, example, args.sensor_demo, args.starter_kit)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html, encoding='utf-8')
     print(args.output)

@@ -301,3 +301,26 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #settingSearch{display:block;width:100%;min-width:0}
 #settingResults button{white-space:normal;overflow-wrap:anywhere;text-align:left}
 #settingMatches:not(:empty){display:block;margin:8px 0}
+#quickPlan{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+#quickSensors .row{display:grid;grid-template-columns:10px 1fr;column-gap:10px;row-gap:3px;overflow-wrap:anywhere}
+#quickSensors .row::before{content:"";width:8px;height:8px;background:var(--accent);border-radius:50%;margin:7px 0}
+#quickSensors .row span:last-child{grid-column:2;font-size:14px;text-align:left;color:var(--muted)}
+#quickSensors .row span:first-child{color:var(--text);font-weight:600}
+#setupSensors:has(span[hidden]){margin-bottom:0}
+#quickHint:not(:empty){margin:12px 0}
+#openSensorPlan{width:100%;margin:0 0 14px;color:var(--accent);background:var(--selected)}
+#sensorExpert>summary{font-weight:600}
+#sensorPlan{width:min(480px,calc(100% - 24px));overflow-wrap:anywhere}
+#sensorPlan .heading{margin:0 0 10px;align-items:center;gap:8px;flex-wrap:nowrap}
+#planClose{min-width:44px;min-height:44px;font-size:22px;background:transparent;padding:4px}
+#sensorPlan .actions button{flex:1}
+#sensorPlan .heading h3{margin:0}
+#sensorPlan button{white-space:normal;overflow-wrap:anywhere}
+#planRows fieldset{border:1px solid var(--line);padding:5px 12px;border-radius:10px;margin:12px 0;min-width:0}
+#planRows legend{max-width:100%;padding:0 5px;color:var(--accent);font-weight:600}
+#planRows small{display:block;margin:8px 0}
+#sensorPlan .plan-option{display:flex;align-items:center;gap:10px;padding:5px 0;min-height:44px;margin:0;cursor:pointer}
+#sensorPlan input[type=checkbox]{width:19px;height:19px;margin:0;flex:none;accent-color:var(--accent)}
+#planTanks{border-top:1px solid var(--line);margin-top:15px}
+#planNotice{font-weight:600}
+#planRows[inert]{opacity:.65}

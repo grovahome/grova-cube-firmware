@@ -40,7 +40,12 @@ python tests/controller/run_tests.py --blank-output .cache/blank.json
 python tools/preview_web.py --blank-status .cache/blank.json --sensor-demo --output .cache/sensor-demo.html
 ```
 
-Omit `--sensor-demo` to open the empty test board instead.
+Add `--starter-kit` to launch with climate, light and distance. The
+[walkthrough](../docs/sensor-commissioning.md) includes a board worksheet.
+The browser suite `sensor_plan` also constructs one full inventory from
+the installed driver catalogue and checks the local layout after reload.
+
+Omit both sensor options to open the empty test board instead.
 Run `python tests/controller/check_web.py` to compare the Python and Node
 loaders and check script syntax. Browser comparisons with `--before` or
 `--page` accept the index or an archived `page.h` through .569.

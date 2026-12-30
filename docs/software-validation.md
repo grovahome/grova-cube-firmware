@@ -1,5 +1,32 @@
 # Software validation
 
+## Founder .584 multi-sensor setup
+
+30 December 2026 · The standard Founder S3 build uses 135,756 bytes of static
+RAM and 2,548,117 bytes of flash. The application file is 2,548,480 bytes.
+Static RAM is unchanged from .583. Flash use increased by 22,288 bytes.
+
+- The [setup test](../tests/controller/check_sensor_plan.cjs) uses the
+  production dashboard and simulated responses. It checks multi-sensor
+  selection, source reordering, stale readings during confirmation, a
+  pending replacement, a reboot, role changes and competing browser tabs.
+  No device command is expected. A shared address uses the driver with the
+  most readings for the full inventory. The standard catalogue supplied
+  72 devices and 144 readings over eight ports. All 144 selected cards
+  persisted across a reload.
+- A Chromium comparison against .583 rendered the same inventory with 0,
+  3 and 24 pinned measurements. After five warm-ups, 32 updates with the
+  editor closed and three pins called `physicalCardLabel` three times per
+  update, down from 144. Before first open, the selection container had
+  zero descendants, down from 1,222. Opening it produced the same 151 rows
+  and source choices in both versions. These counts describe browser work.
+- Sensor cards and setup share eligibility checks. A matching chip at
+  another port prompts a wiring check. No rule or source is reassigned.
+
+[Trial and bench worksheet](sensor-commissioning.md) · The last board run
+remains .562. Bus timing, real output states, heap headroom and sensor
+accuracy still require a physical setup.
+
 ## Founder .583 sensor settings and overview
 
 29 December 2026 · Hardware-free validation. PlatformIO reports

@@ -108,10 +108,8 @@ function updateAssistantTools(device,reading,live){
  const settings=!distance.hidden&&reading?currentDistanceSettings(source):null;
  showDistanceStatus(status,settings,reading?.value??null);
  if(!reading){
-  const issue=device?.reading_issue;
-  const hint=issue==='out_of_range'?'rangeCheckTarget':issue==='invalid_range'?'rangeCheckView':
-   device?.ready===false?'sensorRetry':live.length?'assistantWaiting':'distanceUnavailable';
-  return recommendAssistant(null,uiText(hint));
+  const advice=device&&sensorAdvice(device);
+  return recommendAssistant(null,advice||uiText(live.length?'assistantWaiting':'distanceUnavailable'));
  }
  if(!distance.hidden&&(!settings||status.classList.contains('notice')))
   return recommendAssistant(distance,uiText('assistantDistance'));
@@ -241,6 +239,7 @@ function prepareBackup(source,signal){
  fallback.value=backups.length===1?backups[0].source:'';
  el('redundancySpread').value=physicalSignals[signal].band;
  el('redundancyQuorum').value='1';
+ el('sensorExpert').open=true;
  el('sensorRedundancy').open=true;
  fallback.focus();
  el('sensorRedundancy').scrollIntoView({block:'start'});

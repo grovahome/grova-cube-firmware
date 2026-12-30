@@ -86,6 +86,34 @@ If **Readings blocked** appears, use **Review sensor assignment**.
 The [replacement check](api.md#sensor-replacement) protects rules when
 the Core detects a different SHT4x or SCD4x serial at that location.
 
+### Set up several sensors
+
+With two to four ready sensors on an unused Core, the overview lists the
+readings and ports. **Set up all** pins the listed readings in one step.
+Use **Customize** to choose individual measurements. Larger inventories
+and previously hidden readings go through review. When a sensor is still
+waiting for data, open **Sensors → Build your dashboard** to start with
+the available readings. You can reopen this dialog later.
+
+Select **Room climate**, **Lighting**, **Water tank** or **All readings**.
+The presets select available physical readings by quantity. Clear a box to
+omit a reading from the proposal. Existing cards and source bindings are
+kept. **Move selected cards to the top** gives these readings priority
+while preserving the relative order of other cards. The dialog explains
+when it will show a previously hidden live readings section. Select
+**Apply selection**. For a distance sensor, the confirmation includes
+a shortcut to the separate calibration dialog.
+
+Selections apply to this browser and Core. They never set a target, assign
+an output or start a pump. A changed inventory, an expired measurement or
+a reboot requires a fresh review. A changed layout in another tab requires
+a reload. For backup sources and reference measurements, expand **Advanced
+sensor tools**. Links from replacement and backup checks open it directly.
+
+If a missing sensor matches the model and address of one on another port,
+check the cabling with power off. This hint cannot establish that it is
+the same device. Rules retain the original port.
+
 ### Set up a reading
 
 Select **Set up** on the detection notice or sensor card. The assistant

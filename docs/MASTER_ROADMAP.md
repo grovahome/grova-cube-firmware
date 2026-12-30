@@ -2,6 +2,24 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .584 · 30. Dezember 2026 · Mehrere Sensoren gemeinsam einrichten
+
+**115/117 entwickelt · 42/117 final validiert.** Der letzte dokumentierte
+Boardtest bleibt .562. Für SEC-004 und TEST-004 steht die Hardwareprüfung aus.
+
+- Der Erststart bietet eine gemeinsame Auswahl an. „Alle einrichten“
+  übernimmt die gezeigten Messwerte mit einem Klick. Unter „Dashboard
+  zusammenstellen“ stehen Raumklima, Beleuchtung und Wassertank zur Wahl.
+  Geräteeinstellungen und Regeln bleiben unverändert.
+- Die Sensorkarten erläutern, was bei einem fehlenden, gesperrten oder
+  fehlerhaften Sensor zu prüfen ist. Redundanz und Referenzmessung sind
+  unter „Erweiterte Sensorfunktionen“ zusammengefasst.
+- Der Browser erstellt die Kartenauswahl erst beim Öffnen des Editors.
+  Die Tests prüfen auch die gemeinsame Übernahme von 144 Messwerten und
+  das erneute Laden der Ansicht. [Softwareprüfung](software-validation.md#founder-584-multi-sensor-setup)
+- Die [Dreier-Demo und das Prüfblatt](sensor-commissioning.md) verbinden
+  den Probelauf ohne Hardware mit den späteren Prüfungen am Board.
+
 ### Founder .583 · 29. Dezember 2026 · Sensoren auswählen und Einstellungen mitnehmen
 
 **115/117 entwickelt · 42/117 final validiert.** Letzter dokumentierter

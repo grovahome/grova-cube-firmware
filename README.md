@@ -83,6 +83,12 @@ automatically. Use a separate port for each sensor, including two of the
 same model. Select **Add to dashboard** on an individual reading to keep
 both readings in view. Existing automation rules keep their assigned ports.
 
+At first start, **Set up all** pins the listed readings to the local
+dashboard. **Customize** lets you pick individual readings. Reopen
+**Sensors → Build your dashboard** at any time to choose room climate,
+lighting or water tank readings. Try the [three-sensor demo and bench
+worksheet](docs/sensor-commissioning.md) without a connected Core.
+
 Open **I²C ports** to jump to the right sensor. Use **Add name** to label
 it in this browser. **Transfer sensor names and fill levels** lets you
 copy names or distance settings to another browser on the same Core.

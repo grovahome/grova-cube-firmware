@@ -18,6 +18,7 @@
   "sensor-name-backup.js",
   "sensor-guide.js",
   "sensor-assistant.js",
+  "sensor-plan.js",
   "sensor-health.js",
   "distance-monitor.js",
   "climate.js",

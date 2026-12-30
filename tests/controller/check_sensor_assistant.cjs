@@ -386,6 +386,8 @@ async function exercisePreview(browser){
   build('--sensor-demo');
   await page.reload();
   await page.waitForFunction(()=>connected&&!statusBusy);
+  assert.equal(await page.inputValue('#previewMode'),'distance');
+  assert(await page.locator('#previewLight').isHidden());
   const bannerNote=page.locator('#previewBanner .distance-status');
   const calibration=()=>page.evaluate(()=>localStorage.getItem(distanceKey('VL53L0X@ch6/0x29')));
   await page.click('#previewTank');
@@ -457,8 +459,40 @@ async function exercisePreview(browser){
   await page.waitForFunction(()=>!state.devices.length);
   assert(await page.locator('#assistantValue').isHidden());
   assert(await page.locator('#previewSetup').isHidden());
+  // A starter kit can be selected from the demo or be present on first load.
+  const kit=[['VL53L0X@ch6/0x29',['distance.mm']],['SHT4x@ch3/0x44',['climate.temperature_c','climate.humidity_pct']],
+   ['VEML7700@ch1/0x10',['light.lux']]];
+  const checkKit=async()=>{
+   await page.waitForFunction(()=>connected&&!statusBusy&&state.devices.length===3);
+   assert.deepEqual(await page.evaluate(()=>state.devices.map(d=>[d.source,d.signals.map(s=>s.id)])),kit);
+   assert.deepEqual(await page.evaluate(()=>[state.environment.temperature_c,state.environment.humidity_pct,
+    state.environment.lux,state.rest_mode.enabled,state.equipment.length]),[23.5,60,640,true,0]);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  };
+  await page.selectOption('#previewMode','starter');
+  await checkKit();
+  await page.click('#previewLight');
+  await page.waitForFunction(()=>sensorAssistant?.source===state.devices[2].source);
+  assert.match(await page.innerText('#assistantValue'),/640.*lx/);
+  await page.check('#previewBlocked');
+  await page.waitForFunction(()=>!state.devices[0].valid);
+  assert.match(await page.innerText('#assistantValue'),/640.*lx/);
+  assert(await bannerNote.isHidden());
+  await page.selectOption('#previewMode','mixed');
+  await page.waitForFunction(()=>state.devices.length===2);
+  assert(await page.locator('#previewLight').isHidden());
+  assert.equal(await page.evaluate(()=>state.environment.lux),null);
+  assert(!(await page.isChecked('#previewBlocked')));
+  await page.evaluate(()=>localStorage.clear());
+  build('--sensor-demo','--starter-kit');
+  await page.setViewportSize({width:320,height:844});
+  await page.reload();
+  await checkKit();
+  assert.equal(await page.inputValue('#previewMode'),'starter');
+  assert.equal(await page.evaluate(()=>state.environment.distance_mm),500);
+  assert.equal(await calibration(),null);
   assert.deepEqual(issues,[]);
-  console.log('Offline preview passed with tank draft, distance loss, climate and recovery');
+  console.log('Offline preview passed with tank draft, distance loss, recovery, climate and three-sensor startup');
  }finally{await page.close();fs.rmSync(temp,{recursive:true,force:true});}
 }
 (async()=>{

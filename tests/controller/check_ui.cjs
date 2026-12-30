@@ -250,6 +250,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.setViewportSize({width:320,height:844});
   await page.locator('#nav-sensors').press('Enter');
   const referenceWrites=packets.length;
+  assert(await page.locator('#sensorRedundancy summary').isHidden());
+  await page.locator('#sensorExpert > summary').click();
   await page.locator('#sensorRedundancy summary').click();
   await page.locator('#redundancyPrimary').fill('SHT4x@ch0/0x44');
   await page.locator('#redundancyFallback').fill('SHT4x@ch1/0x44');
@@ -514,6 +516,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await changedCore.isHidden());
 
   await page.locator('#nav-sensors').click();
+  await page.locator('#sensorExpert > summary').click();
   await page.locator('#sensorReference summary').click();
   await page.waitForFunction(()=>!el('compareSensorReference').disabled);
   await page.locator('#sensorReferenceValue').fill('22.25');

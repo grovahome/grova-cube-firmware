@@ -36,15 +36,24 @@
 <button id="onboardingOverview" type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
-<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()" data-ui="editLayout"></button></div>
+<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="openDashboardSettings()" data-ui="editLayout"></button></div>
 <div id="sensorChange" hidden>
 <button id="openSensorChange" type="button" onclick="openChangedSensor()" aria-live="polite" aria-atomic="true"><strong></strong><span></span></button>
 <button id="setupDetected" type="button" hidden data-ui="assistantSetup" onclick="setupDetectedSensor()">Einrichten</button>
 <button id="dismissSensorChange" type="button" onclick="dismissSensorChange()">×</button>
 </div>
+<section id="planPartial" class="card" hidden>
+<p class="sub" data-ui="planPartial"></p>
+<button type="button" data-ui="planTitle" onclick="openSensorPlan()"></button>
+</section>
 <section class="card" id="setupIntro" hidden aria-labelledby="setupStart">
 <p id="setupNoSensors" data-ui="setupNoSensors"></p>
 <button type="button" id="setupSensors" onclick="setupFirstSensor()"><strong></strong><span></span></button>
+<div id="quickPlan" hidden>
+<div id="quickSensors"></div><p class="sub" id="quickHint"></p>
+<div class="actions"><button type="button" class="primary" id="quickApply" data-ui="planAll" onclick="openSensorPlan(true)"></button>
+<button type="button" data-ui="planEdit" onclick="openSensorPlan()"></button></div>
+</div>
 <div class="actions"><fieldset data-admin><button type="button" id="setupStart" class="primary" data-ui="onboardingTitle" onclick="openOnboarding()"></button></fieldset>
 <button type="button" id="monitorOnly" data-ui="monitorOnly" onclick="useAsMonitor()"></button></div>
 </section>
@@ -83,6 +92,25 @@
 <section class="card" data-layout-widget="widget.zones" aria-labelledby="zoneWidgetHeading" hidden>
 <h3 id="zoneWidgetHeading" data-ui="zoneWidgetHeading"></h3><ul id="overviewZones" data-widget-content></ul></section>
 </div></section>
+<dialog id="sensorPlan" aria-labelledby="planHeading" onclose="sensorPlan=null">
+<div class="heading"><h3 id="planHeading" data-ui="planTitle"></h3>
+<button type="button" id="planClose" onclick="el('sensorPlan').close()">×</button></div>
+<div id="planEdit">
+<p class="sub" data-ui="planHelp"></p>
+<label><span data-ui="planProfile"></span>
+<select id="planProfile" onchange="chooseSensorProfile(this.value)"></select></label>
+<div id="planRows" onchange="reviewSensorPlan()"></div>
+<label class="plan-option"><input type="checkbox" id="planFirst"><span data-ui="planFirst"></span></label>
+<p class="sub" id="planWidget" data-ui="planWidget" hidden></p>
+</div>
+<p role="status" id="planNotice"></p>
+<div class="actions">
+<button class="primary" type="button" id="planApply" onclick="applySensorPlan()" data-ui="planApply"></button>
+<button type="button" id="planRefresh" onclick="openSensorPlan()" hidden data-ui="planRefresh"></button>
+<button class="primary" type="button" id="planDone" hidden onclick="finishSensorPlan()" data-ui="onboardingOverview"></button>
+</div>
+<div id="planTanks" hidden><p class="sub" data-ui="planTankHelp"></p><div class="actions"></div></div>
+</dialog>
 <dialog id="dashboardSettings" aria-labelledby="editorTitle">
 <div class="heading"><h2 id="editorTitle" data-ui="editLayout"></h2><button onclick="el('dashboardSettings').close()" data-ui="layoutDone"></button></div><p class="sub" data-ui="layoutInfo"></p>
 <fieldset><legend data-ui="layoutWidgets"></legend><div id="dashboardWidgetChoices" class="actions"></div></fieldset>
@@ -297,6 +325,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </section></fieldset></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div>
 <fieldset data-admin><button type="button" id="addMqttSensor" hidden data-ui="bindingSensor" onclick="openSetting('mqttInputId')">Sensor per MQTT hinzufügen</button></fieldset></div>
+<button id="openSensorPlan" type="button" data-ui="planTitle" onclick="openSensorPlan()" hidden></button>
 <section class="card" id="sensorAssistant" hidden aria-labelledby="assistantTitle">
 <div class="heading"><h3 id="assistantTitle" tabindex="-1" data-ui="assistantTitle">Sensor einrichten</h3>
 <button id="assistantClose" type="button" data-ui="assistantDone" onclick="closeSensorAssistant()">Fertig</button></div>
@@ -359,6 +388,9 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button type="button" data-ui="editCancel" onclick="clearSensorSettingsDraft()">Abbrechen</button></div>
 </div></details></section>
 <fieldset data-admin>
+<details id="sensorExpert" class="card">
+<summary data-ui="sensorExpert">Erweiterte Sensorfunktionen</summary>
+<p class="sub" data-ui="sensorExpertHelp"></p>
 <details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary data-ui="sensorRoles">Quellenredundanz prüfen</summary>
 <p class="sub" data-ui="assistantBackupHelp"></p>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
@@ -395,6 +427,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <p class="sub" id="offsetStatus" role="status"></p><ul id="offsetList"></ul>
 <button type="button" id="resetSensorOffsets" onclick="changeSensorOffset(null)" hidden data-ui="refReset">Unbestätigte Korrekturen zurücksetzen</button>
 </section></details>
+</details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading" data-ui="virtualHeading">Virtuelle Klimasensoren</h3>
 <button type="button" id="addNamedClimate" data-ui="addSensor" onclick="editNamedClimate()">Virtuellen Sensor erstellen</button></div>

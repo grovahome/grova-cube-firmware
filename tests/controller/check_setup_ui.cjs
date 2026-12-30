@@ -381,6 +381,7 @@ async function exercise(browser,width,lang,before=false){
   await refresh(page);
   assert.match(await card.innerText(),/214 mm/);
   assert.doesNotMatch(await card.innerText(),/freie Sicht|clear view/);
+  await click('#sensorExpert > summary');
   await click('#sensorRedundancy > summary');
   await loc('#redundancySignal').selectOption(signal);
   assert.equal(await loc('#redundancySources option').textContent(),source);

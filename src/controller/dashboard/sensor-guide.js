@@ -55,10 +55,9 @@ function sensorGuideSources(){
  const models=new Map();
  for(const sensor of state.devices){
   const {type,source,channel,address}=sensor;
-  const ref=parseSensorSource(source);
   // BME280 and BMP280 share addresses. An ACK or a remembered card alone
   // is insufficient, even when the model looks plausible.
-  if(!sensor.ready||!ref||ref.type!==type||ref.channel!==channel||ref.address!==address)continue;
+  if(!sensor.ready||!sensorIdentityMatches(sensor))continue;
   const hex=sensorAddress(address),port=sourceWithName(source,sensorPort(sensor));
   const label=port+' · '+hex+' · '+uiText(sensorStatus(sensor));
   if(!models.has(type))models.set(type,[]);

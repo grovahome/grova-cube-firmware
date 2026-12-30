@@ -110,6 +110,30 @@ async function exercise(browser,width,lang){
  await field.fill(mqttName);await save();
  await labels(feed,mqttName,'room1');
  await fits();await loc('#nav-overview').click();await fits();
+ // No picker rows are needed until the first edit. Opening must include
+ // unpinned ports and their current names, even after a closed-dialog update.
+ const picker=loc('#dashboardCardChoices'),search=loc('#dashboardCardSearch');
+ const choice=key=>picker.locator('input[value="'+key+'"]:not([data-width])');
+ assert.equal(await picker.locator('input').count(),0);
+ await loc('#editLayout').click();
+ assert(await search.evaluate(n=>n===document.activeElement));
+ assert(await choice(physical).isChecked());
+ assert(!(await choice(second).isChecked()));
+ await search.fill('Nord');
+ assert(await choice(physical).isVisible());assert(await choice(second).isHidden());
+ await choice(physical).focus();await refresh(page);
+ assert(await choice(physical).evaluate(n=>n===document.activeElement));
+ await page.keyboard.press('Escape');
+ const disconnected=d.devices.pop();await refresh(page);
+ await loc('#editLayout').click();
+ assert.equal(await search.inputValue(),'Nord');
+ assert.equal(await choice(second).count(),0);
+ assert(await choice(physical).isChecked());
+ await search.fill('');await page.keyboard.press('Escape');
+ d.devices.push(disconnected);await refresh(page);
+ await loc('#editLayout').click();
+ assert(await choice(second).isVisible());assert(!(await choice(second).isChecked()));
+ await page.keyboard.press('Escape');
  await open();
  assert((await card(sensor).innerText()).includes(name));
  assert((await loc('#mqttSensorList').innerText()).includes(mqttName));

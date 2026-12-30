@@ -135,14 +135,16 @@ function freshReadingStatus(){
 function freshSetupStatus(){
  return !coreChanged&&freshReadingStatus();
 }
-function unusedCore(d){
+function emptyCoreSetup(d){
  return d.healthy===true&&d.settings_ok===true&&d.equipment_settings_ok===true&&d.outputs_ready===true&&
   d.rest_mode?.enabled===true&&d.pause_save_failed===false&&d.schedule_resume_pending===false&&d.schedule_run_enabled===false&&
   d.output_roles_assigned===false&&d.equipment_revision===0&&Array.isArray(d.equipment)&&!d.equipment.length&&
   d.fan_ports?.length===2&&d.fan_ports.every(f=>f.enabled===false)&&
   d.outputs?.length===5&&d.outputs.every(o=>o.assigned===false&&o.ready===true)&&
-  Array.isArray(d.devices)&&Array.isArray(d.signals)&&!!d.boot_session_id&&
-  !d.signals.some(r=>r.quality==='STALE')&&d.devices.every(s=>sensorStatus(s)==='sensorReady');
+  Array.isArray(d.devices)&&Array.isArray(d.signals)&&!!d.boot_session_id;
+}
+function unusedCore(d){
+ return emptyCoreSetup(d)&&!d.signals.some(r=>r.quality==='STALE')&&d.devices.every(s=>sensorStatus(s)==='sensorReady');
 }
 function setupStatus(received){
  setupReceivedAt=received?performance.now():-Infinity;
@@ -210,6 +212,7 @@ function updateOnboarding(){
  const intro=el('setupIntro');
  intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
  renderSensorCount(fresh);
+ updateSensorPlan(fresh,!intro.hidden);
  el('sensorPorts').hidden=!fresh;
  gateSensorGuide(fresh);
  gateSensorSettingsBackup();
@@ -233,8 +236,9 @@ function updateOnboarding(){
   el('setupNoSensors').hidden=!!sensors.length;
   if(sensors.length){
    more.querySelector('strong').textContent=sensors.length+' '+uiText(sensors.length===1?'sensorFound':'sensorsFound')+' ›';
-   const names=new Set(sensors.flatMap(s=>s.signals.map(r=>uiSignal(r.id))));
-   more.querySelector('span').textContent=[...names].join(' · ');
+   const summary=more.querySelector('span');
+   summary.hidden=sensors.length>1&&sensors.length<=4;
+   if(!summary.hidden)summary.textContent=[...new Set(sensors.flatMap(sensorQuantities))].join(' · ');
   }
  }
  if(panel.hidden)return;

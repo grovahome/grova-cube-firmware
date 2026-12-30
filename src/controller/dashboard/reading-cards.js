@@ -1,28 +1,45 @@
-// Assemble aliases, exact physical sources, remote readings and user-defined values
-// once. The settings chooser also needs the sources currently hidden on the overview.
-function overviewReadings(d){
+// Count every physical reading for source attribution. Only the layout
+// editor needs a card description for readings that were never pinned.
+function overviewReadings(d,editing){
  const positions=new Map((dashboardCardOrder.length?dashboardCardOrder:['climate.temperature_c','climate.humidity_pct','climate.co2_ppm','light.lux']).map((id,index)=>[id,index]));
- const virtualSignals=(d.virtual_sensors?.items||[]).flatMap(item=>
-  (item.signals||[]).map(reading=>({...reading,source:item.source,quantity:reading.id,
-   id:seriesKey({source:item.source,signal:reading.id}),exact:true,valid:reading.quality==='OK',
-   label:item.name+' · '+uiSignal(reading.id)})));
- const physicalSignals=d.devices.flatMap(device=>(device.source?device.signals||[]:[]).map(reading=>({
-  ...reading,source:device.source,quantity:reading.id,id:seriesKey({source:device.source,signal:reading.id}),exact:true,
-  label:physicalCardLabel(reading.id,device.source)
- })));
- const externalSignals=mqttSensorSignals(d);
- const detectedKeys=new Set([...physicalSignals,...externalSignals].map(signal=>signal.id));
- const sourceCounts=new Map();
- for(const {quantity} of physicalSignals)sourceCounts.set(quantity,(sourceCounts.get(quantity)||0)+1);
- for(const key of visibleSourceCards){
-  if(detectedKeys.has(key)||key.startsWith('virtual/'))continue;
-  const [source,quantity]=key.split('|');
-  if(!source||!quantity)continue;
-  const signals=source.startsWith('mqtt/')?externalSignals:physicalSignals;
-  signals.push({id:key,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
+ const signals=[...d.signals],sourceCounts=new Map(),devices=new Map();
+ const missing=new Set(visibleSourceCards);
+ for(const device of d.devices){
+  const source=device.source;
+  if(!source)continue;
+  devices.set(source,device);
+  for(const reading of device.signals||[]){
+   const quantity=reading.id;
+   sourceCounts.set(quantity,(sourceCounts.get(quantity)||0)+1);
+   if(!editing&&!missing.size)continue;
+   const id=seriesKey({source,signal:quantity});
+   const pinned=missing.delete(id);
+   if(editing||pinned)signals.push({...reading,source,quantity,id,exact:true,label:physicalCardLabel(quantity,source)});
+  }
  }
- const signals=[...d.signals,...physicalSignals,...externalSignals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
- return {signals,sourceCounts,hasSources:!!(physicalSignals.length||externalSignals.length||virtualSignals.length)};
+ const external=mqttSensorSignals(d);
+ for(const input of external)missing.delete(input.id);
+ for(const id of missing){
+  if(id.startsWith('virtual/'))continue;
+  const [source,quantity]=id.split('|');
+  if(!source||!quantity)continue;
+  const group=source.startsWith('mqtt/')?external:signals;
+  group.push({id,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
+ }
+ signals.push(...external);
+ let hasSources=!!(sourceCounts.size||external.length);
+ for(const {source,name,signals:readings} of d.virtual_sensors?.items||[]){
+  if(!readings?.length)continue;
+  hasSources=true;
+  if(!editing&&!visibleSourceCards.size)continue;
+  for(const reading of readings){
+   const quantity=reading.id,id=seriesKey({source,signal:quantity});
+   if(editing||visibleSourceCards.has(id))signals.push({...reading,source,quantity,id,exact:true,
+    valid:reading.quality==='OK',label:name+' · '+uiSignal(quantity)});
+  }
+ }
+ signals.sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+ return {signals,sourceCounts,devices,hasSources};
 }
 function resolveOverviewReading(alias,devices){
  const pinned=!alias.exact&&dashboardCardSources.get(alias.id);
@@ -123,8 +140,8 @@ function visibleReadings(signals,sourceCounts,devices){
 }
 function renderReadingCards(d){
  const cards=el('signals');
- const {signals,sourceCounts,hasSources}=overviewReadings(d);
- const devices=new Map(d.devices.filter(device=>device.source).map(device=>[device.source,device]));
+ const editing=el('dashboardSettings').open;
+ const {signals,sourceCounts,devices,hasSources}=overviewReadings(d,editing);
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  const trendVisible=!hiddenOverviewSignals.has('widget.metrics')&&!hiddenOverviewSignals.has('widget.trends');
  const historyByKey=liveHistoryByKey();
@@ -165,5 +182,7 @@ function renderReadingCards(d){
  el('moreSignals').hidden=index<=4;
  updateCardTargets();
  if(focusTarget&&focusTarget!==document.activeElement)focusTarget.focus({preventScroll:true});
- renderDashboardChoices(signals,d.devices);
+ updateWidgetVisibility();
+ el('editLayout').hidden=!signals.length&&!overviewWidgets.length;
+ if(editing)renderDashboardChoices(signals,d.devices);
 }
