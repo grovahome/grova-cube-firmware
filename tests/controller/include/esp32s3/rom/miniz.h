@@ -1,8 +1,55 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <cassert>
 #include <esp_timer.h>
+
+enum { TINFL_STATUS_DONE = 0, TINFL_STATUS_HAS_MORE_OUTPUT = 2, TINFL_STATUS_FAILED = -1 };
+inline bool testDecodeFailure = false;
+inline unsigned testDecodeCalls = 0;
+#ifdef GROVA_TEST_INFLATE
+#include <zlib.h>
+struct tinfl_decompressor {
+  z_stream z{};
+  ~tinfl_decompressor() { inflateEnd(&z); }
+};
+inline void tinfl_init(tinfl_decompressor* dec) {
+  assert(inflateInit2(&dec->z, -14) == Z_OK);
+}
+#else
+struct tinfl_decompressor { size_t offset = 0; };
+inline void tinfl_init(tinfl_decompressor*) {}
+#endif
+inline int tinfl_decompress(tinfl_decompressor* dec, const uint8_t* data, size_t* input,
+                            uint8_t* start, uint8_t* dest, size_t* output, unsigned flags) {
+  assert(start == dest && *output == 16384 && flags == 0);
+  ++testDecodeCalls;
+  if (testDecodeFailure) return TINFL_STATUS_FAILED;
+#ifdef GROVA_TEST_INFLATE
+  auto& z = dec->z;
+  z.next_in = const_cast<uint8_t*>(data);
+  z.avail_in = *input;
+  z.next_out = dest;
+  z.avail_out = *output;
+  int status = inflate(&z, Z_NO_FLUSH);
+  *input -= z.avail_in;
+  *output -= z.avail_out;
+  if (status == Z_STREAM_END) return TINFL_STATUS_DONE;
+  return status == Z_OK ? TINFL_STATUS_HAS_MORE_OUTPUT : TINFL_STATUS_FAILED;
+#else
+  (void)data;
+  static const char fixture[] =
+#include "dashboard_fixture.inc"
+  ;
+  const size_t left = sizeof(fixture) - 1 - dec->offset;
+  if (*output > left) *output = left;
+  std::memcpy(dest, fixture + dec->offset, *output);
+  dec->offset += *output;
+  *input = 0;
+  return left == *output ? TINFL_STATUS_DONE : TINFL_STATUS_HAS_MORE_OUTPUT;
+#endif
+}
 
 // The ROM is linked in device builds. The host fixture exercises framing,
 // bounded iterations and fallback using an embedded NUL in its output.

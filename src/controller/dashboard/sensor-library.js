@@ -2,6 +2,7 @@
 // install a profile never travel with a template or its QR code.
 const sensorLibrary=(()=>{
  const key='grova.sensor-library.v1',limit=32;
+ const format='grova.sensor-library',maxBytes=64*1024;
  const say=(de,en)=>uiLanguage==='de'?de:en;
  const makers={BH1750:'ROHM',TMP102:'Texas Instruments',MCP9808:'Microchip',LM75B:'NXP',
   SHT4x:'Sensirion',SCD41:'Sensirion',AHT20:'ASAIR',BMP280:'Bosch',BME280:'Bosch',
@@ -27,14 +28,18 @@ const sensorLibrary=(()=>{
  }
  const valid=(v,len)=>typeof v==='string'&&v.length<=len&&!/[\x00-\x1f\x7f]/.test(v);
  function validEntry(t){
-  return t&&Object.keys(t).length===4&&valid(t.name,48)&&!!t.name.trim()&&valid(t.maker,48)&&
+  return t&&Object.keys(t).length===4&&valid(t.name,48)&&!!t.name&&t.name===t.name.trim()&&valid(t.maker,48)&&
    valid(t.note,180)&&!sensorProfileIssue(t.profile);
+ }
+ const nameKey=t=>t.name.toLowerCase();
+ function validList(list){
+  return Array.isArray(list)&&list.length<=limit&&list.every(validEntry)&&new Set(list.map(nameKey)).size===list.length;
  }
  function read(){
   const raw=localStorage.getItem(key)??'[]';
-  if(raw.length>65536)throw Error();
+  if(raw.length>maxBytes)throw Error();
   const list=JSON.parse(raw);
-  if(!Array.isArray(list)||list.length>limit||!list.every(validEntry))throw Error();
+  if(!validList(list))throw Error();
   return list;
  }
  const unavailable=()=>say('Eigene Vorlagen sind in diesem Browser nicht verfügbar. Verwende eine Profildatei.',
@@ -46,8 +51,7 @@ const sensorLibrary=(()=>{
   const d=overlay=node(document.body,'dialog','','library-dialog');
   d.lang=uiLanguage;
   d.setAttribute('aria-label',title);
-  node(d,'h2',title);
-  node(d,'p',hint,'sub');
+  const heading=node(d,'h2',title),intro=node(d,'p',hint,'sub');
   const body=node(d,'div');
   const error=node(d,'p','','library-error');
   error.setAttribute('role','alert');
@@ -57,9 +61,135 @@ const sensorLibrary=(()=>{
    d.remove();
   };
   d.showModal();
-  return {d,body,error};
+  return {d,body,error,heading,intro};
  }
  el('driverWizard').addEventListener('close',dismiss);
+ function parseBackup(text){
+  const data=JSON.parse(text);
+  if(data?.format!==format||data.version!==1||Object.keys(data).length!==3||
+     !validList(data.items)||!data.items.length)throw Error();
+  // Count keys outside strings, including escaped metadata with literal colons.
+  const fields=data.items.reduce((n,t)=>n+4+Object.keys(t.profile).length,3);
+  if(text.replace(/"(?:\\.|[^"\\])*"/g,'').split(':').length-1!==fields)throw Error();
+  return data.items;
+ }
+ function planImport(current,items){
+  const saved=new Map(current.map(t=>[nameKey(t),t]));
+  const reserved=new Set(items.map(nameKey));
+  return items.map(t=>{
+   let name=t.name;
+   for(let n=2;;n++){
+    const id=name.toLowerCase(),prior=saved.get(id),copy=name!==t.name;
+    if(!prior&&(!copy||!reserved.has(id))){
+     reserved.add(id);
+     return {entry:{...t,name},copy};
+    }
+    if(prior&&t.maker===prior.maker&&t.note===prior.note&&sameSensorProfile(t.profile,prior.profile))
+     return {entry:prior,duplicate:true};
+    // Never overwrite a namesake. Reserve original names before suggesting copies.
+    const suffix=' ('+n+')';
+    name=t.name.slice(0,48-suffix.length).replace(/[\uD800-\uDBFF]$/,'').trimEnd()+suffix;
+   }
+  });
+ }
+ function backup(r){
+  if(!profileActive(r)||r.pending)return;
+  const {d,body,error,heading,intro}=pane(say('Meine Vorlagen übertragen','Transfer my templates'),
+   say('Die Datei enthält Namen, Hersteller, Anschlusshinweise und Profile. Änderungen bleiben in diesem Browser. Der Core bleibt unverändert.',
+    'The file includes names, manufacturers, wiring notes and profiles. Changes stay in this browser. The Core stays unchanged.'));
+  const active=()=>d.open&&overlay===d&&profileActive(r)&&r.page==='library'&&!r.pending;
+  const saveFile=action(body,say('Alle Vorlagen sichern','Back up all templates'),()=>{
+   if(!active())return;
+   try{
+    const items=read();
+    if(!items.length||!downloadJson({format,version:1,items},'GROVA-Sensorvorlagen.json',maxBytes))throw Error();
+    error.textContent='';
+   }catch{error.textContent=unavailable();}
+  });
+  saveFile.id='libraryExport';
+  const input=node(body,'input');
+  Object.assign(input,{type:'file',accept:'.json,application/json',hidden:true});
+  const load=action(body,say('Vorlagensicherung öffnen','Open template backup'),()=>input.click());
+  load.id='libraryRestore';
+  const preview=node(body,'div');
+  try{saveFile.disabled=!read().length;}
+  catch{saveFile.disabled=load.disabled=true;error.textContent=unavailable();}
+  input.onchange=async()=>{
+   const file=input.files[0];input.value='';
+   if(!file||load.disabled||!active())return;
+   preview.replaceChildren();error.textContent='';
+   load.disabled=true;
+   let items;
+   try{
+    if(file.size>maxBytes)throw Error();
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    if(!active())return;
+    items=parseBackup(text);
+   }catch{
+    if(active())error.textContent=say('Datei ungültig oder inkompatibel. Wähle eine GROVA-Vorlagensicherung bis 64 KiB.',
+     'Invalid or incompatible file. Choose a GROVA template backup up to 64 KiB.');
+    return;
+   }finally{load.disabled=false;}
+   let current;
+   try{current=read();}catch{error.textContent=unavailable();return;}
+   const rows=planImport(current,items),space=limit-current.length;
+   // Put the preview and its action together on small screens.
+   heading.textContent=say('Vorlagen auswählen','Choose templates');
+   d.setAttribute('aria-label',heading.textContent);
+   saveFile.hidden=intro.hidden=true;
+   load.textContent=say('Andere Sicherung öffnen','Open another backup');
+   body.prepend(preview);
+   const list=node(preview,'div','','library-import-list');
+   for(const row of rows){
+    const {entry:t,duplicate,copy}=row;
+    const label=node(list,'label','','library-choice');
+    row.check=Object.assign(node(label,'input'),{type:'checkbox',disabled:!!duplicate||!space,checked:!!space&&!duplicate&&!copy});
+    const info=node(label,'span');
+    node(info,'strong',t.name);
+    node(info,'small',[t.maker,t.profile.model,sensorAddress(t.profile.address),uiSignal(t.profile.signal)].filter(Boolean).join(' · '));
+    if(t.note)node(info,'small',t.note);
+    node(info,'b',duplicate?say('Bereits vorhanden','Already saved'):copy?
+     say('Name belegt · Als Kopie hinzufügen','Name taken · Add as a copy'):say('Neu','New'));
+   }
+   const status=node(preview,'p','','sub');
+   status.setAttribute('role','status');
+   const selected=()=>rows.filter(row=>!row.duplicate&&row.check.checked).map(row=>row.entry);
+   const apply=action(preview,say('Auswahl hinzufügen','Add selected templates'),()=>{
+    if(!active())return;
+    const added=selected();
+    if(!added.length||added.length>space)return;
+    try{
+     // Recheck the preview before a single, all-or-nothing browser write.
+     if(JSON.stringify(read())!==JSON.stringify(current)){
+      preview.replaceChildren();
+      error.textContent=say('Vorlagen wurden geändert. Öffne die Sicherung erneut.',
+       'Templates changed. Reopen the backup.');
+      return;
+     }
+     localStorage.setItem(key,JSON.stringify([...added,...current]));
+    }catch{
+     error.textContent=say('Speichern fehlgeschlagen. Prüfe den Browserspeicher.',
+      'Save failed. Check browser storage.');
+     return;
+    }
+    d.close();show(r,true);
+    el('profileHint').textContent=added.length+say(' hinzugefügt. Bestehende Vorlagen bleiben erhalten.',
+     ' added. Existing templates are unchanged.');
+   },'primary');
+   apply.id='libraryApply';
+   function update(){
+    const count=selected().length;
+    apply.disabled=!count||count>space;
+    status.textContent=rows.every(row=>row.duplicate)?say('Alle Vorlagen bereits vorhanden.','All templates already saved.'):
+     !space?say('Alle 32 Plätze sind belegt.','All 32 slots are in use.'):
+     count+say(' von ',' of ')+rows.length+say(' ausgewählt · ',' selected · ')+space+
+      (space===1?say(' Platz frei',' space free'):say(' Plätze frei',' spaces free'))+
+      (count>space?say('. Wähle weniger Vorlagen aus.','. Select fewer templates.'):'');
+   }
+   list.onchange=update;update();d.scrollTop=0;
+   heading.tabIndex=-1;heading.focus({preventScroll:true});
+  };
+ }
  function save(r,p,prior){
   if(!profileActive(r)||sensorProfileIssue(p))return;
   const {d,body,error}=pane(prior?say('Vorlage bearbeiten','Edit template'):say('Vorlage speichern','Save template'),
@@ -83,7 +213,7 @@ const sensorLibrary=(()=>{
      if(index<0){error.textContent=say('Vorlage wurde geändert. Bibliothek erneut öffnen.','Template changed. Reopen the library.');return;}
      list.splice(index,1);
     }
-    if(list.some(t=>t.name.toLowerCase()===entry.name.toLowerCase())){
+    if(list.some(t=>nameKey(t)===nameKey(entry))){
      error.textContent=say('Dieser Name ist vergeben. Bitte einen anderen wählen.','That name is taken. Choose another.');
      return;
     }
@@ -280,7 +410,7 @@ const sensorLibrary=(()=>{
   if(note)node(box,'p',note);
   return box;
  }
- function show(r){
+ function show(r,mine=false){
   profilePage(r,'library',uiText('spLibrary'),say('Modell auswählen oder ein Profil öffnen. Vor dem Einrichten am Core testen.',
    'Choose a model or open a profile. Test it on the Core before installation.'));
   const box=el('profileChoices');
@@ -290,6 +420,7 @@ const sensorLibrary=(()=>{
   const filter=node(box,'select');filter.id='libraryFilter';filter.setAttribute('aria-label',say('Auswahl','Filter'));
   filter.append(new Option(say('Alle Sensoren','All sensors'),''),new Option(say('Meine Vorlagen','My templates'),'mine'),
    new Option(say('Profile zum Einrichten','Installable profiles'),'profile'),new Option(say('Treiber im Core','Built-in drivers'),'auto'));
+  if(mine)filter.value='mine';
   const buttons=node(box,'div','','profile-grid');
   action(buttons,say('QR-Code lesen','Read QR code'),()=>scan(r)).id='libraryQR';
   const file=node(box,'input');
@@ -299,6 +430,7 @@ const sensorLibrary=(()=>{
    if(f&&file.isConnected&&profileActive(r)&&!r.pending)importSensorProfile(r,f);
   };
   action(buttons,uiText('spOpen'),()=>file.click()).id='libraryImport';
+  action(box,say('Meine Vorlagen sichern oder laden','Back up or restore my templates'),()=>backup(r)).id='libraryBackup';
   const count=node(box,'small');count.setAttribute('role','status');
   let own=[];
   try{own=read();}catch{node(box,'small',unavailable(),'library-error');}

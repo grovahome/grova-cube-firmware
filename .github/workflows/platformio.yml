@@ -361,6 +361,12 @@ jobs:
             --ota-application .pio/build/grova_founder_s3/firmware.bin \
             --save-app-harness "$RUNNER_TEMP/founder-current.exe"
 
+      - name: Check firmware resources, dashboard delivery and simulated load
+        run: |
+          python tests/controller/founder_quality_test.py
+          python tools/check_founder_quality.py --dashboard-gzip .cache/browser/dashboard.html.gz \
+            --harness "$RUNNER_TEMP/founder-current.exe"
+
       - name: Test settings upgrade, downgrade and failed boot against Founder .572
         run: python tests/controller/check_settings_baseline.py "$RUNNER_TEMP/founder-current.exe"
 

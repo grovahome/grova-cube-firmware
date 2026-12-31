@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .592 · Store one compressed dashboard in flash. Guide
+  [sensor replacement](docs/sensor-replacement.md) in Pause, back up the
+  [personal library](docs/sensor-library.md) and review up to 24 hours of
+  [system history](docs/system-monitor.md). CI checks firmware size,
+  dashboard delivery, simulated load and existing profiles.
+  [Validation notes](docs/software-validation.md#founder-592-dashboard-and-sensors)
 - Founder .591 · The [local system monitor](docs/system-monitor.md) shows
   estimated load on both cores, chip temperature, memory use, firmware slot
   capacity and response times. Browser notices flag low memory and sustained

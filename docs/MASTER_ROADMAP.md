@@ -2,6 +2,21 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .592 · 31. Dezember 2026 · Sensorwechsel und Speicherbedarf
+
+**115/117 entwickelt · 42/117 final validiert.** Das Dashboard liegt einmal
+komprimiert im Flash. Der App-Slot ist zu 28,2 % belegt. Der
+[Sensorwechsel](sensor-replacement.md) prüft Messwerte und zeigt betroffene
+Regeln. Persönliche [Sensorvorlagen](sensor-library.md) lassen sich gemeinsam
+sichern. Der [Systemmonitor](system-monitor.md) zeichnet im sichtbaren
+Browser bis zu 24 Stunden auf und vergleicht Firmwarestände.
+[Automatische Prüfungen](software-validation.md#founder-592-dashboard-and-sensors)
+überwachen Speicherbedarf, Statusabrufe unter Last und Profilkompatibilität.
+
+Zuletzt am Board geprüft wurde .562. SEC-004 und TEST-004 bleiben offen.
+Am Prüfstand zusätzlich zwei parallele Seitenabrufe ohne gzip, die
+PSRAM-Reserve, die Abschaltverzögerung und einen Sensorwechsel in Pause prüfen.
+
 ### Founder .591 · 31. Dezember 2026 · Systemmonitor
 
 **115/117 entwickelt · 42/117 final validiert.** Der [Systemmonitor](system-monitor.md)

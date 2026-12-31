@@ -1,5 +1,42 @@
 # Software validation
 
+## Founder .592 dashboard and sensors
+
+31 December 2026 · Local standard Founder S3 build and software checks.
+
+| Measurement in bytes | .591 | .592 | CI ceiling |
+| --- | ---: | ---: | ---: |
+| Flash sections | 2,902,273 | 1,845,377 | 2,097,152 |
+| Application file | 2,902,640 | 1,845,744 | 2,097,152 |
+| Static RAM | 137,172 | 137,188 | 147,456 |
+| Dashboard HTML | 1,081,700 | 1,117,382 | 1,228,800 |
+| Dashboard gzip | 317,423 | 341,900 | 368,640 |
+
+- The [quality check](../tools/check_founder_quality.py) reads ELF
+  sections and checks the application for exactly one copy of the served
+  gzip member and no plain page. Decompression must match the assembled
+  dashboard. Each identity reader reserves up to 32 KiB of PSRAM at runtime.
+- The [HTTP fixture](../tests/controller/http_delivery_cases.h) paired
+  32 identity downloads with 128 status reads, partial writes and retry
+  conditions. Maximum modeled wait was 5 ms with 5 ms turns and a 15 ms
+  limit. No additional tracked external allocations remained after any
+  cycle. Wall-clock host p95 is reported separately. Linux host tests
+  use zlib in place of the S3 ROM decoder.
+- The [profile store test](../tests/controller/sensor_profile_store_test.cpp)
+  reads a saved .591 table containing BH1750, LM75B, MCP9808 and TMP102,
+  verifies measurement definitions and calibration, and checks that
+  the stored bytes remain unchanged.
+  Settings migration and return after failed boot passed against .591
+  and the pinned .572 reference.
+- Browser tests cover [rule reassignment](../tests/controller/check_sensor_replacement.cjs),
+  [template imports](../tests/controller/check_sensor_library.cjs) and
+  [monitor history](../tests/controller/check_system_monitor.cjs), including
+  stale readings, name conflicts, gaps, restarts and report contents.
+
+Physical checks remain open for ROM decoding, concurrent downloads over
+Wi-Fi, free PSRAM and stop latency under load, sensor replacement on a
+paused Core and monitor readings across real firmware changes.
+
 ## Founder .591 system monitor
 
 31 December 2026 · The standard Founder S3 build uses 137,172 bytes of

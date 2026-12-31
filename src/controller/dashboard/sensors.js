@@ -323,7 +323,31 @@ function namedRuleInputs(item,signal,byId){
   default:return namedRuleQuantities.includes(signal)?pair(item):[];
  }
 }
-function sensorUses(d){
+// Inventory, removal and replacement must cover the same saved bindings,
+// including reserve probes and rules retained while a device is manual.
+function* savedSensorRules(d){
+ for(const device of [...d.equipment,...(d.fan_ports||[])]){
+  const active=device.mode==='automatic'&&device.enabled!==false;
+  const name=device.name+(active?'':studioText(' (inaktiv)',' (inactive)'));
+  for(const [index,rule] of (device.automation?.rules||[]).entries())yield {name,index,rule,active};
+ }
+}
+function climateSourceBindings(d){
+ const temp='climate.temperature_c',rh='climate.humidity_pct',c=d.virtual_climate;
+ const groups=[];
+ if(c?.input_mode==='fixed')groups.push({kind:'fixed',title:uiText('bindingFixed'),fields:[
+  [temp,c.temperature_source,'climateTemperatureSource'],[rh,c.humidity_source,'climateHumiditySource']]});
+ for(const item of d.virtual_sensors?.items||[])groups.push({kind:'named',id:item.id,title:item.name,fields:[
+  [temp,item.temperature_source,'namedClimateTemperature'],[rh,item.humidity_source,'namedClimateHumidity'],
+  [temp,item.margin?.surface_temperature_source,'namedMarginSurface'],
+  [temp,item.leaf_vpd?.temperature_source,'namedLeafSource'],
+  ['climate.co2_ppm',item.co2_comparison?.source,'namedCo2Source'],
+  ['climate.co2_ppm',item.co2_comparison?.reference_source,'namedCo2Reference'],
+  ['climate.pressure_hpa',item.drying_potential?.pressure_source,'namedDryingLocal'],
+  ['climate.pressure_hpa',item.drying_potential?.reference_pressure_source,'namedDryingReference']]});
+ return groups;
+}
+function sensorUses(d,includeInactive=false){
  const directRules=new Map(),reserveRules=new Map(),virtualInputs=new Map(),indirectRules=new Map();
  const named=d.virtual_sensors?.items||[];
  const byId=new Map(named.map(item=>[item.id,item]));
@@ -334,39 +358,22 @@ function sensorUses(d){
   if(!map.has(key))map.set(key,new Set());
   map.get(key).add(name);
  };
- for(const device of [...d.equipment,...(d.fan_ports||[]).filter(fan=>fan.enabled)]){
-  if(device.mode!=='automatic')continue;
-  for(const [index,rule] of (device.automation?.rules||[]).entries()){
-   const item=bySource.get(rule.source);
-   if(item){
-    const label=device.name+' · '+uiText('vRule')+' '+(index+1)+' ('+item.name+' · '+uiSignal(rule.signal)+')';
-    for(const [source,id] of namedRuleInputs(item,rule.signal,byId))addUse(indirectRules,source,id,label);
-    continue;
-   }
-   const quantities=rule.signal===airVpdQuantity?
-    ['climate.temperature_c','climate.humidity_pct']:[rule.signal];
-   for(const quantity of quantities){
-    addUse(directRules,rule.source,quantity,device.name);
-    for(const reserve of rule.source_policy?.sources.slice(1)||[])addUse(reserveRules,reserve,quantity,device.name);
-   }
+ for(const {name,index,rule,active} of savedSensorRules(d)){
+  if(!active&&!includeInactive)continue;
+  const item=bySource.get(rule.source);
+  if(item){
+   const label=name+' · '+uiText('vRule')+' '+(index+1)+' ('+item.name+' · '+uiSignal(rule.signal)+')';
+   for(const [source,id] of namedRuleInputs(item,rule.signal,byId))addUse(indirectRules,source,id,label);
+   continue;
+  }
+  const quantities=rule.signal===airVpdQuantity?['climate.temperature_c','climate.humidity_pct']:[rule.signal];
+  for(const quantity of quantities){
+   addUse(directRules,rule.source,quantity,name);
+   for(const reserve of rule.source_policy?.sources.slice(1)||[])addUse(reserveRules,reserve,quantity,name);
   }
  }
- for(const item of named){
-  const inputs=[
-   [item.temperature_source,'climate.temperature_c'],
-   [item.humidity_source,'climate.humidity_pct'],
-   [item.margin?.surface_temperature_source,'climate.temperature_c'],
-   [item.leaf_vpd?.temperature_source,'climate.temperature_c'],
-   [item.co2_comparison?.source,'climate.co2_ppm'],
-   [item.co2_comparison?.reference_source,'climate.co2_ppm'],
-   [item.drying_potential?.pressure_source,'climate.pressure_hpa'],
-   [item.drying_potential?.reference_pressure_source,'climate.pressure_hpa']
-  ];
-  for(const [source,quantity] of inputs)addUse(virtualInputs,source,quantity,item.name);
- }
- if(d.virtual_climate?.input_mode==='fixed'){
-  addUse(virtualInputs,d.virtual_climate.temperature_source,'climate.temperature_c',uiText('bindingFixed'));
-  addUse(virtualInputs,d.virtual_climate.humidity_source,'climate.humidity_pct',uiText('bindingFixed'));
+ for(const {title,fields} of climateSourceBindings(d)){
+  for(const [quantity,source] of fields)addUse(virtualInputs,source,quantity,title);
  }
  return [['usedBy',directRules],['backupFor',reserveRules],['virtualInput',virtualInputs],['indirectRules',indirectRules]];
 }
@@ -447,9 +454,20 @@ function collectSensorInventory(d){
  while(rememberedPhysicalSensors.size>96){
   rememberedPhysicalSensors.delete(rememberedPhysicalSensors.keys().next().value);
  }
+ const usedSources=new Set();
  const missing=new Map([...rememberedPhysicalSensors].filter(([source])=>!presentSources.has(source)));
- for(const key of new Set(usesByType.flatMap(([,map])=>[...map.keys()]))){
+ const keys=new Set(usesByType.flatMap(([,map])=>[...map.keys()]));
+ // Keep a disconnected probe reachable for replacement, even if its only
+ // consumer is now manual. The active-use labels above stay unchanged.
+ if(canConfigure&&!coreChanged)for(const {rule,active} of savedSensorRules(d)){
+  if(active)continue;
+  for(const source of rule.source_policy?.sources||[rule.source]){
+   if(source)keys.add(seriesKey({source,signal:rule.signal}));
+  }
+ }
+ for(const key of keys){
   const [source,id]=key.split('|');
+  usedSources.add(source);
   if(presentSources.has(source))continue;
   let sensor=missing.get(source);
   if(!sensor){
@@ -462,7 +480,7 @@ function collectSensorInventory(d){
    missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
   }
  }
- return {presentSources,missing,usesByType};
+ return {presentSources,missing,usesByType,usedSources};
 }
 function updateSensorInventory(d){
  sensorInventory=collectSensorInventory(d);
@@ -496,7 +514,7 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
   return {sensor,absent,status};
  });
- const shape=JSON.stringify([d.cube_id,d.boot_session_id,coreChanged,uiLanguage,canConfigure,
+ const shape=JSON.stringify([d.cube_id,d.boot_session_id,d.equipment_revision,coreChanged,uiLanguage,canConfigure,
   cards.map(({sensor:s,status})=>[s.source,s.type,s.channel,s.address,status,!!s.ready,
    localSensorName(s.source),(s.signals||[]).map(r=>[r.id,r.unit])]),
   usesByType.map(([,map])=>[...map].map(([key,names])=>[key,[...names]])),[...visibleSourceCards]]);
@@ -561,6 +579,7 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   details.className='actions sensor-location';details.append(location);
   sensorNameButton(details,sensor.source);
   if(!absent&&!sensor.binding_required&&sensor.signals?.length)sensorSetupButton(details,sensor.source);
+  if(canConfigure&&!coreChanged&&!sensor.binding_required&&inventory.usedSources.has(sensor.source))sensorReplacement.addButton(details,sensor.source);
   box.append(details);
   for(const reading of sensor.signals||[]){
    const value=measurementText(sensor,reading,absent,status);

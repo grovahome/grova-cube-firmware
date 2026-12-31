@@ -130,17 +130,127 @@ async function exercise(browser,width,lang){
   }
   return [...counts,monitorHistory.length];
  }),[false,false,true,false,30]);
+ await exerciseHistory({page,d,m,next,checkLayout,de,width});
  d.cube_id='changed-core';
  await next();
  assert.equal(await history(),0);assert.equal(await body.locator('svg').count(),0);
+ assert.equal(await page.locator('#monitorExport').count(),0);
  assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
  await page.close();
+}
+
+async function exerciseHistory({page,d,m,next,checkLayout,de,width}){
+ const key='grova.monitor.v1:'+d.cube_id;
+ await page.evaluate(key=>{localStorage.removeItem(key);monitorBook=null;},key);
+ const report=async()=>{
+  const event=page.waitForEvent('download');
+  await page.click('#monitorExport');
+  const file=await event;
+  assert.equal(file.suggestedFilename(),'grova-system-monitor.json');
+  const raw=fs.readFileSync(await file.path(),'utf8');
+  assert(!raw.includes('do-not-export')&&!raw.includes(d.cube_id)&&!raw.includes(d.boot_session_id)&&!raw.includes(d.firmware_image_sha256));
+  assert(Buffer.byteLength(raw)<96*1024);
+  return JSON.parse(raw);
+ };
+ Object.assign(d,{boot_session_id:'0000000000000003',firmware_version:'founder-dev.20261231.592',
+  firmware_image_sha256:'a'.repeat(64),psram_bytes:8388608,secret:'do-not-export'});
+ Object.assign(m,{cpu_pct:[12,23],chip_c:44,heap_bytes:307200,app_bytes:2949120,loop_peak_us:500});
+ for(let i=0;i<7;i++){
+  d.free_heap=200000-i*3200;d.free_psram=6291456-i*32000;
+  await next(100);
+  if(!i){
+   await page.click('#monitorLongTitle');
+   await page.waitForSelector('#monitorRange');
+   await page.focus('#monitorRange');
+   await next(0);
+  }
+ }
+ const stats=page.locator('#monitorLongBody');
+ assert.equal(await stats.locator('.monitor-charts path').count(),6);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'monitorRange');
+ assert.deepEqual(await page.evaluate(()=>[...monitorWarnings(monitorReading).keys()]),['heapTrend','psramTrend']);
+ const first=await report();
+ assert.equal(first.history.length,7);assert.equal(first.previous,null);
+ assert.deepEqual(first.warnings,['heapTrend','psramTrend']);
+ assert.equal(first.current.free_heap,d.free_heap);
+ assert.equal(first.current.cpu1_pct,23);
+ assert.match(await stats.innerText(),de?/Firmwarevergleich/:/Firmware comparison/);
+ await checkLayout();
+ d.free_heap=200000;d.free_psram=6291456;await next();
+ assert.equal(await page.locator('.monitor-notices li').count(),0);
+ // The next observed point has a time gap. Do not draw a connecting line.
+ await next(300);
+ assert.equal(((await stats.locator('svg path').first().getAttribute('d')).match(/M/g)||[]).length,2);
+ await page.selectOption('#monitorRange','3600');
+ assert.equal(await page.evaluate(()=>monitorBook.rows.length),8);
+ // Record a fresh version after boot, then reload to check the persisted comparison.
+ d.boot_session_id='0000000000000004';d.firmware_version='founder-dev.20261231.593';
+ d.firmware_image_sha256='b'.repeat(64);d.uptime_s=8;m.app_bytes=2000000;m.cpu_pct=[42,30];
+ await next();
+ assert.match(await stats.innerText(),/592 → founder-dev.*593/);
+ assert.match(await stats.locator('tbody tr').first().innerText(),/12 %.*42 %/);
+ await checkLayout();
+ await page.reload();
+ await page.waitForFunction(()=>connected&&!statusBusy);
+ await page.evaluate(()=>openSetting('systemMonitorTitle'));
+ await page.click('#monitorLongTitle');await page.waitForSelector('#monitorExport');
+ const updated=await report();
+ assert.equal(updated.history.length,1);
+ assert.equal(updated.previous.history.length,1);
+ assert.equal(updated.previous.history[0].app_bytes,2949120);
+ assert.equal(updated.current.app_bytes,2000000);
+ // Distinguish simultaneous load signals from historical peaks.
+ m.cpu_pct=[96,39];d.dashboard_http_timing.active=1;d.mqtt.tcp_connect_pending=true;
+ await next();await next();await next();
+ const hints=await page.locator('#monitorLive').innerText();
+ assert.match(hints,/MQTT/);assert.match(hints,/Dashboard|dashboard/);
+ if(width!==1280)return;
+ const result=await page.evaluate(key=>{
+  const raw=localStorage.getItem(key),saved=Storage.prototype.setItem;
+  let writes=0,blocked=false;
+  Storage.prototype.setItem=function(name,data){
+   if(name===key){writes++;if(blocked)throw Error('storage blocked');}
+   return saved.call(this,name,data);
+  };
+  try{
+   const d=structuredClone(state),r=monitorSnapshot(d,48);
+   for(let i=0;i<325;i++){
+    d.uptime_s+=300;r.id+=100;
+    collectMonitorHistory(d,r);
+    collectMonitorHistory(d,r);
+   }
+   const retained=monitorBook.rows.length,count=writes;
+   const trail=monitorBook.rows.slice(-7).map((row,i)=>({...row,free_heap:200000-i*3200}));
+   const loss=rows=>monitorDecline(rows,'free_heap',16384,180000);
+   const decline=loss(trail);
+   const allocation=loss(trail.map((row,i)=>({...row,free_heap:i<3?200000:180000})));
+   trail[6].up+=20;
+   const gap=loss(trail);
+   blocked=true;
+   d.uptime_s+=300;collectMonitorHistory(d,r);
+   const temporary=monitorBook.temporary;
+   blocked=false;
+   const bad=JSON.parse(raw);
+   bad.rows[0].address='do-not-export';
+   localStorage.setItem(key,JSON.stringify(bad));monitorBook=null;
+   collectMonitorHistory(d,r);
+   const rejected=monitorBook.temporary&&monitorBook.rows.length===1&&monitorBook.previous===null;
+   localStorage.setItem(key,raw);
+   const fake=studioItem(document.body,'div');fake.id='previewData';
+   monitorBook=null;
+   collectMonitorHistory(d,r);
+   const isolated=monitorBook.temporary&&monitorBook.previous===null&&localStorage.getItem(key)===raw;
+   fake.remove();
+   return {retained,count,decline,allocation,gap,temporary,rejected,isolated};
+  }finally{Storage.prototype.setItem=saved;localStorage.setItem(key,raw);monitorBook=null;}
+ },key);
+ assert.deepEqual(result,{retained:288,count:325,decline:true,allocation:false,gap:false,temporary:true,rejected:true,isolated:true});
 }
 
 (async()=>{
  const browser=await chromium.launch({executablePath:args['--browser']});
  try{
   for(const [width,lang] of [[320,'de'],[390,'en'],[1280,'de']])await exercise(browser,width,lang);
-  console.log('System monitor: DE/EN, viewer/admin, status timing, warnings, stale data and reconnect passed');
+  console.log('System monitor: DE/EN, roles, timing, notices, 24-hour history, storage, safe export and firmware comparison passed');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

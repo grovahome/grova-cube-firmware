@@ -18,6 +18,7 @@ def check(directory):
                 '-fno-sanitize-recover=all', '-no-pie']
     subprocess.run(command, cwd=ROOT, check=True)
     check_stop_scenarios(ROOT, binary, directory)
+    subprocess.run([binary, '--quality-load'], cwd=ROOT, check=True)
     for mode in ('pause-save-warning', 'pause-release-storage', 'manual-actions',
                  'rule-resume', 'policy-capability', 'pump-window',
                  'plan-configuration-readback', 'event-readback', 'budget-readback',

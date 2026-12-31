@@ -1,0 +1,5 @@
+#sensorReplacement section{margin-top:12px}
+#sensorReplacement .replacement-comparison{white-space:pre-line;font-variant-numeric:tabular-nums;font-weight:600}
+#sensorReplacement .replacement-note{background:var(--pause);color:var(--pause-text);border-radius:10px;padding:10px}
+#sensorReplacement :is(p,.replacement-note):empty{display:none}
+#sensorReplacement small{display:block;color:var(--muted);margin-top:8px}

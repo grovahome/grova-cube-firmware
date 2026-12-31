@@ -36,7 +36,11 @@ single sensor and fan, then build a setup that fits your space.
 ### Set up and try a system locally
 
 Find sensors in the [sensor library](docs/sensor-library.md) and share a
-personal template by QR code or file. [Set up by goal](docs/goal-setup.md)
+personal template by QR code or file. Back up your full collection and
+review duplicates before importing it in another browser. To
+[replace a sensor](docs/sensor-replacement.md), check the affected rules,
+compare readings and confirm the change in Pause.
+[Set up by goal](docs/goal-setup.md)
 suggests suitable sources, dashboard cards and optional equipment. Test a
 24-hour scenario in the browser, then review the assignment before saving.
 Use the [block editor](docs/rule-blocks.md) for conditional responses and
@@ -71,7 +75,9 @@ later restoration.
 
 On a Founder S3, open **System → System monitor** to see estimated load per
 CPU core, chip temperature, RAM, PSRAM, firmware slot usage and response
-times. [System monitor guide in German](docs/system-monitor.md)
+times. A visible dashboard records up to 24 hours of samples locally.
+Download a report or compare readings across firmware updates in the
+[system monitor](docs/system-monitor.md).
 
 ## A flexible foundation
 

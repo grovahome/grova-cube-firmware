@@ -185,6 +185,13 @@ measurements unavailable. Monitor notices exist only in the browser.
   transfers use separate slots and take turns. A third gets 503. An interrupted
   acknowledgement can follow an applied command. Check state before
   retrying, especially for pumps.
+* From .592, the dashboard is one gzip member in flash. The encoder
+  limits DEFLATE back references to 16 KiB. For an identity response
+  the ESP32-S3 ROM decoder uses the same 16 KiB window for output and
+  history. Each such reader reserves at most 32 KiB of PSRAM including
+  decoder state. The window stays intact through partial sends and
+  retries. Missing workspace gives 503 before the response starts.
+  Gzip delivery reads flash directly.
 * History GETs keep a single rendered response. The sender attempts up to
   four nonblocking writes of at most 16 KiB per turn, checks a 2 ms slice
   before each step and yields on backpressure. The sender checks for

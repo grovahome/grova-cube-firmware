@@ -1,4 +1,5 @@
 #include <cassert>
+#include <fstream>
 #include <iostream>
 
 #include "controller/sensor_profiles.h"
@@ -82,10 +83,43 @@ static void calibrationRoundTrip(unsigned channel, const char* json, float scale
   assert(exported.scale == scale && exported.offset == offset);
 }
 
+// NVS bytes written by the .591 test/save path at 29db735, in the order
+// below on channels 0..3. Never recreate the reference with the candidate.
+static void checkExistingProfiles() {
+  std::ifstream input("tests/controller/fixtures/sensor-profiles-591.hex");
+  std::string hex;
+  assert(input >> hex && hex.size() == 2 * 220);
+  auto& bytes = testNvs::data[key];
+  for (size_t i = 0; i < hex.size(); i += 2)
+    bytes.push_back(uint8_t(std::stoul(hex.substr(i, 2), nullptr, 16)));
+  const auto original = bytes;
+  begin(storage, true);
+  assert(registry().ready && registry().table.revision == 4);
+  const auto snapshot = descriptor();
+  unsigned channel = 0;
+  for (auto model : {"BH1750", "LM75B", "MCP9808", "TMP102"}) {
+    std::ifstream file(std::string("profiles/sensors/") + model + ".grovasensor");
+    assert(file);
+    const std::string json{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    JsonDocument doc;
+    Profile shipped, exported;
+    assert(founderJson::readStrictObject(json.c_str(), json.size(), doc));
+    assert(parse(doc.as<JsonObjectConst>(), shipped));
+    const auto item = snapshot["sensor_profiles"]["items"][channel];
+    assert(item["channel"] == channel && parse(item["profile"], exported));
+    assert(same(shipped, exported));
+    ++channel;
+  }
+  assert(testNvs::data.at(key) == original);
+  testNvs::data.erase(key);
+  std::cout << "Founder .591 sensor profiles: all four ports, measurement definitions and calibration preserved\n";
+}
+
 int main() {
   auto& data = registry();
   auto& job = data.job;
   assert(storage.begin("founder-app"));
+  checkExistingProfiles();
   begin(storage, false);
   assert(!data.ready && apply(request("scan", 1)) == Result::Storage);
   begin(storage, true);

@@ -219,7 +219,12 @@ observations, a matching controller boot and counters without decrease
 or saturation. A missing window indicates insufficient instrumentation.
 
 From .384, two operational dashboard GETs can transfer concurrently.
-A third receives 503 with `DASHBOARD_BUSY` and `Retry-After: 1`. Reload
+From .592, `GET /` returns the embedded gzip member for an unweighted
+`Accept-Encoding` list containing `gzip` and streams decoded HTML
+otherwise. Both return `Vary: Accept-Encoding`. Status compression
+remains a separate negotiation.
+A third reader or an identity request without enough PSRAM for decoding
+receives 503 with `DASHBOARD_BUSY` and `Retry-After: 1`. Reload
 after a slot becomes available. From .385 local status includes
 `dashboard_http_timing` with `active`, `completed`, `timeouts`, `errors`,
 `busy`, `max_elapsed_ms` and `max_step_us`. The last two distinguish

@@ -31,7 +31,10 @@ git diff --check
 ```
 
 Write the generated blank fixture to an ignored local directory when keeping it,
-or delete it after testing. Host runners default to `g++`; Zig users can pass
+or delete it after testing. Host runners default to `g++`. On Linux and
+macOS, the native controller harness uses the zlib headers and library to
+test the actual compressed dashboard (`zlib1g-dev` on Debian and Ubuntu).
+Zig users can pass
 `--compiler /path/to/zig --zig`. The browser runner accepts `--browser /path/to/browser`
 and `--playwright /path/to/playwright` for existing local installations.
 

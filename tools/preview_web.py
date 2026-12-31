@@ -31,7 +31,7 @@ function previewStatus(){
    sample_id:sample>>>0,sample_ms:period,sample_age_ms:ms%period,
    cpu_pct:[(previewPressure?97:17)+Math.round(a*(previewPressure?2:9)),29+Math.round(b*14)],
    chip_c:((previewPressure?770:472)+Math.round(b*12))/10,
-   heap_bytes:315392,app_bytes:2896000,slot_bytes:6553600,loop_peak_us:18250+Math.round(a*4200)
+   heap_bytes:315392,app_bytes:1845744,slot_bytes:6553600,loop_peak_us:18250+Math.round(a*4200)
   }};
 }
 window.fetch=async(url,opts={})=>{
@@ -117,17 +117,31 @@ function previewPreset(value){
  refresh();
 }
 function previewSensors(value){
- const starter=value==='starter',climate=value==='mixed'||starter;
+ const replacing=value==='replacement',starter=value==='starter',climate=value==='mixed'||starter||replacing;
  const distance=value==='distance'||climate;
  document.getElementById('previewBlocked').checked=false;
  document.getElementById('previewClimate').hidden=!climate;
  document.getElementById('previewLight').hidden=!starter;
+ document.getElementById('previewReplace').hidden=!replacing;
  document.getElementById('previewDistanceControls').hidden=!distance;
  document.getElementById('previewValue').textContent='–';
  if(distance)previewDistance();
  if(climate){
   const source=previewSensor('SHT4x',3,{'climate.temperature_c':23.5,'climate.humidity_pct':60});
   Object.assign(previewState.environment,{temperature_source:source,humidity_source:source});
+  if(replacing){
+   const spare=structuredClone(previewState.devices[1]);
+   spare.channel=0;
+   spare.source=source.replace('@ch3/','@ch0/');
+   for(const signal of spare.signals){
+    signal.source=spare.source;
+    if(signal.id==='climate.temperature_c')signal.value=22.1;
+   }
+   previewState.devices.push(spare);
+   Object.assign(previewState.fan_ports[0],{enabled:true,name:'Abluft',mode:'automatic',
+    automation:{fallback_percent:20,rules:[{source,signal:'climate.temperature_c',target:24,
+     band:4,hysteresis:.5,delay_s:5,direction:'lower'}]}});
+  }
  }
  if(starter)previewSensor('VEML7700',1,{'light.lux':640});
 }
@@ -172,9 +186,15 @@ async function previewSetup(index=0){
  await refresh();
  if(previewState.devices[index]===target)openSensorAssistant(target.source);
 }
+async function previewReplacement(){
+ await (statusRequest||refresh());
+ showView('sensors');
+ document.querySelector('#sensorList [data-replace-source="'+previewState.devices[1]?.source+'"]')?.click();
+}
 if(previewRange){
- document.getElementById('previewMode').value=previewSnapshots.start;
- previewSensors(previewSnapshots.start);
+ const mode=document.getElementById('previewMode');
+ mode.value=location.hash==='#sensorwechsel'&&mode.querySelector('[value="replacement"]')?'replacement':previewSnapshots.start;
+ previewSensors(mode.value);
 }
 const previewLabel=document.createElement('p');
 previewLabel.className='sub';
@@ -193,6 +213,7 @@ function previewMonitor(){
 const previewLinks={
  '#systemmonitor':previewMonitor,
  '#systemwarnung':previewMonitor,
+ '#sensorwechsel':previewReplacement,
  '#eigener-sensor':()=>{showView('sensors');openDriverWizard();},
  '#bibliothek':()=>{showView('sensors');openDriverWizard('','library');},
  '#assistent':()=>openGoalSetup(),
@@ -242,6 +263,7 @@ def preview(blank, example=None, sensor_demo=False, starter_kit=False):
         options += '<option value="distance">VL53L0X an Anschluss 6</option>'
         if climate:
             options += '<option value="mixed">VL53L0X (6) und SHT4x (3)</option>'
+            options += '<option value="replacement">Sensorwechsel · Abluft mit zwei SHT4x</option>'
         if starter:
             options += '<option value="starter">Starter-Set · Klima, Licht und Abstand</option>'
         controls = f'''<fieldset id="previewDistanceControls" style="border:0;padding:0;min-width:0;margin:0">
@@ -254,6 +276,7 @@ def preview(blank, example=None, sensor_demo=False, starter_kit=False):
 <button type="button" id="previewSetup" onclick="previewSetup()">Sensor einrichten</button>
 <button type="button" id="previewClimate" hidden onclick="previewSetup(1)">SHT4x einrichten</button>
 <button type="button" id="previewLight" hidden onclick="previewSetup(2)">VEML7700 einrichten</button>
+<button type="button" id="previewReplace" hidden onclick="previewReplacement()">Sensor wechseln</button>
 </div>
 <p class="sub">Speichere das 20-Liter-Beispiel und schiebe den Regler auf 650 mm. Bei 25 % erscheint die Warnung.
 Bereits gespeicherte Tankwerte haben Vorrang.</p>

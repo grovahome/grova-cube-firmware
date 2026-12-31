@@ -216,6 +216,7 @@ function updateOnboarding(){
  el('sensorPorts').hidden=!fresh;
  gateSensorGuide(fresh);
  gateDriverWizard();
+ sensorReplacement.gate();
  gateSensorSettingsBackup();
  gateDistanceMonitor();
  gateSystemMonitor();

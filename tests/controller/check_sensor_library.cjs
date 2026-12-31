@@ -40,7 +40,7 @@ async function exercise(browser,width,lang){
  await page.route(/^https?:/,route=>{
   const req=route.request(),url=new URL(req.url());
   const reply=json=>route.fulfill({json});
-  if(url.hostname!=='grova.test'){errors.push(req.url());return route.abort();}
+  if(!['grova.test','other-core.test'].includes(url.hostname)){errors.push(req.url());return route.abort();}
   if(req.method()!=='GET'){
    const data=req.postDataJSON();writes.push(data);
    if(data.action==='scan'){
@@ -95,13 +95,86 @@ async function exercise(browser,width,lang){
  await fields.nth(0).fill(title);await fields.nth(1).fill('Müller');
  await fields.nth(2).fill('<b>3.3 V</b>');await fit();
  await click('.library-store');
- assert.deepEqual(await stored(),[{name:title,maker:'Müller',note:'<b>3.3 V</b>',profile:lm75}]);
+ const mine={name:title,maker:'Müller',note:'<b>3.3 V</b>',profile:lm75};
+ assert.deepEqual(await stored(),[mine]);
  await click('#profileActions .library-save');
  await fields.nth(0).fill(title);await click('.library-store');
  assert(await dialog.locator('.library-error').isVisible());
  assert.equal((await stored()).length,1);
  await click('.library-close');
  await page.reload();await open();
+ // Library backup moves all metadata across Core addresses without a controller write.
+ const put=items=>page.evaluate(([k,items])=>localStorage.setItem(k,JSON.stringify(items)),[key,items]);
+ const rows=dialog.locator('.library-choice'),checks=rows.locator('input');
+ const apply=loc('#libraryApply');
+ const restore=async(value,bad=false)=>{
+  const buffer=Buffer.isBuffer(value)?value:Buffer.from(JSON.stringify(value));
+  const [picker]=await Promise.all([page.waitForEvent('filechooser'),click('#libraryRestore')]);
+  await picker.setFiles({name:'GROVA-Sensorvorlagen.json',mimeType:'application/json',buffer});
+  await (bad?dialog.locator('.library-error'):apply).waitFor();
+  if(bad)assert.equal(await apply.count(),0);
+ };
+ await click('#libraryBackup');await fit();
+ const backup=JSON.parse(await file('#libraryExport'));
+ assert.deepEqual(backup,{format:'grova.sensor-library',version:1,items:[mine]});
+ const second={...mine,name:title+' (2)',note:'SDA: "3,3 V" · <i>Test</i>'};
+ const next={...backup,items:[mine,second]};
+ const original=d.cube_id;
+ d.cube_id='GROVA-112233445566';
+ await page.goto('http://other-core.test/');await open();
+ await click('#libraryBackup');assert(await loc('#libraryExport').isDisabled());
+ await restore(backup);await fit();
+ assert.equal(await stored(),null);assert.equal(await rows.count(),1);
+ assert.equal(await rows.locator('b').innerText(),lang==='de'?'Neu':'New');
+ await click('.library-close');assert.equal(await stored(),null);
+ await click('#libraryBackup');await restore(backup);
+ await apply.click();assert.deepEqual(await stored(),[mine]);assert.equal(await filter.inputValue(),'mine');
+ await click('#libraryBackup');await restore(next);
+ assert.equal(await rows.count(),2);assert(await checks.first().isDisabled());assert(await checks.nth(1).isChecked());
+ assert.equal(await rows.locator('i').count(),0);assert((await rows.nth(1).innerText()).includes(second.note));
+ // Another tab changed the target after preview. Keep it intact and request a fresh preview.
+ const prior={...mine,maker:'NXP'};
+ await put([prior]);await apply.click();
+ assert(await dialog.locator('.library-error').isVisible());assert.equal(await apply.count(),0);
+ assert.deepEqual(await stored(),[prior]);
+ await restore(next);await fit();
+ assert(!(await checks.first().isChecked()));
+ assert.equal(await rows.first().locator('strong').innerText(),title+' (3)');
+ await checks.first().check();await apply.click();
+ const merged=[{...mine,name:title+' (3)'},second,prior];
+ assert.deepEqual(await stored(),merged);
+ await click('#libraryBackup');await restore(next);
+ assert(await apply.isDisabled());assert.equal(await rows.locator('input:disabled').count(),2);
+ assert.match(await dialog.locator('[role=status]').innerText(),lang==='de'?/Alle Vorlagen/:/All templates/);
+ await click('.library-close');await click('#libraryBackup');
+ assert.deepEqual(JSON.parse(await file('#libraryExport')),{...backup,items:merged});
+ if(width===320){
+  const items=Array.from({length:33},(_,i)=>({...mine,name:'Fühler '+i}));
+  for(const bad of [
+   {...backup,version:2},{...backup,format:'grova.i2c-profiles'},{...backup,cube_id:d.cube_id},
+   {...backup,items:[]},{...backup,items},{...backup,items:[mine,{...mine,name:title.toUpperCase()}]},
+   {...backup,items:[mine,{...second,channel:1}]},{...backup,items:[{...mine,note:'X'.repeat(181)}]},
+   {...backup,items:[{...mine,maker:'a\nb'}]},{...backup,items:[{...mine,profile:{...lm75,address:41}}]},
+   Buffer.from(JSON.stringify(backup).replace('"name":','"name":"dup","name":')),
+   Buffer.from(JSON.stringify(backup).replace('"address":','"address":79,"address":')),
+   Buffer.from([0xff]),Buffer.alloc(65537)
+  ])await restore(bad,true);
+  assert.deepEqual(await stored(),merged);
+  await put(items.slice(0,31));await restore(next);
+  assert(await apply.isDisabled());await checks.nth(1).uncheck();await apply.click();
+  assert.deepEqual(await stored(),[mine,...items.slice(0,31)]);
+  await click('#libraryBackup');await restore(next);assert(await apply.isDisabled());
+  await click('.library-close');await click('#libraryBackup');
+  const all=JSON.parse(await file('#libraryExport'));
+  assert.equal(all.items.length,32);
+  await put([]);await restore(all);await fit();
+  assert.equal(await rows.count(),32);await apply.click();
+  assert.deepEqual(await stored(),all.items);
+ }
+ assert.deepEqual(writes,[]);
+ d.cube_id=original;
+ await page.goto('http://grova.test/');await open();
+ assert.deepEqual(await stored(),[mine]);
  await filter.selectOption('mine');assert.equal(await hits.count(),1);
  await search.fill('mueller');assert.equal(await hits.count(),1);
  await hits.locator('summary').click();
@@ -160,7 +233,7 @@ async function exercise(browser,width,lang){
  assert.equal((await stored()).length,1);
  await hits.locator('.library-remove').click();await click('.library-confirm');
  assert.deepEqual(await stored(),[]);
- await click('[data-profile-model="BH1750"]');
+ await click('#libraryBackup');await restore(next);
  await page.evaluate(k=>{
   const original=Storage.prototype.setItem;
   Storage.prototype.setItem=function(name,value){
@@ -168,6 +241,9 @@ async function exercise(browser,width,lang){
    return original.call(this,name,value);
   };
  },key);
+ await apply.click();assert(await dialog.locator('.library-error').isVisible());
+ assert.deepEqual(await stored(),[]);await click('.library-close');
+ await click('[data-profile-model="BH1750"]');
  await click('#profileActions .library-save');await click('.library-store');
  assert(await dialog.locator('.library-error').isVisible());
  assert.deepEqual(await stored(),[]);

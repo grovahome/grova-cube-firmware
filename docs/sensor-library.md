@@ -52,7 +52,37 @@ Bis zu 32 Vorlagen bleiben im lokalen Website-Speicher dieses Browsers.
 Löschen der Website-Daten, private Fenster oder ein Wechsel von Adresse
 oder Browser können den Zugriff darauf beenden. Das Entfernen einer
 Vorlage lässt die auf dem Core eingerichteten Sensoren unverändert.
-Nutze für eine Sicherung der technischen Profildaten die Dateifunktion.
+
+## Meine Vorlagen sichern und auf einen anderen Core übertragen
+
+1. Öffne in der **Sensordatenbank** den Punkt **Meine Vorlagen sichern
+   oder laden** und wähle **Alle Vorlagen sichern**. Die Datei
+   `GROVA-Sensorvorlagen.json` enthält alle persönlichen Vorlagen,
+   auch wenn du gerade nach einem bestimmten Modell suchst. Namen,
+   Hersteller und Anschlusshinweise sind enthalten. Prüfe diese Angaben
+   vor dem Weitergeben.
+2. Öffne im Zielbrowser die Sensordatenbank des anderen Core. Wähle
+   **Meine Vorlagen sichern oder laden → Vorlagensicherung öffnen** und
+   die gespeicherte Datei. Die Vorschau zeigt dir jede Vorlage mit Modell
+   und Anschlusshinweis.
+3. Neue Vorlagen sind vorausgewählt. Identische Einträge bleiben
+   unverändert. Ist ein Name bereits anders vergeben, kannst du die
+   Vorlage als nummerierte Kopie hinzufügen. Setze dafür den Haken.
+   Wähle bei Bedarf weniger Einträge aus, bis sie in die freien Plätze passen.
+4. Tippe auf **Auswahl hinzufügen**. Bestehende Vorlagen bleiben erhalten.
+   Bei einer zwischenzeitlichen Änderung in einem anderen Tab öffne die
+   Datei erneut und prüfe die aktualisierte Auswahl.
+
+Die Datei überträgt ausschließlich Vorlagen in den lokalen Browserspeicher
+der Zieladresse. Für die Installation öffnest du dort die gewünschte Vorlage,
+wählst einen Anschluss und testest die Messung. Bereits eingerichtete
+Sensoren auf dem Core haben eine [eigene Sicherung](sensor-profiles.md#alle-sensorprofile-sichern-und-wieder-einrichten).
+
+GROVA prüft die gesamte Datei vor der Vorschau. Eine ungültige oder
+inkompatible Sicherung wird vollständig abgewiesen. Das Format
+`grova.sensor-library` in Version 1 erlaubt bis zu 32 eindeutig benannte
+Vorlagen und 64 KiB UTF-8-JSON. Für die Übertragung eines einzelnen
+Profils ohne persönliche Angaben kannst du einen QR-Code verwenden.
 
 ## Mit Datei oder QR-Code übertragen
 

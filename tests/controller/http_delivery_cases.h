@@ -1,5 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <chrono>
+
 static size_t dashboardBodySteps(size_t bytes, size_t chunk = 16 * 1024) {
   return (bytes + chunk - 1) / chunk;
 }
@@ -9,9 +13,11 @@ static void checkDashboardTransfer(int argc, char** argv) {
   founderWeb::begin();
   auto& server = *testWeb::started;
   std::string page;
+  const auto reserved = testExternalBlocks;
   constexpr size_t PartialWrite = 4096;
   constexpr size_t WritesAfterEagain = 3;
   const auto fetch = [&](const char* offer) {
+    const auto calls = testDecodeCalls;
     testSocket::sent.clear();
     testSocket::attempts = 0;
     server.requestHeaders["Accept-Encoding"] = offer;
@@ -36,6 +42,9 @@ static void checkDashboardTransfer(int argc, char** argv) {
     assert(end != std::string::npos);
     page = testSocket::sent.substr(end + 4);
     assert(page.size() == length);
+    assert(testExternalBlocks == reserved);
+    const auto windows = server.responseHeaders.count("Content-Encoding") ? 0 : dashboardBodySteps(length);
+    assert(testDecodeCalls - calls == windows);  // No re-inflate on a partial write or retry.
   };
   for (const char* offer : {"", "br", "*", "gzip;q=0", "x-gzip2", "gzip, br;q=0.5"}) {
     fetch(offer);
@@ -140,10 +149,94 @@ static void checkDashboardTransfer(int argc, char** argv) {
   assert(timing["max_step_us"] == 37 && timing["max_elapsed_ms"] == 5000);
   const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
   assert(mqtt.length() && !strstr(mqtt.c_str(), "dashboard_http_timing"));
+  // Memory pressure cannot strand an identity reader, consume a gzip slot
+  // or silently deliver compressed bytes to a client that cannot decode them.
+  testExternalBlockLimit = reserved;
+  server.requestHeaders["Accept-Encoding"] = "gzip;q=0";
+  server.request("/", HTTP_GET);
+  assert(server.code == 503 && !server.responseHeaders.count("Content-Encoding"));
+  assert(founderWeb::dashboardTiming().active == 0 && testExternalBlocks == reserved);
+  fetch("gzip");
+  assert(page == gzip);
+  testExternalBlockLimit = std::numeric_limits<unsigned>::max();
+  testDecodeFailure = true;
+  server.requestHeaders["Accept-Encoding"] = "";
+  server.request("/", HTTP_GET);
+  assert(server.code == 200 && testExternalBlocks == reserved + 1);
+  founderWeb::loop();
+  founderWeb::loop();
+  assert(founderWeb::dashboardTiming().active == 0 && testExternalBlocks == reserved);
+  assert(founderWeb::dashboardTiming().errors == 3);
+  testDecodeFailure = false;
+  fetch("identity");
+  assert(page == identity);
   setupPortalActive = true;
   server.localAddress = 2;
   server.request("/", HTTP_GET);
   assert(server.code == 200 && server.usedSendP && !server.responseHeaders.count("Content-Encoding"));
+}
+
+// Two independent identity decoders and a third client asking for live
+// status. Model a 5 ms poll interval, partial writes and a congested peer.
+// Report wall time separately so runner scheduling cannot break the gate.
+static void checkDashboardLoad() {
+  founderWeb::begin();
+  auto& server = *testWeb::started;
+  const unsigned reserved = testExternalBlocks;
+  constexpr unsigned Cycles = 16, Reads = 8;
+  std::array<uint64_t, Cycles * Reads> wallUs{};
+  unsigned maxMs = 0, maxRetained = 0;
+  testSocket::onSend = [](size_t size) {
+    static unsigned attempts = 0;
+    if (++attempts % 5 == 0) { errno = EAGAIN; return -1; }
+    return int(std::min(size, size_t(4096)));
+  };
+  for (unsigned cycle = 0; cycle < Cycles; ++cycle) {
+    testSocket::sent.clear();
+    testSocket::secondSent.clear();
+    for (unsigned client : {1U, 2U}) {
+      server.clientSocket = client;
+      server.requestHeaders["Accept-Encoding"] = "identity";
+      server.request("/", HTTP_GET);
+      assert(server.code == 200 && testExternalBlocks == reserved + client);
+    }
+    const auto length = std::stoul(server.responseHeaders.at("Content-Length").c_str());
+    for (unsigned read = 0; read < Reads; ++read) {
+      assert(founderWeb::dashboardTiming().active == 2);
+      testSocket::thirdSent.clear();
+      testSocket::input[3] = "GET /api/v1/status HTTP/1.1\r\nHost: cube\r\n\r\n";
+      testWeb::nextClient = 3;
+      auto queued = nowMs;
+      auto start = std::chrono::steady_clock::now();
+      do {
+        nowMs += 5;
+        founderWeb::loop();
+        assert(nowMs - queued <= 250);
+      } while (testSocket::thirdSent.empty());
+      wallUs[cycle * Reads + read] = std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - start).count();
+      maxMs = std::max(maxMs, unsigned(nowMs - queued));
+      assert(testSocket::thirdSent.find("HTTP/1.1 200") == 0);
+      JsonDocument response;
+      assert(!deserializeJson(response, server.body) && response["dashboard_http_timing"]["active"] == 2);
+      for (unsigned step = 0; step < 8; ++step) { nowMs += 5; founderWeb::loop(); }
+    }
+    while (founderWeb::dashboardTiming().active) { nowMs += 5; founderWeb::loop(); }
+    const auto split = testSocket::sent.find("\r\n\r\n");
+    assert(split != std::string::npos && testSocket::sent.size() == split + 4 + length);
+    assert(testSocket::sent == testSocket::secondSent);
+    assert(founderWeb::dashboardTiming().completed == 2 * (cycle + 1));
+    assert(testExternalBlocks >= reserved);
+    maxRetained = std::max(maxRetained, testExternalBlocks - reserved);
+  }
+  testSocket::onSend = nullptr;
+  std::sort(wallUs.begin(), wallUs.end());
+  std::cout << "{\"dashboard_downloads\":" << founderWeb::dashboardTiming().completed
+            << ",\"status_requests\":" << wallUs.size()
+            << ",\"status_simulated_max_ms\":" << maxMs
+            << ",\"status_host_p95_us\":" << wallUs[(95 * wallUs.size() + 99) / 100 - 1]
+            << ",\"retained_external_blocks\":" << maxRetained << "}\n";
+  assert(maxRetained == 0);
 }
 
 static void checkHttpIngress(const char* mode) {
@@ -620,9 +713,10 @@ static void checkDashboardCutoff() {
   }
   const auto split = testSocket::secondSent.find("\r\n\r\n");
   assert(split != std::string::npos && testSocket::secondSent.size() - split - 4 == gzipBytes);
-  assert(testSocket::sent.empty() && testExternalBlocks == reserved);
+  assert(testSocket::sent.empty() && testExternalBlocks == reserved + 1);
   nowMs = 605000;
   founderWeb::loop();
+  assert(testExternalBlocks == reserved);
   server.request("/api/v1/status", HTTP_GET);
   JsonDocument fresh;
   assert(server.code == 200 && !deserializeJson(fresh, server.body));

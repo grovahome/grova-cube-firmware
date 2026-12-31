@@ -11,7 +11,7 @@ const available = [
   'check_sensor_names.cjs', 'check_sensor_file.cjs', 'check_sensor_ports.cjs', 'check_sensor_name_backup.cjs',
   'check_sensor_assistant.cjs', 'check_sensor_plan.cjs', 'check_distance_monitor.cjs', 'check_gateway_units.cjs', 'check_sensor_health.cjs',
   'check_rule_sources.cjs', 'check_sensor_guide.cjs', 'check_driver_wizard.cjs', 'check_sensor_profiles.cjs',
-  'check_sensor_library.cjs', 'check_daily_report.cjs', 'check_rule_blocks.cjs', 'check_studio.cjs',
+  'check_sensor_library.cjs', 'check_sensor_replacement.cjs', 'check_daily_report.cjs', 'check_rule_blocks.cjs', 'check_studio.cjs',
   'check_mqtt_guidance.cjs', 'check_dashboard_transport.cjs',
 ];
 const paths = new Set(['--blank', '--browser', '--playwright', '--dashboard-gzip']);

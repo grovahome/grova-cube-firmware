@@ -287,6 +287,7 @@ function gateSensorProfiles(r){
  el('profileTest').hidden=!editing||tested;
  el('profileTest').disabled=!!warning||busy||!!r.invalid||!el('profileChannel').value;
  el('profileSave').disabled=el('profileConfirmRemove').disabled=!!warning||busy;
+ if(r.page==='remove')sensorReplacement.reviewRemoval(r.item.source);
  el('profileExport').disabled=editing&&!!r.invalid;
  sensorLibrary.gate(r,editing,saved);
  if(r.page==='manage'){
@@ -321,7 +322,10 @@ async function runSensorProfile(action){
  if(!remove&&!reset)payload.id=crypto.getRandomValues(new Uint32Array(1))[0]||1;
  let local;
  if(reset)payload.confirm=true;
- else if(remove)payload.source=r.item.source;
+ else if(remove){
+  if(sensorReplacement.reviewRemoval(r.item.source))return;
+  payload.source=r.item.source;
+ }
  else if(!scan){
   const fields=profileFields(r);
   if(!profilePort(fields.channel)||sensorProfileIssue(fields.profile))return editSensorProfile();

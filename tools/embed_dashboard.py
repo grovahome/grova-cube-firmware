@@ -1,11 +1,11 @@
-"""Assemble the Founder dashboard and emit both HTTP representations for flash."""
+"""Assemble the Founder dashboard as a single, streamable gzip member."""
 
 import argparse
 import gzip
-from io import BytesIO
 import json
 from pathlib import Path
 import re
+import zlib
 
 DASHBOARD = Path(__file__).resolve().parents[1] / "src/controller/dashboard"
 
@@ -32,17 +32,30 @@ def write_if_changed(path, content):
         path.write_bytes(data)
 
 
+# Limit back references to the size of one transfer turn. The ROM decoder
+# can then use its output chunk as its entire rolling dictionary.
+WINDOW_BITS = 14
+
+
+def pack_dashboard(page):
+    encoder = zlib.compressobj(level=9, wbits=16 + WINDOW_BITS)
+    packed = encoder.compress(page) + encoder.flush()
+    # The device passes the raw deflate stream between these fixed fields to tinfl.
+    if packed[:4] != b'\x1f\x8b\x08\x00' or gzip.decompress(packed) != page:
+        raise ValueError("Invalid dashboard gzip member or variable-length header")
+    return packed
+
+
 def generate(destination):
-    page = read_dashboard()
-    buffer = BytesIO()
-    with gzip.GzipFile(fileobj=buffer, mode="wb", filename="", mtime=0, compresslevel=9) as archive:
-        archive.write(page.encode("utf-8"))
-    packed = buffer.getvalue()
+    page = read_dashboard().encode("utf-8")
+    packed = pack_dashboard(page)
     lines = ['"' + ''.join(f'\\x{byte:02x}' for byte in packed[i:i+32]) + '"'
              for i in range(0, len(packed), 32)]
     destination.mkdir(parents=True, exist_ok=True)
-    write_if_changed(destination / "grova_dashboard.inc", f'R"HTML({page})HTML"\n')
-    write_if_changed(destination / "grova_dashboard_gzip.inc", "\n".join(lines) + "\n")
+    write_if_changed(destination / "grova_dashboard.inc",
+                     f"constexpr size_t DashboardBytes = {len(page)};\n"
+                     f"constexpr size_t DashboardWindow = {1 << WINDOW_BITS};\n"
+                     "const char DashboardGzip[] PROGMEM =\n" + "\n".join(lines) + ";\n")
 
 
 if __name__ == "__main__":

@@ -71,8 +71,16 @@ bool usesVirtualSource(const char* source, int signal) {
 }
 bool usesSensor(const char* source) {
   const auto references = [source](const founderAutomation::Config& config) {
-    for (unsigned n = 0; n < config.count; ++n)
-      if (!strcmp(config.rules[n].source, source)) return true;
+    for (unsigned n = 0; n < config.count; ++n) {
+      const auto& rule = config.rules[n];
+      if (!strcmp(rule.source, source)) return true;
+      // A reserve remains a dependency even while the primary is healthy.
+      if (rule.sourcePolicy) {
+        const auto& policy = *rule.sourcePolicy;
+        for (unsigned i = 0; i < policy.count; ++i)
+          if (!strcmp(policy.sources[i], source)) return true;
+      }
+    }
     return false;
   };
   for (const auto& fan : fanPorts) if (references(fan.automation)) return true;

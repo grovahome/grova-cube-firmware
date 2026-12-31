@@ -45,6 +45,7 @@ function recordSystemMonitor(d,elapsed,reset){
   if(monitorHistory.length>30)monitorHistory.shift();
  }
  monitorReading=row;
+ collectMonitorHistory(d,row);
  renderSystemMonitor();
 }
 function gateSystemMonitor(){
@@ -65,6 +66,15 @@ function monitorWarnings(r){
  if(high('chip',75))warnings.set('chip',t('Chip ab 75 °C. Prüfe die Belüftung.','Chip at or above 75 °C. Check ventilation.'));
  if(high('peak',750))warnings.set('peak',t('Steuerschleife ab 750 ms. Prüfe die Laufzeiten in der Diagnose.','Control loop at or above 750 ms. Check timings in diagnostics.'));
  if(slowStatusCount>=3)warnings.set('elapsed',t('Statusabruf dauert mindestens eine Sekunde. Prüfe die WLAN-Verbindung.','Status takes at least one second. Check Wi-Fi.'));
+ if(monitorBook&&r.id!==null){
+  const rows=monitorBook.rows;
+  if(monitorDecline(rows,'free_heap',16384,r.heap?.free))
+   warnings.set('heapTrend',t('Freier RAM sinkt seit mindestens 30 Minuten. Prüfe den Verlauf bei gleichbleibender Last.',
+    'Free RAM has fallen for at least 30 minutes. Review history under a steady load.'));
+  if(monitorDecline(rows,'free_psram',131072,r.psram?.free))
+   warnings.set('psramTrend',t('Freier PSRAM sinkt seit mindestens 30 Minuten. Prüfe laufende Aufzeichnungen.',
+    'Free PSRAM has fallen for at least 30 minutes. Check active recordings.'));
+ }
  return warnings;
 }
 function monitorChart(parent,key){
@@ -83,7 +93,7 @@ function monitorChart(parent,key){
  path.setAttribute('d',d);svg.append(path);parent.append(svg);
 }
 function renderSystemMonitor(){
- const t=studioText,r=monitorReading,monitor=el('systemMonitor'),body=el('systemMonitorBody');
+ const t=studioText,r=monitorReading,monitor=el('systemMonitor'),container=el('systemMonitorBody');
  const alert=el('systemMonitorAlert'),title=el('systemMonitorTitle'),warnings=r?monitorWarnings(r):new Map();
  const count=warnings.size,summary=t('Systemmonitor','System monitor')+
   (count?' · '+count+(count===1?t(' Hinweis',' notice'):t(' Hinweise',' notices')):'');
@@ -94,16 +104,20 @@ function renderSystemMonitor(){
  if(alert.textContent!==notice)alert.textContent=notice;
  alert.hidden=!count;
  monitor.classList.toggle('monitor-warn',!!count);
- body.replaceChildren();
- if(!monitor.open||currentView!=='settings')return;
+ if(!monitor.open||currentView!=='settings'){container.replaceChildren();return;}
  const add=studioItem;
+ // Retain focus and expanded state while live readings refresh.
+ const body=el('monitorLive')||add(container,'div');body.id='monitorLive';
+ body.replaceChildren();
  if(!r){
+  el('monitorLong')?.remove();
   add(body,'p',t('Keine aktuellen Systemdaten. Warte auf die nächste Statusmeldung.','No current system data. Waiting for the next status.'),'sub');
   return;
  }
  if(count){
   const list=add(body,'ul','','monitor-notices');
   for(const text of warnings.values())add(list,'li',text);
+  for(const hint of monitorHints(state,warnings))add(body,'p',hint,'sub');
  }
  const value=(n,unit)=>n===null?'—':uiMeasure(n,unit);
  const tiles=add(body,'div','','monitor-tiles');
@@ -127,7 +141,7 @@ function renderSystemMonitor(){
  const bytes=n=>n<1048576?uiMeasure(n/1024,'KiB'):uiMeasure(n/1048576,'MiB');
  function memory(key,label){
   const m=r[key],line=add(body,'div','','monitor-memory');
-  line.classList.toggle('monitor-warn',warnings.has(key));
+  line.classList.toggle('monitor-warn',warnings.has(key)||warnings.has(key+'Trend'));
   add(line,'strong',label);
   if(!m){
    add(line,'span',key==='psram'&&r.noPsram?t('Nicht erkannt','Not detected'):'—');
@@ -150,7 +164,8 @@ function renderSystemMonitor(){
  tile(times,'elapsed',t('Statusabruf','Status request'),'ms');
  add(body,'p',t('Der Statusabruf enthält die Netzwerkzeit. Ein Strich bedeutet, dass ein Wert fehlt.',
   'The status request includes network time. A dash means a reading is unavailable.'),'sub');
- add(body,'p',t('Speicherhinweise erscheinen sofort, andere nach drei hohen Messungen. Sie ändern keine Ausgänge.',
-  'Memory notices appear immediately, others after three high readings. They never change outputs.'),'sub');
+ add(body,'p',t('Hinweise auf knappen Speicher erscheinen sofort, auf sinkende Reserven nach 30 Minuten. Sie ändern keine Ausgänge.',
+  'Low memory notices appear immediately, falling reserves after 30 minutes. They never change outputs.'),'sub');
+ renderMonitorHistory(container);
 }
 el('systemMonitor').addEventListener('toggle',renderSystemMonitor);

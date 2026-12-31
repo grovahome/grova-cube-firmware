@@ -1,4 +1,6 @@
 """Build the same native Founder application for the default and paired test profiles."""
+from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -28,6 +30,14 @@ def app_command(root, temp, binary, compiler="g++", zig=False, paired=False):
     if paired:
         api_command += ['-DGROVA_PAIRED_ACCESS=1', 'src/controller/access.cpp', 'src/controller/https.cpp',
                         '-Wl,--wrap=mbedtls_ssl_close_notify', '-lsodium', '-lmbedtls', '-lmbedx509', '-lmbedcrypto', '-lssl', '-lcrypto', '-lz']
+    if paired or (sys.platform in ('linux', 'darwin') and not zig):
+        api_command.append('-DGROVA_TEST_INFLATE=1')
+        if not paired:
+            api_command.append('-lz')
+    else:
+        # Preserve the standalone Windows/Zig fixture without a zlib SDK.
+        read = runpy.run_path(str(root / 'tools/embed_dashboard.py'))['read_dashboard']
+        (Path(temp) / 'dashboard_fixture.inc').write_bytes(f'R"HTML({read()})HTML"'.encode())
     return api_command + ['-o', str(binary)]
 
 

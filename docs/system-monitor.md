@@ -36,6 +36,40 @@ Ein Neustart, eine unterbrochene Verbindung oder eine Lücke beginnen eine
 neue Reihe. Bei einem Wechsel des Core unter derselben Adresse prüfe die
 Kennung und lade das Dashboard neu.
 
+## Langzeitverlauf, Bericht und Firmwarevergleich ab .592
+
+Öffne **24-Stunden-Verlauf und Firmwarevergleich** unten im Monitor.
+Wähle die letzte Stunde oder die letzten 24 Stunden aus. Jede Kurve hat
+eine eigene Skala. Unter der Kurve stehen der kleinste und der größte
+Wert, daneben zeigt Ø den Mittelwert. Die Auswahl ändert nur die Ansicht.
+
+Während das Dashboard sichtbar ist, übernimmt der Browser ungefähr alle
+fünf Minuten einen aktuellen Messpunkt aus dem regulären Statusabruf.
+Er enthält die Last beider Kerne, Chiptemperatur, freien RAM und PSRAM,
+die Dauer des Statusabrufs und die Firmwaregröße. Das sind Stichproben.
+Kurze Spitzen können dazwischen liegen. Fehlende Werte und längere
+Unterbrechungen erscheinen als Lücken.
+
+Der Browser hält pro Core bis zu 288 Punkte des laufenden Starts. Die
+Zeitachse folgt der Laufzeit des Core. Beim Neustart beginnt der Verlauf
+neu. Bei einem Firmwarewechsel mit Neustart vergleicht GROVA die letzten
+zusammenhängenden Stichproben vor dem Wechsel mit den neuen Werten, bis zu
+zwölf je Stand. Der Vergleich setzt eine erste Aufzeichnung ab .592 voraus.
+Vergleiche die Werte bei ähnlicher Last. Eine Änderung kann zum Beispiel
+auch durch zusätzliche Sensoren oder einen laufenden Download entstehen.
+
+Die Daten bleiben im Website-Speicher dieses Browsers. Bei deaktiviertem
+oder vollem Speicher und in der Offline-Demo bleiben sie im Tab. Beim
+Löschen der Website-Daten oder beim Wechsel von Browser oder Adresse geht
+der Zugriff auf die Vergleichsdaten verloren.
+
+**Bericht laden · JSON** speichert aktuelle Werte, Warnkürzel, den gesamten
+vorhandenen Verlauf und gegebenenfalls die früheren Vergleichswerte als
+Datei. `up` ist die Laufzeit des Core in Sekunden. Freier Speicher und
+Firmwaregröße sind in Byte angegeben. Gerätekennung, Startkennung, Namen
+und Netzwerkdaten bleiben aus der Datei heraus. Der Bericht ergänzt die
+bestehende Systemdiagnose. Er sendet keine Daten an Dritte.
+
 ## Wann erscheint ein Hinweis?
 
 | Beobachtung | Hinweisschwelle | Zeitpunkt |
@@ -43,10 +77,19 @@ Kennung und lade das Dashboard neu.
 | Interner Heap | unter 128 KiB frei | sofort |
 | PSRAM | unter 512 KiB frei | sofort |
 | Firmware | mindestens 90 % des laufenden Slots belegt | sofort |
+| Sinkender freier RAM | mindestens 16 KiB weniger | 7 zusammenhängende Messpunkte über mindestens 30 Minuten |
+| Sinkender freier PSRAM | mindestens 128 KiB weniger | 7 zusammenhängende Messpunkte über mindestens 30 Minuten |
 | CPU | derselbe Kern bei mindestens 90 % | 3 Messfenster in Folge |
 | Chiptemperatur | mindestens 75 °C | 3 Messfenster in Folge |
 | Längste Schleife | mindestens 750 ms | 3 Messfenster in Folge |
 | Statusabruf | mindestens 1.000 ms | 3 erfolgreiche Abrufe in Folge |
+
+Die Trendprüfung verlangt einen Rückgang in mindestens fünf von sechs
+Schritten und in beiden Hälften des Zeitraums. Eine einzelne große
+Speicherbelegung reicht dafür nicht. Die Meldung allein belegt kein
+Speicherleck. Bei hoher Last zeigt GROVA gegebenenfalls weitere
+Beobachtungen wie schwachen WLAN-Empfang, einen Dashboard-Transfer oder
+den laufenden Verbindungsaufbau zum MQTT-Broker.
 
 Die Schwellen sind Orientierungshilfen für die Fehlersuche. Die Hinweise
 erscheinen im geöffneten Dashboard und verschwinden, sobald sich der Wert

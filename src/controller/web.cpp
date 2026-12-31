@@ -9,6 +9,7 @@
 #include <strings.h>
 
 #include <cerrno>
+#include <memory>
 
 #include "controller/app.h"
 #include "controller/access.h"
@@ -39,12 +40,46 @@ void recordReadStep(int64_t started) {
 void increment(uint32_t& value) {
   if (value != UINT32_MAX) ++value;
 }
-const char DashboardPage[] PROGMEM =
 #include "grova_dashboard.inc"
-;
-const char DashboardGzip[] PROGMEM =
-#include "grova_dashboard_gzip.inc"
-;
+// Gzip clients use flash directly. Only an identity reader needs a rolling
+// dictionary. Retain its bytes through partial sends and TLS WANT_WRITE.
+struct DashboardDecoder {
+  static constexpr size_t Header = 10, Trailer = 8;
+  size_t input = Header, decoded = 0;
+  tinfl_decompressor stream;
+  uint8_t window[DashboardWindow];
+
+  DashboardDecoder() { tinfl_init(&stream); }
+  struct Free {
+    void operator()(DashboardDecoder* decoder) const {
+      decoder->~DashboardDecoder();
+      heap_caps_free(decoder);
+    }
+  };
+  static DashboardDecoder* create() {
+    void* mem = heap_caps_malloc(sizeof(DashboardDecoder), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return mem ? new (mem) DashboardDecoder : nullptr;
+  }
+
+  const char* read(size_t offset, size_t& count) {
+    if (offset == decoded) {
+      size_t available = sizeof(DashboardGzip) - 1 - Trailer - input;
+      size_t bytes = sizeof(window);
+      const auto status = tinfl_decompress(&stream,
+          reinterpret_cast<const uint8_t*>(DashboardGzip) + input, &available,
+          window, window, &bytes, 0);
+      input += available;
+      const size_t expected = min(sizeof(window), DashboardBytes - decoded);
+      if (bytes != expected || status != (decoded + bytes == DashboardBytes ?
+                                         TINFL_STATUS_DONE : TINFL_STATUS_HAS_MORE_OUTPUT))
+        return nullptr;
+      decoded += bytes;
+    }
+    count = decoded - offset;
+    return reinterpret_cast<const char*>(window) + offset % sizeof(window);
+  }
+};
+static_assert(sizeof(DashboardDecoder) <= 32 * 1024, "Identity dashboard workspace exceeds 32 KiB");
 const char BundledProfileCatalog[] PROGMEM =
 #include "grova_profile_catalog.inc"
 ;
@@ -264,12 +299,16 @@ class FounderWebServer final : public WebServer {
   void startDashboard(bool gzip) {
     for (auto& page : pages) {
       if (page.body) continue;
+      if (!gzip) {
+        page.decoder.reset(DashboardDecoder::create());
+        if (!page.decoder) break;
+      }
       founderHttp::protectPage(*this);
       sendHeader("Vary", "Accept-Encoding");
       if (gzip) sendHeader("Content-Encoding", "gzip");
-      const char* data = gzip ? DashboardGzip : DashboardPage;
-      const size_t size = gzip ? sizeof(DashboardGzip) - 1 : sizeof(DashboardPage) - 1;
-      if (!startTransfer(page, 200, "text/html; charset=utf-8", data, size)) {
+      const size_t size = gzip ? sizeof(DashboardGzip) - 1 : DashboardBytes;
+      if (!startTransfer(page, 200, "text/html; charset=utf-8", DashboardGzip, size)) {
+        page.decoder.reset();
         increment(dashboard.errors);
         return;
       }
@@ -558,6 +597,7 @@ class FounderWebServer final : public WebServer {
   static constexpr unsigned PageSlots = 2;
   static constexpr uint32_t PageBudgetMs = 5000;
   static constexpr size_t TransferChunk = 16 * 1024;
+  static_assert(DashboardWindow <= TransferChunk, "Limit one decode window per turn");
   enum class Step { Progress, Wait, Complete, Expired, Failed };
   struct Transfer {
 #ifdef GROVA_PAIRED_ACCESS
@@ -565,6 +605,7 @@ class FounderWebServer final : public WebServer {
 #endif
     decltype(_currentClient) client{};
     String header;
+    std::unique_ptr<DashboardDecoder, DashboardDecoder::Free> decoder;
     const char* body = nullptr;
     size_t offset = 0, length = 0;
     uint32_t started = 0;
@@ -578,9 +619,13 @@ class FounderWebServer final : public WebServer {
       const size_t total = header.length() + length;
       if (offset < total) {
         const bool inHeader = offset < header.length();
-        const char* data = inHeader ? header.c_str() + offset : body + (offset - header.length());
         const size_t remaining = (inHeader ? header.length() : total) - offset;
-        const size_t count = remaining < TransferChunk ? remaining : TransferChunk;
+        size_t count = remaining < TransferChunk ? remaining : TransferChunk;
+        const char* data = nullptr;
+        if (inHeader) data = header.c_str() + offset;
+        else if (decoder) data = decoder->read(offset - header.length(), count);
+        else data = body + (offset - header.length());
+        if (!data || !count || count > remaining) return Step::Failed;
 #ifdef GROVA_PAIRED_ACCESS
         const auto sent = tls.write(data, count);
 #else
@@ -607,6 +652,7 @@ class FounderWebServer final : public WebServer {
       tls = {};
 #endif
       client.stop();
+      decoder.reset();
       body = nullptr;
       header = "";
     }
@@ -900,8 +946,8 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
   }, unavailableBody));
 }
 
-// Browsers manage Accept-Encoding themselves. Only opt in for an explicit,
-// unweighted deflate token; leave weighted negotiations on the identity path.
+// Only opt in for an explicit, unweighted encoding token.
+// Leave weighted negotiations on the identity path.
 static bool offersEncoding(const String& header, const char* encoding) {
   const size_t size = strlen(encoding);
   if (strchr(header.c_str(), ';')) return false;

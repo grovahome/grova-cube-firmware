@@ -497,6 +497,12 @@ async function exercisePreview(browser){
   assert(await page.locator('#view-sensors').isVisible());
   await page.click('#driverSample');
   assert(await page.locator('#driverDownload').isVisible());
+  await page.evaluate(()=>location.hash='#sensorwechsel');
+  await page.reload();
+  await page.locator('#replacementCheck0').click();
+  await page.locator('#replacementApply0').click();
+  await page.waitForFunction(()=>!busy&&!pendingEquipment&&state.fan_ports[0].automation.rules[0].source==='SHT4x@ch0/0x44');
+  assert(await page.evaluate(()=>state.rest_mode.enabled));
   assert.deepEqual(issues,[]);
   console.log('Offline preview passed with tank draft, distance loss, recovery, climate and three-sensor startup');
  }finally{await page.close();fs.rmSync(temp,{recursive:true,force:true});}

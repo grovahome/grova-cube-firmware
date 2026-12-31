@@ -3438,6 +3438,10 @@ int main(int argc, char** argv) {
     checkDashboardCutoff();
     return 0;
   }
+  if (!strcmp(mode, "--quality-load")) {
+    checkDashboardLoad();
+    return 0;
+  }
   if (!strcmp(mode, "--control-send-budget")) {
     checkControlSendBudget();
     return 0;
@@ -7501,6 +7505,9 @@ int main(int argc, char** argv) {
       serializeJson(config, body);
       assert(run(body.c_str()) && founderApp::setRest(true));
       founderEquipment::begin();
+      assert(founderEquipment::usesSensor("SHT4x@ch0/0x44"));
+      assert(founderEquipment::usesSensor("SHT4x@ch7/0x44"));  // Last reserve, not a primary.
+      assert(!founderEquipment::usesSensor("SHT4x@ch7/0x45"));
       founderWeb::begin();
       for (const auto path : {"/api/status", "/api/v1/status"}) {
         auto& server = *testWeb::started;

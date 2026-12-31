@@ -31,3 +31,19 @@
  .monitor-times{grid-template-columns:1fr}
  .monitor-times .monitor-tile{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
 }
+#monitorLong summary{font-weight:650}
+#monitorLong h4{font-size:16px;margin:18px 0 6px}
+#monitorLong .studio-actions label{margin:0}
+#monitorRange{margin:0;min-height:44px}
+.monitor-axis{display:flex;justify-content:space-between;margin-top:10px;color:var(--muted);font-size:13px}
+.monitor-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:10px;margin:10px 0}
+.monitor-charts>div{display:grid;grid-template-columns:1fr auto;gap:6px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.monitor-charts :is(small,svg){grid-column:1/-1}
+.monitor-charts svg{display:block;width:100%;height:52px;color:var(--accent);border-block:1px solid var(--line)}
+.monitor-charts path{stroke:currentColor;fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.monitor-charts small{color:var(--muted);font-size:13px}
+.monitor-compare{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;font-size:14px}
+.monitor-compare :is(th,td){text-align:right;padding:6px 2px;border-bottom:1px solid var(--line)}
+.monitor-compare th:first-child{text-align:left}
+.monitor-compare tbody th{font-weight:500}
+@media(max-width:359px){.monitor-compare{font-size:12px}}
