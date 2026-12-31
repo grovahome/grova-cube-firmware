@@ -1,4 +1,9 @@
-#dailyReport{overflow-wrap:anywhere;min-width:0;margin-bottom:16px}
+/* Keep the closed report beside the title so the chart stays in view on small screens. */
+#view-history>.heading{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px}
+#dailyReport{overflow-wrap:anywhere;min-width:0;margin:0}
+#dailyReport[open]{grid-column:1/-1}
+#dailyReport:not([open]){justify-self:end;padding:0 10px}
+#dailyReport:not([open]) #dailyReportTitle{font-size:.875rem;line-height:1.25}
 #dailyReport summary{min-height:44px;align-content:center;cursor:pointer}
 #dailyReportTitle{font-size:1.08rem;font-weight:650}
 #dailyReportBody{font-variant-numeric:tabular-nums}

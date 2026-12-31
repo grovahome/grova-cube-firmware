@@ -76,6 +76,10 @@ async function run(browser,width,lang,before=false){
   assert(await plot.isVisible());
   const size=await plot.boundingBox();
   assert(size.height>=205 && size.y+size.height<770,JSON.stringify(size));
+  const title=await page.locator('#historyHeading').boundingBox();
+  const daily=await page.locator('#dailyReportTitle').boundingBox();
+  assert(daily.height>=44&&daily.x>=title.x+title.width&&daily.y<title.y+title.height&&daily.y+daily.height>title.y,
+    'Closed daily report must share the heading row and keep a full touch target');
   const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
   assert(await fits());
   assert.equal(await page.locator('#view-history details[open]').count(),0);

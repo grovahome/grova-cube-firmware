@@ -3,10 +3,10 @@
 ## Founder .590 local setup and automation
 
 31 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM
-and 2,882,641 bytes of flash. The application file is 2,883,008 bytes.
-Static RAM is unchanged from .589. Flash use increased by 215,464 bytes.
-The dashboard served by the native HTTP route is 1,069,878 bytes or
-313,807 bytes with gzip. The compressed response matches the application
+and 2,883,105 bytes of flash. The application file is 2,883,472 bytes.
+Static RAM is unchanged from .589. Flash use increased by 215,928 bytes.
+The dashboard served by the native HTTP route is 1,070,246 bytes or
+313,902 bytes with gzip. The compressed response matches the application
 image and expands to the assembled source.
 
 - [Sensor library tests](../tests/controller/check_sensor_library.cjs)
@@ -16,6 +16,9 @@ image and expands to the assembled source.
   storage failure, a changed revision, manual pump limits, explicit
   paused save and a full model day. Tests count writes to the simulated
   Core and check missing sensors, outage, restart and virtual release.
+- [History layout tests](../tests/controller/check_history_view.cjs)
+  keep the closed report next to the heading and check the visible
+  chart and touch target on narrow screens in both languages.
 - [Daily report tests](../tests/controller/check_daily_report.cjs)
   cover tank geometry, consumption and refill events, climate goals,
   meter estimates and gaps in browser observations.
