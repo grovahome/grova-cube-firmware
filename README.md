@@ -33,6 +33,16 @@ single sensor and fan, then build a setup that fits your space.
 
 ## What you can do with GROVA
 
+### Set up and try a system locally
+
+Find sensors in the [sensor library](docs/sensor-library.md) and share a
+personal template by QR code or file. [Set up by goal](docs/goal-setup.md)
+suggests suitable sources, dashboard cards and optional equipment. Test a
+24-hour scenario in the browser, then review the assignment before saving.
+Use the [block editor](docs/rule-blocks.md) for conditional responses and
+the [daily report](docs/daily-report.md) for observed climate, tank changes
+and estimated energy use. These guides are in German.
+
 ### Keep air moving when it is needed
 
 Use fans for circulation, intake or exhaust. Run them at a chosen level, use daily

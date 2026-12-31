@@ -2731,14 +2731,14 @@ class CheckOtaTest(unittest.TestCase):
                     with patch.object(preflight, "get_status") as get_status, self.assertRaisesRegex(ValueError, "timestamp"):
                         preflight.preview_configuration(path, "http://unused.test")
                     get_status.assert_not_called()
-            for schema in (1, 7, 8, 9, True, None, 0, 10, {"password": "private"}):
+            for schema in (1, 7, 8, 9, 10, True, None, 0, 11, {"password": "private"}):
                 config = {**equipment["configuration"], "schema": schema}
                 meta = {**manifest, "equipment_sha256": bundles.json_digest(config)}
                 with ZipFile(path, "w") as archive:
                     for name, data in {**members, bundles.MANIFEST: json.dumps(meta),
                                        bundles.EQUIPMENT: json.dumps({**equipment, "configuration": config})}.items():
                         archive.writestr(name, data)
-                if type(schema) is int and 1 <= schema <= 9:
+                if type(schema) is int and 1 <= schema <= 10:
                     self.assertEqual(bundles.verify(path), meta)
                 else:
                     with self.assertRaisesRegex(ValueError, "schema"):
@@ -2819,6 +2819,24 @@ class CheckOtaTest(unittest.TestCase):
                 rules[0] = invalid
                 with self.subTest(group=group, item=invalid), self.assertRaisesRegex(ValueError, "rule"):
                     bundles.validate_equipment_export({"configuration": config})
+
+    def test_equipment_branch_actions(self):
+        automation = {"rules": [{"source": "SHT4x@ch0/0x44", "signal": "climate.temperature_c",
+                                 "target": 26, "direction": "lower", "band": 1, "hysteresis": 0, "delay_s": 0}],
+                      "demand_policy": "branches", "then_percent": 80, "else_percent": 30, "fallback_percent": 0,
+                      "condition": {"op": "gt", "rule": 0, "right_target_rule": 0}}
+
+        def check(schema, **changes):
+            row = {"enabled": True, "mode": "automatic", "zone": "north", "automation": {**automation, **changes}}
+            bundles.validate_equipment_export({"configuration": {"schema": schema, "fan_ports": [row]}})
+
+        check(10)
+        with self.assertRaises(ValueError):
+            check(9)
+        for changes in ({"demand_policy": "highest"}, {"then_percent": 101}, {"else_percent": True},
+                        {"then_percent": 30}, {"fallback_percent": -1}, {"condition": None}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check(10, **changes)
 
     def test_equipment_zone_scope(self):
         for collection in ("equipment", "fan_ports"):

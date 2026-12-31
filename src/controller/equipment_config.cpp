@@ -10,7 +10,7 @@
 
 namespace founderEquipment {
 
-static constexpr unsigned MaxConfigurationSchema = 9;
+static constexpr unsigned MaxConfigurationSchema = 10;
 
 bool supportedConfigurationSchema(JsonVariantConst value) {
   const unsigned schema = value | 0U;
@@ -26,7 +26,7 @@ static bool parseZone(JsonObjectConst root, JsonVariantConst value, bool automat
   zone[0] = 0;
   if (value.isUnbound()) return true;
   const auto name = value.as<JsonString>();
-  if (!automatic || (!root["schema"].isUnbound() && root["schema"] != 9) ||
+  if (!automatic || (!root["schema"].isUnbound() && root["schema"] != 9 && root["schema"] != 10) ||
       !name || name.size() >= sizeof(zone) || !founderProfile::validZoneId(name)) {
     error = "Expected one valid zone per assigned automatic device";
     return false;
@@ -35,7 +35,7 @@ static bool parseZone(JsonObjectConst root, JsonVariantConst value, bool automat
   return true;
 }
 
-static bool parseAutomation(JsonObjectConst row, founderAutomation::Config& next, uint8_t& role,
+static bool parseAutomation(JsonObjectConst root, JsonObjectConst row, founderAutomation::Config& next, uint8_t& role,
                             bool analog, bool pulse, unsigned maximum, String& error,
                             bool allowClimateSignals = false) {
   if (!row["fan_role"].isNull()) {
@@ -51,7 +51,13 @@ static bool parseAutomation(JsonObjectConst row, founderAutomation::Config& next
       return false;
     }
   }
-  return founderAutomation::parse(row["automation"], next, analog, pulse, maximum, error, allowClimateSignals);
+  if (!founderAutomation::parse(row["automation"], next, analog, pulse, maximum, error, allowClimateSignals)) return false;
+  if (next.demandPolicy == founderAutomation::DemandPolicy::Branches &&
+      !root["schema"].isUnbound() && root["schema"] != 10) {
+    error = "Branch actions require equipment schema 10";
+    return false;
+  }
+  return true;
 }
 
 static const char* roleName(unsigned role) {
@@ -248,7 +254,7 @@ bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
     next[i].automatic = false;
     next[i].automation = founderAutomation::Config{};
     next[i].role = 0;
-    if (!parseAutomation(row.as<JsonObjectConst>(), next[i].automation, next[i].role, true, false,
+    if (!parseAutomation(root, row.as<JsonObjectConst>(), next[i].automation, next[i].role, true, false,
                          0, error, true)) {
       return false;
     }
@@ -343,7 +349,7 @@ bool parseDevices(JsonObjectConst root, Device (&next)[Count], String& error) {
     }
     const bool fan = p->kind == Kind::SwitchedFan || p->kind == Kind::AnalogFan;
     if (!parseMode(row["mode"], device.automatic, error) || (!fan && !row["fan_role"].isNull()) ||
-        !parseAutomation(row, device.automation, device.role, p->analog, p->timed,
+        !parseAutomation(root, row, device.automation, device.role, p->analog, p->timed,
                          device.maxRuntime, error, p->kind == Kind::AnalogFan)) {
       return false;
     }
@@ -393,7 +399,7 @@ bool parseDevices(JsonObjectConst root, Device (&next)[Count], String& error) {
 void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                          uint32_t version, JsonObject root) {
   unsigned schema = 1;
-  bool zoned = false;
+  bool zoned = false, branched = false;
   bool usesSourcePolicy = false;
   bool clockLossConfigured = false;
   const auto addClockLoss = [&](JsonObject row, bool enabled) {
@@ -408,6 +414,7 @@ void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[
       if (rule.curveHysteresis || rule.curveSlew) schema = 5;
       else if (schema < 4 && rule.curveCount) schema = 4;
     }
+    if (config.demandPolicy == founderAutomation::DemandPolicy::Branches) branched = true;
     if (schema < 3 && config.demandPolicy != founderAutomation::DemandPolicy::Highest) schema = 3;
     if (schema == 1 && config.condition.count) schema = 2;
   };
@@ -462,7 +469,7 @@ void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[
       }
     }
   }
-  root["schema"] = zoned ? 9 : usesSourcePolicy ? 8 : usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
+  root["schema"] = branched ? 10 : zoned ? 9 : usesSourcePolicy ? 8 : usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
 }
 
 // Keep the record valid JSON for older readers. Use the space previously

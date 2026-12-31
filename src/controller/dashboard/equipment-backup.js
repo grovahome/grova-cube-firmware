@@ -52,15 +52,19 @@ async function previewConfiguration(file){
   if(generation!==backupLoadSerial)return;
   const b=JSON.parse(text),c=b?.configuration;
   if(b?.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||
-     ![1,2,3,4,5,6,7,8,9].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||
+     ![1,2,3,4,5,6,7,8,9,10].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||
      !Array.isArray(c.fan_ports)||c.fan_ports.length!==2)return status('restoreHardware');
   const rows=[...c.equipment,...c.fan_ports];
   if(!rows.every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&
      (e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||
      !c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||
      !c.fan_ports.every(e=>typeof e.enabled==='boolean'))return status('restoreStructure');
+  if(rows.some(({automation:a})=>a?.demand_policy==='branches'?
+     c.schema!==10||!a.rules.length||!a.condition||a.then_percent===a.else_percent||
+      [a.then_percent,a.else_percent,a.fallback_percent].some(p=>!isUint32(p)||p>100):
+     a&&(Object.hasOwn(a,'then_percent')||Object.hasOwn(a,'else_percent'))))return status('restoreStructure');
   if([c.equipment,c.fan_ports].some((entries,n)=>entries.some(item=>'zone'in item&&
-     (c.schema!==9||!validEquipmentZone(item,n===1)))))return status('restoreZone');
+     (c.schema<9||!validEquipmentZone(item,n===1)))))return status('restoreZone');
   if(!currentRestoreContext(context))return status('restoreStale');
   if(!fitsRestoreRequest(b,context,false))return status('restoreRequestLarge',{size:restoreRequestKiB});
   backupDraft=b;

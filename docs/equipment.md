@@ -14,7 +14,9 @@ is a controller request. Use the applied output readings and independent
 measurement for actual load operation. Removing a device, changing
 its profile or leaving automatic mode drops its association in the
 editor. Back up the assignment before editing. Earlier firmware cannot
-read schema 9. Keep a compatible backup before changing versions.
+read schema 9 zones. [Block rules](rule-blocks.md) require schema 10,
+including when they share an assignment with zones. Keep a compatible
+backup before changing versions.
 The existing 12 KiB configuration limit still applies.
 
 ## Current web interface
@@ -42,6 +44,11 @@ The existing 12 KiB configuration limit still applies.
   Alternatively open the DC022B port map and select a free connector or
   edit an existing assignment. Choose the operating mode, check limits
   and review the device and output before saving.
+- Under **Sensor control**, select **Build a rule with blocks** to combine
+  up to six thresholds using AND or OR. Set separate Then, Else and missing
+  input actions. Local test values stay in the block editor. Review and
+  save in Pause before releasing the assignment. Timed outputs retain
+  their pulse and cooldown editor.
 - **Back** keeps the draft when you choose the same port and profile.
   A condition keeps its preview or save setting and follows its rule if
   you change priorities. Changing the source or removing the referenced

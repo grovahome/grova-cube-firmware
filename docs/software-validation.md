@@ -1,5 +1,37 @@
 # Software validation
 
+## Founder .590 local setup and automation
+
+31 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM
+and 2,882,641 bytes of flash. The application file is 2,883,008 bytes.
+Static RAM is unchanged from .589. Flash use increased by 215,464 bytes.
+The dashboard served by the native HTTP route is 1,069,878 bytes or
+313,807 bytes with gzip. The compressed response matches the application
+image and expands to the assembled source.
+
+- [Sensor library tests](../tests/controller/check_sensor_library.cjs)
+  cover search, details, local templates, profile import and QR exchange.
+- [Goal and simulation tests](../tests/controller/check_studio.cjs)
+  exercise unit and range parsing, source selection, an expired reading,
+  storage failure, a changed revision, manual pump limits, explicit
+  paused save and a full model day. Tests count writes to the simulated
+  Core and check missing sensors, outage, restart and virtual release.
+- [Daily report tests](../tests/controller/check_daily_report.cjs)
+  cover tank geometry, consumption and refill events, climate goals,
+  meter estimates and gaps in browser observations.
+- [Block editor tests](../tests/controller/check_rule_blocks.cjs) exercise
+  editing, simulation and conflicts. The
+  [native controller](../tests/controller/automation_runtime_cases.h)
+  checks both actions, sensor loss, pause, persistence and restore. Branch
+  configurations require schema 10. Legacy equipment remains on the
+  lowest compatible schema. Keep a backup for the earlier reader.
+
+Software checks only. The last documented board test remains .562.
+Confirm QR capture, tank calibration, fan response, interlocks and a real
+power cycle with suitable protected loads before commissioning. Browser
+simulations cannot establish the safety or performance of the installation.
+
+
 ## Founder .589 sensor profile backups
 
 31 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM

@@ -51,6 +51,7 @@ function setUiLanguage(value,save=false){
  refreshSettingMatches();
  syncUiLanguage();
  updateOnboarding();
+ renderStudioLanguage();
 }
 setUiLanguage(savedLanguage('uiLanguage','de'));
 pollStatus();setInterval(pollStatus,3000);

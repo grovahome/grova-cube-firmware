@@ -169,7 +169,7 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), scenario, reused], cwd=root, check=True)
     for fault in ('checksum', 'truncated', 'token', 'time'):
         subprocess.run([str(api_binary), '--auto-reuse-damaged', reused, fault], cwd=root, check=True)
-    for scenario in ('--plan-remap-minute', '--rule-resume', '--policy-capability', '--pump-window'):
+    for scenario in ('--plan-remap-minute', '--rule-resume', '--rule-blocks', '--policy-capability', '--pump-window'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)
     started_snapshot = Path(temp) / 'sensor-started.bin'
     subprocess.run([str(api_binary), '--auto-pump-started', started_snapshot], cwd=root, check=True)

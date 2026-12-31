@@ -128,14 +128,7 @@ async function openSensorProfiles(mode,option,source){
   return runSensorProfile('scan');
  }
  if(mode==='manage')return showInstalledSensors(r);
- if(mode==='library'){
-  profilePage(r,'library',uiText('spLibrary'),uiText('spChoose'));
-  for(const p of sensorProfileLibrary){
-   const b=profileChoice(p.model,uiSignal(p.signal)+' · '+profileAddresses(p),()=>showProfileEditor(r,profileTemplate(p)));
-   b.dataset.profileModel=p.model;
-  }
-  return;
- }
+ if(mode==='library')return sensorLibrary.show(r);
  showProfileEditor(r,profileTemplate(mode==='model'&&sensorProfilePreset(option)));
 }
 function profileChoice(title,details,action){
@@ -156,6 +149,7 @@ function showScannedSensors(r,{found,truncated}){
  const free=found.filter(({channel,address})=>!assignedProfile(r.db,channel,address));
  profilePage(r,'scan',uiText('spScan'),uiText(free.length?'spSelect':'spEmpty'));
  if(truncated)el('profileFeedback').textContent=uiText('spTruncated');
+ const suggest=sensorLibrary.suggestions(r);
  for(const {channel,address} of free){
   const preset=sensorProfileLibrary.find(p=>p.addresses.includes(address));
   const b=profileChoice(sensorPort({channel})+' · '+sensorAddress(address),
@@ -166,6 +160,7 @@ function showScannedSensors(r,{found,truncated}){
    });
   b.dataset.profileChannel=channel;
   b.dataset.profileAddress=address;
+  suggest(channel,address);
  }
 }
 function showInstalledSensors(r){
@@ -180,6 +175,7 @@ function showInstalledSensors(r){
   const setup=button(card,'',()=>{if(setup.isConnected&&r.page==='manage')setupProfileSensor(source);});
   setup.dataset.profileSetup=source;
   button(card,uiText('spExport'),()=>exportSensorProfile(p));
+  sensorLibrary.actions(card,r,()=>p);
   const remove=button(card,uiText('vRemove'),()=>{
    if(!profileActive(r)||!remove.isConnected)return;
    r.item=item;
@@ -292,6 +288,7 @@ function gateSensorProfiles(r){
  el('profileTest').disabled=!!warning||busy||!!r.invalid||!el('profileChannel').value;
  el('profileSave').disabled=el('profileConfirmRemove').disabled=!!warning||busy;
  el('profileExport').disabled=editing&&!!r.invalid;
+ sensorLibrary.gate(r,editing,saved);
  if(r.page==='manage'){
   for(const setup of el('profileChoices').querySelectorAll('[data-profile-setup]')){
    setup.disabled=!profileReady(setup.dataset.profileSetup);

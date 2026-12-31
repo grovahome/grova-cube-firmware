@@ -52,6 +52,8 @@ const deviceCaptions={
  SENSOR_MISSING:['Messwert fehlt / veraltet · Ersatzverhalten','Reading missing or stale · Fallback active'],
  NORMAL_CONFLICT:['Mehrere Regeln fordern gleichzeitig Leistung','Multiple rules request power at once'],
  TARGET_REACHED:['Zielbereich erreicht','Target reached'],TARGET_CONTROL:['Zielregelung','Target control'],
+ BRANCH_THEN:['Bedingung erfüllt · Dann','Condition met · Then'],
+ BRANCH_ELSE:['Bedingung nicht erfüllt · Sonst','Condition not met · Else'],
  CONDITION_FALSE:['Gespeicherte Bedingung nicht erfüllt','Stored condition is false'],
  CONDITION_UNKNOWN:['Gespeicherte Bedingung unbekannt','Stored condition is unknown'],
  BELOW_MINIMUM:['Warnung: unter Minimum','Warning below minimum'],ABOVE_MAXIMUM:['Warnung: über Maximum','Warning above maximum']
@@ -75,6 +77,7 @@ function deviceInput(parent,id,key,...args){
  return input;
 }
 function disconnectedDevices(){
+ refreshRuleBlocks();
  for(const content of document.querySelectorAll('[id^="diagnosisContent_"]')){
   content.latestReading=null;
   content.textContent=deviceText('disconnected');
@@ -228,6 +231,11 @@ function ruleUnit(rule,reading){
 // Describe stored parameters only. In particular, the target is not the
 // switching threshold and a limit action does not represent applied power.
 function ruleDescription(rule,device,profile,index){
+ if(device.automation?.demand_policy==='branches'){
+  const config=device.automation;
+  const prefix=blockText(index?config.condition.op:'if');
+  return {statement:prefix+' '+blockStatement(config,index),parameters:displaySignalSource(rule.source,rule.signal)};
+ }
  const unit=ruleUnit(rule,device.automation_status?.rules?.[index]);
  const value=n=>n.toLocaleString(eventLanguages[uiLanguage].locale,{maximumSignificantDigits:15})+
   (unit?' '+uiUnit(unit):'');
@@ -273,6 +281,7 @@ function describeRule(...args){
 }
 function automationNotes(e,profile){
  const config=e.automation,rows=[];
+ if(config.demand_policy==='branches')return [blockSummary(e,profile),blockText('fallback')+' · '+demandText(config.fallback_percent,e,profile)];
  if(config.rules.length>1)rows.push(uiText('wDemand')+' · '+policySummary(config));
  if(config.condition)rows.push(uiText('condOne')+' · '+conditionSummary(config.condition,config.rules),uiText('condHint'));
  if(Number.isFinite(config.fallback_percent))rows.push(uiText('wMissing')+' · '+demandText(config.fallback_percent,e,profile));

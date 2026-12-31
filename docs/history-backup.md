@@ -435,7 +435,9 @@ measurements are empty fields. The filename identifies the selected period.
 ## Equipment backup
 
 GET /api/v1/configuration exports JSON format grova-core-equipment, version 1,
-hardware_profile and an equipment configuration using the schema required by its settings (1 through 9). Device/port assignment,
+hardware_profile and an equipment configuration using the schema required by its settings (1 through 10).
+[Block actions](api.md#block-actions) including their fallback require schema 10.
+Device/port assignment,
 mode, fan function, plans, sensor rules and device protection settings are included.
 WLAN/MQTT credentials, instantaneous output/manual demand, operation intent, time
 history, event history and watering/command journals are excluded. Pulse creation

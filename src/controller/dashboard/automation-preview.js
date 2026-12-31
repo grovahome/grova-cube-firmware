@@ -26,9 +26,10 @@ function automationPreviewPanel(parent,slot,device,profile,configuration,conditi
   replayRule.parentElement.hidden=true;
   replayRule.onchange=()=>{result.textContent='';replay.replaceChildren();};
  }
- const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition,conditionDraft):null;
+ const branches=device.automation?.demand_policy==='branches';
+ const condition=!branches&&configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition,conditionDraft):null;
  let forecast=null;
- if(mode&&slot>=5&&slot<=6&&rules.length===1&&rules[0].signal==='climate.temperature_c'&&
+ if(condition&&mode&&slot>=5&&slot<=6&&rules.length===1&&rules[0].signal==='climate.temperature_c'&&
     !rules[0].curve&&!rules[0].source_policy){
   const label=document.createElement('label');
   forecast=document.createElement('input');forecast.type='checkbox';forecast.style.width='auto';
@@ -406,6 +407,11 @@ function drawDiagnostics(content,e,p,applied){
   row(box,uiText('rReading'),reading(d.input_state==='OK'?d.value:null,d.unit));
   row(box,uiText('dxAge'),isUint32(d.age_ms)?uiMeasure(d.age_ms/1000,'s'):uiText('condUnknown'));
   row(box,uiText('dxState'),reason(d.input_state));
+  if(e.automation?.demand_policy==='branches'){
+   row(box,uiText('wRule'),blockStatement(e.automation,n));
+   content.append(box);
+   continue;
+  }
   row(box,uiText('rTarget'),reading(r.target,d.unit)+' · '+uiText(r.direction==='raise'?'pfRaise':'pfLower'));
   row(box,uiText('dxLimits'),(r.minimum!==undefined?'Min '+reading(r.minimum,d.unit):uiText('dxNoMin'))+
    ' / '+(r.maximum!==undefined?'Max '+reading(r.maximum,d.unit):uiText('dxNoMax')));

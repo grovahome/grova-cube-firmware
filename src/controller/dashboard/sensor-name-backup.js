@@ -87,7 +87,7 @@ function parseSensorSettings(text){
  return {kind,rows,cube:data.cube_id};
 }
 function distanceSummary(config){
- const parts=[];
+ const parts=config.shape?[tankShapeTitle()]:[];
  for(const [key,label,unit] of [['empty','tankEmpty','mm'],['full','tankFull','mm'],['minimum','distanceThreshold','mm'],
    ['lowPercent','distanceLowLimit','%'],['capacityLitres','tankVolume','L']]){
   if(config[key]==null)continue;

@@ -378,7 +378,14 @@ const {chromium}=require(args['--playwright']||'playwright');
    await choose({...policyBackup,configuration:bad});
    assert.equal(await page.evaluate(()=>backupDraft),null);
   }
-  await choose({...policyBackup,configuration:{...policyBackup.configuration,schema:10}});
+  const branches={...zoned,schema:10,fan_ports:[{...zonedFan,automation:{demand_policy:'branches',
+   rules:[{source:primary,signal,target:24,direction:'lower',band:1,hysteresis:0,delay_s:0}],
+   condition:{op:'gt',rule:0,right_target_rule:0},then_percent:80,else_percent:30,fallback_percent:0}},zoned.fan_ports[1]]};
+  await choose({...policyBackup,configuration:branches});
+  assert.equal(await page.evaluate(()=>backupDraft.configuration.fan_ports[0].automation.else_percent),30);
+  await choose({...policyBackup,configuration:{...branches,schema:9}});
+  assert.equal(await page.evaluate(()=>backupDraft),null);
+  await choose({...policyBackup,configuration:{...policyBackup.configuration,schema:11}});
   assert.equal(await page.evaluate(()=>backupDraft),null);
   const modern='virtual/1312111017161514/777';
   const checkMissing=async(source,kind)=>{

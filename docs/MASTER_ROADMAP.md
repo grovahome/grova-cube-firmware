@@ -2,6 +2,29 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .590 · 31. Dezember 2026 · Sechs lokale Funktionen
+
+**115/117 entwickelt · 42/117 final validiert.** Die Erweiterungen ändern
+den Abnahmestand nicht. SEC-004 und TEST-004 benötigen den Prüfstand.
+
+1. [Sensorbibliothek](sensor-library.md) mit Anschlussdaten, persönlichen
+   Vorlagen, Scanvorschlägen und Offline-Austausch per QR-Code oder Datei.
+2. [Zielassistent](goal-setup.md) mit deutscher und englischer Eingabe,
+   eindeutiger Quellenauswahl, Karten, Warnungen und überprüfbarem Entwurf.
+3. [Digitaler Zwilling](goal-setup.md#digitaler-zwilling) für Beispiel,
+   eigene Belegung und Zielentwurf. Tagesablauf und Störungen bleiben lokal.
+4. [Tankanalyse](daily-report.md#wasserstand-in-litern-einrichten) für den
+   VL53L0X mit Tankform, Entnahme, Restzeit und Auffälligkeiten.
+5. [Tagesbericht](daily-report.md) für erfasste Zeiten, Nachtfeuchte,
+   Energie und Klima. Erfassung bei sichtbarem Dashboard im Browser.
+6. [Bausteine](rule-blocks.md) für bedingte Aktionen und Ersatzverhalten
+   auf geeigneten Ausgängen. Geräteschema 10 bei gespeicherten Bausteinen.
+
+[Softwareprüfungen](software-validation.md#founder-590-local-setup-and-automation)
+umfassen Entwürfe, simulierte Ausfälle und Persistenz. Im Labor noch
+Kamerascans, Tankreferenzen, Pumpensperren, Ausgangsverhalten und echte
+Neustarts mit der neuen Konfiguration überprüfen.
+
 ### Founder .589 · 31. Dezember 2026 · Profilsicherung und Einrichtung
 
 **115/117 entwickelt · 42/117 final validiert.** Letzter dokumentierter

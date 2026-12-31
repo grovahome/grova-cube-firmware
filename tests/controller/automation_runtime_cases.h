@@ -204,3 +204,118 @@ static void checkPumpWindow() {
   assert(statusJson()["equipment"][0]["plan"]["since_token"] == founderSchedule::token(getDateKey(), 522));
   std::cout << "Pulse catch-up edits, rollback, unknown time and consumed guards passed\n";
 }
+
+static void checkRuleBlocks() {
+  JsonDocument draft;
+  assert(!deserializeJson(draft, R"({"slot":5,"configuration":{"expected_revision":0,"equipment":[],
+    "fan_ports":[{"enabled":true,"name":"Exhaust","mode":"automatic","zone":"north","automation":{
+      "demand_policy":"branches","then_percent":80,"else_percent":30,"fallback_percent":5,
+      "rules":[{"signal":"climate.temperature_c","source":"SHT4x@ch0/0x44","target":26,
+                "direction":"lower","band":1,"hysteresis":0,"delay_s":0},
+               {"signal":"climate.humidity_pct","source":"SHT4x@ch0/0x44","target":70,
+                "direction":"lower","band":1,"hysteresis":0,"delay_s":0}],
+      "condition":{"op":"and","args":[{"op":"gt","rule":0,"right_target_rule":0},{"op":"gt","rule":1,"right_target_rule":1}]}}},
+     {"enabled":false,"name":"Unused"}]},"test_readings":[27,72]})"));
+  const auto stored = testNvs::data;
+  auto cfg = draft["configuration"].as<JsonObject>();
+  auto automation = cfg["fan_ports"][0]["automation"].as<JsonObject>();
+  auto condition = automation["condition"].as<JsonObject>();
+  const auto check = [&](int expected, const char* reason = nullptr) {
+    String input, output;
+    serializeJson(draft, input);
+    const auto code = founderEquipment::previewAutomationDraft(input, output);
+    assert(testNvs::data == stored && restMode_isEnabled() && !manualFans[0]);
+    if (expected < 0) {
+      assert(code == 400);
+      assert(!founderEquipment::configure(cfg, output, true));
+    } else {
+      JsonDocument reply;
+      assert(code == 200 && !deserializeJson(reply, output));
+      assert(reply["automation_status"]["demand_percent"] == expected);
+      assert(reply["automation_status"]["reason"] == reason);
+    }
+  };
+  check(80, "BRANCH_THEN");
+  draft["test_readings"][0] = 26;
+  check(30, "BRANCH_ELSE");
+  condition["op"] = "or";
+  check(80, "BRANCH_THEN");
+  draft["test_readings"][0] = nullptr;
+  check(5, "SENSOR_MISSING");
+  condition["op"] = "and";
+  draft["test_readings"][0] = 26;
+  auto first = condition["args"][0].as<JsonObject>();
+  first["op"] = "ge";
+  check(80, "BRANCH_THEN");  // >=, including equality
+  first["right_target_rule"] = 1;
+  check(-1);
+  first["right_target_rule"] = 0;
+  automation["else_percent"] = 101;
+  check(-1);
+  automation.remove("else_percent");
+  check(-1);
+  automation["else_percent"] = 30;
+  automation["rules"][0]["delay_s"] = 1;
+  check(-1);
+  automation["rules"][0]["delay_s"] = 0;
+  automation["demand_policy"] = "highest";
+  check(-1);
+  automation["demand_policy"] = "branches";
+  cfg["schema"] = 9;
+  check(-1);
+  cfg["schema"] = 10;
+  check(80, "BRANCH_THEN");
+  String message;
+  founderAutomation::Config parsed;
+  assert(!founderAutomation::parse(automation, parsed, false, false, 0, message));  // Binary load
+  JsonDocument digital;
+  digital.set(automation);
+  digital["then_percent"] = 100;
+  digital["else_percent"] = 0;
+  digital["fallback_percent"] = 0;
+  parsed = {};
+  assert(founderAutomation::parse(digital, parsed, false, false, 0, message));
+  parsed = {};
+  assert(!founderAutomation::parse(digital, parsed, false, true, 1000, message));
+  assert(founderEquipment::configure(cfg, message));
+  assert(restMode_isEnabled() && !manualFans[0]);
+  founderEquipment::begin();  // Reload checked NVS record before exporting it.
+  JsonDocument request;
+  auto backup = request["backup"].to<JsonObject>();
+  backup["format"] = "grova-core-equipment";
+  backup["version"] = 1;
+  backup["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
+  auto saved = backup["configuration"].to<JsonObject>();
+  assert(founderEquipment::buildBackupConfiguration(saved));
+  assert(saved["schema"] == 10 && saved["fan_ports"][0]["zone"] == "north");
+  assert(saved["fan_ports"][0]["automation"]["else_percent"] == 30);
+  request["expected_revision"] = saved["revision"];
+  assert(founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true));
+  String body, response;
+  serializeJson(request, body);
+  assert(founderApp::previewRestore(body, response) == 200);  // Full JSON wrapper and nesting limit
+  for (int schema : {9, 11}) {
+    saved["schema"] = schema;
+    assert(!founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true));
+  }
+  assert(!manualFans[0]);
+  const auto publish = [](float temperature) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 72, "SHT4x@ch0/0x44");
+    founderApp::loop();
+  };
+  publish(28);
+  assert(!manualFans[0]);
+  assert(founderApp::setRest(false));
+  publish(28);
+  assert(manualFans[0] == 80);
+  nowMs += 1000;
+  publish(22);
+  assert(manualFans[0] == 30);
+  nowMs += 11000;
+  founderApp::loop();
+  assert(manualFans[0] == 5);
+  assert(founderApp::setRest(true));
+  assert(!manualFans[0]);
+  std::cout << "Branch actions, invalid drafts, Pause, fallback and schema 10 round-trip passed\n";
+}

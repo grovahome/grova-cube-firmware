@@ -85,7 +85,8 @@ explicitly include the same sensor. The import preview rejects two device
 roles bound to the same physical slot. The binding and change previews name
 the zone of each device. Applying a reviewed draft on .468 or later
 stores the zone ID alongside each imported automatic assignment in
-equipment schema 9. Sensor roles resolve to concrete rule sources
+equipment schema 9, or schema 10 when another local role already uses
+[block actions](api.md#block-actions). Sensor roles resolve to concrete rule sources
 during preview. The portable role lists stay in the source file.
 Later local edits can change those bindings independently. Check the
 actual rules before release. A shared sensor is allowed. A shared

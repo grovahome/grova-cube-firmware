@@ -3699,6 +3699,10 @@ int main(int argc, char** argv) {
   if (repairWriteFault || rtcRepairFault) testNvs::failWrites = true;
   if (fanRepair && !strcmp(argv[4], "rest")) testNvs::failKey = "vgrow-rest/enabled";
   founderApp::finishBootAcceptance();
+  if (!strcmp(mode, "--rule-blocks")) {
+    checkRuleBlocks();
+    return 0;
+  }
   if (!strcmp(mode, "--policy-capability")) {
     checkPolicyCapability();
     return 0;

@@ -106,7 +106,7 @@ inline bool conditionRequiresCalendar(const Condition& condition) {
   }
   return false;
 }
-enum class DemandPolicy : uint8_t { Highest, Lowest, Priority, Exclusive };
+enum class DemandPolicy : uint8_t { Highest, Lowest, Priority, Exclusive, Branches };
 struct Config {
   uint8_t count = 0, fallbackPercent = 0;
   uint16_t pulseMs = 1000;
@@ -114,6 +114,7 @@ struct Config {
   Rule rules[MaxRules];
   Condition condition;
   DemandPolicy demandPolicy = DemandPolicy::Highest;
+  uint8_t thenPercent = 0, elsePercent = 0;
 };
 struct Reading {
   Reading(float sample = 0, bool usable = false, uint32_t age = UINT32_MAX, bool knownTime = true)
@@ -241,7 +242,34 @@ inline unsigned curveDemand(const Rule& rule, float value) {
   return rule.curve[rule.curveCount - 1].percent;
 }
 
+// Block drafts bind each threshold to its own input. Reject unrelated gates,
+// limits and timing parameters rather than silently ignoring them.
+inline bool validBranches(const Config& c, bool analog, bool pulse) {
+  if (pulse || !c.count || c.count > MaxRules || c.condition.count > Condition::MaxNodes ||
+      c.thenPercent == c.elsePercent || !c.condition.count) return false;
+  for (const auto percent : {c.thenPercent, c.elsePercent}) {
+    if (percent > 100 || (!analog && percent && percent != 100)) return false;
+  }
+  unsigned pos = 0;
+  if (c.count > 1) {
+    const auto& group = c.condition.nodes[pos++];
+    if ((group.op != ConditionOp::And && group.op != ConditionOp::Or) ||
+        group.end != c.condition.count) return false;
+  }
+  for (unsigned i = 0; i < c.count; ++i) {
+    const auto& rule = c.rules[i];
+    if (rule.curveCount || rule.hasMinimum || rule.hasMaximum || rule.sourcePolicy ||
+        rule.hysteresis || rule.delaySeconds || rule.band != 1 || pos >= c.condition.count) return false;
+    const auto& node = c.condition.nodes[pos++];
+    if (node.rule != i || node.end != pos || node.op > ConditionOp::Le ||
+        !node.rightTarget || node.rightRule != i || node.value != 0 ||
+        rule.raise != (node.op == ConditionOp::Lt || node.op == ConditionOp::Le)) return false;
+  }
+  return pos == c.condition.count;
+}
+
 inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime) {
+  if (c.demandPolicy == DemandPolicy::Branches && !validBranches(c, analog, pulse)) return false;
   if (c.count > MaxRules || c.fallbackPercent > 100 ||
       (!analog && c.fallbackPercent != 0 && c.fallbackPercent != 100) ||
       (pulse && (c.fallbackPercent != 0 || !c.pulseMs || c.pulseMs > maxRuntime ||
@@ -312,6 +340,8 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
     result.reason = "SENSOR_MISSING";
     return result;
   }
+  // Only applyConfiguredCondition may choose a branch. Until then stay off.
+  if (c.demandPolicy == DemandPolicy::Branches) return result;
   result.reason = "TARGET_REACHED";
   int overrideWinner = -1;
   unsigned activeNormalRules = 0;
@@ -376,6 +406,7 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
     }
     bool select = false;
     switch (c.demandPolicy) {
+      case DemandPolicy::Branches: break;
       case DemandPolicy::Highest: select = demand > result.percent; break;
       case DemandPolicy::Lowest: select = result.winner < 0 || demand < result.percent; break;
       case DemandPolicy::Exclusive:

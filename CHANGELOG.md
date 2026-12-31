@@ -6,6 +6,14 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .590 · Find and share local [sensor templates](docs/sensor-library.md),
+  [set up by goal and simulate a day](docs/goal-setup.md), and track
+  [tank consumption and daily climate](docs/daily-report.md).
+  [Automation blocks](docs/rule-blocks.md) support separate then, else
+  and missing-sensor actions. Equipment containing branches requires
+  schema 10. Keep a compatible backup before switching to older firmware.
+  [Validation notes](docs/software-validation.md#founder-590-local-setup-and-automation)
+
 - Founder .589 · [Back up all custom I²C profiles in one file](docs/sensor-profiles.md#alle-sensorprofile-sichern-und-wieder-einrichten).
   Review ports and test each sensor before restoring it. Continue to the
   next scanned sensor after saving. Preserve calibration and allow safe

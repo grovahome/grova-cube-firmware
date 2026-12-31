@@ -89,8 +89,11 @@ notieren. Pro Zeile bestanden, fehlgeschlagen oder offen vermerken.
 | 6 · `VL53L0X@ch6/0x29` | Abstand in mm bei leer, halbvoll und voll | ____ / ____ / ____ | ____ / ____ / ____ | ____ |
 
 Bei konstantem Tankquerschnitt das reale Nutzvolumen zwischen leer und voll
-eintragen. Bei anderen Formen die Literangabe leer lassen. Die Anzeige ersetzt
-keinen Überlauf- oder Trockenlaufschutz.
+eintragen. Für einen **liegenden Zylinder** diese Tankform auswählen und den
+gesamten Innendurchmesser kalibrieren. Die Literangabe bei anderen Formen
+leer lassen. [Tankauswertung und Tagesbericht](daily-report.md) mit einem
+bekannten Entnahmevolumen prüfen. Die Anzeige ersetzt keinen Überlauf-
+oder Trockenlaufschutz.
 
 **Messausfall ohne Umstecken** · In derselben gespeicherten Pause das optische
 Ziel aus dem Sichtfeld bewegen und zurückstellen. Nur bei tatsächlich erfasstem

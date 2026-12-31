@@ -162,13 +162,19 @@ a fresh reading. Empty must be farther away. With 800 mm empty and 200 mm
 full, 500 mm means 50% of the calibrated **height**. The minimum
 distance warning is useful near the top of a tank.
 
-Open **Low level and litres (optional)** for a warning at or below a
-chosen fill height. For example, 25% corresponds to 650 mm with the
-distances above. If the tank has a constant cross-section, such as an
-upright cylinder, enter its usable volume between empty and full. For
-20 L, a reading of 500 mm gives approximately 10 L. Leave this field
-blank for tapered or horizontal cylindrical tanks. The warning still
-uses the height percentage.
+Open **Tank shape, litres and alert** to set a low-level alert and
+enter the usable volume. For a box or upright cylinder with the distances
+above, 650 mm corresponds to 25% of the height and 5 L in a 20 L tank.
+For a **horizontal cylinder**, calibrate across the full inside diameter.
+The same reading corresponds to about 19.55% of the volume and 3.91 L.
+This shape uses volume percentage for the alert. For an irregular or
+tapered tank, leave the shape at its default and litres blank to track
+height alone.
+
+Open **History → GROVA daily report** for estimated daily draw,
+refills and unusual level changes. The dashboard records fresh samples
+every five minutes while visible. The forecast needs at least six hours
+of measurements. [Calculation and limits in German](daily-report.md).
 
 Outside the two endpoints you see a range warning. Stale samples lose
 their level display. These settings stay in this browser for this Core

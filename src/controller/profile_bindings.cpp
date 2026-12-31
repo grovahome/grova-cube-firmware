@@ -527,7 +527,7 @@ int previewImport(const String& body, String& output) {
       if (containsRole(zone.value()["devices"].as<JsonArrayConst>(), item.key())) {
         change["zone"] = zone.key();
         row["zone"] = zone.key();
-        configuration["schema"] = 9;
+        if (configuration["schema"].as<unsigned>() != 10) configuration["schema"] = 9;
       }
     }
     change["slot"] = slot;

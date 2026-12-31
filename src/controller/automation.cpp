@@ -60,6 +60,7 @@ static bool number(JsonVariantConst v) {
 }
 static const char* demandPolicyName(DemandPolicy policy) {
   switch (policy) {
+    case DemandPolicy::Branches: return "branches";
     case DemandPolicy::Lowest: return "lowest";
     case DemandPolicy::Exclusive: return "exclusive";
     case DemandPolicy::Priority: return "priority";
@@ -87,7 +88,17 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
     if (!strcmp(policy, "lowest")) next.demandPolicy = DemandPolicy::Lowest;
     else if (!strcmp(policy, "exclusive")) next.demandPolicy = DemandPolicy::Exclusive;
     else if (!strcmp(policy, "priority")) next.demandPolicy = DemandPolicy::Priority;
+    else if (!strcmp(policy, "branches")) next.demandPolicy = DemandPolicy::Branches;
     else if (strcmp(policy, "highest")) return fail();
+  }
+  if (next.demandPolicy == DemandPolicy::Branches) {
+    for (const char* key : {"then_percent", "else_percent", "fallback_percent"}) {
+      if (!value[key].is<unsigned>() || value[key].as<unsigned>() > 100) return fail();
+    }
+    next.thenPercent = value["then_percent"];
+    next.elsePercent = value["else_percent"];
+  } else if (!value["then_percent"].isUnbound() || !value["else_percent"].isUnbound()) {
+    return fail();
   }
   if (!value["fallback_percent"].isNull()) {
     if (!value["fallback_percent"].is<unsigned>() ||
@@ -240,6 +251,10 @@ void append(JsonObject row, const Config& c) {
   auto a = row["automation"].to<JsonObject>();
   a["fallback_percent"] = c.fallbackPercent;
   if (c.demandPolicy != DemandPolicy::Highest) a["demand_policy"] = demandPolicyName(c.demandPolicy);
+  if (c.demandPolicy == DemandPolicy::Branches) {
+    a["then_percent"] = c.thenPercent;
+    a["else_percent"] = c.elsePercent;
+  }
   if (c.condition.count) appendCondition(a["condition"].to<JsonObject>(), c.condition);
   auto rules = a["rules"].to<JsonArray>();
   for (unsigned n = 0; n < c.count; ++n) {
@@ -349,7 +364,7 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
                            : !live && sample.zone == 2 ? "ABOVE_MAXIMUM"
                                                        : "NONE";
     const bool applicable = !live && !d.missingMask && valid;
-    if (applicable) {
+    if (applicable && config.demandPolicy != DemandPolicy::Branches) {
       item["normal_demand_percent"] = sample.normalPercent;
       item["requested_percent"] = sample.requestedPercent;
     } else {
@@ -368,6 +383,7 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
                        : !d.evaluated               ? "WAIT_EVALUATION"
                        : !valid                     ? inputState
                        : d.missingMask              ? "FALLBACK"
+                       : config.demandPolicy == DemandPolicy::Branches ? d.reason
                        : sample.pendingMs > elapsed ? "DELAY"
                        : d.winner == int(n)         ? "SELECTED"
                        : sample.action >= 0 || !strcmp(d.reason, "BELOW_MINIMUM") ||
@@ -808,6 +824,15 @@ void applyConfiguredCondition(const Config& config, Decision& decision, Conditio
   if (!config.condition.count) return;
   decision.conditionEvaluated = true;
   decision.conditionResult = evaluateCondition(config.condition, config, decision, local, trace);
+  if (config.demandPolicy == DemandPolicy::Branches) {
+    // All sources must be fresh even if an OR already has a true operand.
+    if (decision.missingMask) return;
+    const bool yes = decision.conditionResult == ConditionResult::True;
+    const bool no = decision.conditionResult == ConditionResult::False;
+    decision.percent = yes ? config.thenPercent : no ? config.elsePercent : 0;
+    decision.reason = yes ? "BRANCH_THEN" : no ? "BRANCH_ELSE" : "CONDITION_UNKNOWN";
+    return;
+  }
   if (decision.conditionResult == ConditionResult::True || decision.missingMask ||
       (decision.winner >= 0 && decision.rules[decision.winner].action >= 0)) return;
   decision.percent = 0;

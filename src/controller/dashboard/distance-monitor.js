@@ -22,7 +22,8 @@ function distanceIssue(config,bounds){
  if(outside.length)return {message:'distanceBoundsError',fields:outside};
  if((empty===null)!==(full===null))return {message:'distanceOrderError',fields:[empty===null?'empty':'full']};
  if(empty!==null&&empty<=full)return {message:'distanceOrderError',fields:['empty','full']};
- if(empty===null&&(lowPercent!==undefined||capacityLitres!==undefined))
+ if(config.shape!==undefined&&config.shape!=='horizontal')return {message:'distanceNeedsRange',fields:['empty','full']};
+ if(empty===null&&(lowPercent!==undefined||capacityLitres!==undefined||config.shape))
   return {message:'distanceNeedsRange',fields:['empty','full']};
  if(lowPercent!==undefined&&(!Number.isFinite(lowPercent)||lowPercent<0||lowPercent>100))
   return {message:'distanceLowError',fields:['lowPercent']};
@@ -32,7 +33,7 @@ function distanceIssue(config,bounds){
 }
 function validDistanceSettings(config,bounds){
  return !!config&&typeof config==='object'&&!Array.isArray(config)&&
-  Object.keys(config).every(key=>['empty','full','minimum','lowPercent','capacityLitres'].includes(key))&&
+  Object.keys(config).every(key=>['empty','full','minimum','lowPercent','capacityLitres','shape'].includes(key))&&
   (config.empty!==null||config.minimum!==null)&&!distanceIssue(config,bounds);
 }
 function readDistanceSettings(raw,bounds){
@@ -51,18 +52,19 @@ function showDistanceStatus(note,config,value){
    if(value<full||value>empty){
     parts.push(uiText('distanceOutside'));warning=true;
    }else{
-    const fraction=(empty-value)/(empty-full),percent=fraction*100;
+    const {percent,litres}=tankReading(config,value);
     fill=percent+'%';
     const level=percent>0&&percent<1?'<1 %':percent>99&&percent<100?'>99 %':uiMeasure(percent,'%');
-    parts.push(uiFormat('distanceLevel',{level}));
+    parts.push(config.shape?studioText('Füllvolumen ','Volume ')+level:uiFormat('distanceLevel',{level}));
     if(capacityLitres!==undefined){
-     const litres=fraction*capacityLitres;
      parts.push(litres>0&&litres<0.01?'< '+uiMeasure(0.01,'L'):'≈ '+uiMeasure(litres,'L'));
     }
     if(lowPercent!==undefined){
      // Compare the measured height before rounding to the displayed percentage.
-     const low=(empty-value)*100<=lowPercent*(empty-full);
-     parts.push(uiFormat(low?'distanceLowAlert':'distanceLowLimit',{limit:uiMeasure(lowPercent,'%')}));
+     const low=config.shape?percent<=lowPercent:(empty-value)*100<=lowPercent*(empty-full);
+     const limit=uiMeasure(lowPercent,'%');
+     parts.push(config.shape&&low?studioText('Warnung · Füllvolumen höchstens ','Warning · Volume at or below ')+limit:
+      uiFormat(low?'distanceLowAlert':'distanceLowLimit',{limit}));
      if(low)warning=true;
     }
    }
@@ -98,6 +100,8 @@ function appendDistanceMonitor(parent,source){
  updateDistanceNote(note);parent.append(note);
 }
 function gateDistanceMonitor(){
+ updateDailyReport();
+ refreshStudio();
  for(const note of document.querySelectorAll('.distance-status[data-distance-source]'))updateDistanceNote(note);
  distanceDialog?.();
 }
@@ -110,7 +114,7 @@ window.addEventListener('storage',event=>{
  if(!isLocalStorageEvent(event))return;
  if(event.key===null||event.key.startsWith('grova.distance-monitor.v1:'))distanceSettingsChanged();
 });
-function openDistanceMonitor(source){
+function openDistanceMonitor(source,suggestedLow){
  if(distanceDialog||!source||!freshSetupStatus()||!state.cube_id||!state.boot_session_id)return;
  const key=distanceKey(source),boot=state.boot_session_id,bounds=distanceBounds(source);
  let raw,writeFailed=false;
@@ -147,21 +151,30 @@ function openDistanceMonitor(source){
  const minimum=field('minimum','distanceMinimum');
  const extra=line('details',''),summary=document.createElement('summary');
  summary.textContent=uiText('distanceExtras');extra.append(summary);
+ const shapeLabel=document.createElement('label'),shape=document.createElement('select');
+ shapeLabel.textContent=studioText('Tankform','Tank shape');
+ shape.id='distance-shape';shape.name='shape';
+ shape.append(new Option(studioText('Quader oder stehender Zylinder','Box or upright cylinder'),''),
+  new Option(tankShapeTitle(),'horizontal'));
+ shape.value=original?.shape||'';
+ shapeLabel.append(shape);extra.append(shapeLabel);
  const low=field('lowPercent','distanceLow',null,extra);
  low.min=0;low.max=100;
+ if(!low.value&&Number.isFinite(suggestedLow)&&suggestedLow>=0&&suggestedLow<=100)low.value=suggestedLow;
  const capacity=field('capacityLitres','distanceCapacity',null,extra);
  capacity.min=0;
  const hint=document.createElement('small');
- hint.id='distanceShape';hint.textContent=uiText('distanceShape');
+ hint.id='distanceShape';
  extra.append(hint);capacity.setAttribute('aria-describedby',hint.id);
- extra.open=!!(low.value||capacity.value);
+ extra.open=!!(low.value||capacity.value||shape.value);
  const fields=[empty,full,minimum,low,capacity];
  const preview=line('p','');preview.setAttribute('role','status');
+ const analysis=line('small','','tank-trend');
  line('small',uiText('distanceLocal'),'sub');
  const error=line('p','','sub');error.id='distanceError';error.setAttribute('role','alert');
  const actions=line('div','','actions');
  const save=button(actions,uiText('vSave'),null);save.className='primary';
- const reset=button(actions,uiText('distanceClear'),()=>{for(const input of fields)input.value='';edited();});
+ const reset=button(actions,uiText('distanceClear'),()=>{for(const input of fields)input.value='';shape.value='';edited();});
  reset.type='button';
  button(actions,uiText('editCancel'),()=>dialog.close()).type='button';
  const number=input=>input.value||input.validity.badInput?input.valueAsNumber:null;
@@ -169,6 +182,7 @@ function openDistanceMonitor(source){
   // Keep the original three-field storage format when the optional fields are blank.
   const config={empty:number(empty),full:number(full),minimum:number(minimum)};
   const lowPercent=number(low),capacityLitres=number(capacity);
+  if(shape.value)config.shape=shape.value;
   if(lowPercent!==null)config.lowPercent=lowPercent;
   if(capacityLitres!==null)config.capacityLitres=capacityLitres;
   return config;
@@ -207,7 +221,13 @@ function openDistanceMonitor(source){
   const message=issue?uiFormat(issue,bounds):writeFailed?uiText('distanceStorage'):'';
   error.hidden=!message;
   if(error.textContent!==message)error.textContent=message;
+  hint.textContent=config.shape?studioText('Leer und voll müssen dem ganzen Innendurchmesser entsprechen.',
+   'Empty and full must span the entire inside diameter.'):uiText('distanceShape');
+  low.parentNode.firstChild.textContent=config.shape?studioText('Warnen ab diesem Restvolumen (%)','Warn at or below this volume (%)'):uiText('distanceLow');
   showDistanceStatus(preview,issue?null:config,mm);
+  const saved=!issue&&original?.capacityLitres&&['empty','full','shape','capacityLitres'].every(id=>config[id]===original[id]);
+  analysis.textContent=saved?dailyTankTrend(source,mm,config):'';
+  analysis.hidden=!analysis.textContent;
   reset.disabled=clear;
   save.disabled=!!issue||clear&&!raw;
   save.textContent=uiText(clear&&raw?'distanceRemove':'vSave');

@@ -155,10 +155,25 @@ if(previewRange){
  document.getElementById('previewMode').value=previewSnapshots.start;
  previewSensors(previewSnapshots.start);
 }
-if(location.hash==='#eigener-sensor')window.addEventListener('load',async()=>{
+const previewLinks={
+ '#eigener-sensor':()=>{showView('sensors');openDriverWizard();},
+ '#bibliothek':()=>{showView('sensors');openDriverWizard('','library');},
+ '#assistent':()=>openGoalSetup(),
+ '#simulation':()=>openTwin(),
+ '#tank':()=>{showView('sensors');previewTank();},
+ '#tagesbericht':()=>{showView('history');el('dailyReport').open=true;renderDailyReport();el('dailyReport').scrollIntoView();},
+ '#bausteine':()=>{
+  showView('manage');
+  const source=previewState.devices.find(d=>d.type==='SHT4x')?.source;
+  if(source)openRuleBlocks('FAN1',{join:'and',blocks:[
+   {source,signal:'climate.temperature_c',op:'gt',value:22},
+   {source,signal:'climate.humidity_pct',op:'gt',value:55}
+  ],thenPercent:80,elsePercent:30,fallbackPercent:0});
+ }
+};
+if(Object.hasOwn(previewLinks,location.hash))window.addEventListener('load',async()=>{
  await (statusRequest||refresh());
- showView('sensors');
- openDriverWizard();
+ previewLinks[location.hash]?.();
 });
 document.querySelector('a[href="/wifi"]').addEventListener('click',event=>event.preventDefault());
 </script>'''

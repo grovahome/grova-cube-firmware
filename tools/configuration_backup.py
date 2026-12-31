@@ -327,7 +327,7 @@ def validate_equipment_export(equipment):
     if created is not None and not unsigned_32(created):
         raise ValueError("Invalid equipment export timestamp")
     config = equipment["configuration"]
-    if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 9):
+    if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 10):
         raise ValueError("Unsupported equipment configuration schema")
     validate_equipment_rows(config)
 

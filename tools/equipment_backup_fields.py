@@ -50,9 +50,17 @@ def validate_source_policy(rule):
         raise ValueError("Invalid source policy in equipment backup")
 
 
-def automation_fields(automation):
-    fields(automation, text="demand_policy", numbers="fallback_percent pulse_ms cooldown_s",
+def automation_fields(automation, schema):
+    fields(automation, text="demand_policy", numbers="fallback_percent pulse_ms cooldown_s then_percent else_percent",
            objects="condition", arrays="rules")
+    if automation.get("demand_policy") == "branches":
+        actions = [automation.get(key) for key in ("then_percent", "else_percent", "fallback_percent")]
+        if (schema != 10 or "condition" not in automation or not automation.get("rules") or
+                any(type(level) is not int or not 0 <= level <= 100 for level in actions) or
+                actions[0] == actions[1]):
+            raise ValueError("Invalid equipment branch actions or schema")
+    elif {"then_percent", "else_percent"} & automation.keys():
+        raise ValueError("Unexpected equipment branch actions")
     if "condition" in automation:
         condition_nodes(automation["condition"])
     for rule in rows(automation, "rules", 6):
@@ -86,11 +94,11 @@ def validate_equipment_rows(config):
                        numbers="voltage power_voltage max_runtime_ms max_daily_runtime_ms", objects="automation plan")
             else:
                 fields(device, text="name mode fan_role zone", flags="enabled continue_on_clock_loss", objects="automation plan")
-            if "zone" in device and (config.get("schema") != 9 or device.get("mode") != "automatic" or
+            if "zone" in device and (config.get("schema") not in (9, 10) or device.get("mode") != "automatic" or
                                      (scope == "fan_ports" and device.get("enabled") is not True) or
                                      not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", device["zone"])):
                 raise ValueError("Invalid equipment zone")
             if "automation" in device:
-                automation_fields(device["automation"])
+                automation_fields(device["automation"], config.get("schema"))
             if "plan" in device:
                 plan_fields(device["plan"])

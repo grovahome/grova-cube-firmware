@@ -141,7 +141,8 @@ function refreshSourcePolicy(select){
   option.textContent=policy.sources.join(' / ')+' ('+uiFormat('rQuorum',{n:policy.quorum,diff:deviceNumber(policy.max_spread)})+')';
  }
 }
-function makeSensorEditor(parent,id,p,initial={}){
+function makeSensorEditor(parent,id,p,saved={}){
+ const initial=saved.demand_policy==='branches'?{}:saved;
  const box=document.createElement('fieldset');box.id=id+'_sensor_fields';parent.append(box);const legend=document.createElement('legend');editorCaption(legend,'rTitle');box.append(legend);
  const hint=document.createElement('p');hint.className='sub';editorCaption(hint,'rHint');box.append(hint);
  const analog=['0_10v','pwm'].includes(p?.connection),pulse=!!p?.timed;
@@ -282,7 +283,11 @@ function makeSensorEditor(parent,id,p,initial={}){
  function renumber(){[...rows.children].forEach((r,i)=>uiNote(r.querySelector('legend'),'rPriority',{n:i+1}));add.disabled=rows.children.length>=6;}
  const add=editorButton(box,'rAdd',()=>{addRule();markEquipmentDirty();});add.id=id+'_sensor_add';for(const [index,rule] of (initial.rules||[]).entries())addRule(rule,index);
  for(const input of [fallback,pulseDuration,cooldown])input.oninput=markEquipmentDirty;
- return {box,addRule,read(){const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(strategy.value!=='highest')config.demand_policy=strategy.value;if((!pulse&&!fallback.value)||!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw editorError('rInvalidFallback');
+ const blocks=makeRuleBlocks(box,id,p,saved);
+ return {box,addRule,blocks,read(){
+  const branches=blocks?.read();
+  if(branches)return branches;
+  const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(strategy.value!=='highest')config.demand_policy=strategy.value;if((!pulse&&!fallback.value)||!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw editorError('rInvalidFallback');
   if(pulse){config.pulse_ms=pulseMilliseconds(pulseDuration,p.max_runtime_ms,'schedPulseError');config.cooldown_s=cooldownSeconds(cooldown.valueAsNumber);}
   for(const row of rows.children){const get=c=>row.querySelector('.rule-'+c).value,key=get('source').split('|');if(key.length!==2||!key[0])throw editorError('rInvalidReading');const r={source:key[0],signal:key[1],direction:get('direction'),target:Number(get('target')),band:Number(get('band')),hysteresis:Number(get('hysteresis')),delay_s:Number(get('delay'))};
    if(['target','band','hysteresis','delay'].some(k=>get(k)==='')||!Number.isFinite(r.target)||!Number.isFinite(r.band)||r.band<=0||!Number.isFinite(r.hysteresis)||r.hysteresis<0||r.hysteresis>r.band||!Number.isInteger(r.delay_s)||r.delay_s<0||r.delay_s>300)throw editorError('rInvalidTarget');
@@ -369,7 +374,7 @@ function makeOperationEditor(parent,id,p,old={},replaceRules=false){
  }
  function update(){editorCaption(modeHint,modeHelp[mode.value]);plan.hidden=mode.value!=='scheduled'||!p;sensors.box.hidden=mode.value!=='automatic'||!p;const enabled=el(id+'_plan_enabled');if(mode.value==='scheduled'&&!enabled.checked){enabled.checked=true;enabled.onchange();}else if(mode.value!=='scheduled')enabled.checked=false;}
  mode.onchange=()=>{update();markEquipmentDirty();};update();
- return {addRule:sensors.addRule,read(){
+ return {addRule:sensors.addRule,blocks:sensors.blocks,read(){
   const selected=mode.value;
   if(!selected)throw editorError('wPickMode');
   const row={mode:selected,...(fan?{fan_role:role.value}:{}),plan:selected==='scheduled'?readPlan(id,p):{...(old.plan||{slots:[]}),enabled:false},...(selected==='automatic'?{automation:sensors.read()}:old.automation?{automation:old.automation}:{})};

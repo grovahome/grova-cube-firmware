@@ -38,6 +38,8 @@
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="openDashboardSettings()" data-ui="editLayout"></button></div>
+<div id="goalWatch" class="studio-box" hidden><span id="goalStatus" role="status"></span>
+<div class="studio-actions"><button type="button" id="goalCalibrate"></button><button type="button" id="goalClear"></button></div></div>
 <div id="sensorChange" hidden>
 <button id="openSensorChange" type="button" onclick="openChangedSensor()" aria-live="polite" aria-atomic="true"><strong></strong><span></span></button>
 <button id="setupDetected" type="button" hidden data-ui="assistantSetup" onclick="setupDetectedSensor()">Einrichten</button>
@@ -67,6 +69,7 @@
 <section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
 
 <section id="deviceState" aria-label="Gerätezustände"><div class="heading"><h3 data-ui="manage">Geräte</h3><button data-device-caption="viewAll" onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p data-device-caption="repairInfo">Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button data-device-caption="repair" id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p data-device-caption="empty" class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><fieldset id="deviceControls"><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></fieldset></section>
+<div class="studio-actions studio-start"><button type="button" data-goal onclick="openGoalSetup()">Nach Ziel einrichten</button><button type="button" data-twin onclick="openTwin()">24 h simulieren</button></div>
 <section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
 <h3 id="virtualClimateHeading" data-ui="virtualClimateHeading"></h3>
 <small id="climateNote" data-ui="climateNote"></small><span id="climateQuality"></span>
@@ -256,7 +259,9 @@
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
-<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2 id="historyHeading">Verlauf</h2></div><section id="trendHistory">
+<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2 id="historyHeading">Verlauf</h2></div>
+<details id="dailyReport" class="card" ontoggle="if(this.open)renderDailyReport()"><summary id="dailyReportTitle">Tagesbericht</summary><div id="dailyReportBody"></div></details>
+<section id="trendHistory">
 <div id="trendPeriods" role="group" aria-labelledby="historyHeading">
 <button type="button" data-range="60" aria-pressed="true">1 h</button>
 <button type="button" data-range="daily" aria-pressed="false">24 h</button>
@@ -400,6 +405,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </details>
 </section>
 <section id="view-manage" aria-label="Geräte" hidden>
+<div class="studio-actions studio-start"><button type="button" data-goal onclick="openGoalSetup()">Nach Ziel einrichten</button><button type="button" data-twin onclick="openTwin()">24 h simulieren</button></div>
 <fieldset data-admin>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
 <div id="deviceLinks" class="device-links"></div>

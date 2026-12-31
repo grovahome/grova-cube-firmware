@@ -143,4 +143,5 @@ function refreshSensorOptions(){
   select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
   select.value=selected;
  }
+ refreshRuleBlocks();
 }

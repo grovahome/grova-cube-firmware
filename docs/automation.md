@@ -30,7 +30,13 @@ temperature, humidity, pressure, CO2, lux, UV and distance, as supplied by detec
 Disconnected selections remain saved and visible. The global best-source registry
 continues to support old telemetry, but cannot silently replace an automation input.
 
-Each rule has a target, an explicit device effect (raise/lower), proportional band,
+The [block editor](rule-blocks.md) combines one to six thresholds using
+AND or OR. It requests a fixed Then or Else level when all inputs are
+fresh and uses a separate fallback otherwise. This policy supports PWM,
+0–10 V and non-pulsed switched outputs. See [block actions](api.md#block-actions)
+for the schema 10 format.
+
+In the individual rule editor each rule has a target, an explicit device effect (raise/lower), proportional band,
 hysteresis and debounce (default 5 s, configurable 0..300). Target control is bounded
 proportional demand, not PID or a guarantee of simultaneous environmental targets.
 Normal compatible demands combine by maximum; ties retain the earlier rule.

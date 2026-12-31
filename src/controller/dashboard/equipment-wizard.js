@@ -270,7 +270,7 @@ function describeWizard(payload){
   for(const [index,rule] of device.automation.rules.entries()){
    field('wRule',()=>describeRule(rule,device,profile,index),index);
   }
-  field('wDemand',()=>policySummary(device.automation));
+  field('wDemand',()=>device.automation.demand_policy==='branches'?blockSummary(device,profile):policySummary(device.automation));
   field('wMissing',()=>profile.timed?uiText('wNoPulse'):deviceNumber(device.automation.fallback_percent)+' %');
   if(!profile.timed)field('wClock',()=>uiText(device.continue_on_clock_loss?'wContinue':'wStop'));
  }

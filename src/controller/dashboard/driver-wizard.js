@@ -34,7 +34,7 @@ async function loadDriverModels(mode=driverDraft?.mode){
  }catch{request.failed=true;}
  if(driverDraft!==request||!gateDriverWizard())return;
  showDriverStep(0);
- if(mode==='manage')await openSensorProfiles(mode);
+ if(mode==='manage'||mode==='library')await openSensorProfiles(mode);
 }
 function gateDriverWizard(){
  const draft=driverDraft;
@@ -46,6 +46,7 @@ function gateDriverWizard(){
  el('driverForm').hidden=!ready||!!draft.runtime;
  el('profilePanel').hidden=!ready||!draft.runtime;
  if(!ready){
+  sensorLibrary.dismiss();
   const message=uiText(!fresh?'redOffline':draft.stale?'driverStale':draft.failed?'driverLoadError':'guideLoading');
   const note=el('driverStatusNote');
   if(note.textContent!==message)note.textContent=message;

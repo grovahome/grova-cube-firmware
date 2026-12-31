@@ -767,7 +767,8 @@ rejected. A missing local date yields unknown. In the wizard select
 
 Automatic configurations accept `automation.demand_policy`: `highest`
 (default), `lowest` (including zero), `priority` (first nonzero normal
-demand in rule order), or `exclusive` (exactly one nonzero normal demand).
+demand in rule order), `exclusive` (exactly one nonzero normal demand),
+or [`branches`](#block-actions) (two explicit actions).
 With `exclusive`, two or more active rules produce zero normal demand,
 `winning_rule: -1` and `NORMAL_CONFLICT`, even if the percentages match.
 The individual rules retain their requested percentages in diagnostics.
@@ -825,17 +826,60 @@ configuration schema 4. In the device wizard choose **Eigene Kennlinie** under *
 A validated condition can be included as `automation.condition` in the
 normal equipment configuration. Saved trees use the same four-level and
 15-node limits as the preview. Invalid trees are rejected before the
-equipment revision or stored configuration changes. A false or unknown condition blocks
-normal demand only. Configured limit actions and missing-input fallback
+equipment revision or stored configuration changes. For policies other
+than `branches`, a false or unknown condition blocks normal demand only. Configured limit actions and missing-input fallback
 retain priority, and all requests still pass through existing output
 interlocks. Diagnostics report the configured condition result when the
 rule evaluation is available. The controller persists configurations with
-conditions as schema 2; schema 1 remains supported. Firmware that only
+conditions as schema 2 or higher. Schema 1 remains supported. Firmware that only
 supports schema 1 rejects schema 2 instead of ignoring the condition.
 In the wizard review, **Zusätzliche Bedingungen** can test a temporary
 expression or include it in **Pausiert speichern**. Existing expressions
 are prefilled and can be removed explicitly. While a saved expression
 exists, the editor guards ordering and identity of referenced rules. The review also displays a plain-language expression as the condition is edited.
+
+### Block actions
+
+[The graphical editor](rule-blocks.md) stores `automation.demand_policy`
+as `branches`. It uses the regular `configure_equipment` command, Paused
+save, revision check and explicit release. The controller stores and
+exports schema 10 whenever a branch rule is present, including inactive
+rules. Older schema labels on an imported branch configuration are rejected.
+Backups with zones may use schema 9 or 10.
+
+Each of the one to six rules supplies one named source, signal and target.
+Set `band` to 1, `hysteresis` and `delay_s` to 0. Use direction `lower` for
+`gt` or `ge`, and `raise` for `lt` or `le`. Each comparison references its own
+rule index as both `rule` and `right_target_rule` in array order. For one
+rule, use that comparison as `condition`. For two or more, group the
+comparisons under a single `and` or `or`. Curves, limits, source policies,
+offsets, additional gates and pulse devices cannot be combined with this
+policy.
+
+```json
+{
+  "demand_policy": "branches",
+  "then_percent": 80,
+  "else_percent": 30,
+  "fallback_percent": 0,
+  "rules": [
+    {"source":"SHT4x@ch0/0x44","signal":"climate.temperature_c","target":26,"direction":"lower","band":1,"hysteresis":0,"delay_s":0},
+    {"source":"SHT4x@ch0/0x44","signal":"climate.humidity_pct","target":70,"direction":"lower","band":1,"hysteresis":0,"delay_s":0}
+  ],
+  "condition": {"op":"and","args":[
+    {"op":"gt","rule":0,"right_target_rule":0},
+    {"op":"gt","rule":1,"right_target_rule":1}
+  ]}
+}
+```
+
+All three percentages are required integers from 0 to 100. Switched
+loads accept 0 or 100 only. Then and Else must differ. A missing input
+selects `fallback_percent` before the combined condition, even with OR.
+Otherwise true selects `then_percent` (`BRANCH_THEN`), false selects
+`else_percent` (`BRANCH_ELSE`) and an unresolved result requests zero.
+The group owns the decision, so `winning_rule` is -1 while a branch is
+selected. Preview and history replay use the same evaluation.
 
 ### Profile phase clock
 
@@ -915,7 +959,8 @@ cannot invoke it. Validate the full package with the host profile validator.
 
 From Founder .468 a bound automatic role with a zone carries its
 `zone` ID on both the change and the proposed equipment or fan row.
-The configuration uses schema 9 when any row has this field. It accepts
+The configuration uses schema 9 when any row has this field, or schema
+10 if it also contains block actions. It accepts
 one lower-case profile identifier per automatic device, up to 48 ASCII
 bytes. A fixed fan port must be enabled. The field cannot represent a
 second owner. Duplicate slots, channel conflicts and occupied power
