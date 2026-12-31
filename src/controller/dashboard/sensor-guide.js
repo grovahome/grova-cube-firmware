@@ -56,9 +56,6 @@ function guideIndex(text){
 function sensorSearchQuery(value){
  return guideWords(value).replace(/\b(?:i2c\s*)?(?:anschluss|port|ch)\s*(\d+)\b/g,'ch$1');
 }
-function sensorModelTitle(model){
- return model==='SHT4x'?'SHT4x (SHT41)':model;
-}
 // Always match a name, port and address on the same device. A digit in a
 // model name must never be mistaken for a port.
 function sensorMatches(words,text,address,device){
@@ -129,7 +126,7 @@ function renderSensorGuide(){
  for(const {model,signals,addresses,sources} of guideModels(request.models,devices)){
   const title=sensorModelTitle(model);
   const readings=signals.map(uiSignal).join(' · ');
-  const text=guideIndex([title,readings,...signals].join(' '));
+  const text=sensorSearchText(model,signals);
   const matchesQuery=(address,device)=>sensorMatches(words,text,address,device);
   const detected=(sources||devices.get(model)||[]).filter(d=>addresses.includes(d.address)&&matchesQuery(d.address,d));
   const matches=addresses.filter(address=>matchesQuery(address)||detected.some(d=>d.address===address));

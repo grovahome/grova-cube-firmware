@@ -53,37 +53,6 @@ function liveBlockValue(key){
  if(reading?.quality==='OK'&&measurementCurrent(reading.age_ms))return reading.value;
  if(!virtual?.signals&&signal===airVpdQuantity)return virtual?.air_vpd_kpa;
 }
-// For AND, intersect all accepted intervals per source. For OR, do the same
-// with their complements: an empty intersection makes ELSE unreachable.
-function blockConflict(blocks,join){
- const bounds=new Map(),seen=new Set();
- let variable=false;
- for(const {source,signal,op,value} of blocks){
-  const key=source+'|'+signal,signature=key+'|'+op+'|'+Math.fround(value);
-  if(seen.has(signature))return 'duplicate';
-  seen.add(signature);
-  const {min,max}=blockRange(source,signal);
-  const range=bounds.get(key)||{min,max};
-  const lower=(op==='gt'||op==='ge')===(join==='and');
-  const exclusive=(op==='gt'||op==='lt')===(join==='and');
-  const target=Math.fround(value);
-  // Compare intervals at the controller's relative tolerance.
-  const tolerance=1e-6*Math.max(1,Math.abs(target));
-  const threshold=target+(op==='gt'||op==='le'?tolerance:-tolerance);
-  variable||=lower?threshold>min||threshold===min&&exclusive:threshold<max||threshold===max&&exclusive;
-  if(lower&&threshold>=range.min){
-   range.openMin=exclusive||threshold===range.min&&range.openMin;
-   range.min=threshold;
-  }
-  if(!lower&&threshold<=range.max){
-   range.openMax=exclusive||threshold===range.max&&range.openMax;
-   range.max=threshold;
-  }
-  if(range.min>range.max||range.min===range.max&&(range.openMin||range.openMax))return join==='and'?'impossible':'always';
-  bounds.set(key,range);
- }
- if(!variable)return join==='and'?'always':'impossible';
-}
 function blockConfiguration({blocks,join,thenPercent,elsePercent,fallbackPercent}){
  const rules=blocks.map(({source,signal,op,value})=>({source,signal,target:value,
   direction:op==='gt'||op==='ge'?'lower':'raise',band:1,hysteresis:0,delay_s:0}));

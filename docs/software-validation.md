@@ -1,5 +1,34 @@
 # Software validation
 
+## Founder .593 configuration and monitoring
+
+31 December 2026 · The standard S3 build uses 137,252 bytes of static
+RAM and 1,867,837 bytes of flash. The application is 1,868,208 bytes.
+The dashboard measures 1,174,626 bytes, or 360,989 bytes with gzip.
+The [resource limits](../tools/check_founder_quality.py) remain unchanged.
+
+- The [monitor fixture](../tests/controller/system_monitor_test.cpp)
+  simulates a day without a browser. It checks retention, gaps, incident
+  capture and allocation failure. The fixed-size log uses less than 5 KiB
+  of PSRAM. The soak recorder accepts `--history-route system`.
+- The [startup fixture](../tests/controller/ota_cases.h) exercises 19
+  pending-image and invalid-slot scenarios, including a nonzero simulated
+  fan output, and verifies the persisted Pause on the next boot.
+- [Browser checks](../tests/controller/check_equipment_history.cjs) cover
+  the simple view, update evidence, conflicting rules, cancellation,
+  stale previews, permission changes and restoring a scheduled fan.
+  [System backup tests](../tests/controller/check_system_backup.cjs)
+  include different Cores, newer virtual sensor IDs, concurrent edits,
+  incompatible files, serial mismatches and lost acknowledgements.
+- The [offline demo](../tools/preview_web.py) includes simulated examples
+  at `#sensorwechsel`, `#verlauf`, `#selbsttest` and `#sicherung`.
+  Generate it with `--starter-kit` using the host blank fixture.
+
+Hardware acceptance remains open. Verify actual driver levels and fan
+behavior at startup, PSRAM use and stop latency during concurrent HTTP
+requests, 24-hour sampling, physical sensor identity and reconnection on
+the target Core.
+
 ## Founder .592 dashboard and sensors
 
 31 December 2026 · Local standard Founder S3 build and software checks.

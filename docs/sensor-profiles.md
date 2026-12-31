@@ -11,9 +11,10 @@ Chips wie den VL53L0X genügt die normale automatische Erkennung.
    Core aus, verbinde das Modul mit einem freien I²C-Port und starte den
    Core. Pausiere die Ausgänge und warte auf die Bestätigung.
 2. **Prüfen.** Wähle **Sensoren → Eigenen Sensor hinzufügen → I²C-Anschlüsse prüfen**.
-   Der Scan zeigt freie Zuordnungen an den Ports 0 bis 7. Vergleiche den
-   vorgeschlagenen Chip mit der Aufschrift auf dem Modul. Verschiedene
-   Chiptypen können dieselbe Adresse haben. Passt der Vorschlag nicht,
+   Der Scan zeigt jeden freien Treffer an den Ports 0 bis 7 einmal pro
+   Anschluss und Adresse. Ab .593 bündelt GROVA passende Modelle und
+   eigene Vorlagen. Bei mehreren Vorschlägen wählst du den Chip nach der
+   Aufschrift auf deinem Modul. Passt keiner der Vorschläge,
    wähle ab .588 **Anderer Chip** oder **Profil öffnen**. GROVA behält
    den gefundenen Port und die Adresse bei. Prüfe eine Abweichung von
    der Datei vor der Messung. Tippe auf **Messung testen**
@@ -40,12 +41,13 @@ Bestätigung bleiben für jeden Anschluss einzeln erforderlich.
 | [BH1750](../profiles/sensors/BH1750.grovasensor) | Helligkeit | 0x23 oder 0x5C | Port 4 · 640 lx |
 | [TMP102](../profiles/sensors/TMP102.grovasensor) | Temperatur | 0x48 bis 0x4B | Port 5 · 23,5 °C |
 | [MCP9808](../profiles/sensors/MCP9808.grovasensor) | Temperatur | 0x18 bis 0x1F | Port 2 · 21,25 °C |
-| [LM75B](../profiles/sensors/LM75B.grovasensor) | Temperatur | 0x4F im Beispiel | Port 7 · 22,5 °C |
+| [LM75B](../profiles/sensors/LM75B.grovasensor) | Temperatur | 0x48 bis 0x4F | Port 7 · 22,5 °C |
 
-Die ersten drei Modelle stehen in der **Sensordatenbank**. Beim LM75B
-wählst du **Profil öffnen**, die Datei und den Port. Das Beispiel geht von
-A0, A1 und A2 auf High aus. Prüfe die tatsächliche Adresse am Modul.
-Ändere bei Bedarf die Adresse vor dem Test.
+Alle vier Modelle stehen in der **Sensordatenbank**. Du kannst den Namen
+auch direkt in den Assistenten eingeben. Beim LM75B ist das Register
+bereits eingestellt. Die vorgeschlagene Adresse 0x4F setzt A0, A1 und A2
+auf High voraus. Übernimm bei einem Scan die gefundene Adresse. Prüfe
+die Adresse bei manueller Einrichtung vor dem Test.
 
 ## Eingerichtete Sensoren wiederfinden
 

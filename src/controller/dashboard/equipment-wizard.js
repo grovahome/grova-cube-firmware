@@ -242,6 +242,11 @@ function describeWizard(payload){
  wizard.reviewReadings=null;
  const p=document.createElement('p');p.className='notice';
  p.id='wizardPauseNotice';review.append(p);wizardNotice();
+ const issues=ruleFindings(payload);
+ if(issues.length){
+  const notice=document.createElement('div');notice.className='notice';review.append(notice);
+  translatedNote(notice,()=>ruleFindings(payload).join(' · '));
+ }
  if(wizard.removing){
   const removed=document.createElement('p');
   translatedNote(removed,()=>uiFormat('wRemoved',{name:portDevice(id)?.name||mapPortName(id)}));

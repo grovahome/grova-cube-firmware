@@ -57,7 +57,7 @@ async function exercise(browser,width,lang){
    if(req.headers()['x-grova-local-request']!=='1'||req.headers()['x-grova-core']!==d.cube_id)
     errors.push('Missing local request context');
    if(action==='scan'){
-    profiles.job={id,state:'done',found:[{channel,address:35},{channel:5,address:72}]};
+    profiles.job={id,state:'done',found:[{channel,address:35},{channel:5,address:72},{channel:5,address:72}]};
     pending=true;
    }else if(action==='test'){
     profiles.job=failTest?{id,state:'error'}:{id,state:'done',value:payload.profile.signal==='light.lux'?375:23.5};
@@ -108,6 +108,14 @@ async function exercise(browser,width,lang){
  await loc('#profileLibrary').waitFor();
  assert.match(await loc('#profileLibrary').innerText(),lang==='de'?/Sensordatenbank/i:/library/i);
  await fit();
+ // Every shipped preset must agree with the portable file and its supported
+ // addresses. The Core keeps complete control of all driver reservations.
+ assert.deepEqual(await page.evaluate(()=>Object.fromEntries(sensorProfileLibrary.map(
+  p=>[p.model,profileTemplate(p)]))),library);
+ assert(await page.evaluate(()=>sensorProfileLibrary.every(p=>
+  p.addresses.every(a=>!sensorProfileIssue(profileTemplate(p,a))))));
+ assert(await page.evaluate(()=>['SHT4x','sht41','SCD41','VL53L0X','BH1750'].every(model=>
+  sensorProfileIssue({...profileTemplate(sensorProfilePreset('LM75B')),model}))));
  await loc('#driverModel').fill('bh1750');
  assert.equal(await loc('#profileDirect').getAttribute('data-profile-model'),'BH1750');
  await loc('#driverModel').fill('');
@@ -125,10 +133,14 @@ async function exercise(browser,width,lang){
  await blocked(test);await fit();await click('#profileBack');
  // A custom 11-bit temperature register must produce the same portable file as the example.
  // Enter follows the primary action, leaving driver generation to its explicit button.
- await loc('#driverModel').fill('LM75B');
+ await loc('#driverModel').fill('lm75b');
+ assert.equal(await loc('#profileDirect').getAttribute('data-profile-model'),'LM75B');
  await loc('#driverModel').press('Enter');
  await loc('#profileModel').waitFor();
  assert.equal(await loc('#profileModel').inputValue(),'LM75B');
+ assert.deepEqual(await download(),library.LM75B);
+ assert(await loc('#profileRegister').isHidden());
+ await click('#profileDecoder summary');
  await loc('#profileAddress').fill('0x4F');
  await loc('#profileChannel').selectOption('7');
  await loc('#profileSignal').selectOption('climate.temperature_c');
@@ -165,7 +177,14 @@ async function exercise(browser,width,lang){
  // The same address can belong to a TMP102 or an LM75B. Reuse the scan,
  // keep the chosen port, and never send a measurement on our own.
  const ambiguous=loc('[data-profile-channel="5"][data-profile-address="72"]');
- await ambiguous.click();
+ await ambiguous.waitFor();
+ assert.equal(await loc('#profileChoices button').count(),2);
+ assert.match(await ambiguous.innerText(),/TMP102.*LM75B/);
+ await ambiguous.click();await fit();
+ assert.equal(await loc('[data-suggested-template]').count(),2);
+ assert.match(await loc('#profileHint').innerText(),lang==='de'?/Aufschrift/:/marking/);
+ await blocked(test);await blocked(save);
+ await click('[data-suggested-template="TMP102"]');
  assert.match(await loc('#profileHeading').innerText(),/TMP102/);
  await fit();await click('#profileOther');
  assert.equal(await loc('#profileModel').inputValue(),'');
@@ -183,7 +202,12 @@ async function exercise(browser,width,lang){
  assert.equal(await loc('#profileChannel').inputValue(),'5');
  assert(await test.isEnabled());await blocked(save);
  await click('#profileBack');await ambiguous.click();
- await openScanned('BH1750');
+ await click('#profileChooseOther');
+ assert.equal(await loc('#profileChannel').inputValue(),'5');
+ assert.equal(await loc('#profileAddress').inputValue(),'0x48');
+ await click('#profileBack');await ambiguous.click();
+ const [filePick]=await Promise.all([page.waitForEvent('filechooser'),click('#profileChooseFile')]);
+ await filePick.setFiles(example('BH1750'));
  await loc('#profileError').waitFor();
  await blocked(test);await blocked(save);
  await click('#profileBack');
@@ -418,7 +442,8 @@ async function preview(browser){
  await page.click('#profileContinue');
  assert.equal(await page.locator('[data-profile-channel]').count(),3);
  assert.equal(await page.locator('[data-profile-channel="4"]').count(),0);
- await page.click('[data-profile-channel="5"]');await page.click('#profileTest');await page.click('#profileSave');
+ await page.click('[data-profile-channel="5"]');await page.click('[data-suggested-template="TMP102"]');
+ await page.click('#profileTest');await page.click('#profileSave');
  await page.waitForSelector('#profileContinue');
  assert.equal(await page.evaluate(()=>state.devices.length),5);
  assert.deepEqual(errors,[]);

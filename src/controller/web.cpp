@@ -20,6 +20,7 @@
 #include "controller/devices.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/monitor_log.h"
 #include "controller/http_request.h"
 #include "controller/https.h"
 #include "controller/json_response.h"
@@ -1024,6 +1025,11 @@ void begin() {
       }
       if (server.arg("identity") == "1") return founderHistory::liveJson(output, founderApp::deviceId(), founderApp::bootSession());
       return founderHistory::liveJson(output);
+    });
+  });
+  server.on("/api/v1/history/system", HTTP_GET, []() {
+    sendHistory(HistoryRoute::System, [](String& output) {
+      return founderMonitor::historyJson(output, founderApp::deviceId(), founderApp::bootSession());
     });
   });
   server.on("/api/v1/history/daily", HTTP_GET, []() {

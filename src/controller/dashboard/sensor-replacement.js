@@ -64,34 +64,81 @@ const sensorReplacement=(()=>{
    state.virtual_sensors?.revision,state.local_records?.sensor_profiles,
    c?.input_mode,c?.input_mode==='fixed'&&[c.temperature_source,c.humidity_source]]);
  }
- function measurements(source,group){
-  const matches=state.devices.filter(d=>d.source===source);
-  const d=matches[0];
-  if(matches.length!==1||!sensorIdentityMatches(d)||d.ready!==true||d.valid!==true||!isUint32(d.age_ms))return null;
+ // The same check produces the list of choices and explains each omission.
+ // A candidate must provide every required quantity at the same time.
+ function inspect(source,group){
+  const matches=state.devices.filter(d=>d.source===source),d=matches[0];
+  if(matches.length!==1||!sensorIdentityMatches(d))return {reason:uiText('sensorWaitModel')};
+  if(d.binding_required)return {reason:uiText('sensorCheckBinding')};
+  if(d.ready!==true)return {reason:uiText('sensorUnavailable')+'. '+sensorAdvice(d,'sensorUnavailable')};
   const values=[];
   for(const signal of group.signals){
    const samples=d.signals?.filter(r=>r.id===signal)||[],sample=samples[0];
-   if(samples.length!==1||sample.quality!=='OK'||!isUint32(sample.age_ms)||
-      sample.unit!==physicalSignals[signal]?.unit||!usablePhysicalReading(d,sample))return null;
-   values.push(uiMeasure(sample.value,sample.unit));
+   const label=uiSignal(signal),unit=physicalSignals[signal]?.unit;
+   if(!sample){
+    const supplied=sensorQuantities(d).join(', ');
+    return {reason:(supplied?t('Liefert ','Measures ')+supplied+'. ':'')+
+     t('Es fehlt ','Missing ')+label+'. '+t('Wähle einen Sensor mit dieser Messgröße.','Choose a sensor that measures it.')};
+   }
+   if(samples.length!==1)return {reason:label+' · '+uiText('sensorWaitModel')};
+   if(!unit||sample.unit!==unit)return {reason:label+' · '+t('Prüfe die Einheit. Erwartet wird ','Check the unit. Expected ')+uiUnit(unit||'')+'.'};
+   if(!isUint32(d.age_ms)||!isUint32(sample.age_ms))
+    return {reason:label+' · '+t('Zeitangabe fehlt.','Missing timestamp.')+' '+uiText('sensorWaitFresh')};
+   const age=Math.max(d.age_ms,sample.age_ms);
+   if(sample.quality==='STALE'||!measurementCurrent(age)){
+    const ago=age>=10000?' ('+Math.floor(age/1000)+' s)':'';
+    return {reason:label+' · '+uiText('stale')+ago+'. '+uiText('sensorWaitFresh')};
+   }
+   if(d.valid!==true||sample.quality!=='OK'||!usablePhysicalReading(d,sample)){
+    const status=sensorStatus(d);
+    const hint=['rangeOutside','rangeRejected'].includes(status)?status:'invalidValue';
+    return {reason:label+' · '+uiText(hint)+'. '+sensorAdvice(d,hint)};
+   }
+   values.push(uiMeasure(sample.value,unit));
   }
-  if(group.rules?.some(rule=>rule.signal===airVpdQuantity)&&!Number.isFinite(d.air_vpd_kpa))return null;
-  return values;
+  if(group.rules?.some(rule=>rule.signal===airVpdQuantity)&&!Number.isFinite(d.air_vpd_kpa))
+   return {reason:t('VPD fehlt. Prüfe Temperatur und Luftfeuchte.','Missing VPD. Check temperature and humidity.')};
+  return {values};
  }
- function compatible(group,source){
-  if(!measurements(source,group))return false;
-  // Do not let one probe occupy two places in a voting group, or compare
-  // a physical pressure or CO₂ probe against itself.
-  if(group.rules?.some(rule=>uses(rule,source)))return false;
-  if(group.kind==='named'){
-   const item=state.virtual_sensors.items.find(i=>i.id===group.id);
-   if(!item)return false;
-   if(group.signals.includes('climate.co2_ppm')&&
-      [item.co2_comparison.source,item.co2_comparison.reference_source].includes(source))return false;
-   if(group.signals.includes('climate.pressure_hpa')&&
-      [item.drying_potential.pressure_source,item.drying_potential.reference_pressure_source].includes(source))return false;
+ function conflict(group,source){
+  // A physical probe cannot occupy two positions in a voting group or
+  // serve as its own CO₂ or pressure reference.
+  const rule=group.rules?.find(rule=>uses(rule,source));
+  if(rule)return (rule.source===source?t('Bereits als Hauptquelle verwendet.','Already the primary source.'):
+   t('Bereits als Reserve verwendet.','Already a reserve.'))+' '+t('Wähle einen anderen Sensor für diese Regel.','Choose another sensor for this rule.');
+  if(group.kind!=='named')return '';
+  const item=state.virtual_sensors.items.find(i=>i.id===group.id);
+  if(!item)return uiText('driverStale');
+  const co2=item.co2_comparison,pressure=item.drying_potential;
+  if(group.signals.includes('climate.co2_ppm')&&[co2?.source,co2?.reference_source].includes(source)||
+     group.signals.includes('climate.pressure_hpa')&&[pressure?.pressure_source,pressure?.reference_pressure_source].includes(source))
+   return t('Schon Teil des Vergleichs. Wähle eine unabhängige Quelle.','Already part of this comparison. Choose an independent source.');
+  return '';
+ }
+ function explain(view,g,rejected,empty){
+  const {help,issues}=g;
+  help.hidden=!rejected.length;
+  if(help.hidden)help.open=false;
+  else if(empty&&!g.empty)help.open=true;
+  g.empty=empty;
+  // Keep disclosure state and keyboard focus through ordinary status polls.
+  const key=JSON.stringify(rejected);
+  if(key===g.reasons)return;
+  g.reasons=key;
+  issues.replaceChildren();
+  for(const [source,reason] of rejected){
+   const line=add(issues,'li');
+   line.dataset.rejectedSource=source;
+   add(line,'strong',physicalSourceLabel(source));
+   add(line,'div',reason);
+   if(hasSensorCard(source)){
+    const b=button(line,t('Sensor ansehen','View sensor'),()=>{
+     if(current!==view||view.stale||view.checking||!b.isConnected||!hasSensorCard(source))return;
+     view.dialog.close();openSensor(source);
+    });
+    b.type='button';
+   }
   }
-  return true;
  }
  function gate(){
   const view=current;
@@ -104,8 +151,17 @@ const sensorReplacement=(()=>{
    blocked?t('Beende zuerst offene Änderungen.','Finish pending changes first.'):'';
   for(const g of view.groups){
    const {picker,check,apply,comparison}=g;
-   const choices=view.stale?[]:state.devices.map(d=>d.source)
-    .filter(s=>s&&s!==view.source&&compatible(g,s));
+   const options=new Map(),rejected=[];
+   if(!view.stale)for(const source of new Set(state.devices.map(d=>d.source))){
+    if(!source||source===view.source)continue;
+    const sample=inspect(source,g),reason=sample.reason||conflict(g,source);
+    if(reason)rejected.push([source,reason]);
+    else options.set(source,sample.values);
+   }
+   const choices=[...options.keys()];
+   explain(view,g,rejected,!choices.length);
+   g.setup.hidden=view.stale||!!choices.length;
+   g.setup.disabled=!!(blocked||view.checking);
    const signature=JSON.stringify(choices);
    if(picker.dataset.signature!==signature){
     const before=picker.value;
@@ -122,9 +178,8 @@ const sensorReplacement=(()=>{
    apply.hidden=!g.tested;
    apply.disabled=check.disabled||!g.tested;
    if(view.stale||!selected){comparison.textContent=!view.stale&&!choices.length?
-    t('Schließe einen passenden Sensor an und warte auf einen gültigen Messwert.',
-     'Connect a compatible sensor and wait for a valid reading.'):'';continue;}
-   const old=measurements(view.source,g),next=measurements(selected,g);
+    t('Benötigte Messwerte · ','Required readings · ')+g.signals.map(uiSignal).join(', '):'';continue;}
+   const old=inspect(view.source,g).values,next=options.get(selected);
    comparison.textContent=next?g.signals.map((signal,i)=>uiSignal(signal)+' · '+(old?.[i]||'—')+' → '+next[i]).join('\n'):'';
   }
  }
@@ -172,6 +227,15 @@ const sensorReplacement=(()=>{
    else add(panel,'small',t('Speichere separat im Editor. Gesperrte Quellen erst aus Regeln und Verknüpfungen lösen.',
     'Save separately in the editor. Unlink locked sources from rules and dependencies first.'));
    g.error=add(panel,'p','','replacement-note');g.error.setAttribute('role','alert');
+   g.setup=studioButton(actions,'replacementSetup'+i,t('Neuen Sensor einrichten','Set up a new sensor'),()=>{
+    gate();
+    if(current!==view||!dialog.open||g.setup.hidden||g.setup.disabled)return;
+    dialog.close();
+    openDriverWizard();
+   });
+   g.help=add(panel,'details','','replacement-help');
+   add(g.help,'summary',t('Warum fehlt ein Sensor?','Why is a sensor missing?'));
+   g.issues=add(g.help,'ul');
   }
   dialog.showModal();gate();
  }

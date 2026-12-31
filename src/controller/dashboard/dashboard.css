@@ -397,3 +397,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
  #profilePanel select{padding-inline:5px;font-size:15px}
  #profileEdit .profile-grid label{font-size:14px}
 }
+
+#systemBackup{overflow-wrap:anywhere}
+#systemSteps .studio-box{margin-top:12px}
+#systemSteps button{white-space:normal;max-width:100%}

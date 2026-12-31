@@ -139,7 +139,8 @@ let historyReading=false;
 function readHistory(kind,url,selected=()=>true){
  const session=historySession,visibility=statusVisibilityEpoch;
  const current=()=>session===historySession&&visibility===statusVisibilityEpoch&&connected&&!document.hidden&&
-  (kind==='sensorHealth'?['overview','sensors']:['overview','history']).includes(currentView)&&selected();
+  (kind==='system'?currentView==='settings':
+   (kind==='sensorHealth'?['overview','sensors']:['overview','history']).includes(currentView))&&selected();
  return new Promise((resolve,reject)=>{
   historyReads.get(kind)?.resolve(null);
   historyReads.set(kind,{url,current,resolve,reject});

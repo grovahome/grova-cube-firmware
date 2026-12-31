@@ -29,10 +29,14 @@ Module mit 3,3-V-Logik. Prüfe die Versorgungsspannung separat.
 | SDA | I²C-Daten |
 | SCL | I²C-Takt |
 
-Bei **I²C-Anschlüsse prüfen** ergänzt GROVA die Vorschläge für freie
-Anschlüsse um passende eigene Vorlagen. Der LM75B kann beispielsweise
-dieselbe Adresse wie ein TMP102 verwenden. Vergleiche die Modellaufschrift.
-Ein Vorschlag übernimmt Port und Adresse des gewählten Treffers.
+Bei **I²C-Anschlüsse prüfen** siehst du ab .593 einen Eintrag je Anschluss
+und Adresse. Tippe z. B. auf den Treffer mit 0x48. Diese Adresse passt
+zum TMP102 und zum LM75B. Prüfe die Aufschrift auf deinem Modul und
+wähle das passende Profil. Auch eigene Vorlagen erscheinen hier, wenn
+die Adresse übereinstimmt. Bei gleichem Messprofil erscheint nur ein
+Vorschlag, abweichende Korrekturen bleiben getrennt wählbar.
+Bei nur einem Vorschlag öffnet sich das Profil direkt zur Prüfung.
+GROVA übernimmt Port und Adresse des gewählten Treffers.
 Für die Installation bleiben die [Testmessung und die ausdrückliche
 Bestätigung](sensor-profiles.md#in-drei-schritten-zum-messwert) erforderlich.
 
@@ -108,6 +112,17 @@ GROVA öffnet keine Links aus QR-Codes. Es prüft die Profildaten vor der
 Vorschau. Vergleiche die Angaben mit einem vertrauenswürdigen Datenblatt,
 bevor du eine Messung auslöst. Für eine lokale Kopie wählst du erneut
 **Als Vorlage speichern**.
+
+## Gemeinsamer Sensorkatalog für Entwickler
+
+Die [Katalogfunktionen](../src/controller/dashboard/sensor-catalog.js)
+verbinden die Treiberliste des aktuellen Core mit den vorbereiteten
+Profilen. Suche, Assistent, I²C-Scan, QR-Import und Profilprüfung greifen
+darauf zu. Messgrößen, Einheiten und Grenzen stammen aus dem
+[Messgrößenkatalog](../src/controller/dashboard/physical-signals.js).
+Die Firmware prüft jedes Profil unabhängig. Ein zusätzliches Registerprofil
+kann einen unterstützten Lesezugriff beschreiben. Ein neues Busprotokoll
+benötigt weiterhin einen [Treiber](sensor-driver-kit.md).
 
 ## Offline-QR-Bibliothek für Entwickler
 

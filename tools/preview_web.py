@@ -15,40 +15,76 @@ const previewRange=document.getElementById('previewMm');
 const previewReply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 const previewStart=performance.now(),pressureToggle=document.getElementById('previewPressure');
 pressureToggle.checked=location.hash==='#systemwarnung';
+const previewDay=location.hash==='#verlauf';
+function previewLog(){
+ const rows=Array.from({length:288},(_,i)=>[300*i,22+Math.round(11*Math.sin(i/9)),18+Math.round(8*Math.sin(i/7)),
+  455+Math.round(32*Math.cos(i/11)),190000+Math.round(2800*Math.cos(i/3)),6291456+Math.round(55000*Math.cos(i/12))]);
+ for(let i=216;i<=218;i++)rows[i][1]=96;
+ const incident={flags:4,peak_us:32000,sample:rows[216],before:rows.slice(209,216)};
+ return {version:1,cube_id:previewState.cube_id,boot_session_id:previewState.boot_session_id,rows,revision:289,incident};
+}
 // The dashboard's own status polls collect the trend. Extra reads within one
 // three-second window see the same sample, even after a sensor adjustment.
 function previewStatus(){
  const previewPressure=pressureToggle.checked;
  const period=3000,ms=period+100+Math.floor(performance.now()-previewStart);
  const sample=Math.floor(ms/period),a=Math.sin((sample-1)*1.3),b=Math.sin((sample-1)*.8);
- return {...previewState,uptime_s:Math.floor(ms/1000),
+ return {...previewState,uptime_s:Math.floor(ms/1000)+(previewDay?86100:0),
+  ...(location.hash==='#selbsttest'?{firmware_ota:{running_slot:'ota_1',state:'valid',acceptance:'accepted'},
+    update_self_test:{image:true,settings:true,pause:true,drivers:true,idle:true,confirmed:true}}:{}),
   free_heap:(previewPressure?45000:195000)+Math.round(a*3200),
   minimum_free_heap:previewPressure?38000:164000,largest_free_heap_block:previewPressure?24576:122880,
   flash_bytes:16777216,psram_bytes:8388608,free_psram:6291456+Math.round(b*98304),
   minimum_free_psram:5242880,largest_free_psram_block:4718592,
   loop_timing:{...previewState.loop_timing,last_us:6500+Math.round(b*2500),max_us:28500},
   system_monitor:{
+   ...(previewDay?{log_revision:289,log_up:86100,log_warnings:0,incident_up:64800}:{}),
    sample_id:sample>>>0,sample_ms:period,sample_age_ms:ms%period,
    cpu_pct:[(previewPressure?97:17)+Math.round(a*(previewPressure?2:9)),29+Math.round(b*14)],
    chip_c:((previewPressure?770:472)+Math.round(b*12))/10,
-   heap_bytes:315392,app_bytes:1845744,slot_bytes:6553600,loop_peak_us:18250+Math.round(a*4200)
+   heap_bytes:315392,app_bytes:1868208,slot_bytes:6553600,loop_peak_us:18250+Math.round(a*4200)
   }};
 }
 window.fetch=async(url,opts={})=>{
  const path=String(url).split('?')[0];
  if(!opts.method||opts.method==='GET'){
   if(path==='/api/v1/status')return previewReply(previewStatus());
+  if(path==='/api/v1/history/system'&&previewDay)return previewReply(previewLog());
+  if(path==='/api/v1/configuration'){
+   const {equipment,fan_ports,hardware_profile,equipment_revision:revision}=previewState;
+   return previewReply({format:'grova-core-equipment',hardware_profile,version:1,configuration:{schema:10,revision,equipment,fan_ports}});
+  }
+  if(path==='/api/v1/virtual-sensors/configuration')return previewReply({format:'grova-virtual-climate',
+   version:1,controller:previewState.cube_id.slice(11),next_id:1,items:[]});
+  if(path==='/api/v1/dashboard/layout')return previewReply({version:1,revision:0,layout:null});
   if(path==='/api/v1/history')return previewReply({volatile:true,samples:[],series:[],capacity:120,interval_s:30,max_series:64,omitted:0});
   if(path==='/api/v1/sensors/descriptors'){
    const {cube_id,boot_session_id}=previewState;
-   return previewReply({version:1,cube_id,boot_session_id,items:[],
+   return previewReply({version:1,cube_id,boot_session_id,items:[],max_sample_age_ms:10000,
+    display_offsets:{revision:0,items:[],settings_ok:true},
     i2c_drivers:previewSnapshots.drivers,sensor_profiles:previewProfiles});
   }
+ }
+ if(path==='/api/v1/configuration/restore/preview'&&opts.method==='POST'){
+  const {backup,expected_revision}=JSON.parse(opts.body);
+  return previewReply({valid:expected_revision===previewState.equipment_revision&&!equipmentBackupIssue(backup),
+   scope:'equipment',expected_revision,boot_session_id:previewState.boot_session_id});
  }
  if(path!=='/api/v1/control'||opts.method!=='POST')return previewReply({ok:false},404);
  const p=JSON.parse(opts.body);
  let ok=true,message='Vorschau aktualisiert';
  if(p.cmd==='sensor_profile')ok=previewProfileAction(p);
+ else if(p.cmd==='restore_equipment'){
+  ok=previewState.rest_mode.enabled&&p.expected_revision===previewState.equipment_revision&&
+   p.expected_dependency_revision===previewState.virtual_sensors.revision&&p.boot_session_id===previewState.boot_session_id&&
+   !equipmentBackupIssue(p.backup);
+  if(ok){
+   const {equipment,fan_ports}=p.backup.configuration;
+   previewState.equipment=equipment.map(e=>({...e,applied_percent:0,requested_percent:0,remaining_ms:0,reason:'REST'}));
+   previewState.fan_ports=fan_ports;previewState.equipment_revision++;
+   for(const o of previewState.outputs)o.assigned=equipment.some(e=>e.output===o.id||e.power_output===o.id);
+  }
+ }
  else if(p.cmd==='configure_equipment'){
   if(p.expected_revision!==previewState.equipment_revision){ok=false;message='Belegung veraltet';}
   else{
@@ -211,6 +247,14 @@ function previewMonitor(){
  el('systemMonitor').scrollIntoView();
 }
 const previewLinks={
+ '#scan':async()=>{showView('sensors');await openDriverWizard();await openSensorProfiles('scan');},
+ '#verlauf':()=>{
+  previewMonitor();
+  const log=el('monitorLong');
+  if(log){log.open=true;log.scrollIntoView();}
+ },
+ '#sicherung':()=>openSetting('systemExport'),
+ '#selbsttest':()=>openSetting('updateTitle'),
  '#systemmonitor':previewMonitor,
  '#systemwarnung':previewMonitor,
  '#sensorwechsel':previewReplacement,
@@ -282,9 +326,18 @@ def preview(blank, example=None, sensor_demo=False, starter_kit=False):
 Bereits gespeicherte Tankwerte haben Vorrang.</p>
 <label class="port-toggle"><input type="checkbox" id="previewBlocked" onchange="previewDistance();refresh()">
 Messausfall des VL53L0X simulieren</label></fieldset>'''
+    examples = ''
+    if starter_kit:
+        examples = '<div class="actions">' + ''.join(
+            f"""<button type="button" onclick="location.hash='#{key}';location.reload()">{title}</button>"""
+            for key, title in [('scan', 'Sensor erkennen'), ('sensorwechsel', 'Wechsel und Rückgängig'),
+                               ('sicherung', 'Systemsicherung'), ('verlauf', '24 Stunden und Vorfall'),
+                               ('selbsttest', 'Update-Selbsttest')]) + '</div>'
+        examples += '<p class="sub">Jedes Beispiel lädt die Vorschau neu und verwirft simulierte Geräteänderungen.</p>'
     banner = f'''<section class="card" id="previewBanner" style="border-color:var(--accent)">
 <strong>Offline-Vorschau · Keine Hardware</strong>
-<p class="sub">Alle Messwerte sind simuliert. Ausgänge, Verlauf und Netzwerk bleiben inaktiv.</p>
+<p class="sub">Alle Messwerte und Prüfberichte sind simuliert. Die Vorschau steuert keine Hardware und stellt keine Netzwerkverbindung her.</p>
+{examples}
 <label>Ansicht<select id="previewMode" onchange="previewPreset(this.value)">{options}</select></label>
 <div class="actions">
 <button id="previewMonitorOpen" type="button" onclick="previewMonitor()">Systemmonitor öffnen</button>

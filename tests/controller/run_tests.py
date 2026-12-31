@@ -444,14 +444,14 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--plan-flipped-intent-load', str(ota_snapshot), str(offset)],
                        cwd=root, check=True)
     print('Founder release storage: 41 invalid lengths and 40 single-byte mutations held Pause')
-    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state', 'image-read', 'image-empty',
+    for scenario in ['accept', 'settings', 'driver', 'output', 'rest', 'confirm', 'state', 'image-read', 'image-empty',
                      'missing', 'factory', 'misaligned', 'new', 'invalid', 'aborted', 'unknown', 'still-pending',
                      'unrecorded', 'readback']:
         post_boot = Path(temp) / f'after-ota-{scenario}.bin'
         subprocess.run([str(api_binary), '--ota-boot-' + scenario, str(ota_snapshot), str(post_boot)],
                        cwd=root, check=True)
         subprocess.run([str(api_binary), '--plan-paused-load', str(post_boot)], cwd=root, check=True)
-    print('Founder OTA boot (18 scenarios): acceptance, interlocks and Pause across a second boot passed')
+    print('Founder OTA boot (19 scenarios): acceptance, interlocks and Pause across a second boot passed')
     for fault in ('driver', 'settings', 'confirm', 'accepted', 'uncertain', 'bad-return', 'record',
                   'reverse', 'aborted', 'wrong-state', 'source-read',
                   'lost-pause', 'power', 'unverified-source', 'unselected', 'not-new', 'same-image',

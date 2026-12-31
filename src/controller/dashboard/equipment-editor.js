@@ -467,15 +467,6 @@ function equipmentPayload(){
  if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw editorError('edSize');
  return payload;
 }
-async function submitEquipment(request,context){
- const restore=request.cmd==='restore_equipment';
- pendingEquipment={request,restore,cube:context.cube,boot:context.boot,expected:request.expected_revision,
-  dependency:request.expected_dependency_revision,wizard:!restore&&!!wizard,
-  payload:restore?request.backup.configuration:request};
- if(await send(request))return;
- if(lastCommandUncertain)pendingEquipment.uncertain=true;
- else{pendingEquipment=null;await refresh();}
-}
 async function saveEquipment(){
  if(!connected||!state?.settings_ok||busy||pendingEquipment||equipmentSaving||equipmentConflict(state))return;
  if(wizard?.entry==='choose'&&!matchingPorts().includes(wizard.id)){
@@ -483,6 +474,7 @@ async function saveEquipment(){
  }
  let payload;
  try{payload=equipmentPayload();}catch(e){showEditorError(wizard?'wizardError':'message',e);return;}
+ if(!reviewRules(payload))return;
  equipmentSaving=true;gateControls();
  try{
   if(!confirmedPause(state)&&!await send({cmd:'set_rest_mode',enabled:true},{requireReadback:true}))return;
@@ -491,6 +483,6 @@ async function saveEquipment(){
    uiNote('wizardError','wNoMatch');return;
   }
   if(!confirmedPause(state))return uiNote('message','edPauseFailed');
-  await submitEquipment(payload,{cube:controlCore,boot:equipmentBoot});
+  await submitEquipment(payload,{cube:controlCore,boot:equipmentBoot},true);
  }finally{equipmentSaving=false;gateControls();}
 }

@@ -44,6 +44,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
 | `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly` | Aggregate catalogs and per-series history. |
 | `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
+| `GET /api/v1/history/system` | [System monitor log](system-monitor.md) for this boot and most recent incident. No sensor selection. |
 | `POST /api/v1/history/pid` | Simulate a bounded PID policy over one measured series. No actuator binding or saved setting. |
 | `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
 | `POST /api/v1/history/recipe` | Evaluate a schema-1 typed expression over the retained RAM history. |
@@ -2102,6 +2103,17 @@ describes boot metadata. When Founder handles a pending image, the separate
 `state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
 omit that field. Acceptance failures retain Pause and the driver inhibit
 and report the `OTA_BOOT` software warning.
+
+From .593 a pending image also leaves a top-level `update_self_test`
+record in local status for this boot. Its Boolean fields cover image
+readability (`image`), the startup interlock (`pause`), loaded settings
+(`settings`), output initialization (`drivers`), and reported idle
+outputs and fans with no active tests or timed runs (`idle`).
+`confirmed` requires successful confirmation and readback of the running
+slot. The record captures driver state before acceptance, never electrical
+measurements. A later manual release leaves it unchanged. Absence means
+this startup did not evaluate a pending image.
+
 From .536, `ota_ready` stays false while acceptance is pending or has
 failed. The station can still be connected. A subsequent SDK state of
 `valid` alone cannot reopen OTA after failed boot confirmation.
@@ -3119,7 +3131,7 @@ saturates at the unsigned 32-bit maximum.
 
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
-`daily`, `weekly`, `monthly`, `summary` and `sensor_series`. A route is omitted until it
+`daily`, `weekly`, `monthly`, `summary`, `sensor_series` and `system`. A route is omitted until it
 has responded. Each row provides `last_status`, `last_bytes`,
 `last_build_us`, `last_send_us`, `max_bytes`, `max_build_us` and
 `max_send_us`. `response_count` counts finished send attempts and

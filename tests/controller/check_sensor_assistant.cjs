@@ -503,8 +503,28 @@ async function exercisePreview(browser){
   await page.locator('#replacementApply0').click();
   await page.waitForFunction(()=>!busy&&!pendingEquipment&&state.fan_ports[0].automation.rules[0].source==='SHT4x@ch0/0x44');
   assert(await page.evaluate(()=>state.rest_mode.enabled));
+  await page.click('#nav-manage');
+  await page.click('#changeTitle');
+  page.once('dialog',d=>d.accept());
+  await page.click('#undoRevision0');
+  await page.waitForFunction(()=>!busy&&!pendingEquipment&&state.fan_ports[0].automation.rules[0].source==='SHT4x@ch3/0x44');
+  assert(await page.evaluate(()=>state.rest_mode.enabled));
+  await page.evaluate(()=>location.hash='#verlauf');await page.reload();
+  await page.waitForFunction(()=>monitorBook?.synced===289);
+  assert.deepEqual(await page.evaluate(()=>[monitorBook.rows.length,monitorBook.incident.warnings]),[288,['cpu0']]);
+  await page.evaluate(()=>location.hash='#selbsttest');await page.reload();
+  await page.waitForSelector('#updateCheck[data-ok=true] #updateResults');
+  await page.evaluate(()=>location.hash='#sicherung');await page.reload();
+  const [snapshot]=await Promise.all([page.waitForEvent('download'),page.click('#systemExport')]);
+  const exported=JSON.parse(fs.readFileSync(await snapshot.path(),'utf8'));
+  assert.equal(exported.format,'grova.system-backup');
+  assert.equal(exported.cube_id,sample.cube_id);
+  await page.evaluate(()=>location.hash='#scan');await page.reload();
+  await page.locator('[data-profile-channel="5"]').click();
+  const models=await page.locator('#driverWizard').innerText();
+  assert.match(models,/TMP102/);assert.match(models,/LM75B/);
   assert.deepEqual(issues,[]);
-  console.log('Offline preview passed with tank draft, distance loss, recovery, climate and three-sensor startup');
+  console.log('Offline preview passed with sensor setup, replacement, undo, system report, update check and backup');
  }finally{await page.close();fs.rmSync(temp,{recursive:true,force:true});}
 }
 (async()=>{

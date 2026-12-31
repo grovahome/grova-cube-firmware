@@ -6,7 +6,7 @@ function mqttConnectTiming(mqtt){
 const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconnects','transport_write_failures'];
 const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
 const httpDiagnosticRoutes={
- history:['live','daily','weekly','monthly','summary','sensor_series'],
+ history:['live','daily','weekly','monthly','summary','sensor_series','system'],
  preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score','restore','sensor_redundancy','history_recipe','pid'],
  snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout','memory_blocks','sensor_descriptors']
 };

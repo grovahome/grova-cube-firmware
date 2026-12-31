@@ -217,6 +217,7 @@ function updateOnboarding(){
  gateSensorGuide(fresh);
  gateDriverWizard();
  sensorReplacement.gate();
+ equipmentHistory.render();
  gateSensorSettingsBackup();
  gateDistanceMonitor();
  gateSystemMonitor();

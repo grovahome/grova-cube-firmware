@@ -1,4 +1,5 @@
-// Snapshot the existing status stream once every five minutes of Core uptime.
+// Keep browser observations for firmware comparison and as a fallback. A .593
+// recorder can fill gaps, even for times when this dashboard was closed.
 // Never interpolate outages, mix boards or merge curves across reboots.
 const monitorStep=300,monitorGap=monitorStep+12,monitorLimit=288,monitorFileLimit=96*1024;
 const monitorFields={
@@ -74,12 +75,69 @@ function collectMonitorHistory(d,r){
  const point=monitorPoint(up,r);
  if(!validMonitorRows([point],1))return;
  book.rows.push(point);
+ persistMonitorHistory(book);
+}
+function persistMonitorHistory(book){
  if(!book.temporary){
   try{
    const raw=JSON.stringify(monitorSession(book));
    if(raw.length>monitorFileLimit)throw Error();
-   localStorage.setItem(key,raw);
+   localStorage.setItem(book.key,raw);
   }catch{book.temporary=true;}
+ }
+}
+function monitorFlagNames(flags){
+ if(!isUint32(flags)||flags>255)return [];
+ return ['heap','psram','cpu0','cpu1','chip','peak','heapTrend','psramTrend'].filter((_,i)=>flags&(1<<i));
+}
+function decodeMonitorLog(book,data){
+ const m=state.system_monitor;
+ if(!onlyFields(data,'version','cube_id','boot_session_id','revision','rows','incident')||
+    data.version!==1||data.cube_id!==state.cube_id||data.boot_session_id!==book.boot||
+    data.revision!==m.log_revision||!Array.isArray(data.rows)||!data.rows.length||data.rows.length>monitorLimit)throw Error();
+ const slot=monitorReading.slot;
+ function unpack(a){
+  if(!Array.isArray(a)||a.length!==6)throw Error();
+  const [up,cpu0_pct,cpu1_pct,tenths,free_heap,free_psram]=a;
+  if(!isUint32(up)||up>state.uptime_s||!isUint32(free_heap)||!isUint32(free_psram)||
+     (tenths!==null&&!Number.isInteger(tenths)))throw Error();
+  // Network time exists only if this browser actually observed the sample.
+  const observed=book.rows.find(r=>Math.abs(r.up-up)<=12);
+  return {up,cpu0_pct,cpu1_pct,chip_c:tenths===null?null:tenths/10,free_heap,free_psram,
+   request_ms:observed?.request_ms??null,app_bytes:slot?slot.total-slot.free:null};
+ }
+ const rows=data.rows.map(unpack);
+ if(!validMonitorRows(rows,monitorLimit)||rows.at(-1).up!==m.log_up)throw Error();
+ const alert=data.incident;
+ let incident=null;
+ if(alert!==null){
+  if(!onlyFields(alert,'flags','peak_us','sample','before')||!isUint32(alert.peak_us)||
+     !Array.isArray(alert.before)||alert.before.length>7)throw Error();
+  const warnings=monitorFlagNames(alert.flags),sample=unpack(alert.sample),before=alert.before.map(unpack);
+  if(!warnings.length||sample.up!==m.incident_up||!validMonitorRows([sample],1)||
+     before.length&&(!validMonitorRows(before,7)||before.at(-1).up>=sample.up))throw Error();
+  incident={warnings,sample,before,loop_peak_ms:alert.peak_us/1000};
+ }else if(Object.hasOwn(m,'incident_up'))throw Error();
+ return {rows,incident};
+}
+async function loadMonitorLog(book){
+ const revision=state.system_monitor?.log_revision;
+ const selected=()=>book===monitorBook&&freshSetupStatus()&&monitorReading&&el('systemMonitor').open&&
+  state.boot_session_id===book.boot&&state.system_monitor?.log_revision===revision;
+ if(!revision||!isUint32(revision)||book.loading||book.synced===revision||book.failed===revision||
+    document.hidden||!selected())return;
+ book.loading=true;
+ try{
+  const result=await readHistory('system','/api/v1/history/system',selected);
+  if(!result||!selected())return;
+  if(!result.response.ok)throw Error();
+  const {rows,incident}=decodeMonitorLog(book,result.data);
+  book.rows=rows;book.incident=incident;book.synced=revision;
+  persistMonitorHistory(book);
+ }catch{if(selected())book.failed=revision;}
+ finally{
+  book.loading=false;
+  if(selected()&&!document.hidden)renderSystemMonitor();
  }
 }
 window.addEventListener('storage',event=>{
@@ -171,22 +229,32 @@ function monitorComparison(panel,book){
 }
 function downloadMonitorReport(){
  const b=monitorBook;
- if(!freshSetupStatus()||!monitorReading||!b?.rows.length||b.boot!==state.boot_session_id)return;
+ if(!freshSetupStatus()||!monitorReading||!b?.rows.length||b.boot!==state.boot_session_id||b.loading)return;
  const warnings=monitorWarnings(monitorReading);
  // Explicit fields only. Exclude board and boot IDs, configured names and network details.
  const report={format:'grova-system-monitor',version:1,firmware:b.version,interval_s:monitorStep,
   current:monitorPoint(state.uptime_s,monitorReading),loop_ms:monitorReading.loop,loop_peak_ms:monitorReading.peak,
   warnings:[...warnings.keys()],history:b.rows,
   previous:b.previous?{version:b.previous.version,history:b.previous.rows}:null};
+ if(b.synced&&b.synced===state.system_monitor?.log_revision)report.incident=b.incident;
  try{
   if(downloadJson(report,'grova-system-monitor.json',monitorFileLimit,0))return;
  }catch{}
  el('monitorDownloadNote').textContent=studioText('Download fehlgeschlagen.','Download failed.');
 }
+function monitorIncidentLabel(alert){
+ const t=studioText,labels={cpu0:t('Kern 0','Core 0'),cpu1:t('Kern 1','Core 1'),heap:'RAM',psram:'PSRAM',
+  heapTrend:t('RAM sinkt','RAM falling'),psramTrend:t('PSRAM sinkt','PSRAM falling'),
+  chip:t('Chiptemperatur','Chip temperature'),peak:t('Steuerschleife','Control loop')};
+ return t('Letzte Auffälligkeit nach ','Latest incident at uptime ')+uiMeasure(alert.sample.up,'s')+
+  ' · '+alert.warnings.map(key=>labels[key]).join(', ')+'. '+t('Details im JSON-Bericht.','Details in the JSON report.');
+}
 function renderMonitorHistory(body){
  const t=studioText,add=studioItem,book=monitorBook;
  let detail=el('monitorLong');
- if(!book?.rows.length){detail?.remove();return;}
+ if(!book){detail?.remove();return;}
+ loadMonitorLog(book);
+ if(!book.rows.length){detail?.remove();return;}
  if(!detail){
   detail=add(body,'details');detail.id='monitorLong';
   add(detail,'summary').id='monitorLongTitle';
@@ -194,15 +262,27 @@ function renderMonitorHistory(body){
   const choice=studioSelect(actions,'monitorRange','',[['3600',''],['86400','']],'86400');
   choice.onchange=()=>renderMonitorHistory(body);
   studioButton(actions,'monitorExport','',downloadMonitorReport);
+  studioButton(actions,'monitorRetry','',()=>{
+   if(monitorBook)monitorBook.failed=null;
+   renderSystemMonitor();
+  });
   add(detail,'p','','sub').id='monitorDownloadNote';
   add(detail,'div').id='monitorLongBody';
   detail.ontoggle=()=>{if(detail.isConnected)renderMonitorHistory(body);};
  }
- el('monitorLongTitle').textContent=t('24-Stunden-Verlauf und Firmwarevergleich','24-hour history and firmware comparison');
+ const revision=state.system_monitor?.log_revision,remote=!!book.synced&&book.synced===revision;
+ const failed=!!revision&&book.failed===revision;
+ el('monitorLongTitle').textContent=t('24-Stunden-Verlauf und Firmwarevergleich','24-hour history and firmware comparison')+
+  (remote&&book.incident?t(' · Vorfall gespeichert',' · Incident saved'):'');
  if(!detail.open)return;
  const range=el('monitorRange'),span=Number(range.value);
  const last=book.rows.at(-1),end=last.up+Math.floor((state.uptime_s-last.up)/monitorStep)*monitorStep;
- if(detail.rendered===last&&detail.hours===span&&detail.language===uiLanguage&&detail.end===end)return;
+ el('monitorExport').disabled=!!book.loading;
+ el('monitorRetry').hidden=!failed||!!book.loading;
+ el('monitorRetry').textContent=t('Erneut laden','Retry');
+ const phase=book.loading?'loading':failed?'error':remote?'core':revision===null?'memory':'local';
+ if(detail.rendered===last&&detail.hours===span&&detail.language===uiLanguage&&detail.end===end&&detail.phase===phase)return;
+ detail.phase=phase;
  detail.rendered=last;detail.hours=span;detail.language=uiLanguage;detail.end=end;
  range.setAttribute('aria-label',t('Zeitraum','Time span'));
  range.options[0].textContent=t('Letzte Stunde','Last hour');
@@ -211,9 +291,18 @@ function renderMonitorHistory(body){
  el('monitorDownloadNote').textContent=t('Der Bericht enthält alle erfassten Messpunkte ohne Gerätekennung.','The report includes all recorded points without the device ID.');
  const panel=el('monitorLongBody');panel.replaceChildren();
  const rows=book.rows.filter(row=>end-row.up<span);
- add(panel,'p',t('Messpunkte','Data points')+' · '+rows.length+t(' · alle fünf Minuten bei sichtbarem Dashboard. Lücken bleiben offen.',
-  ' · every five minutes while the dashboard is visible. Gaps are left blank.'),'sub');
- if(book.temporary)add(panel,'p',t('Verlauf nur in diesem Tab verfügbar.','History available only in this tab.'),'sub');
+ if(book.loading)add(panel,'p',t('Lade Verlauf vom Core …','Loading history from Core …'),'sub');
+ else if(failed)add(panel,'p',t('Core-Verlauf nicht verfügbar. Gezeigt wird die Browserkopie.',
+  'Core history unavailable. Showing the browser copy.'),'sub');
+ else if(revision===null)add(panel,'p',t('Kein PSRAM für den Core-Verlauf. Nur der Browser zeichnet auf.',
+  'No PSRAM for Core history. Only the browser records data.'),'sub');
+ if(remote&&book.incident)add(panel,'p',monitorIncidentLabel(book.incident));
+ add(panel,'p',t('Messpunkte','Data points')+' · '+rows.length+' · '+(remote?
+  t('Der Core zeichnet alle fünf Minuten auf, auch ohne Browser. Statuslaufzeiten gibt es nur bei Abruf.',
+    'The Core records every five minutes without a browser. Request times require a browser.'):
+  t('Alle fünf Minuten bei sichtbarem Dashboard. Lücken bleiben offen.',
+    'Every five minutes while the dashboard is visible. Gaps are left blank.')),'sub');
+ if(book.temporary)add(panel,'p',t('Browserkopie nur in diesem Tab verfügbar.','Browser copy available only in this tab.'),'sub');
  const axis=add(panel,'div','','monitor-axis');
  add(axis,'span',span===3600?t('Vor einer Stunde','One hour ago'):t('Vor 24 Stunden','24 hours ago'));
  add(axis,'span',t('Zuletzt','Latest'));

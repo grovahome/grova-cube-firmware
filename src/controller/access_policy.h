@@ -91,7 +91,7 @@ inline bool mayRequest(Role role, bool post, const char* path) {
         "/", "/api/status", "/api/v1/status", "/api/v1/signals", "/api/v1/events",
         "/api/v1/history", "/api/v1/history/daily", "/api/v1/history/weekly",
         "/api/v1/history/monthly", "/api/v1/history/summary", "/api/v1/dashboard/layout",
-        "/api/v1/profiles/catalog",
+        "/api/v1/profiles/catalog", "/api/v1/history/system",
     };
     for (const char* read : reads) if (!strcmp(path, read)) return true;
   } else if (!strcmp(path, "/api/v1/control")) {

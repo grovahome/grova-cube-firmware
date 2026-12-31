@@ -30,9 +30,11 @@ Assistenten. Probiere diese drei Wege aus.
 1. Wähle **I²C-Anschlüsse prüfen → I²C-Port 4 → Messung testen**.
    Der simulierte BH1750 zeigt 640 lx. Gib „Beleuchtung oben“ ein,
    setze **Zum Dashboard hinzufügen** und wähle **Sensor speichern**.
-2. Öffne den Assistenten erneut. Wähle **Profil öffnen** und die
-   [LM75B-Datei](../profiles/sensors/LM75B.grovasensor). Teste an Port 7
-   die Temperatur von 22,5 °C. [Weitere Profile](sensor-profiles.md)
+2. Wähle **Nächsten Sensor einrichten → I²C-Port 5**. Die Adresse 0x48
+   passt zum TMP102 und zum LM75B. Wähle in der Demo **TMP102** und
+   teste die Temperatur von 23,5 °C. Unter **I²C-Port 7** findest du
+   das vorbereitete Registerprofil des LM75B mit 22,5 °C.
+   [Weitere Profile](sensor-profiles.md)
 3. Gib im Startfenster `VL53L0X` ein. Im Starter-Set bietet GROVA den
    automatisch erkannten Abstandssensor an Port 6 zur Einrichtung an.
 

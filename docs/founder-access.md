@@ -3,7 +3,7 @@
 SEC-001 · 28 December 2026 · Founder .579
 
 The [local access decision](architecture.md#founder-local-access-decision)
-keeps LAN access open on regular `founder-dev.20261231.592` devices.
+keeps LAN access open on regular `founder-dev.20261231.593` devices.
 These devices have no individual HTTP accounts or role checks. A matching
 request header identifies a local request or its intended controller. It
 cannot establish the person's identity.
@@ -32,6 +32,7 @@ Station means the connected home network.
 | `POST /api/v1/wifi/address` | Denied | Denied | Station IP and setup key |
 | `GET /api/status`, `GET /api/v1/status`, `GET /api/v1/signals`, `GET /api/v1/events`, `GET /api/v1/diagnostics/memory` | Denied | Read | Read |
 | `GET /api/v1/history`, `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly`, `GET /api/v1/history/summary` | Denied | Read | Read |
+| `GET /api/v1/history/system` | Denied | Read | Read |
 | `GET /api/v1/configuration`, `GET /api/v1/sensors/descriptors`, `GET /api/v1/dashboard/layout`, `GET /api/v1/virtual-sensors/configuration`, `GET /api/v1/profiles/catalog`, `GET /api/v1/automation/preview` | Denied | Read | Read |
 | `POST /api/v1/history/climate-score`, `POST /api/v1/history/pid`, `POST /api/v1/history/recipe` | Denied | Preview | Preview |
 | `POST /api/v1/automation/preview`, `POST /api/v1/profiles/bindings/preview`, `POST /api/v1/profiles/import/preview`, `POST /api/v1/sensors/redundancy/preview`, `POST /api/v1/configuration/restore/preview` | Denied | Preview | Preview |
@@ -123,7 +124,7 @@ implements the role and transport checks for lab builds.
 
 [Prepare the certificate and build the paired image](founder-https.md#create-a-short-lived-identity)
 with `GROVA_HTTPS_DIR` set. Check the USB fingerprint and look for
-`access-lab.20261231.592` on the intended Core before the trial. Use a
+`access-lab.20261231.593` on the intended Core before the trial. Use a
 dedicated board with loads disconnected. ArduinoOTA stays disabled.
 Keep USB under physical control for updates and recovery. The separate
 [signed OTA qualification](founder-signing.md) uses a different build.

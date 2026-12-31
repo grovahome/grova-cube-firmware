@@ -344,6 +344,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
      if(!isCurrent()||busy||pendingEquipment||equipmentSaving||equipmentDirty){
       throw Error('pfStateChanged');
      }
+     if(!reviewRules(checked.data.configuration))return;
      downloadRestoreFile(backup,'grova-geraete-vor-profilimport.json');
      const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
       expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});

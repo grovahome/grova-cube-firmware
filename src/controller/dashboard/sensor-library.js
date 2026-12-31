@@ -4,15 +4,6 @@ const sensorLibrary=(()=>{
  const key='grova.sensor-library.v1',limit=32;
  const format='grova.sensor-library',maxBytes=64*1024;
  const say=(de,en)=>uiLanguage==='de'?de:en;
- const makers={BH1750:'ROHM',TMP102:'Texas Instruments',MCP9808:'Microchip',LM75B:'NXP',
-  SHT4x:'Sensirion',SCD41:'Sensirion',AHT20:'ASAIR',BMP280:'Bosch',BME280:'Bosch',
-  VEML7700:'Vishay',LTR390:'Lite-On',VL53L0X:'STMicroelectronics'};
- const aliases={'light.lux':'Licht Lux Beleuchtung','distance.mm':'ToF Abstand Distanz Entfernung distance',
-  'climate.humidity_pct':'Luftfeuchte Luftfeuchtigkeit','climate.co2_ppm':'CO₂ Kohlendioxid'};
- const makerOf=model=>Object.hasOwn(makers,model)?makers[model]:'';
- // This example is a read-only register profile, not a new firmware protocol.
- const lm75={version:1,model:'LM75B',address:0x4F,signal:'climate.temperature_c',protocol:'register',
-  register:0,bytes:2,signed:true,endian:'be',shift:5,scale:0.125,offset:0};
  function node(parent,tag,text='',cls=''){
   const item=document.createElement(tag);
   if(text)item.textContent=text;
@@ -92,6 +83,11 @@ const sensorLibrary=(()=>{
    }
   });
  }
+ function merge(current,added){
+  const next=[...added,...current];
+  if(!added.length||!validList(next)||JSON.stringify(read())!==JSON.stringify(current))throw Error();
+  localStorage.setItem(key,JSON.stringify(next));
+ }
  function backup(r){
   if(!profileActive(r)||r.pending)return;
   const {d,body,error,heading,intro}=pane(say('Meine Vorlagen übertragen','Transfer my templates'),
@@ -166,7 +162,7 @@ const sensorLibrary=(()=>{
        'Templates changed. Reopen the backup.');
       return;
      }
-     localStorage.setItem(key,JSON.stringify([...added,...current]));
+     merge(current,added);
     }catch{
      error.textContent=say('Speichern fehlgeschlagen. Prüfe den Browserspeicher.',
       'Save failed. Check browser storage.');
@@ -328,7 +324,6 @@ const sensorLibrary=(()=>{
     if(driver){d.close();return select(r,driver.model);}
     let p;
     if(preset)p=profileTemplate(preset);
-    else if(model.toUpperCase()==='LM75B')p=lm75;
     else{
      p=JSON.parse(text);
      // No valid v1 key or value contains a colon. Reject duplicate keys.
@@ -396,10 +391,12 @@ const sensorLibrary=(()=>{
    node(box,'small',say('Rechtsverschiebung ','Right shift ')+p.shift+' Bit · × '+p.scale+' + ('+p.offset+')');
   }
   for(const s of signals){
-   const v=ruleLimits(model,s)||physicalSignals[s];
+   const v=sensorLimits(model,s);
    if(v)node(box,'small',uiSignal(s)+' · '+say('GROVA-Bereich ','GROVA range ')+v.min+'…'+v.max+
     (v.unit==='index'?'':' '+uiUnit(v.unit)));
   }
+  if(p?.protocol==='register')node(box,'small',say('Korrektur über Faktor und Offset im Profil.','Correction via scale and offset in the profile.'));
+  if(!p&&sensorMetadata(model).reference)node(box,'small',say('Referenzvergleich über die Seriennummer.','Reference check by serial number.'));
   node(box,'p',say('Strom ausschalten. Nur kompatible I²C-Module mit 3,3-V-Logik verwenden. Pinfolge und Versorgung am Modul prüfen.',
    'Power off. Use compatible I²C modules with 3.3 V logic only. Check the module pin order and supply voltage.'),'sub');
   const pins=node(box,'dl','','library-pins');
@@ -440,10 +437,11 @@ const sensorLibrary=(()=>{
    const maker=t?.maker||makerOf(model);
    const name=sensorModelTitle(model);
    const readings=signals.map(uiSignal).join(' · ');
-   const text=guideIndex([name,t?.name,maker,readings,...signals,...signals.map(s=>aliases[s]),addresses].join(' '));
+   const text=sensorSearchText(model,signals,[t?.name,maker,addresses]);
+   const options=type==='profile'?sensorProfilePreset(model).addresses.map(sensorAddress):[];
    const card=node(list,'section','','library-card');
    card.dataset.libraryType=type;
-   entries.push({card,type,text});
+   entries.push({card,type,text,options});
    const use=action(card,'',()=>select(r,model,p),'library-use');
    if(t)use.dataset.templateName=t.name;
    else if(p)use.dataset.profileModel=model;
@@ -470,7 +468,6 @@ const sensorLibrary=(()=>{
    const p=profileTemplate(preset);
    if(!sensorProfileIssue(p))add('profile',p.model,[p.signal],profileAddresses(preset),p);
   }
-  if(!sensorProfileIssue(lm75))add('profile',lm75.model,[lm75.signal],'0x48–0x4F',lm75);
   for(const {model,signals,addresses} of driverDraft.models)add('auto',model,signals,addresses.join(' / '));
   const more=action(box,say('Mehr anzeigen','Show more'),()=>render(shown+4),'library-more');
   const create=action(box,uiText('spCustom'),()=>{
@@ -484,8 +481,8 @@ const sensorLibrary=(()=>{
    shown=n;
    const words=sensorSearchQuery(input.value).split(/\s+/);
    let total=0;
-   for(const {card,type,text} of entries){
-    const match=(!filter.value||type===filter.value)&&words.every(w=>text.includes(w));
+   for(const {card,type,text,options} of entries){
+    const match=(!filter.value||type===filter.value)&&words.every(w=>text.includes(w)||options.some(a=>a.toLowerCase()===w));
     card.hidden=!match||++total>shown;
    }
    more.hidden=total<=shown;
@@ -497,23 +494,9 @@ const sensorLibrary=(()=>{
   filter.onchange=input.oninput=()=>render();
   render();
  }
- function suggestions(r){
-  let own=[];
-  try{own=read();}catch{} // A full or disabled browser store must not prevent a bus scan.
-  return (channel,address)=>{
-   const refinements=own.filter(t=>t.profile.address===address);
-   if(address>=0x48&&address<=0x4F&&!refinements.some(t=>sameSensorProfile({...lm75,address},t.profile)))
-    refinements.push({name:'LM75B',profile:{...lm75,address}});
-   for(const {name,profile:p} of refinements){
-    if(sensorProfileIssue(p))continue;
-    const b=profileChoice(uiFormat('spMaybe',{model:name}),
-     [sensorPort({channel}),sensorAddress(address),name.includes(p.model)?'':p.model,uiSignal(p.signal)].filter(Boolean).join(' · '),()=>{
-      r.selection={channel,address};
-      showProfileEditor(r,p,channel,true);
-     });
-    b.dataset.suggestedTemplate=name;
-   }
-  };
+ function scanTemplates(){
+  // A disabled browser store must never prevent a bus scan.
+  try{return read();}catch{return [];}
  }
- return {show,suggestions,gate,actions,dismiss};
+ return {show,scanTemplates,gate,actions,dismiss,read,validList,planImport,merge,limit};
 })();

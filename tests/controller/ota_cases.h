@@ -176,14 +176,29 @@ static void checkOtaBoot(const char* mode, int argc, char** argv) {
   assert(!confirmCalls && restMode_isEnabled());
   assert(founderApp::bootAcceptanceBlocksOperation());
   assert(!founderApp::setRest(false));
+  if (!strcmp(mode, "--ota-boot-output")) simulatedFan2Percent = 20;
   founderApp::finishBootAcceptance();
   founderApp::finishBootAcceptance();
+  assert(!simulatedFan2Percent);
   assert(founderApp::bootAcceptanceBlocksOperation() == !accepted);
   assert(confirmCalls == unsigned(accepted || confirmFailed));
   const bool verified = !invalidSlot && imageResult == ESP_OK && imageByte;
   imageResult = ESP_OK;
   imageByte = 0xcc;
   const auto boot = statusJson();
+  const auto report = boot["update_self_test"];
+  if (stateFailed) {
+    assert(report.isUnbound());
+  } else {
+    assert(report.size() == 6);
+    assert(report["image"] == verified);
+    assert(report["confirmed"] == accepted);
+    assert(report["idle"] == (strcmp(mode, "--ota-boot-output") != 0));
+    if (!strcmp(mode, "--ota-boot-driver")) assert(report["drivers"] == false);
+    if (!strcmp(mode, "--ota-boot-settings")) assert(report["settings"] == false);
+    if (!strcmp(mode, "--ota-boot-rest")) assert(report["pause"] == false);
+    if (accepted) for (const auto key : {"pause", "settings", "drivers"}) assert(report[key] == true);
+  }
   assert(imageChecks == unsigned(!invalidSlot));
   assert(metadataReads == unsigned(verified));
   assert(boot["system_monitor"]["app_bytes"].isUnbound() == !verified);

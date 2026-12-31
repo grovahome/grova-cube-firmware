@@ -1,4 +1,5 @@
 #include "controller/system_monitor.h"
+#include "controller/monitor_log.h"
 
 #include <Arduino.h>
 #include <driver/temp_sensor.h>
@@ -86,12 +87,20 @@ struct {
   uint32_t id, durationMs, peakUs;
   int cpu[Cores];
 } last;
+
+int16_t chipReading(int64_t now) {
+  portENTER_CRITICAL(&chipLock);
+  const auto temperature = chip;
+  portEXIT_CRITICAL(&chipLock);
+  return now - temperature.measuredUs <= 2000 * TemperaturePeriodMs ? temperature.tenths : INT16_MIN;
+}
 }  // namespace
 
 void begin() {
   if (started) return;
   started = true;
   windowStartUs = esp_timer_get_time();
+  allocateLog();
   startSampler();
   // Include stack space for driver error logging. Failed allocation leaves chip_c null.
   xTaskCreatePinnedToCore(temperatureTask, "chip-temp", 3072, nullptr, 1, nullptr, 0);
@@ -121,13 +130,18 @@ void recordLoop(uint32_t durationUs) {
     if (last.durationMs && total >= elapsed / (2 * PeriodUs))
       last.cpu[core] = (100 * delta[1] + total / 2) / total;
   }
+  if (auto* log = recorder()) {
+    if (!last.durationMs) log->interrupted();
+    else log->observe({uint32_t(now / 1000000), ESP.getFreeHeap(), ESP.getFreePsram(), chipReading(now),
+                       {int8_t(last.cpu[0]), int8_t(last.cpu[1])}}, last.peakUs);
+  }
 }
 
 void append(JsonObject monitor) {
-  portENTER_CRITICAL(&chipLock);
-  const auto temperature = chip;
-  portEXIT_CRITICAL(&chipLock);
   const auto now = esp_timer_get_time();
+  const auto temperature = chipReading(now);
+  if (recorder()) recorder()->append(monitor);
+  else monitor["log_revision"] = nullptr;
   const auto age = now - windowStartUs;
   const bool fresh = last.durationMs && age <= 2 * WindowUs;
   auto cpu = monitor["cpu_pct"].to<JsonArray>();
@@ -146,8 +160,8 @@ void append(JsonObject monitor) {
     monitor["sample_age_ms"] = nullptr;
     monitor["loop_peak_us"] = nullptr;
   }
-  if (temperature.tenths != INT16_MIN && now - temperature.measuredUs <= 2000 * TemperaturePeriodMs)
-    monitor["chip_c"] = temperature.tenths / 10.0;
+  if (temperature != INT16_MIN)
+    monitor["chip_c"] = temperature / 10.0;
   else
     monitor["chip_c"] = nullptr;
 }

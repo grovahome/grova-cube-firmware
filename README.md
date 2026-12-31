@@ -39,7 +39,11 @@ Find sensors in the [sensor library](docs/sensor-library.md) and share a
 personal template by QR code or file. Back up your full collection and
 review duplicates before importing it in another browser. To
 [replace a sensor](docs/sensor-replacement.md), check the affected rules,
-compare readings and confirm the change in Pause.
+compare readings and confirm the change in Pause. The
+[system backup](docs/system-backup.md) gathers device assignments, sensor
+profiles, templates, layouts and related settings into one local file.
+[Review and undo changes](docs/configuration-review.md) before releasing
+the outputs.
 [Set up by goal](docs/goal-setup.md)
 suggests suitable sources, dashboard cards and optional equipment. Test a
 24-hour scenario in the browser, then review the assignment before saving.
@@ -75,8 +79,8 @@ later restoration.
 
 On a Founder S3, open **System → System monitor** to see estimated load per
 CPU core, chip temperature, RAM, PSRAM, firmware slot usage and response
-times. A visible dashboard records up to 24 hours of samples locally.
-Download a report or compare readings across firmware updates in the
+times. From .593 the Core records up to 24 hours of samples in PSRAM
+even with no browser connected. Download a report or compare readings across firmware updates in the
 [system monitor](docs/system-monitor.md).
 
 ## A flexible foundation
@@ -136,8 +140,10 @@ from the gateway. Review the details and select **Add input**.
 On Founder .587 or later, open **Sensors → Add your own sensor** with
 the outputs paused. Select **Scan I²C ports**, check the model and use
 **Test reading** before saving. The Core keeps up to four additional
-profiles across restarts. Choose BH1750, TMP102 or MCP9808 from the
-library or import a [sensor file](profiles/sensors/). Simple register
+profiles across restarts. Choose BH1750, TMP102, MCP9808 or the LM75B
+register preset from the library, or import a [sensor file](profiles/sensors/).
+If several models share an address, check the chip label before testing.
+Simple register
 sensors can use **Create profile**. See the [German walkthrough](docs/sensor-profiles.md).
 
 Protocols beyond those options may still need a [driver](docs/sensor-driver-kit.md).

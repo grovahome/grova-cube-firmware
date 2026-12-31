@@ -131,12 +131,89 @@ async function exercise(browser,width,lang){
   return [...counts,monitorHistory.length];
  }),[false,false,true,false,30]);
  await exerciseHistory({page,d,m,next,checkLayout,de,width});
+ await exerciseRecorder({page,d,m,next,checkLayout,de,width});
  d.cube_id='changed-core';
  await next();
  assert.equal(await history(),0);assert.equal(await body.locator('svg').count(),0);
  assert.equal(await page.locator('#monitorExport').count(),0);
  assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
  await page.close();
+}
+
+async function exerciseRecorder({page,d,m,next,checkLayout,de,width}){
+ // Begin after a whole day of Core uptime, with no browser observations from this boot.
+ await page.click('#nav-overview');
+ d.boot_session_id='0000000000000005';d.uptime_s=86103;
+ d.free_heap=175000;
+ Object.assign(m,{cpu_pct:[20,30],log_revision:289,log_up:d.uptime_s,log_warnings:64,incident_up:86100});
+ const rows=Array.from({length:288},(_,i)=>[3+i*300,i%101,32,i===1?null:427,200000-Math.max(i-281,0)*4200,6291456]);
+ const data={version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,revision:m.log_revision,rows,
+  incident:{flags:68,sample:[86100,99,31,-150,175000,6291456],before:rows.slice(-8,-1),peak_us:234500}};
+ let reads=0,serve=route=>route.fulfill({json:data});
+ await page.route('**/api/v1/history/system',route=>{++reads;assert.equal(route.request().method(),'GET');return serve(route);});
+ await next(0);
+ assert.equal(reads,0); // Unrelated views get only status flags, never the full log.
+ assert.equal(await page.evaluate(()=>monitorWarnings(monitorReading).has('heapTrend')),true);
+ await page.evaluate(()=>openSetting('systemMonitorTitle'));
+ await page.waitForFunction(()=>monitorBook?.synced===289);
+ await page.click('#monitorLongTitle');
+ await page.waitForSelector('#monitorRange');
+ const detail=page.locator('#monitorLongBody');
+ assert.match(await detail.innerText(),de?/Letzte Auffälligkeit/:/Latest incident/);
+ assert.match(await detail.innerText(),/288/);
+ await next(0);
+ assert.equal(reads,1);
+ await checkLayout();
+ const [file]=await Promise.all([page.waitForEvent('download'),page.click('#monitorExport')]);
+ const raw=fs.readFileSync(await file.path(),'utf8');
+ assert(!raw.includes(d.boot_session_id)&&!raw.includes(d.cube_id)&&!raw.includes('do-not-export'));
+ const report=JSON.parse(raw);
+ assert.equal(report.history.length,288);
+ assert.equal(report.history[0].chip_c,42.7);
+ assert.equal(report.history[1].chip_c,null);
+ assert.equal(report.history[0].request_ms,null);
+ assert(Number.isFinite(report.history.at(-1).request_ms));
+ assert.equal(report.incident.before.length,7);
+ assert.equal(report.incident.sample.chip_c,-15);
+ assert.deepEqual(report.incident.warnings,['cpu0','heapTrend']);
+ assert.equal(report.incident.loop_peak_ms,234.5);
+ // A different boot, invalid row or an unrelated field must never enter a report.
+ assert(await page.evaluate(data=>{
+  for(const changed of [{boot_session_id:'0000000000000006'},{revision:15},{cube_id:'other'},
+    {rows:[...data.rows,data.rows.at(-1)]},{rows:[data.rows.at(-1),data.rows.at(-1)]},
+    {rows:[[86103,110,1,350,150000,5000000]]},{incident:{...data.incident,secret:'do-not-export'}}]){
+   try{decodeMonitorLog(monitorBook,{...data,...changed});return false;}catch{}
+  }
+  return true;
+ },data));
+ m.log_revision=data.revision=290;
+ m.log_warnings=0;
+ d.free_heap=210000;
+ serve=route=>route.fulfill({json:{...data,boot_session_id:'0000000000000001'}});
+ await next(0);
+ await page.waitForSelector('#monitorRetry');
+ assert.equal(await page.evaluate(()=>monitorBook.synced),289);
+ assert.match(await detail.innerText(),de?/Browserkopie/:/browser copy/);
+ serve=route=>route.fulfill({json:data});
+ await page.click('#monitorRetry');
+ await page.waitForFunction(()=>monitorBook.synced===290);
+ assert.equal(reads,3);
+ if(width===1280){
+  m.log_revision=data.revision=291;
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  serve=async route=>{await pending;await route.fulfill({json:data});};
+  await next(0);
+  await page.waitForFunction(()=>monitorBook.loading);
+  d.boot_session_id='0000000000000006';d.uptime_s=5;
+  delete m.incident_up;delete m.log_up;m.log_revision=null;
+  await next(0);
+  release();
+  await page.waitForFunction(()=>!historyReading);
+  assert.equal(await page.evaluate(()=>monitorBook.rows.length),1);
+  assert.equal(await page.evaluate(()=>!!monitorBook.incident),false);
+  assert.match(await detail.innerText(),/PSRAM/);
+ }
 }
 
 async function exerciseHistory({page,d,m,next,checkLayout,de,width}){
@@ -251,6 +328,6 @@ async function exerciseHistory({page,d,m,next,checkLayout,de,width}){
  const browser=await chromium.launch({executablePath:args['--browser']});
  try{
   for(const [width,lang] of [[320,'de'],[390,'en'],[1280,'de']])await exercise(browser,width,lang);
-  console.log('System monitor: DE/EN, roles, timing, notices, 24-hour history, storage, safe export and firmware comparison passed');
+  console.log('System monitor: DE/EN, roles, timing, notices, PSRAM log, incident reports, safe export and firmware comparison passed');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

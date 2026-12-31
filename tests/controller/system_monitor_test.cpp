@@ -29,7 +29,7 @@ static void vTaskDelay(unsigned ticks) {
 static JsonDocument status() {
   JsonDocument doc;
   founderMonitor::append(doc.to<JsonObject>());
-  assert(!doc.overflowed() && doc.size() == 6);
+  assert(!doc.overflowed() && !doc["log_revision"].isUnbound());
   assert(doc["cpu_pct"].size() == 2);
   return doc;
 }
@@ -50,11 +50,94 @@ static void measure(float celsius, int code = ESP_OK) {
   }
 }
 
+static JsonDocument history() {
+  String output;
+  assert(founderMonitor::historyJson(output, "grova-test", "aabbccddeeff0011") == 200);
+  JsonDocument doc;
+  assert(!deserializeJson(doc, output.c_str()) && output.length() <= 16384);
+  assert(doc["cube_id"] == "grova-test" && doc["boot_session_id"] == "aabbccddeeff0011");
+  return doc;
+}
+
+static void autonomousHistory() {
+  using namespace founderMonitor;
+  // Exercise the production loop for an entire day without opening a dashboard.
+  for (unsigned i = 0; i < 28800; ++i) {
+    simulatedTimerOffsetUs += 3000000;
+    recordLoop(800);
+  }
+  auto doc = history();
+  assert(doc["rows"].size() == 288 && doc["revision"] == 289);
+  assert(doc["rows"][0][0] == 303 && doc["rows"][287][0] == 86403);
+  assert(doc["rows"][0][1].isNull() && doc["rows"][0][3].isNull() && doc["incident"].isNull());
+  assert(doc["rows"][0][4] == ESP.getFreeHeap() && doc["rows"][0][5] == ESP.getFreePsram());
+  auto& log = *recorder();
+  Point high{86420, 200000, 6291456, 750, {90, 95}};
+  for (int i = 0; i < 2; ++i) {
+    log.observe(high, 750000);
+    high.up += 3;
+  }
+  log.interrupted();
+  for (int i = 0; i < 2; ++i) {
+    log.observe(high, 750000);
+    high.up += 3;
+  }
+  assert(history()["incident"].isNull());
+  log.observe(high, 750000);
+  doc = history();
+  assert(doc["incident"]["flags"] == (Log::Cpu0 | Log::Cpu1 | Log::Peak | Log::Chip));
+  assert(doc["incident"]["peak_us"] == 750000 && doc["incident"]["before"].size() == 7);
+  assert(doc["incident"]["sample"][0] == high.up);
+  high.up += 3;
+  log.observe(high, 800000);
+  assert(history()["revision"] == 290); // Same episode, keep the onset.
+
+  Point point{172900, 200000, 6291456, -400, {0, 80}};
+  for (unsigned i = 0; i < 7; ++i) {
+    log.observe(point, 5000);
+    point.up += 300;
+    point.heap -= 3200;
+    point.psram -= 32000;
+  }
+  doc = history();
+  assert(doc["rows"].size() == 7 && doc["rows"][6][3] == -400);
+  assert(doc["incident"]["flags"] == (Log::HeapTrend | Log::PsramTrend));
+  assert(status()["log_warnings"] == (Log::HeapTrend | Log::PsramTrend));
+  assert(doc["incident"]["before"][0][0] == 172900);
+  point.heap = 200000;
+  point.psram = 6291456;
+  log.observe(point, 1000);
+  assert(status()["log_warnings"] == 0);
+  assert(history()["incident"]["flags"] == (Log::HeapTrend | Log::PsramTrend));
+  point.up += 3;
+  point.heap = 128 * 1024 - 1;
+  point.psram = 512 * 1024 - 1;
+  log.observe(point, 1000);
+  assert(status()["log_warnings"] == (Log::Heap | Log::Psram));
+  assert(history()["incident"]["sample"][0] == point.up);
+
+  String output;
+  const auto fail = [&] {
+    assert(historyJson(output, "grova-test", "aabbccddeeff0011") == 503 && !output.length());
+  };
+  testString::reserveLimit = 0;
+  fail();
+  testString::reserveLimit = testString::NoLimit;
+  testString::appendLimit = 128;
+  fail();
+  testString::appendLimit = testString::NoLimit;
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 5000; };
+  fail();
+  testString::afterConcat = nullptr;
+  assert(history()["rows"].size() == 8 && testExternalAttempts == 1);
+}
+
 int main(int argc, char**) {
   using namespace founderMonitor;
   static_assert(Group == TIMER_GROUP_0 && Timer == TIMER_1, "Do not touch the cutoff timer");
   testTasks::defer = true;
   testTimer::fail = testTasks::reject = argc > 1;
+  if (argc > 1) testExternalBlockLimit = 0;
   begin();
   begin();
   unavailable(status());
@@ -65,6 +148,9 @@ int main(int argc, char**) {
     const auto doc = status();
     assert(doc["cpu_pct"][0].isNull() && doc["cpu_pct"][1].isNull() && doc["chip_c"].isNull());
     assert(doc["loop_peak_us"] == 72 && doc["sample_id"] == 1);
+    assert(!recorder() && doc["log_revision"].isNull() && testExternalAttempts == 1);
+    String output;
+    assert(historyJson(output, "grova-test", "aabbccddeeff0011") == 503 && !output.length());
     return 0;
   }
   assert(testTimer::callback && testTasks::pending && testTasks::starts == 1);
@@ -124,4 +210,5 @@ int main(int argc, char**) {
   recordLoop(300);
   unavailable(status());
   assert(testTemperature::reads == 8);  // HTTP status reads did not sample the chip.
+  autonomousHistory();
 }

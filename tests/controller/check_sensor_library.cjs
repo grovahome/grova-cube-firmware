@@ -76,6 +76,8 @@ async function exercise(browser,width,lang){
  await hits.locator('summary').click();await fit();
  assert.deepEqual(await hits.locator('dt').allTextContents(),['VCC','GND','SDA','SCL']);
  assert.equal(await hits.locator('svg').count(),1);
+ await search.fill('0x49');assert.equal(await hits.count(),2);
+ await search.fill('0x4E');assert.equal(await hits.count(),1);
  await search.fill('SHT41');
  assert.equal(await hits.count(),1);
  await search.fill('STMicroelectronics');
@@ -213,11 +215,18 @@ async function exercise(browser,width,lang){
  await click('#profileBack');
  assert.deepEqual(writes,[]);
  await click('#profileScan');
- await click('[data-suggested-template="'+title+'"]');
+ await loc('[data-profile-channel="5"]').waitFor();
+ assert.equal(await loc('#profileChoices button').count(),2);
+ // A named copy of an unchanged preset opens directly, with no duplicate entry.
+ assert((await loc('[data-profile-channel="5"]').innerText()).includes(title));
+ await click('[data-profile-channel="5"]');
+ assert((await loc('#profileHint').innerText()).includes(title));
+ assert.equal(await loc('#profileHint b').count(),0);
  assert.equal(await loc('#profileChannel').inputValue(),'5');
  assert.equal(await loc('#profileAddress').inputValue(),'0x4F');
  assert.deepEqual(JSON.parse(await file('#profileExport')),lm75);
  await click('#profileBack');
+ await click('[data-profile-channel="3"]');
  await click('[data-suggested-template="LM75B"]');
  assert.equal(await loc('#profileChannel').inputValue(),'3');
  assert.equal(await loc('#profileAddress').inputValue(),'0x48');

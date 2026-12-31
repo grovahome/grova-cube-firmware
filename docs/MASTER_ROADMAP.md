@@ -2,6 +2,25 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .593 · 31. Dezember 2026 · Einrichtung und Wiederherstellung
+
+**115/117 entwickelt · 42/117 final validiert.** Die [Sensordatenbank](sensor-library.md)
+und der Assistent verwenden einen gemeinsamen Katalog. Ein Scan zeigt pro
+Anschluss und Adresse einen Treffer. Beim [Wechsel](sensor-replacement.md)
+erklärt GROVA, weshalb eine Messquelle ausscheidet.
+
+Die [Systemsicherung](system-backup.md) bündelt Einstellungen von Core
+und Browser. Die [Bedienhinweise](configuration-review.md) erklären die
+einfache Ansicht, Konfliktprüfung, Rücknahme einer Gerätekonfiguration
+und den Selbsttest beim Start nach einem Update. Der [Systemmonitor](system-monitor.md)
+hält Verlauf und letzten Vorfall im PSRAM.
+
+[Softwaretests](software-validation.md#founder-593-configuration-and-monitoring)
+ergänzen die Prüfung am Gerät. Letzter dokumentierter Boardtest bleibt .562.
+SEC-004 und TEST-004 benötigen weiterhin den Prüfstand. Dort insbesondere
+den Wechsel zwischen zwei Cores, reale Ausgänge nach dem Update und die
+Speicherreserve während der Verlaufsübertragung prüfen.
+
 ### Founder .592 · 31. Dezember 2026 · Sensorwechsel und Speicherbedarf
 
 **115/117 entwickelt · 42/117 final validiert.** Das Dashboard liegt einmal

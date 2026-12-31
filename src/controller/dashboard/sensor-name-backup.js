@@ -142,9 +142,14 @@ async function previewSensorSettings(file){
 function applySensorSettings(){
  gateSensorSettingsBackup();
  if(!sensorSettingsDraft||el('applySensorNames').disabled)return;
- const saved=[],distances=sensorSettingsDraft.kind==='monitors';
+ const n=saveSensorSettings(sensorSettingsDraft.kind,sensorSettingsDraft.changes);
+ if(n===null)clearSensorSettingsDraft('sensorSettingsStorage');
+ else clearSensorSettingsDraft('sensorNamesDone',{n});
+}
+function saveSensorSettings(kind,changes){
+ const saved=[],distances=kind==='monitors';
  try{
-  for(const change of sensorSettingsDraft.changes){
+  for(const change of changes){
    if(!change.check.checked)continue;
    localStorage.setItem(change.key,change.next);
    saved.push(change);
@@ -155,11 +160,10 @@ function applySensorSettings(){
    try{if(value!==null&&value!=='')localStorage.setItem(key,value);else localStorage.removeItem(key);}catch{}
    if(!distances)sensorNames.delete(key);
   }
-  clearSensorSettingsDraft('sensorSettingsStorage');
   if(distances)distanceSettingsChanged();else refreshSensorNames();
-  return;
+  return null;
  }
  if(!distances)for(const {key,next} of saved)sensorNames.set(key,next);
- clearSensorSettingsDraft('sensorNamesDone',{n:saved.length});
  if(distances)distanceSettingsChanged();else refreshSensorNames();
+ return saved.length;
 }

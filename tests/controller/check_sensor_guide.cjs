@@ -62,7 +62,7 @@ async function exercise(browser,width,lang){
  assert.match(await loc('#sensorGuide').innerText(),de?/Spannung und Pinbelegung/:/voltage and pinout/);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(args['--screenshots'])await loc('#sensorGuide').screenshot({path:args['--screenshots']+'/guide-'+lang+'-'+width+'.png'});
- for(const [query,model] of [['SHT41','SHT4x'],['vl53l0x','VL53L0X'],[de?'Abstand':'Distance','VL53L0X'],
+ for(const [query,model] of [['SHT41','SHT4x'],['STMicroelectronics','VL53L0X'],['vl53l0x','VL53L0X'],[de?'Abstand':'Distance','VL53L0X'],
   ['CO₂','SCD41'],['co2','SCD41'],['0X29','VL53L0X'],['0x4f','AnotherChip'],['0X08','AnotherChip'],['SHt41  sht4x 0X45','SHT4x'],
   ['0X29 '+(de?'Abstand':'Distance'),'VL53L0X']]){
   await search.fill(query);

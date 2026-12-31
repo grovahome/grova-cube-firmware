@@ -625,6 +625,21 @@ class RecordSoakTest(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, "sensor_series_" + reason):
                 record_soak.sensor_series_evidence(json.dumps(body).encode(), fixture)
 
+    def test_system_history_does_not_inherit_a_selected_sensor(self):
+        responses = [status_response({**PAUSED_STATUS, "uptime_s": 100}), mock_response(b"{}"),
+                     status_response({**PAUSED_STATUS, "uptime_s": 105}), mock_response(b"{}"),
+                     status_response({**PAUSED_STATUS, "uptime_s": 110})]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "monitor.jsonl"
+            result, requests, _ = self.record_responses(path, responses, 10, 5, (
+                "--history-route", "system", "--history-route", "monthly",
+                "--history-series", "sensor", "air.temp"))
+            report = record_soak.summarize(path)
+        self.assertEqual(result, 0)
+        self.assertEqual(requests[1].args[0], "http://grova.test/api/v1/history/system")
+        self.assertEqual(requests[3].args[0], "http://grova.test/api/v1/history/monthly?source=sensor&signal=air.temp")
+        self.assertEqual(report["history_workload"]["routes"], ["system", "monthly"])
+
     def test_history_workload_rotates_routes_and_keeps_final_status(self):
         responses = []
         for elapsed in (0, 5, 10, 12):

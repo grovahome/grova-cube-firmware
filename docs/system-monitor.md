@@ -43,22 +43,33 @@ Wähle die letzte Stunde oder die letzten 24 Stunden aus. Jede Kurve hat
 eine eigene Skala. Unter der Kurve stehen der kleinste und der größte
 Wert, daneben zeigt Ø den Mittelwert. Die Auswahl ändert nur die Ansicht.
 
-Während das Dashboard sichtbar ist, übernimmt der Browser ungefähr alle
-fünf Minuten einen aktuellen Messpunkt aus dem regulären Statusabruf.
-Er enthält die Last beider Kerne, Chiptemperatur, freien RAM und PSRAM,
-die Dauer des Statusabrufs und die Firmwaregröße. Das sind Stichproben.
-Kurze Spitzen können dazwischen liegen. Fehlende Werte und längere
-Unterbrechungen erscheinen als Lücken.
+**Ab .593 zeichnet der Core selbst auf.** Auch bei geschlossenem Browser
+und ohne WLAN übernimmt er etwa alle fünf Minuten die Last beider Kerne,
+die Chiptemperatur und den freien internen RAM und PSRAM. Er hält bis zu
+288 Stichproben aus den letzten 24 Stunden in einem Ringpuffer. Die
+Aufzeichnung und der letzte Vorfall brauchen zusammen weniger als 5 KiB
+PSRAM. Es gibt keine zusätzlichen Flash-Schreibvorgänge. Bei einem Neustart
+beginnt der Verlauf neu. Sichere den Bericht vor einem Update.
 
-Der Browser hält pro Core bis zu 288 Punkte des laufenden Starts. Die
-Zeitachse folgt der Laufzeit des Core. Beim Neustart beginnt der Verlauf
-neu. Bei einem Firmwarewechsel mit Neustart vergleicht GROVA die letzten
+Wenn du den Monitor öffnest, holt das Dashboard die Werte vom Core. Der
+Browser ergänzt die Firmwaregröße und für zeitnah abgerufene Messpunkte
+die Dauer des Statusabrufs. Ohne Browser gibt es keine Messung der
+Netzwerkzeit. Kurze Spitzen können zwischen den Stichproben liegen.
+Fehlende Werte und längere Unterbrechungen erscheinen als Lücken.
+
+Falls der Core beim Start keinen Platz im PSRAM findet, bleibt die
+Aufzeichnung wie in .592 auf das sichtbare Dashboard beschränkt. Ist der
+Abruf vorübergehend gestört, siehst du die Browserkopie und kannst mit
+**Erneut laden** einen weiteren Versuch starten.
+
+Die Zeitachse folgt der Laufzeit des Core. Bei einem Firmwarewechsel mit
+Neustart vergleicht GROVA die letzten
 zusammenhängenden Stichproben vor dem Wechsel mit den neuen Werten, bis zu
 zwölf je Stand. Der Vergleich setzt eine erste Aufzeichnung ab .592 voraus.
 Vergleiche die Werte bei ähnlicher Last. Eine Änderung kann zum Beispiel
 auch durch zusätzliche Sensoren oder einen laufenden Download entstehen.
 
-Die Daten bleiben im Website-Speicher dieses Browsers. Bei deaktiviertem
+Die Browserkopie bleibt im Website-Speicher dieses Browsers. Bei deaktiviertem
 oder vollem Speicher und in der Offline-Demo bleiben sie im Tab. Beim
 Löschen der Website-Daten oder beim Wechsel von Browser oder Adresse geht
 der Zugriff auf die Vergleichsdaten verloren.
@@ -69,6 +80,23 @@ Datei. `up` ist die Laufzeit des Core in Sekunden. Freier Speicher und
 Firmwaregröße sind in Byte angegeben. Gerätekennung, Startkennung, Namen
 und Netzwerkdaten bleiben aus der Datei heraus. Der Bericht ergänzt die
 bestehende Systemdiagnose. Er sendet keine Daten an Dritte.
+
+### Gespeicherter Vorfall ab .593
+
+Bei knappen oder sinkenden Speicherreserven, anhaltend hoher CPU-Last,
+hoher Chiptemperatur oder langen Steuerschleifen sichert der Core
+automatisch einen Diagnosebericht im PSRAM. Er enthält den auslösenden
+Messpunkt, die Warnungen, die längste Schleife des Messfensters und bis
+zu sieben vorherige Stichproben. Auch nach einer Erholung bleibt der
+Vorfall zum Nachlesen verfügbar. Eine neu hinzukommende Warnung ersetzt
+den Bericht. Beim Neustart wird er gelöscht.
+
+Öffne im Systemmonitor **24-Stunden-Verlauf und Firmwarevergleich**.
+Der Hinweis **Vorfall gespeichert** und die Laufzeit zeigen den letzten
+Vorfall an. **Bericht laden · JSON** enthält ihn unter `incident`. Der
+Download startet erst auf Wunsch. Der Core verschickt keine Berichte.
+Die im Browser gemessene Netzwerklatenz und die Größe des Firmware-Slots
+lösen keine Aufzeichnung eines Vorfalls auf dem Core aus.
 
 ## Wann erscheint ein Hinweis?
 
@@ -84,7 +112,9 @@ bestehende Systemdiagnose. Er sendet keine Daten an Dritte.
 | Längste Schleife | mindestens 750 ms | 3 Messfenster in Folge |
 | Statusabruf | mindestens 1.000 ms | 3 erfolgreiche Abrufe in Folge |
 
-Die Trendprüfung verlangt einen Rückgang in mindestens fünf von sechs
+Der Core prüft den Speicherstand einmal pro gültigem Messfenster. Der
+Browser zeigt den aktuellen Wert bei jedem Statusabruf an. Die
+Trendprüfung verlangt einen Rückgang in mindestens fünf von sechs
 Schritten und in beiden Hälften des Zeitraums. Eine einzelne große
 Speicherbelegung reicht dafür nicht. Die Meldung allein belegt kein
 Speicherleck. Bei hoher Last zeigt GROVA gegebenenfalls weitere
@@ -96,6 +126,29 @@ erscheinen im geöffneten Dashboard und verschwinden, sobald sich der Wert
 erholt oder aktuelle Daten fehlen. Sie ändern weder den Betriebszustand noch
 die Ausgänge. Die bisherigen Fehleranzeigen und die seit dem Start gespeicherten
 Extremwerte in der Diagnose bleiben eigenständig.
+
+## Abruf über die lokale API
+
+`GET /api/v1/history/system` verwendet dieselben Leserechte und denselben
+begrenzten Übertragungskanal wie die Messverläufe. Im Einrichtungsnetz
+ist die Route gesperrt. Bei belegt gehaltenem Kanal folgt 503 mit
+`HISTORY_BUSY` und `Retry-After: 1`. Ist keine vollständige Antwort
+möglich, folgt 503 mit `HISTORY_MEMORY`. Die Antwort hat maximal 16 KiB.
+
+Version 1 liefert `cube_id`, `boot_session_id`, `revision`, `rows` und
+`incident`. Eine Zeile enthält nacheinander die Laufzeit in Sekunden,
+Kern 0 und 1 in Prozent, Chiptemperatur in Zehntelgrad Celsius, freien
+internen RAM und freien PSRAM in Byte. Fehlende Sensorwerte sind `null`.
+Ein Vorfall enthält `sample`, `before`, `peak_us` und `flags`.
+Die Bits 0 bis 7 stehen für RAM, PSRAM, Kern 0, Kern 1, Chiptemperatur,
+Schleifenspitze, RAM-Rückgang und PSRAM-Rückgang.
+
+Im lokalen Status stehen unter `system_monitor` die Version des
+Datenstands `log_revision` (ohne Puffer `null`), die Zeit des letzten
+Messpunkts `log_up`, die aktiven Warnungen `log_warnings` und gegebenenfalls
+die Vorfallszeit `incident_up`. Kennungen und Revision müssen vor der
+Anzeige übereinstimmen. Der JSON-Download im Dashboard rechnet die
+Temperatur in Grad Celsius um und entfernt die Kennungen.
 
 ## Offline ausprobieren
 

@@ -1,4 +1,4 @@
-// The normal status GET is the sole source. Keep a short, volatile history of
+// For live tiles use only the normal status GET. Keep a short, volatile history of
 // distinct measurement windows; a command can trigger another GET in the same one.
 const monitorHistory=[];
 let monitorReading=null,slowStatusCount=0;
@@ -58,7 +58,8 @@ function gateSystemMonitor(){
 }
 function monitorWarnings(r){
  const t=studioText,warnings=new Map();
- const high=(key,limit)=>monitorHistory.length>=3&&monitorHistory.slice(-3).every(row=>row[key]>=limit);
+ const flags=r.id!==null?monitorFlagNames(state.system_monitor?.log_warnings):[];
+ const high=(key,limit)=>flags.includes(key)||monitorHistory.length>=3&&monitorHistory.slice(-3).every(row=>row[key]>=limit);
  if(r.heap?.free<128*1024)warnings.set('heap',t('Unter 128 KiB interner RAM frei. Prüfe laufende Dienste.','Under 128 KiB internal RAM free. Check running services.'));
  if(r.psram?.free<512*1024)warnings.set('psram',t('Unter 512 KiB PSRAM frei. Prüfe die Speicherdauer der Verläufe.','Under 512 KiB PSRAM free. Check history retention.'));
  if(r.slot?.used>=90)warnings.set('slot',t('Firmware belegt mindestens 90 % des Slots. Prüfe vor dem Update die Größe.','Firmware occupies at least 90% of the slot. Check the size before updating.'));
@@ -68,10 +69,10 @@ function monitorWarnings(r){
  if(slowStatusCount>=3)warnings.set('elapsed',t('Statusabruf dauert mindestens eine Sekunde. Prüfe die WLAN-Verbindung.','Status takes at least one second. Check Wi-Fi.'));
  if(monitorBook&&r.id!==null){
   const rows=monitorBook.rows;
-  if(monitorDecline(rows,'free_heap',16384,r.heap?.free))
+  if(flags.includes('heapTrend')||monitorDecline(rows,'free_heap',16384,r.heap?.free))
    warnings.set('heapTrend',t('Freier RAM sinkt seit mindestens 30 Minuten. Prüfe den Verlauf bei gleichbleibender Last.',
     'Free RAM has fallen for at least 30 minutes. Review history under a steady load.'));
-  if(monitorDecline(rows,'free_psram',131072,r.psram?.free))
+  if(flags.includes('psramTrend')||monitorDecline(rows,'free_psram',131072,r.psram?.free))
    warnings.set('psramTrend',t('Freier PSRAM sinkt seit mindestens 30 Minuten. Prüfe laufende Aufzeichnungen.',
     'Free PSRAM has fallen for at least 30 minutes. Check active recordings.'));
  }

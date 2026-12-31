@@ -20,7 +20,7 @@ function openDriverWizard(model='',mode=''){
  }
  dialog.lang=uiLanguage;
  dialog.showModal();
- loadDriverModels(mode);
+ return loadDriverModels(mode);
 }
 async function loadDriverModels(mode=driverDraft?.mode){
  const request={mode,cube:state?.cube_id,boot:state?.boot_session_id,role:dashboardRole,step:0};
@@ -54,11 +54,6 @@ function gateDriverWizard(){
  }else if(draft.runtime)gateSensorProfiles(draft.runtime);
  else if(!draft.step)showKnownDriver(el('driverModel').value.trim());
  return ready;
-}
-function matchingDriver(model){
- const lower=model.toLowerCase();
- return driverDraft.models.find(item=>item.model.toLowerCase()===lower||
-  (item.model==='SHT4x'&&lower==='sht41'));
 }
 function driverModelKey(event){
  if(event.key!=='Enter'||event.isComposing)return;
@@ -123,19 +118,6 @@ function showKnownDriver(model){
   if(source===focused)restore=link;
  }
  if(focused)(restore||el('driverModel')).focus({preventScroll:true});
-}
-function driverAddressIssue(address){
- if(!Number.isInteger(address)||address<8||address>119)return uiText('driverAddressError');
- const hex=sensorAddress(address),reserved=driverKit.reserved[address];
- if(reserved)return uiFormat('driverReserved',{address:hex,
-  owner:reserved==='I²C multiplexer'?uiText('driverMultiplexer'):reserved});
- const owners=new Set(driverDraft.models.filter(d=>d.addresses.includes(hex)).map(d=>d.model));
- for(const [name,addresses] of Object.entries(driverKit.models))if(addresses.includes(address))owners.add(name);
- return owners.size?uiFormat('driverOccupied',{address:hex,owner:[...owners].join(', ')}):'';
-}
-function driverNameTaken(name){
- const lower=name.toLowerCase();
- return driverKit.blocked.includes(lower)||Object.keys(driverKit.models).some(model=>model.toLowerCase()===lower);
 }
 function driverInputs(){
  const model=el('driverModel').value.trim(),raw=el('driverAddress').value.trim(),duration=el('driverTime').value.trim();

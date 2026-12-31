@@ -34,6 +34,7 @@ HISTORY_PATHS = {
     "monthly": "/api/v1/history/monthly",
     "summary": "/api/v1/history/summary",
     "sensor_series": "/api/v1/history",
+    "system": "/api/v1/history/system",
 }
 HISTORY_ROUTES = tuple(HISTORY_PATHS)
 # Preview counters come from status. Only the GET routes have a workload path.

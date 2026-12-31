@@ -155,6 +155,7 @@ function gateControls(){
  gateResume();
  gateEquipmentWizard(conflict);
  gateEquipmentBackup();
+ systemBackup.gate();
  gateScheduleClock();
  updateOnboarding();
 }
@@ -339,8 +340,11 @@ async function readStatus(){
  if(restarted||state?.cube_id!==d.cube_id||(d.ota_hostname_settings_ok!==false&&state?.ota_hostname_prefix!==d.ota_hostname_prefix))
   el('otaPrefix').value=d.ota_hostname_prefix||'';
  trackSensorChanges(wasConnected&&!restarted?state:null,d);
+ const previous=state;
  state=d;connected=true;setupStatus(requestWarningEpoch===warningEpoch);
+ equipmentHistory.observe(previous,d);
  recordSystemMonitor(d,statusMs,restarted||!wasConnected);
+ renderUpdateCheck();
  refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  if(el('mqttInputs').open)renderMqttInputs();
  if(restarted||!wasConnected)checkSavedSerials();

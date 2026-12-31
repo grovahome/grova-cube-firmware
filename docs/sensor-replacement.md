@@ -35,10 +35,21 @@ Regeln und Verknüpfungen im jeweiligen Editor.
 
 ## Wenn kein passender Ersatz erscheint
 
+Öffne **Warum fehlt ein Sensor?** bei der betroffenen Regel oder
+Klimaquelle. Wenn keine der anderen erkannten Quellen passt, öffnet
+sich die Liste von selbst. Zu jedem ungeeigneten Sensor siehst du den
+Grund und den nächsten Schritt. **Sensor ansehen** führt direkt zur
+Sensorkarte und schließt den Assistenten ohne Speichern. Ist noch kein
+geeigneter Sensor vorhanden, öffne mit **Neuen Sensor einrichten** den
+Profilassistenten. Starte den Wechsel danach erneut.
+
 - Der neue Sensor muss alle für die jeweilige Auswahl benötigten
   Messgrößen in derselben Einheit liefern. Ein zweiter Abstandssensor
   mit einem frischen Messwert in Millimetern eignet sich beispielsweise
   für die Abstandsregel. Ein Lichtsensor scheidet aus.
+- Bei veralteten Werten warte auf die nächste Messung. GROVA prüft die
+  Auswahl bei jedem neuen Status. Eine abgelaufene Messung muss vor
+  dem Speichern erneut geprüft werden.
 - Dieselbe Quelle kann innerhalb einer Regel mit mehreren Sensoren
   nur einmal vorkommen. Die Reserve muss also ein anderer Sensor sein.
   Bei unterschiedlichen Anforderungen kannst du die Geräte einzeln

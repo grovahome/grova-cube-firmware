@@ -84,11 +84,26 @@ async function exercise(browser,width,lang){
  await impact.locator('[data-replace-source]').click();
  await fit();assert.match(await dialog.innerText(),/21 °C → 23 °C/);
  assert.deepEqual(await targetPicker.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),['',next]);
+ const de=lang==='de';
+ const help=dialog.locator('[data-replace-group="rules"] .replacement-help');
+ const issue=source=>help.locator('[data-rejected-source="'+source+'"]');
+ assert.equal(await help.evaluate(n=>n.open),false);
+ await help.locator('summary').click();await fit();
+ assert.match(await issue(invalid.source).innerText(),de?/Einheit.*°C/:/unit.*°C/);
+ assert.match(await issue(held.source).innerText(),de?/Seriennummern/:/serial numbers/);
+ assert.match(await issue(stale.source).innerText(),de?/veraltet.*10 s/:/stale.*10 s/);
+ assert.match(await issue(distanceProbe.source).innerText(),de?/Temperatur/:/Temperature/);
+ assert.match(await issue(other.source).innerText(),de?/Hauptquelle/:/primary source/);
+ assert.equal(await issue(next).count(),0);
+ await help.locator('summary').click();
  await verify();await fit();
  // A held or expired target revokes approval. A fresh reading needs a new check.
  target.binding_required=true;await refresh(page);
  assert(await save.isHidden());assert(await check.isDisabled());
+ assert.equal(await help.evaluate(n=>n.open),true);
+ assert.match(await issue(next).innerText(),de?/Seriennummern/:/serial numbers/);
  target.binding_required=false;await refresh(page);assert(await save.isHidden());
+ assert.equal(await issue(next).count(),0);
  await verify();
  d.equipment_revision++;await refresh(page);
  assert(await save.isHidden());assert(await check.isDisabled());await close();
@@ -154,7 +169,23 @@ async function exercise(browser,width,lang){
  d.devices=d.devices.filter(item=>item.source!==old);target.ready=false;
  await refresh(page);await open();
  assert(await check.isDisabled());assert.equal(await targetPicker.inputValue(),'');
+ assert.equal(await help.evaluate(n=>n.open),true);
+ assert.match(await issue(next).innerText(),de?/Nicht bereit/:/Not ready/);
+ await page.click('#replacementSetup0');
+ await page.waitForSelector('#profileScan');
+ await page.click('#driverClose');
+ await open();
+ await issue(next).getByRole('button').click();
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.sensorSource),next);
+ await open();
  target.ready=true;await refresh(page);await verify();
+ assert(await page.isHidden('#replacementSetup0'));
+ await close();await open(other.source);
+ // A source already in a secondary position cannot become the primary
+ // source of that same rule. Explain the reason without touching settings.
+ d.devices.push(original);await refresh(page);await help.locator('summary').click();
+ assert.match(await issue(old).innerText(),de?/als Reserve/:/a reserve/);
+ await close();
  assert.equal(writes.length,1);
  assert.deepEqual(errors,[]);await page.close();
 }

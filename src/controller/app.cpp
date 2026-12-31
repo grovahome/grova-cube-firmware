@@ -120,7 +120,7 @@ static struct {
   bool measured = false, flushOk = false;
   uint32_t renderUs = 0, flushUs = 0, maxRenderUs = 0, maxFlushUs = 0;
 } oledFrameTiming;
-static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary", "sensor_series"};
+static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary", "sensor_series", "system"};
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
 static constexpr const char* PreviewRouteNames[] = {
@@ -296,6 +296,13 @@ bool stationChangeAllowed() {
 
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
+// Latch the first evaluation. A later repair or manual release must not
+// turn a failed boot into a successful self-test (or vice versa).
+struct UpdateSelfTest {
+  bool ran, image, pause, settings, drivers, idle;
+  bool passed() const { return image && pause && settings && drivers && idle; }
+};
+static UpdateSelfTest updateTest{};
 #ifdef ARDUINO_ARCH_ESP32
 RTC_NOINIT_ATTR
 #endif
@@ -497,6 +504,7 @@ void bootSafetyBegin(const char* resetReason) {
   resumeFailed = false;
   pauseWriteFailure = nullptr;
   const bool previouslyReleased = restMode_hasSavedRelease();
+  updateTest = {};
   bootAcceptance = inspectBootAcceptance();
   inspectRunningImage();
   inspectRecovery(resetReason);
@@ -571,8 +579,14 @@ void finishBootAcceptance() {
   checkPendingRelease();
   const bool pending = bootAcceptance == BootAcceptance::Pending;
   if (pending) {
-    if (!*runningImageSha256 || resumeFailed || !restMode_isEnabled() ||
-        !allSettingsReady() || !founderOutputs::ready()) {
+    // Inspect driver state only. Never energize a load to test an update.
+    bool idle = !getFanPercent() && !getFan2Percent() && !fan_testing() && !founderOutputs::testing();
+    for (unsigned i = 0; i < sizeof(founder::OUTPUTS) / sizeof(founder::OUTPUTS[0]); ++i) {
+      if (founderOutputs::applied(i) != 0 || founderOutputs::remainingMs(i)) idle = false;
+    }
+    updateTest = {true, *runningImageSha256 != 0, !resumeFailed && restMode_isEnabled(),
+                  allSettingsReady(), founderOutputs::ready(), idle};
+    if (!updateTest.passed()) {
       bootAcceptance = BootAcceptance::SafetyFailed;
     } else if (confirmRunningSlot()) {
       bootAcceptance = BootAcceptance::Accepted;
@@ -945,6 +959,15 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     }
     if (acceptance) ota["acceptance"] = acceptance;
     if (rollbackStatus) j["ota_rollback"] = rollbackStatus;
+  }
+  if (updateTest.ran) {
+    auto test = j["update_self_test"].to<JsonObject>();
+    test["image"] = updateTest.image;
+    test["pause"] = updateTest.pause;
+    test["settings"] = updateTest.settings;
+    test["drivers"] = updateTest.drivers;
+    test["idle"] = updateTest.idle;
+    test["confirmed"] = bootAcceptance == BootAcceptance::Accepted;
   }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;

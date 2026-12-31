@@ -902,7 +902,7 @@ def _record_live(parser, args, required_sources):
         parser.error("The sensor_series workload requires --history-series SOURCE SIGNAL")
     if "summary" in history_routes and not args.history_series:
         parser.error("The summary workload requires --history-series SOURCE SIGNAL")
-    if args.history_series and not any(route != "live" for route in history_routes):
+    if args.history_series and not any(route not in ("live", "system") for route in history_routes):
         parser.error("--history-series requires an aggregate, summary or sensor_series route")
     series_query = ""
     summary_query = ""
@@ -912,7 +912,8 @@ def _record_live(parser, args, required_sources):
         summary_query = series_query + "&" + urlencode({"minutes": SUMMARY_WINDOW_MINUTES})
     base_url = args.origin.rstrip("/")
     url = base_url + STATUS_PATH
-    history_queries = {"live": "", "summary": summary_query, "sensor_series": series_query + "&sample_ages=1&identity=1"}
+    history_queries = {"live": "", "system": "", "summary": summary_query,
+                       "sensor_series": series_query + "&sample_ages=1&identity=1"}
     workload = [("history_request", route, HISTORY_PATHS[route] + history_queries.get(route, series_query))
                 for route in history_routes]
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)

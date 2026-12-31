@@ -412,6 +412,10 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <fieldset data-admin>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
 <div id="deviceLinks" class="device-links"></div>
+<details id="changeHistory" class="card" hidden>
+<summary id="changeTitle"></summary>
+<p class="sub" id="changeHelp"></p><p id="undoNote" role="status"></p>
+<div id="changeRows"></div></details>
 <div id="bulkPanel" class="actions"><button id="bulkEquipment" data-ui="editPorts" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
 <details id="portMap"><summary data-ui="showMap">Anschlussplan anzeigen</summary><section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3 data-ui="portMap">Anschlussplan</h3><p class="sub" data-ui="caseView">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle" data-ui="caseTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc" data-ui="caseDescription">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
 <rect x="50" y="50" width="900" height="900" rx="48" fill="#718367"/><rect x="63" y="63" width="874" height="874" rx="36" fill="#d9ccb0"/>
@@ -625,6 +629,9 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <option value="" disabled>Je Bereich</option>
 <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label></div>
 <p id="uiLanguageScope" class="sub"></p>
+<label id="modeBar"><span>Bedienung</span><select id="displayMode" aria-describedby="modeHelp">
+<option value="simple">Einfach</option><option value="advanced">Erweiterte Ansicht</option></select></label>
+<p id="modeHelp" class="sub"></p>
 <div class="setting-finder" role="search">
 <label for="settingSearch" data-ui="settingFind"></label>
 <input id="settingSearch" type="search" maxlength="80" autocomplete="off" aria-controls="settingResults" aria-describedby="settingMatches">
@@ -632,6 +639,9 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="settingResults" class="actions" hidden></div>
 </div>
 <div class="settings stack">
+<details class="card" id="updateCheck" hidden>
+<summary id="updateTitle" data-find="OTA Update Firmware Boot Selbsttest Self-test"></summary>
+<div id="updateResults"></div></details>
 <details class="card" id="systemMonitor">
 <summary id="systemMonitorTitle" data-find="ESP32 CPU Last Load Chip Temperatur Temperature RAM Heap PSRAM Flash Speicher Memory Reaktionszeit Latency">Systemmonitor</summary>
 <div id="systemMonitorBody"></div>
@@ -689,6 +699,24 @@ Die Phasen schalten keine Geräte. Ein Wechsel beginnt bei null.</p>
 <button type="button" id="phaseNext" onclick="phaseCommand('next')" disabled data-ui="phaseNext">Nächste Phase</button>
 <button type="button" id="phaseClear" onclick="phaseCommand('clear')" disabled data-ui="phaseClear">Phasenplan entfernen</button>
 </details></section>
+<section class="card" id="systemBackup">
+<h3 id="systemBackupTitle" data-find="Systemsicherung Gesamt Sicherung wiederherstellen Umzug Backup Restore"></h3>
+<p id="systemBackupHint" class="sub"></p>
+<div class="studio-actions">
+<button type="button" id="systemExport" class="primary" disabled></button>
+<button type="button" id="systemOpen" disabled></button>
+<input id="systemFile" type="file" accept=".json,application/json" hidden>
+</div>
+<p id="systemNote" role="status" class="sub"></p>
+<div id="systemReview" hidden>
+<p id="systemGuide" class="notice"></p>
+<div class="studio-actions">
+<button type="button" id="systemRefresh"></button>
+<button type="button" id="systemClose"></button>
+</div>
+<div id="systemSteps"></div>
+</div>
+</section>
 <section class="card"><h3 data-ui="backups">Sicherungen</h3><details>
 <summary data-ui="backupLayout" data-find="Backup Oberfläche dashboard">Layout-Sicherung</summary>
 <button type="button" onclick="exportDashboardLayout()" data-ui="layoutDownload">Layout herunterladen</button>

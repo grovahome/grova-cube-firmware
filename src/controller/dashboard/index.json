@@ -1,6 +1,7 @@
 [
   "head.html",
   "dashboard.css",
+  "dashboard-mode.css",
   "sensor-library.css",
   "water-report.css",
   "rule-blocks.css",
@@ -24,6 +25,7 @@
   "sensor-name-backup.js",
   "sensor-guide.js",
   "driver-kit.js",
+  "sensor-catalog.js",
   "driver-wizard.js",
   "sensor-profiles.js",
   "sensor-profile-backup.js",
@@ -41,6 +43,8 @@
   "settings-search.js",
   "controller-map.js",
   "equipment-editor.js",
+  "equipment-changes.js",
+  "rule-checks.js",
   "equipment-wizard.js",
   "conditions.js",
   "automation-preview.js",
@@ -61,9 +65,13 @@
   "translations.js",
   "twin.js",
   "studio.js",
+  "equipment-history.js",
   "sensor-replacement.js",
+  "system-backup.js",
   "monitor-history.js",
   "system-monitor.js",
+  "dashboard-mode.js",
+  "update-check.js",
   "startup.js",
   "end.html"
 ]

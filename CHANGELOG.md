@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .593 · Group I²C scan results by port and address. Explain
+  missing replacement candidates. Combine the [system backup](docs/system-backup.md)
+  and guided recovery in one view. Add a simple interface, rule checks,
+  [undo and post-update checks](docs/configuration-review.md). Record a
+  [24-hour log](docs/system-monitor.md) in PSRAM even when the dashboard
+  is closed. [Validation notes](docs/software-validation.md#founder-593-configuration-and-monitoring)
 - Founder .592 · Store one compressed dashboard in flash. Guide
   [sensor replacement](docs/sensor-replacement.md) in Pause, back up the
   [personal library](docs/sensor-library.md) and review up to 24 hours of

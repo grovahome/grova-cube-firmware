@@ -79,6 +79,7 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
   const std::string targets = R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63,"cmd_id":"role"})";
   transfer(status, "", "", 401);
   assert(testWeb::started->responseHeaders.at("WWW-Authenticate") == "Basic realm=\"GROVA Core\"");
+  transfer("GET /api/v1/history/system", "", "", 401);
   transfer("GET /", "", "", 401);
   const uint8_t zero[16] = {};
   char password[PasswordChars + 1];
@@ -99,6 +100,8 @@ static void checkPairedAccess(const char* clientKey, const char* messagePath) {
     transfer(status, account, "", 200);
     const auto expected = account == view ? "viewer" : account == op ? "operator" : "admin";
     assert(testWeb::started->responseHeaders.at("X-GROVA-Role") == expected);
+    // Read-only access reaches the recorder. This host harness has no live PSRAM log.
+    transfer("GET /api/v1/history/system", account, "", 503);
     transfer(status, "", "", 401);
   }
   // Short writes and intermittent backpressure through record boundaries.

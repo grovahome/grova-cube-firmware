@@ -1,4 +1,5 @@
 #pragma once
+#include "controller/monitor_log.h"
 
 static void checkControlAcknowledgments(WebServer& server) {
   assert(statusJson()["control_http_timing"].isUnbound());
@@ -377,6 +378,22 @@ static void checkHistoryHttpTiming() {
   assert(report["capture"]["boot_session_id"] == founderApp::bootSession());
   server.arguments.erase("identity");
   simulatedTimerOffsetUs = originalOffset;
+  const char* system = "/api/v1/history/system";
+  readJsonRoute(server, system);
+  assert(server.code == 503 && server.body == founderHistory::HistoryMemoryError);
+  const auto allocated = testExternalBlocks;
+  founderMonitor::allocateLog();
+  auto*& log = founderMonitor::recorder();
+  assert(log && testExternalBlocks == allocated + 1);
+  log->observe({3, 200000, 6291456, -235, {30, -1}}, 20000);
+  readJsonRoute(server, system);
+  assert(server.code == 200 && server.responseHeaders.at("Cache-Control") == "no-store");
+  assert(!deserializeJson(report, server.body) && report["cube_id"] == founderApp::deviceId());
+  assert(report["boot_session_id"] == founderApp::bootSession() && report["rows"][0][3] == -235);
+  assert(statusJson()["history_http_timing"]["system"]["response_count"] == 2);
+  log->~Log();
+  heap_caps_free(log);
+  log = nullptr;
   std::cout << "History HTTP timing passed: production routes, timer wrap, phases, bytes and error peaks\n";
 }
 

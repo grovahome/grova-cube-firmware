@@ -6,8 +6,9 @@ FanCommandUsage fanHw_commandUsage(int fan) {
 int getFanPercent() {
   return 0;
 }
+static int simulatedFan2Percent = 0;
 int getFan2Percent() {
-  return 0;
+  return simulatedFan2Percent;
 }
 int getFanTargetPercent() {
   return 0;
@@ -41,7 +42,7 @@ bool fan_startTest(int, int) {
 bool fan_setTestLevel(int) { return fanUnderTest; }
 bool fan_testing() { return fanUnderTest; }
 void fan_stopTest() { fanUnderTest = false; }
-void fan_forceOff() { fanUnderTest = false; ++outputDriverWrites; }
+void fan_forceOff() { fanUnderTest = false; simulatedFan2Percent = 0; ++outputDriverWrites; }
 bool fanPolicy_channelReady(int fan) {
   return (fan == 1 || fan == 2) && policyHealthy[fan - 1];
 }
