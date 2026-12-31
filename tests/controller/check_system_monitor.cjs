@@ -140,6 +140,12 @@ async function exercise(browser,width,lang){
  await page.close();
 }
 
+async function openHistory(page){
+ await page.click('#monitorLongTitle');
+ // Native details exposes the controls before its toggle handler renders the charts.
+ await page.locator('#monitorLong[open] .monitor-charts').waitFor();
+}
+
 async function exerciseRecorder({page,d,m,next,checkLayout,de,width}){
  // Begin after a whole day of Core uptime, with no browser observations from this boot.
  await page.click('#nav-overview');
@@ -156,8 +162,7 @@ async function exerciseRecorder({page,d,m,next,checkLayout,de,width}){
  assert.equal(await page.evaluate(()=>monitorWarnings(monitorReading).has('heapTrend')),true);
  await page.evaluate(()=>openSetting('systemMonitorTitle'));
  await page.waitForFunction(()=>monitorBook?.synced===289);
- await page.click('#monitorLongTitle');
- await page.waitForSelector('#monitorRange');
+ await openHistory(page);
  const detail=page.locator('#monitorLongBody');
  assert.match(await detail.innerText(),de?/Letzte Auffälligkeit/:/Latest incident/);
  assert.match(await detail.innerText(),/288/);
@@ -236,8 +241,7 @@ async function exerciseHistory({page,d,m,next,checkLayout,de,width}){
   d.free_heap=200000-i*3200;d.free_psram=6291456-i*32000;
   await next(100);
   if(!i){
-   await page.click('#monitorLongTitle');
-   await page.waitForSelector('#monitorRange');
+   await openHistory(page);
    await page.focus('#monitorRange');
    await next(0);
   }
@@ -270,7 +274,7 @@ async function exerciseHistory({page,d,m,next,checkLayout,de,width}){
  await page.reload();
  await page.waitForFunction(()=>connected&&!statusBusy);
  await page.evaluate(()=>openSetting('systemMonitorTitle'));
- await page.click('#monitorLongTitle');await page.waitForSelector('#monitorExport');
+ await openHistory(page);
  const updated=await report();
  assert.equal(updated.history.length,1);
  assert.equal(updated.previous.history.length,1);
