@@ -383,6 +383,9 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 #profileFeedback:not(:empty){background:var(--selected);padding:10px 12px;border-radius:10px;font-weight:600}
 #profileError,#profileConfirmRemove,#profileConfirmReset{color:light-dark(#a1232d,#ffadb2)}
 #profileEdit .profile-grid label{margin-top:6px}
+#profileBackupTools{margin-bottom:12px}
+#profileBackupTools button{padding:9px;overflow-wrap:anywhere}
+#profileChoices button:disabled{opacity:1;color:var(--muted);background:transparent}
 #profileSwap{margin-top:8px}
 #profileSwap button[hidden]+button{grid-column:1/-1}
 #profileSwap button,#profileHome .profile-grid button{padding:9px}

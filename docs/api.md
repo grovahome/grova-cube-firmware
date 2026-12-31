@@ -1208,6 +1208,23 @@ then multiply and add. Both numeric parameters have magnitude at most
 The device accepts no scripts or arbitrary write sequences. See the
 [walkthrough](sensor-profiles.md) for addressing and protocol limitations.
 
+Founder .589 reports register calibration with nine significant digits.
+For `test` and `save`, send identical numeric `scale` and `offset` values
+rounded to float32 before JSON encoding. The dashboard uses `Math.fround`
+after validating the input and compares readback at the same precision.
+This avoids a one-step rounding discrepancy for short decimals such as
+0.15. Keep the saved float32 values when moving profiles between devices.
+
+The .589 dashboard can back up one to four profiles as UTF-8 JSON with
+exactly three top-level fields, `format` set to `grova.i2c-profiles`,
+`version` set to 1 and an `items` array. Each entry contains only `channel`
+(0–7) and a v1 `profile`. Limit the file to 8,192 bytes. Duplicate fields,
+duplicate port/address pairs, extra fields or any invalid entry invalidate
+the entire file. The 2,048-byte single-profile format remains unchanged.
+Opening a backup only previews the entries in the browser. The Core
+still checks the current session, revision, test and explicit save for
+each profile. There is no bulk write endpoint.
+
 ### Physical signal references
 
 From .578, `GET /api/v1/sensors/descriptors` includes `i2c_drivers` even

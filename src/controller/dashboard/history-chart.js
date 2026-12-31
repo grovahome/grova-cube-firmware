@@ -77,6 +77,19 @@ function changeTrendSeries(comparisonOnly=false){
   if(!comparisonOnly)refreshHistorySummary();
  }
 }
+function refreshHistoryClock(){
+ const tier=trendHistoryTier();
+ // The Core computes yesterday, last week and last month using its local calendar.
+ // Live and 24-hour timestamps can be redrawn from the saved epochs.
+ if(tier==='weekly'||tier==='monthly'){
+  if(!document.hidden&&['overview','history'].includes(currentView))return loadTrendAggregate(false);
+  // A timezone change in Settings invalidates pending reads even if we return before they finish.
+  ++trendAggregateRequest;
+  trendAggregateBusy=false;
+  trendAggregateAt=-Infinity;
+  clearPeriodHistory('loading');
+ }else if(periodResult&&el('trendDetails').open)renderPeriodHistory(periodResult.series,periodResult.data);
+}
 async function loadTrendAggregate(reloadCatalog=true){
  if(document.hidden)return;
  const tier=trendHistoryTier();

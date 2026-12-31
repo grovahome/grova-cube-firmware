@@ -16,6 +16,14 @@ const url='http://grova.test/';
 const blank=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
 const drivers=[{model:'VL53L0X',address:0x29,signals:['distance.mm']}];
 
+async function downloadBackup(page){
+ const [file]=await Promise.all([page.waitForEvent('download'),page.click('#profileBackupSave')]);
+ assert.equal(file.suggestedFilename(),'GROVA-Sensorprofile.json');
+ return JSON.parse(fs.readFileSync(await file.path(),'utf8'));
+}
+const backupFile=data=>({name:'GROVA-Sensorprofile.json',mimeType:'application/json',
+ buffer:Buffer.from(typeof data==='string'?data:JSON.stringify(data))});
+
 async function exercise(browser,width,lang){
  const d=structuredClone(blank),errors=[],writes=[];
  const page=await browser.newPage({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600});
@@ -52,11 +60,13 @@ async function exercise(browser,width,lang){
     profiles.job={id,state:'done',found:[{channel,address:35},{channel:5,address:72}]};
     pending=true;
    }else if(action==='test'){
-    profiles.job=failTest?{id,state:'error'}:{id,state:'done',value:375};
+    profiles.job=failTest?{id,state:'error'}:{id,state:'done',value:payload.profile.signal==='light.lux'?375:23.5};
     if(competingSave)profiles.revision++;
     failTest=competingSave=false;
    }else if(action==='save'){
-    profiles.items=[{profile,source,channel}];
+    const {profile:saved,channel:port}=payload;
+    const hex=saved.address.toString(16).padStart(2,'0').toUpperCase();
+    profiles.items.push({profile:saved,channel:port,source:saved.model+'@ch'+port+'/0x'+hex});
     profiles.revision++;profiles.job=idleJob;
    }else if(action==='remove'){
     profiles.items=[];profiles.revision++;d.devices=[];
@@ -145,7 +155,13 @@ async function exercise(browser,width,lang){
   await blocked(test);await blocked(save);await click('#profileBack');
  }
  assert.deepEqual(writes,[]);
- await click('#profileScan');
+ // Opening a scan outside Pause offers an explicit start once the Core is paused.
+ d.rest_mode.enabled=false;await refresh(page);await click('#profileScan');
+ await loc('#profileRescan').waitFor();
+ assert(await loc('#profileRescan').isDisabled());
+ d.rest_mode.enabled=true;await refresh(page);
+ assert.deepEqual(writes,[]);
+ await click('#profileRescan');
  // The same address can belong to a TMP102 or an LM75B. Reuse the scan,
  // keep the chosen port, and never send a measurement on our own.
  const ambiguous=loc('[data-profile-channel="5"][data-profile-address="72"]');
@@ -234,11 +250,72 @@ async function exercise(browser,width,lang){
  d.devices=[];await refresh(page);assert(await setup.isDisabled());
  d.devices=[{...device,channel:1}];await refresh(page);assert(await setup.isDisabled());
  d.devices=[device];await refresh(page);assert(await setup.isEnabled());
+ // Never include names, controller identities, test results or revision numbers in a backup.
+ const backup=await downloadBackup(page);
+ assert.deepEqual(backup,{format:'grova.i2c-profiles',version:1,items:[{channel,profile}]});
+ const otherPort={profile,channel:3};
+ const precision={channel:2,profile:{...library.LM75B,scale:1/256,offset:-1/128}};
+ const raw=JSON.stringify(backup);
+ const chooseFile=async data=>{
+  const [picker]=await Promise.all([page.waitForEvent('filechooser'),click('#profileBackupOpen')]);
+  await picker.setFiles(backupFile(data));
+  await page.waitForFunction(()=>driverDraft.runtime.pending===false);
+ };
+ for(const invalid of [{...backup,version:2},{...backup,format:'other'},{...backup,job:idleJob},
+   {...backup,items:[]},{...backup,items:[...backup.items,...backup.items]},
+   {...backup,items:[...backup.items,{profile,channel:8}]},
+   {...backup,items:Array.from({length:5},(_,channel)=>({channel,profile}))},
+   {...backup,items:[otherPort,{...precision,extra:true}]},
+   {...backup,items:[otherPort,{...precision,profile:{...precision.profile,scale:0}}]},
+   raw.replace('"channel":2','"channel":4,"channel":2'),raw.replace('"version":1','"version":2,"version":1'),
+   raw.padEnd(8193)]){
+  await chooseFile(invalid);
+  await loc('#profileError').waitFor();
+  assert.equal(await loc('[data-backup-source]').count(),0);
+  assert(await loc('#profileBackupOpen').isEnabled());
+  await blocked(test);await blocked(save);
+ }
+ await chooseFile({...backup,items:[...backup.items,otherPort,precision]});
+ const installed=loc('[data-backup-source="'+source+'"]');
+ assert(await installed.isDisabled());
+ assert.match(await installed.innerText(),lang==='de'?/Bereits eingerichtet/:/Already installed/);
+ await fit();
+ await click('[data-backup-source="LM75B@ch2/0x4F"]');
+ assert.deepEqual(await download(),precision.profile);
+ assert.equal(await loc('#profileChannel').inputValue(),'2');
+ await blocked(save);await click('#profileBack');
+ await click('[data-backup-source="BH1750@ch3/0x23"]');
+ assert.equal(await loc('#profileChannel').inputValue(),'3');
+ await blocked(save);await click('#profileBack');await click('#profileBack');await click('#profileManage');
+ // Same port and address with different parameters must never overwrite the existing profile.
+ await chooseFile({...backup,items:[{channel,profile:{...precision.profile,address:profile.address}}]});
+ await click('[data-backup-source="LM75B@ch2/0x23"]');
+ assert.equal(await loc('#profileChannel').inputValue(),'');
+ await blocked(test);await loc('#profileChannel').selectOption('2');await blocked(test);
+ await loc('#profileChannel').selectOption('1');assert(await test.isEnabled());
+ await click('#profileBack');await click('#profileBack');await click('#profileManage');
+ await setup.waitFor();
+ // A changed Core list must be reviewed before it can be downloaded.
+ profiles.revision++;
+ await click('#profileBackupSave');await loc('#profileError').waitFor();
+ assert.match(await loc('#profileError').innerText(),lang==='de'?/geändert/:/changed/);
+ assert.deepEqual(await downloadBackup(page),backup);
+ assert.equal(writes.length,4);
  await click('[data-profile-remove="'+source+'"]');await fit();
  assert.equal(writes.length,4);
  await click('#profileConfirmRemove');
  await loc('#profileConfirmRemove').waitFor({state:'hidden'});await loc('#profileFeedback').waitFor();
- assert.deepEqual(writes[4],command('remove',{source},8));
+ assert.deepEqual(writes[4],command('remove',{source},9));
+ // Short decimal inputs must use the same float32 values on test, save and export.
+ const decimal={...library.LM75B,scale:0.15,offset:-0.35};
+ await chooseFile({...backup,items:[{channel,profile:decimal}]});
+ await click('[data-backup-source="LM75B@ch2/0x4F"]');await test.click();await save.click();
+ await loc('#profileSetup').waitFor();
+ const normalized={...decimal,scale:Math.fround(decimal.scale),offset:Math.fround(decimal.offset)};
+ assert.deepEqual(writes.at(-2).profile,normalized);
+ assert.deepEqual(writes.at(-1).profile,normalized);
+ assert.deepEqual(await download(),normalized);
+ assert(await loc('#profileContinue').isHidden());
  // Reject a reading if the profile table changed during the test, even when its request ID matches.
  await click('#profileBack');await loadLight();competingSave=true;
  await test.click();await loc('#profileError').waitFor();await blocked(save);
@@ -255,7 +332,7 @@ async function exercise(browser,width,lang){
  await blocked(save);await old.evaluate(button=>button.click());await idle();
  await click('#driverClose');role='viewer';await refresh(page);
  await click('#openDriverWizard');await loadLight();await blocked(test);await blocked(save);
- assert.deepEqual(writes.slice(5).map(p=>p.action),['test','test','test']);
+ assert.deepEqual(writes.slice(5).map(p=>p.action),['test','save','test','test','test']);
  assert.deepEqual(errors,[]);
  await page.close();
 }
@@ -299,6 +376,51 @@ async function preview(browser){
  assert.equal(await page.inputValue('#profileModel'),'LM75B');
  assert.equal(await page.inputValue('#profileScale'),'0.125');
  assert.equal(await page.inputValue('#profileChannel'),'');
+ await page.click('#driverClose');await page.click('#openDriverWizard');await page.click('#profileManage');
+ const backup=await downloadBackup(page);
+ assert.deepEqual(backup.items,readings.map(([model,channel])=>({channel,profile:library[model]})));
+ // Reload a blank Core. Selecting the backup and navigating entries must issue no commands.
+ await page.reload();await page.waitForSelector('#profileManage');
+ await page.evaluate(()=>{
+  const request=window.fetch;
+  window.actions=[];
+  window.fetch=(url,options)=>{
+   if(options?.method==='POST')window.actions.push(JSON.parse(options.body).action);
+   return request(url,options);
+  };
+ });
+ await page.click('#profileManage');await page.waitForSelector('#profileBackupOpen');
+ assert(await page.isDisabled('#profileBackupSave'));
+ await page.setInputFiles('#profileImport',backupFile(backup));
+ const actions=[];
+ for(const [model,port,expected] of readings){
+  const entry='[data-backup-source^="'+model+'@"]';
+  await page.click(entry);
+  assert.equal(await page.inputValue('#profileChannel'),String(port));
+  assert.deepEqual(await page.evaluate(()=>actions),actions);
+  assert(await page.isHidden('#profileSave'));
+  await page.click('#profileTest');await page.waitForSelector('#profileSave');
+  assert.match(await page.innerText('#profileFeedback'),expected);
+  await page.click('#profileSave');await page.waitForSelector('#profileSetup');
+  actions.push('test','save');
+  assert.deepEqual(await page.evaluate(()=>actions),actions);
+  if(model==='LM75B')assert(await page.isHidden('#profileContinue'));
+  else{
+   await page.click('#profileContinue');
+   assert(await page.isDisabled(entry));
+  }
+ }
+ await page.click('#profileBack');await page.click('#profileManage');
+ assert.deepEqual(await downloadBackup(page),backup);
+ // The scan also keeps the remaining choices after a save, without scanning or testing on its own.
+ await page.reload();await page.click('#profileScan');
+ await page.click('[data-profile-channel="4"]');await page.click('#profileTest');await page.click('#profileSave');
+ await page.click('#profileContinue');
+ assert.equal(await page.locator('[data-profile-channel]').count(),3);
+ assert.equal(await page.locator('[data-profile-channel="4"]').count(),0);
+ await page.click('[data-profile-channel="5"]');await page.click('#profileTest');await page.click('#profileSave');
+ await page.waitForSelector('#profileContinue');
+ assert.equal(await page.evaluate(()=>state.devices.length),5);
  assert.deepEqual(errors,[]);
  await page.close();
 }

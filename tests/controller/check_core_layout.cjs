@@ -339,6 +339,24 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
     const move=editor.getByRole('button',{name:'Move down: Temperature',exact:true});
     const wide=editor.getByRole('checkbox',{name:'Wide: Temperature',exact:true});
     await wide.check();
+    // Swapping two search hits leaves the nonmatching humidity, CO₂ and light slots intact.
+    const up=editor.getByRole('button',{name:'Move up: Temperature',exact:true});
+    const cardRows=editor.locator('#dashboardCardChoices input:not([data-width])');
+    const rowValues=()=>cardRows.evaluateAll(items=>items.map(item=>item.value));
+    const beforeMove=await rowValues(),swapped=[...beforeMove];
+    const slot=swapped.indexOf(status.signals[0].source+'|climate.temperature_c');
+    assert(slot>1);
+    [swapped[0],swapped[slot]]=[swapped[slot],swapped[0]];
+    assert(await up.isDisabled());
+    await move.press('Enter');
+    assert.deepEqual(await rowValues(),swapped);
+    assert.deepEqual((await layout()).order,swapped);
+    assert(await move.isDisabled());
+    assert(await cardRows.nth(slot).evaluate(input=>document.activeElement===input));
+    await up.press('Space');
+    assert.deepEqual(await rowValues(),beforeMove);
+    assert(await cardRows.first().evaluate(input=>document.activeElement===input));
+    await search.fill('');
     await move.click();
     const picker=editor.getByLabel('Reading source: Temperature',{exact:true});
     await picker.selectOption('SHT4x@ch3/0x44');

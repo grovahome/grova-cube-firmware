@@ -61,6 +61,27 @@ static void measured(unsigned id, unsigned channel = 0) {
   job.state = State::Done;
 }
 
+// Values sent by JSON.stringify after converting both fields with Math.fround.
+static void calibrationRoundTrip(unsigned channel, const char* json, float scale, float offset) {
+  JsonDocument input;
+  assert(founderJson::readStrictObject(json, strlen(json), input));
+  auto command = request("test", 30 + channel, channel);
+  command["profile"]["scale"] = input["scale"];
+  command["profile"]["offset"] = input["offset"];
+  assert(apply(command) == Result::Accepted);
+  auto& job = registry().job;
+  assert(job.target.profile.scale == scale && job.target.profile.offset == offset);
+  job.value = 22;
+  job.state = State::Done;
+  command["action"] = "save";
+  assert(apply(command) == Result::Accepted);
+  begin(storage, true);
+  auto doc = descriptor();
+  Profile exported;
+  assert(parse(doc["sensor_profiles"]["items"][channel]["profile"], exported));
+  assert(exported.scale == scale && exported.offset == offset);
+}
+
 int main() {
   auto& data = registry();
   auto& job = data.job;
@@ -201,5 +222,8 @@ int main() {
   assert(data.ready && data.table.revision == 1 && !supports(room));
   reset["expected_revision"] = 1;
   assert(apply(reset) == Result::Invalid);
+  calibrationRoundTrip(0, R"({"scale":0.00390625,"offset":-0.0078125})", 1.0f / 256, -1.0f / 128);
+  calibrationRoundTrip(1, R"({"scale":-0.0000152587890625,"offset":0.0009765625})", -1.0f / 65536, 1.0f / 1024);
+  calibrationRoundTrip(2, R"({"scale":0.15000000596046448,"offset":-0.012500000186264515})", 0.15f, -0.0125f);
   std::cout << "Runtime sensor profile persistence: revisions, expiry, capacity and NVS faults passed\n";
 }

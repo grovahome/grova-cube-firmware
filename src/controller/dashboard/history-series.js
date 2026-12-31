@@ -1,20 +1,14 @@
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source,s.signal);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
 function seriesKey(s){return s.source+'|'+s.signal;}
 function openHistorySeries(key){
- if(trendHistoryTier()&&trendAggregateCatalog?.some(series=>seriesKey(series)===key)){
-  el('trendSeries').value=key;
-  if(currentView!=='history')showView('history');
-  changeTrendSeries();
-  el('trendSeries').focus();
-  return;
+ if(trendHistoryTier()&&!trendAggregateCatalog?.some(series=>seriesKey(series)===key)){
+  el('trendRange').value='60';
+  changeTrendRange();
  }
- if(trendHistoryTier()){el('trendRange').value='60';changeTrendRange();}
  const select=el('trendSeries');
  select.value=key;
- refreshHistoryComparison();
  if(currentView!=='history')showView('history');
- drawHistory();
- refreshHistorySummary();
+ changeTrendSeries();
  select.focus();
 }
 function liveHistoryByKey(){

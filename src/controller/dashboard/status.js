@@ -328,8 +328,10 @@ async function readStatus(){
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
+ const historyClockChanged=wasConnected&&!restarted&&
+  (state?.schedule_timezone!==d.schedule_timezone||state?.time_synced!==d.time_synced);
  const historyEventsChanged=el('eventHistory').open&&['overview','history'].includes(currentView)&&
-  (state?.schedule_timezone!==d.schedule_timezone||JSON.stringify(state?.event_log)!==JSON.stringify(d.event_log));
+  JSON.stringify(state?.event_log)!==JSON.stringify(d.event_log);
  const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
   state?.equipment_settings_ok!==d.equipment_settings_ok;
  if(restarted||state?.cube_id!==d.cube_id||(d.ota_hostname_settings_ok!==false&&state?.ota_hostname_prefix!==d.ota_hostname_prefix))
@@ -356,10 +358,11 @@ async function readStatus(){
  renderConnectionSettings(d);
  systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
  if(currentView==='settings'&&el('settingSearch').value)refreshSettingMatches();
+ if(historyClockChanged)refreshHistoryClock();
  if(['overview','history'].includes(currentView)){
   if(!wasConnected||restarted)refreshHistory();
   else{
-   if(historyConfigChanged||historyEventsChanged)drawHistory();
+   if(historyClockChanged||historyConfigChanged||historyEventsChanged)drawHistory();
    if(historyConfigChanged)refreshHistorySummary();
   }
  }

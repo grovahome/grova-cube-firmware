@@ -103,7 +103,7 @@ async function checkSharedAnalysis(context,page){
 }
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[],scoreRequests=[];
- let scoreCoverage=true,periodReads=0,alterScore=null,recipeRequests=0;
+ let scoreCoverage=true,periodReads=0,nextWeeklyReply=null,alterScore=null,recipeRequests=0;
  const pidRequests=[];
  let pidForeign=false,holdPid,alterRecipe=null,alterPid=null;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
@@ -140,8 +140,15 @@ async function checkSharedAnalysis(context,page){
   await context.route('http://grova.test/**',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
-    ++periodReads;
     const weekly=url.pathname.endsWith('/weekly');
+    // Keep one route for both calendar reads. Replacing a one-shot page
+    // route while WebKit re-requests the same URL can handle it twice.
+    if(weekly&&url.search&&nextWeeklyReply){
+     const reply=nextWeeklyReply;
+     nextWeeklyReply=null;
+     return reply(route);
+    }
+    ++periodReads;
     const monthly=url.pathname.endsWith('/monthly');
     const light={source:'VEML7700@ch2/0x10',signal:'light.lux',unit:'lx',kind:'sensor'};
     const sensor={source:url.searchParams.get('source')||'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',kind:'sensor'};
@@ -618,6 +625,26 @@ async function checkSharedAnalysis(context,page){
   assert.equal(pidRequests.length,1);
   await changeLanguage('de');
   assert.equal(await pid.locator('li').count(),4);
+  // Opening a sensor card must drop the previous source's point and PID result
+  // synchronously, even while the next history request is still waiting.
+  const jumped=await page.evaluate(()=>{
+   el('trendPoint').value=0;
+   selectHistoryPoint();
+   sensorHistoryLink('SHT4x@ch1/0x44|climate.temperature_c','Temperature').click();
+   return [el('pidSource').innerText,el('pidSamples').hidden,historyPointUptime,el('trendPoint').value];
+  });
+  assert.match(jumped[0],/SHT4x@ch1/);
+  assert.deepEqual(jumped.slice(1),[true,null,'2']);
+  await page.locator('#trendSeries').selectOption(primary+'|'+temperature);
+  // Live timestamps follow the board timezone even with the event log closed.
+  assert(!await page.locator('#eventHistory').evaluate(node=>node.open));
+  const liveReads=historyRequests;
+  d.schedule_timezone='UTC';await refreshStatus();
+  assert.match(await page.locator('#latestCaption').innerText(),/08:00:00/);
+  assert.match(await page.locator('#liveTable tbody tr').first().innerText(),/08:00:00/);
+  d.schedule_timezone='Europe/Berlin';await refreshStatus();
+  assert.match(await page.locator('#latestCaption').innerText(),/09:00:00/);
+  assert.equal(historyRequests,liveReads);
   for(const change of [r=>r.uptimes_ms[1]=10,r=>r.uptimes_ms[3]=3600011]){
    alterPid=change;await page.evaluate(()=>calculatePidPreview());
    assert(await pid.locator('#pidSamples').isHidden());
@@ -999,9 +1026,34 @@ async function checkSharedAnalysis(context,page){
   assert.match(await page.locator('#bucketSummary').innerText(),/21,5 °C \(3 von 6 Vortagen\)/);
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
-  await page.route('**/api/v1/history/weekly?*',route=>route.fulfill({json:{
-   source:primary,signal:temperature,unit:'F',buckets:[]
-  }}),{times:1});
+  // A report started in the old zone cannot supply calendar totals in the new one.
+  {
+   const stale=await page.evaluate(()=>periodResult.data);
+   const url='**/api/v1/history/weekly?*';
+   let release;
+   const pending=new Promise(resolve=>{release=resolve;});
+   nextWeeklyReply=async route=>{await pending;return route.fulfill({json:stale});};
+   const started=page.waitForRequest(url),reads=periodReads;
+   await page.evaluate(()=>{loadTrendAggregate(false);});
+   await started;
+   d.schedule_timezone='UTC';calendarSamples=1540;
+   await refreshStatus();
+   release();
+   await page.waitForFunction(()=>!historyReading&&!trendAggregateBusy);
+   assert.match(await page.locator('#calendarYesterday').innerText(),/1540 von 2880/);
+   assert.equal(periodReads,reads+1,'Only the selected calendar series needs a refresh');
+   await refreshStatus();
+   assert.equal(periodReads,reads+1);
+   // A change made in Settings must expire the cached report without fetching in the background.
+   await page.click('#nav-settings');
+   d.schedule_timezone='Europe/Berlin';calendarSamples=1700;
+   await refreshStatus();
+   assert.equal(periodReads,reads+1);
+   assert(await page.evaluate(()=>!periodResult&&!el('historyCsv').onclick));
+   await page.click('#nav-history');
+   await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('1700 von 2880'));
+  }
+  nextWeeklyReply=route=>route.fulfill({json:{source:primary,signal:temperature,unit:'F',buckets:[]}});
   await page.evaluate(()=>loadTrendAggregate(false));
   assert.match(await page.locator('#dailyHistoryStatus').innerText(),/Messreihe nicht verfügbar/);
   assert(await page.evaluate(()=>!periodResult&&el('dailyHistoryTable').hidden&&!el('historyCsv').onclick));

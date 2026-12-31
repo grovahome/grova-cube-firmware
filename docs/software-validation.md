@@ -1,5 +1,30 @@
 # Software validation
 
+## Founder .589 sensor profile backups
+
+31 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM
+and 2,667,177 bytes of flash. The application file is 2,667,536 bytes.
+Static RAM is unchanged from .588. Flash use increased by 11,560 bytes.
+
+- [Wizard tests](../tests/controller/check_sensor_profiles.cjs) cover a
+  four-profile export and restore, no writes on file selection, independent
+  test and save actions, changed revisions, duplicate entries and occupied
+  ports. Scan results survive a successful save while there are free slots.
+- [Storage tests](../tests/controller/sensor_profile_store_test.cpp) check
+  register calibration through restart and descriptor serialization.
+  [Device tests](../tests/controller/sensor_profile_devices_test.cpp)
+  cover startup under an unrelated address timeout and isolation when a
+  real address conflict or multiplexer failure occurs.
+- [Layout tests](../tests/controller/check_core_layout.cjs) exercise
+  reordering filtered results. [Dashboard tests](../tests/controller/check_ui.cjs)
+  check slow responses with unavailable browser storage.
+  [History tests](../tests/controller/check_history_ui.cjs) switch series
+  from a measurement card and change the clock during a calendar request.
+
+Software checks only. The last documented board test remains .562.
+Confirm startup isolation, restored port assignments and real measurement
+accuracy on the bench before using restored sensors for automation.
+
 ## Founder .588 sensor and history reliability
 
 30 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM

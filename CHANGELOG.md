@@ -6,6 +6,13 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .589 · [Back up all custom I²C profiles in one file](docs/sensor-profiles.md#alle-sensorprofile-sichern-und-wieder-einrichten).
+  Review ports and test each sensor before restoring it. Continue to the
+  next scanned sensor after saving. Preserve calibration and allow safe
+  profile startup during an unrelated probe timeout. Filtered layout
+  edits respect hidden cards. History follows source and timezone changes.
+  [Validation notes](docs/software-validation.md#founder-589-sensor-profile-backups)
+
 - Founder .588 · [Find and reuse installed I²C profiles](docs/sensor-profiles.md).
   Change the suggested chip while keeping the scanned port and address.
   Unrelated readings survive profile changes. An unreadable table blocks

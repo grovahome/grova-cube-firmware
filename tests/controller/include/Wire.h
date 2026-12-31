@@ -43,6 +43,7 @@ struct FakeWire {
   unsigned long ahtReadyAt = 0;
   FakeBosch280 bosch;
   uint8_t testLuxMask = 0, testLuxAddress = 0xff;  // Temporary single-value extension profile.
+  bool testLuxRoot = false;
   bool wrongVemlConfig = false;
   unsigned shtReads = 0, shtCommands = 0;
   std::array<unsigned long, 8> shtCommandAt{};
@@ -118,7 +119,7 @@ struct FakeWire {
       }
       return 0;
     }
-    if (address == testLuxAddress) return (mask & testLuxMask) ? 0 : 2;
+    if (address == testLuxAddress) return testLuxRoot || (mask & testLuxMask) ? 0 : 2;
     if (address == 0x29) {
       auto* chip = distanceChip();
       return chip ? chip->endTransmission(tx) : 2;

@@ -181,6 +181,16 @@ inline Result change(Preferences& storage, JsonObjectConst request) {
   return Result::Accepted;
 }
 
+// ArduinoJson writes floats with six decimal places, losing factors such as
+// 1/256. Use nine significant digits for the two saved calibration numbers.
+// This is only for outgoing JSON. In-memory profiles retain numeric fields.
+inline bool writeCalibration(JsonVariant field, float value) {
+  if (!isfinite(value)) return false;
+  char number[20];
+  const int count = snprintf(number, sizeof(number), "%.8e", double(value));
+  return count > 0 && size_t(count) < sizeof(number) && field.set(serialized(number));
+}
+
 inline bool appendProfiles(String& output) {
   const auto& data = registry();
   JsonDocument doc;
@@ -195,7 +205,11 @@ inline bool appendProfiles(String& output) {
     char key[founderDevices::SourceIdBytes];
     e.source(key);
     item["source"] = key;
-    describe(item["profile"].to<JsonObject>(), e.profile);
+    auto profile = item["profile"].to<JsonObject>();
+    describe(profile, e.profile);
+    if (e.profile.protocol == Protocol::Register &&
+        (!writeCalibration(profile["scale"], e.profile.scale) ||
+         !writeCalibration(profile["offset"], e.profile.offset))) return false;
   }
   const auto& job = data.job;
   auto result = doc["job"].to<JsonObject>();

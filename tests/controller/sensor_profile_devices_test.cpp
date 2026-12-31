@@ -170,5 +170,28 @@ int main() {
   run(100);
   assert(founderDevices::readInstance(a).value == 145);
   assert(founderDevices::readInstance(a).sampledAtMs == conversionAt);
+
+  // A built-in timeout prevents the first inventory from completing.
+  // Until a custom address is isolated, no downstream access is permitted.
+  const auto bootScan = founderDevices::rootScanStatus();
+  const auto climateReads = Wire.shtReads;
+  Wire.rootTimeoutAddress = 0x44;
+  Wire.testLuxRoot = true;
+  Wire.timedOutMask = Wire.testLuxMask;
+  founderDevices::begin();
+  run(600);
+  assert(founderDevices::rootScanStatus().transportFailures > bootScan.transportFailures);
+  assert(founderDevices::findSignal(a)->profile().rootChecked);
+  assert(!Wire.downstreamTimeouts && !signalRegistry_read(a.quantity).valid);
+  Wire.testLuxRoot = false;
+  Wire.mux = false;
+  run(2400);
+  assert(!founderBus::hasMux() && !Wire.downstreamTimeouts && !signalRegistry_read(a.quantity).valid);
+  assert(!founderDevices::findSignal(a)->profile().rootChecked);
+  Wire.mux = true;
+  Wire.timedOutMask = 0;
+  run(2600);
+  assert(founderDevices::rootScanStatus().completed == bootScan.completed && Wire.shtReads == climateReads);
+  assert(founderDevices::readInstance(a).value == 145 && signalRegistry_read(a.quantity).valid);
   std::cout << "Runtime profiles: isolated scan, test, live install, history, loss, reboot and removal passed\n";
 }

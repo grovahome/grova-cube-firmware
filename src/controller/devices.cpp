@@ -647,8 +647,11 @@ void loop() {
     return;
   }
   Device& d = nextDevice();
-  if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown ||
-      ((!d.custom() || d.profile().rootChecked) && root[d.address]))) {
+  // The built-in inventory never probes custom addresses. Each profile has
+  // its own isolation check below, even when the first inventory fails.
+  const bool rootBlocked = d.custom() ? (d.profile().rootChecked && root[d.address])
+                                      : (!rootInventoryKnown || root[d.address]);
+  if (d.lane >= 0 && (!founderBus::hasMux() || rootBlocked)) {
     if (d.present) disconnect(d);
     publish();
     return;

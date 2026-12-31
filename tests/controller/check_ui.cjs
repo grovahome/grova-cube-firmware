@@ -1113,6 +1113,26 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id)))),layout);
    assert.equal(packets.length,beforeLayout+2);
   }
+  // The editor stays usable during a Core lookup. A full local store must not
+  // let the response discard a session-only edit or send the old layout.
+  for(const [button,expected] of [[loadShared,concurrent],[saveShared,empty]]){
+   await page.route('**/api/v1/dashboard/layout',async route=>{
+    await page.evaluate(()=>{
+     const write=Storage.prototype.setItem;
+     try{
+      Storage.prototype.setItem=()=>{throw Error('quota');};
+      el('dashboardCardChoices').querySelector('[data-width][value="climate.temperature_c"]').click();
+     }finally{Storage.prototype.setItem=write;}
+    });
+    await route.fulfill({json:sharedLayout});
+   },{times:1});
+   await button.click();
+   await page.waitForFunction(()=>!dashboardLayoutBusy);
+   assert.match(await layoutStatus.innerText(),/aktuelle Anordnung bleibt erhalten/);
+   assert.deepEqual(await page.evaluate(()=>dashboardCardLayout()),expected);
+   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id)))),empty);
+   assert.equal(packets.length,beforeLayout+2);
+  }
   await loadShared.click();
   await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Core übernommen.'));
   assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');

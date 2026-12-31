@@ -2,6 +2,23 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .589 · 31. Dezember 2026 · Profilsicherung und Einrichtung
+
+**115/117 entwickelt · 42/117 final validiert.** Letzter dokumentierter
+Boardtest .562. SEC-004 und TEST-004 benötigen weiter den Prüfstand.
+
+- [Meine Sensoren](sensor-profiles.md#alle-sensorprofile-sichern-und-wieder-einrichten)
+  sichert bis zu vier Profile in einer Datei. Nach einem Scan oder einer
+  Wiederherstellung geht es direkt mit dem nächsten Anschluss weiter.
+  Test und Bestätigung sind für jeden Sensor erforderlich.
+- Eigene Sensoren prüfen ihre Adresse auch bei einem Timeout eines
+  eingebauten Geräts beim Start. Faktor und Korrektur behalten die
+  Genauigkeit des gespeicherten Wertes.
+- Layoutfilter, Änderungen bei vollem Browserspeicher sowie der Wechsel
+  von Messreihe und Zeitzone sind durch [Softwaretests](software-validation.md#founder-589-sensor-profile-backups)
+  abgedeckt. Am Core noch Start mit Busfehler, Referenzmessungen und
+  Wiederherstellung mit echter Verkabelung prüfen.
+
 ### Founder .588 · 30. Dezember 2026 · Sensorbetrieb und Verlauf
 
 **115/117 entwickelt · 42/117 final validiert.** Letzter dokumentierter

@@ -34,6 +34,7 @@ function sensorProfileIssue(p){
   if(![1,2].includes(p.bytes)||!Number.isInteger(p.register)||p.register<0||p.register>255||
     !Number.isInteger(p.shift)||p.shift<0||p.shift>=8*p.bytes)return uiText('spRegisterError');
   if(!Number.isFinite(p.scale)||!Number.isFinite(p.offset)||!Math.fround(p.scale)||
+    (p.offset!==0&&!Math.fround(p.offset))||
     Math.abs(p.scale)>1e6||Math.abs(p.offset)>1e6)return uiText('spNumberError');
  }
  return driverAddressIssue(p.address);
@@ -50,7 +51,8 @@ async function readSensorProfiles(r,allowRecovery=false){
     data.boot_session_id!==driverDraft.boot||!isUint32(db?.revision)||
     !(db.ready===true||allowRecovery&&db.ready===false&&db.job?.state==='idle')||
     !Number.isInteger(db.capacity)||db.capacity<1||!Array.isArray(db.items)||db.items.length>db.capacity||
-    db.items.some(i=>!profilePort(i?.channel)||sensorProfileIssue(i.profile)||i.source!==profileSource(i.channel,i.profile)))
+    db.items.some(i=>!profilePort(i?.channel)||sensorProfileIssue(i.profile)||i.source!==profileSource(i.channel,i.profile)||
+     assignedProfile(db,i.channel,i.profile.address)!==i))
   throw Error();
  return db;
 }
@@ -68,52 +70,39 @@ function profilePage(r,page,title,hint=''){
  el('profileHeading').focus({preventScroll:true});
  gateSensorProfiles(r);
 }
+function assignedProfile(db,channel,address){
+ return db.items.find(item=>item.channel===channel&&item.profile.address===address);
+}
+function sameSensorProfile(a,b){
+ return Object.entries(a).every(([k,v])=>k==='scale'||k==='offset'?Math.fround(v)===Math.fround(b[k]):v===b[k]);
+}
+function remainingProfiles(r){
+ if(r.db.items.length>=r.db.capacity)return false;
+ if(r.backup)return r.backup.some(entry=>!installedProfile(r,entry));
+ return r.scan?.found.some(({channel,address})=>!assignedProfile(r.db,channel,address));
+}
+function returnToProfileList(r){
+ r.selection=r.entry=r.test=null;
+ if(r.backup)showBackupProfiles(r);
+ else showScannedSensors(r,r.scan);
+}
+function continueSensorProfiles(){
+ const r=driverDraft?.runtime;
+ if(!profileActive(r)||r.pending||r.page!=='saved'||!remainingProfiles(r))return;
+ returnToProfileList(r);
+}
 function closeSensorProfiles(){
  const r=driverDraft?.runtime;
  if(!r)return;
- if(r.selection&&!r.pending&&r.page!=='saved'&&profileActive(r)){
-  r.selection=null;
-  r.test=null;
-  return showScannedSensors(r,r.scan);
- }
+ if((r.selection||r.entry)&&!r.pending&&r.page!=='saved'&&profileActive(r))return returnToProfileList(r);
  delete driverDraft.runtime;
  showDriverStep(0);
-}
-async function importSensorProfile(r,file){
- r.pending=true;
- r.test=null;
- gateSensorProfiles(r);
- try{
-  if(file.size>2048)throw Error();
-  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-  if(!profileActive(r))return;
-  const p=JSON.parse(text);
-  // V1 is flat and no field permits a colon. Reject duplicate keys as well.
-  if(sensorProfileIssue(p)||text.split(':').length!==Object.keys(p).length+1)throw Error();
-  const original=p.address;
-  if(r.selection)p.address=r.selection.address;
-  const issue=sensorProfileIssue(p);
-  r.pending=false;
-  if(issue){
-   profilePage(r,'error',uiText('spOpen'));
-   el('profileError').textContent=issue;
-   return;
-  }
-  showProfileEditor(r,p,r.selection?.channel,true);
-  if(original!==p.address)el('profileHint').textContent+=' '+uiFormat('spFoundAddress',{
-   file:sensorAddress(original),found:sensorAddress(p.address)});
- }catch{
-  if(!profileActive(r))return;
-  r.pending=false;
-  profilePage(r,'error',uiText('spOpen'));
-  el('profileError').textContent=uiText('spFileError');
- }
 }
 async function openSensorProfiles(mode,option,source){
  if(!gateDriverWizard()||driverDraft.step||mode==='file'&&!option)return;
  const current=driverDraft.runtime;
  if(current){
-  if(mode==='file'&&current.page==='edit'&&current.selection&&!current.pending)
+  if(mode==='file'&&!current.pending&&(current.page==='manage'||current.page==='edit'&&current.selection))
    return importSensorProfile(current,option);
   return;
  }
@@ -164,9 +153,10 @@ function otherSensorProfile(){
 }
 function showScannedSensors(r,{found,truncated}){
  r.scan={found,truncated};
- profilePage(r,'scan',uiText('spScan'),uiText(found.length?'spSelect':'spEmpty'));
+ const free=found.filter(({channel,address})=>!assignedProfile(r.db,channel,address));
+ profilePage(r,'scan',uiText('spScan'),uiText(free.length?'spSelect':'spEmpty'));
  if(truncated)el('profileFeedback').textContent=uiText('spTruncated');
- for(const {channel,address} of found){
+ for(const {channel,address} of free){
   const preset=sensorProfileLibrary.find(p=>p.addresses.includes(address));
   const b=profileChoice(sensorPort({channel})+' · '+sensorAddress(address),
    preset?uiFormat('spMaybe',{model:preset.model})+' · '+uiSignal(preset.signal):uiText('spUnknown'),
@@ -179,7 +169,8 @@ function showScannedSensors(r,{found,truncated}){
  }
 }
 function showInstalledSensors(r){
- profilePage(r,'manage',uiText('spManage'),uiFormat('spCount',{n:r.db.items.length,total:r.db.capacity}));
+ profilePage(r,'manage',uiText('spManage'),r.db.items.length?
+  uiFormat('spCount',{n:r.db.items.length,total:r.db.capacity}):uiText('spBackupEmpty'));
  for(const item of r.db.items){
   const {profile:p,source,channel}=item,card=document.createElement('section');
   const caption=document.createElement('strong');
@@ -252,7 +243,7 @@ function editSensorProfile(){
  const message=sensorProfileIssue(p);
  el('profileError').textContent=!p.model||!el('profileAddress').value?'':message;
  r.invalid=!!message;
- r.occupied=r.db.items.some(i=>i.channel===channel&&i.profile.address===p.address);
+ r.occupied=!!assignedProfile(r.db,channel,p.address);
  gateSensorProfiles(r);
 }
 function exportSensorProfile(p){
@@ -281,6 +272,11 @@ function gateSensorProfiles(r){
  const editing=r.page==='edit',saved=r.page==='saved';
  const recovery=r.page==='recovery'||r.page==='reset';
  const warning=editing||r.page==='remove'||r.page==='scan'||recovery?profileBlock(r):'';
+ el('profileBackupTools').hidden=r.page!=='manage';
+ el('profileBackupSave').disabled=!r.db?.items.length;
+ el('profileRescan').hidden=r.page!=='scan'||r.pending;
+ el('profileRescan').disabled=!!warning||busy;
+ el('profileContinue').hidden=!saved||!remainingProfiles(r);
  el('profileRetry').hidden=r.page!=='recovery';
  el('profileReset').hidden=r.page!=='recovery'||!!warning||busy;
  el('profileConfirmReset').hidden=r.page!=='reset'||!!warning||busy;
@@ -342,6 +338,11 @@ async function runSensorProfile(action){
   }
  }
  r.pending=true;
+ if(scan){
+  r.scan=null;
+  el('profileChoices').replaceChildren();
+  el('profileHint').textContent='';
+ }
  el('profileError').textContent='';
  const feedback=el('profileFeedback');
  feedback.textContent=uiText(scan?'spScanning':test?'spTesting':'cmdWait');
@@ -351,7 +352,12 @@ async function runSensorProfile(action){
    const latest=await readSensorProfiles(r,true);
    if(!profileActive(r)||profileBlock(r)||r.db.ready||latest.ready||latest.revision!==r.db.revision)throw Error('spChanged');
   }
-  if(!await send(payload,{requireReadback:true})||!profileActive(r))throw Error();
+  // Test and save must send the same float32 calibration, even for short
+  // decimals such as 0.15. Keep the form signature bound to the user's input.
+  const p=payload.profile;
+  const command=p?.protocol==='register'?
+   {...payload,profile:{...p,scale:Math.fround(p.scale),offset:Math.fround(p.offset)}}:payload;
+  if(!await send(command,{requireReadback:true})||!profileActive(r))throw Error();
   if(scan||test){
    const job=await waitForProfileJob(r,payload.id,scan);
    if(!profileActive(r))return;
@@ -370,16 +376,17 @@ async function runSensorProfile(action){
   }else{
    const db=await readSensorProfiles(r);
    if(!profileActive(r))return;
-   if(db.revision===r.db.revision)throw Error();
+   if(db.revision!==r.db.revision+1)throw Error('spChanged');
    if(remove||reset){
-    if(reset?db.items.length||db.revision<=r.db.revision:db.items.some(item=>item.source===payload.source))throw Error();
+    if(reset?db.items.length:db.items.some(item=>item.source===payload.source))throw Error();
     r.db=db;
     showInstalledSensors(r);
     feedback.textContent=uiText(reset?'spResetDone':'spRemoved');
    }else{
     const item=db.items.find(i=>i.source===profileSource(payload.channel,payload.profile));
-    if(!item||!Object.entries(payload.profile).every(([k,v])=>['scale','offset'].includes(k)?
-      Math.fround(v)===Math.fround(item.profile[k]):v===item.profile[k]))throw Error();
+    if(!item||!sameSensorProfile(payload.profile,item.profile))throw Error();
+    r.db=db;
+    if(r.entry)r.restored.set(r.entry,item);
     r.item=item;
     r.test=null;
     profilePage(r,'saved',uiFormat('spSaved',{model:item.profile.model,port:sensorPort(item)}),uiText('spSavedHint'));

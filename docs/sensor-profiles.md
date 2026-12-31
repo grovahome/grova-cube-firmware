@@ -27,6 +27,12 @@ gelten für diesen Browser. Bei einer Änderung der Messparameter, nach
 einem Neustart oder nach zwei Minuten ist ein neuer Test nötig. In der
 Offline-Demo setzt ein Neuladen die simulierten Anschlüsse zurück.
 
+Hast du mehrere Sensoren angeschlossen? Tippe ab .589 nach dem
+Speichern auf **Nächsten Sensor einrichten**. GROVA zeigt die freien
+Treffer des letzten Scans an. Wenn du die Verkabelung geändert hast,
+starte nach dem Einschalten einen neuen Scan. Die Testmessung und
+Bestätigung bleiben für jeden Anschluss einzeln erforderlich.
+
 ## Welches Profil passt?
 
 | Chip | Messgröße | Adresse | Beispiel in der Demo |
@@ -62,6 +68,29 @@ Sichere wieder lesbare Profile als Dateien. **Zurücksetzen löscht alle
 zusätzlichen Sensorprofile** und erfordert eine eigene Bestätigung in
 Pause. Prüfe nach der Neueinrichtung die Zuordnungen und Regeln, bevor
 du den Betrieb wieder freigibst.
+
+## Alle Sensorprofile sichern und wieder einrichten
+
+Ab .589 genügt eine Datei für die bis zu vier eigenen I²C-Profile.
+
+1. Öffne **Sensoren → Eigenen Sensor hinzufügen → Meine Sensoren**.
+   Tippe auf **Alle Profile sichern**. Bewahre `GROVA-Sensorprofile.json`
+   als Kopie auf, zum Beispiel vor einem Update.
+2. Wähle auf dem Zielgerät unter **Meine Sensoren** die Schaltfläche
+   **Sicherung öffnen**. GROVA zeigt dir Modell, Anschluss und Adresse.
+   Beim Öffnen der Datei bleiben die Einstellungen auf dem Core unverändert.
+3. Wähle einen Eintrag und vergleiche Port und Modell mit dem Modul.
+   Identische Einträge sind als **Bereits eingerichtet** markiert.
+   Ist die Adresse am vorgeschlagenen Port belegt, wähle den tatsächlichen
+   freien Anschluss. GROVA überschreibt keine Profile.
+4. Prüfe in Pause mit **Messung testen** den Wert. Tippe auf **Sensor
+   speichern** und bei Bedarf auf **Nächsten Sensor einrichten**.
+
+Die Datei enthält die Messparameter einschließlich Faktor und Korrektur
+sowie die Portnummern als Vorschlag. Namen, Dashboard-Karten, Regeln und
+Zugangsdaten sind darin nicht enthalten. Die separate Gerätesicherung
+enthält diese I²C-Profile ebenfalls nicht. Für ein einzelnes Modul
+funktioniert **Profil herunterladen** weiterhin ohne feste Portnummer.
 
 ## Einfachen Registersensor selbst anlegen
 

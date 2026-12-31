@@ -155,6 +155,10 @@
 <h2 tabindex="-1" id="profileHeading"></h2>
 <p class="sub" id="profileHint"></p>
 <fieldset id="profileControls">
+<div id="profileBackupTools" class="profile-grid" hidden>
+<button type="button" id="profileBackupSave" onclick="downloadProfileBackup()" data-ui="spBackupSave"></button>
+<button type="button" id="profileBackupOpen" onclick="el('profileImport').click()" data-ui="spBackupOpen"></button>
+</div>
 <div id="profileChoices"></div>
 <div id="profileEdit" oninput="editSensorProfile()" hidden>
 <div class="profile-grid">
@@ -192,6 +196,8 @@
 </div>
 <p class="sub" id="profileLimit"></p>
 <div id="profileActions">
+<button type="button" id="profileRescan" onclick="runSensorProfile('scan')" data-ui="spScan" hidden></button>
+<button type="button" id="profileContinue" onclick="continueSensorProfiles()" data-ui="spContinue" hidden></button>
 <button type="button" id="profileRetry" class="primary" data-ui="spReload" onclick="location.reload()" hidden></button>
 <button type="button" id="profileReset" data-ui="spReset" onclick="reviewProfileReset()" hidden></button>
 <button type="button" id="profileConfirmReset" data-ui="spConfirmReset" onclick="runSensorProfile('reset')" hidden></button>

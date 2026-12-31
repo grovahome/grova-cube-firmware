@@ -22,7 +22,23 @@ Before a downgrade, export a browser copy. Older firmware cannot read or
 replace a checked shared record. Use the local browser copy until you
 return to .380 or later.
 
+From .589 the move buttons swap adjacent search results, preserving the
+positions of hidden and temporarily disconnected cards. If you edit
+the layout while a request for the Core layout is pending, the current
+view takes precedence even when browser storage is full.
+
+## Local I²C sensor profile backups
+
+Save the [profile backup](sensor-profiles.md#alle-sensorprofile-sichern-und-wieder-einrichten)
+separately from equipment, dashboard and browser name backups. Verify each
+sensor and its port before reconnecting dependent rules.
+
 ## Measurement history
+
+Opening a series from a dashboard card clears the previous sensor’s
+selected point and PID preview. A change to the Core timezone or clock
+sync status refreshes time labels and invalidates pending calendar
+requests. Weekly and monthly intervals use the current Core calendar.
 
 Use **Messreihe glätten** in the live chart to overlay a trailing median
 of three or five measurements on the selected series. The dotted line

@@ -187,8 +187,7 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
  if(action==='reset'&&(!state.boot_session_id||!confirm(uiText('confirmLayout'))))return;
  const note=key=>layoutNote(key,status);
  const {cube_id,boot_session_id}=state;
- const layout=action==='save'?dashboardCardLayout():undefined;
- const original=loadedLayout;
+ const layout=action==='reset'?undefined:dashboardCardLayout();
  dashboardLayoutBusy=true;
  gateDashboardLayout();
  note(action==='load'?'loading':'updating');
@@ -198,8 +197,8 @@ async function syncDashboardLayout(action,status=el('dashboardLayoutStatus')){
    throw Error(uiText('changed'));
   }
   if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error(uiText('unavailable'));
-  // A local edit can also happen while the Core's request is in flight.
-  if(action!=='reset'&&loadedLayout!==original)throw Error(uiText('changed'));
+  // Compare the live cards, including edits that could not be saved in browser storage.
+  if(layout&&JSON.stringify(dashboardCardLayout())!==JSON.stringify(layout))return note('planKeep');
   if(action==='save'&&storeDashboardLayout(false)==='layoutUpdated'){
    redrawDashboardLayout(true);
    return note('layoutUpdated');
@@ -260,12 +259,19 @@ function resetDashboardCards(){
 }
 function filterDashboardChoices(){
  const terms=el('dashboardCardSearch').value.trim().toLocaleLowerCase(eventLanguages[uiLanguage].locale).split(/\s+/).filter(Boolean);
- let found=false;
- for(const item of el('dashboardCardChoices').children){
+ const choices=el('dashboardCardChoices').children,hits=[];
+ for(const [index,item] of Array.from(choices).entries()){
   item.hidden=!terms.every(term=>item.dataset.searchLabel.includes(term));
-  if(!item.hidden)found=true;
+  if(!item.hidden)hits.push(index);
  }
- el('dashboardCardSearchEmpty').hidden=found||!terms.length;
+ // Neighbouring search hits can be several places apart in the full order.
+ for(const [position,index] of hits.entries()){
+  for(const move of choices[index].querySelectorAll('[data-move]')){
+   move.targetIndex=hits[position+Number(move.dataset.move)];
+   move.disabled=move.targetIndex===undefined;
+  }
+ }
+ el('dashboardCardSearchEmpty').hidden=!!hits.length||!terms.length;
 }
 // Only panels registered by the embedded page can become layout controls.
 const overviewWidgets=[...document.querySelectorAll('#view-overview [data-layout-widget]')].map(panel=>({
@@ -453,13 +459,18 @@ function renderDashboardChoices(signals,devices){
   item.append(label);
   for(const [offset,text] of [[-1,uiText('moveUp')],[1,uiText('moveDown')]]){
    const move=button(item,text,()=>{
-    const next=index+offset;
-    dashboardCardOrder=[...ids];
-    [dashboardCardOrder[index],dashboardCardOrder[next]]=[dashboardCardOrder[next],dashboardCardOrder[index]];
+    const next=move.targetIndex;
+    if(next===undefined||item.hidden||!item.isConnected)return;
+    // Keep the slots of hidden and temporarily disconnected sources intact.
+    const order=[...new Set([...dashboardCardOrder,...ids])];
+    if(order.length>512)return layoutNote('layoutBackupLarge');
+    const from=order.indexOf(id),to=order.indexOf(ids[next]);
+    [order[from],order[to]]=[order[to],order[from]];
+    dashboardCardOrder=order;
     if(saveDashboardCards()==='layoutUpdated')return;
-    choices.querySelectorAll('input:not([data-width])')[next]?.focus({preventScroll:true});
+    choices.children[next]?.querySelector('input').focus();
    });
-   move.disabled=index+offset<0||index+offset>=ids.length;
+   move.dataset.move=offset;
    move.setAttribute('aria-label',text+': '+labels[index]);
   }
   const widthLabel=document.createElement('label'),widthInput=document.createElement('input');
