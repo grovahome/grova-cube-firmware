@@ -30,6 +30,14 @@ with build_directory('grova-founder-tests-') as temp:
         "-o", str(http_binary),
     ], cwd=root, check=True)
     subprocess.run([str(http_binary)], cwd=root, check=True)
+    monitor_binary = Path(temp) / 'system_monitor_tests.exe'
+    subprocess.run([a.compiler] + (['c++'] if a.zig else []) + [
+        '-std=c++17', '-Wall', '-Wextra', '-Itests/controller/include', '-Isrc',
+        '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src', 'tests/controller/system_monitor_test.cpp',
+        '-o', str(monitor_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(monitor_binary)], cwd=root, check=True)
+    subprocess.run([str(monitor_binary), 'fail'], cwd=root, check=True)
     history_binary=Path(temp)/'history_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/history_test.cpp','-o',str(history_binary)],cwd=root,check=True)
     subprocess.run([str(history_binary)],cwd=root,check=True)

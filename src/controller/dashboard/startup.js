@@ -48,6 +48,7 @@ function setUiLanguage(value,save=false){
  renderSensorLanguage();
  renderMapLanguage();
  renderSettingsLanguage();
+ renderSystemMonitor();
  refreshSettingMatches();
  syncUiLanguage();
  updateOnboarding();

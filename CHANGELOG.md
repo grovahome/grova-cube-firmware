@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .591 · The [local system monitor](docs/system-monitor.md) shows
+  estimated load on both cores, chip temperature, memory use, firmware slot
+  capacity and response times. Browser notices flag low memory and sustained
+  load. [Validation notes](docs/software-validation.md#founder-591-system-monitor)
+
 - Founder .590 · Find and share local [sensor templates](docs/sensor-library.md),
   [set up by goal and simulate a day](docs/goal-setup.md), and track
   [tank consumption and daily climate](docs/daily-report.md).

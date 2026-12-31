@@ -159,6 +159,15 @@ total**. Each entry in `max_stage_us` is the independent peak for that stage
 across all passes. These peaks can occur on different passes. A status response
 can only include timings already recorded when the response was built.
 
+After recording the pass, the [system monitor](../src/controller/system_monitor.cpp)
+updates its latest three-second peak. An independent hardware timer on
+group 0, timer 1 samples each core's scheduled task every 3,917 µs. Its
+IRAM callback only reads task handles and increments internal RAM counters.
+The output cutoff retains group 1, timer 0. A separate low-priority task on
+core 0 reads chip temperature every five seconds. The loop copies its cached
+reading under a short lock. Timer or temperature failures leave the affected
+measurements unavailable. Monitor notices exist only in the browser.
+
 ### Founder overload behavior
 
 * A Wire transaction uses a 40 ms timeout. The mux scope takes the

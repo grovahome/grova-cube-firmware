@@ -9,6 +9,7 @@
 #include <driver/timer.h>
 #include <driver/ledc.h>
 #include <esp_ota_ops.h>
+#include <esp_image_format.h>
 #include <esp_timer.h>
 #include <nvs.h>
 #include <esp_heap_caps.h>
@@ -738,6 +739,7 @@ static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
   const String compact = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
   JsonDocument summary;
   assert(mqttBudget.compact && compact.length() <= mqttBudget.maxBytes && !deserializeJson(summary, compact));
+  assert(summary["system_monitor"].isUnbound());
   assert(summary["mqtt_status_compact"] == true && summary["equipment"].isUnbound() &&
          summary["event_log"].isUnbound() && summary["ip"].isUnbound());
   assert(summary["cube_id"].as<std::string>() == first["cube_id"].as<std::string>());
@@ -747,6 +749,7 @@ static void checkStatusCapacity(bool complex, const char* inventory = nullptr) {
   mqttBudget.maxBytes = 64 * 1024;
   const String full = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
   assert(!mqttBudget.compact && !deserializeJson(summary, full));
+  assert(summary["system_monitor"].isUnbound());
   assert(summary["event_log"]["events"].size() == founderEvents::Capacity &&
          summary["equipment"].size() == devices.size() && summary["mqtt_status_compact"].isUnbound());
   // Exercise the exact MQTT payload limit and the String append limit independently.
@@ -11154,6 +11157,9 @@ int main(int argc, char** argv) {
       assert(statusJson()["firmware_elf_sha256"].isUnbound());
       appDescription = &fakeAppDescription;
       assert(j["firmware_ota"]["running_slot"] == "ota_0");
+      assert(j["system_monitor"]["slot_bytes"] == fakeOta0.size);
+      assert(j["system_monitor"]["app_bytes"] == metadataBytes);
+      assert(metadataReads == 1);
       assert(j["firmware_ota"]["state"] == "not_recorded");
       runningPartition = &fakeOta1;
       runningStateResult = ESP_OK;
@@ -11172,6 +11178,9 @@ int main(int argc, char** argv) {
       assert(statusJson()["firmware_ota"]["state"] == "unavailable");
       runningPartition = &fakeFactoryApp;
       assert(statusJson()["firmware_ota"].isUnbound());
+      assert(statusJson()["system_monitor"]["slot_bytes"].isUnbound());
+      assert(statusJson()["system_monitor"]["app_bytes"].isUnbound());
+      assert(metadataReads == 1);
       runningPartition = nullptr;
       assert(statusJson()["firmware_ota"].isUnbound());
       runningPartition = &fakeOta0;
@@ -12062,8 +12071,12 @@ int main(int argc, char** argv) {
   assert(restMode_isEnabled());
   Preferences storedPause;
   assert(storedPause.begin("vgrow-rest", true) && storedPause.getBool("enabled", false));
+  metadataBytes = fakeOta0.size + 1;
   founderApp::bootSafetyBegin("POWER_ON");
   founderApp::settingsBegin();
+  assert(statusJson()["system_monitor"]["app_bytes"].isUnbound());
+  metadataBytes = 2800000;
+  metadataResult = ESP_ERR_NOT_SUPPORTED;
   assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
 
   assert(restMode_setEnabled(false, true));
@@ -12072,6 +12085,8 @@ int main(int argc, char** argv) {
   testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
   founderApp::bootSafetyBegin("UNKNOWN");
   founderApp::settingsBegin();
+  assert(statusJson()["system_monitor"]["app_bytes"].isUnbound());
+  metadataResult = ESP_OK;
   assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
   assert(storedPause.getBool("enabled", false));
   for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);

@@ -5,6 +5,7 @@
   "water-report.css",
   "rule-blocks.css",
   "studio.css",
+  "system-monitor.css",
   "body.html",
   "controls.js",
   "operation.js",
@@ -59,6 +60,7 @@
   "translations.js",
   "twin.js",
   "studio.js",
+  "system-monitor.js",
   "startup.js",
   "end.html"
 ]

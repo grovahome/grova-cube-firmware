@@ -2,6 +2,17 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .591 · 31. Dezember 2026 · Systemmonitor
+
+**115/117 entwickelt · 42/117 final validiert.** Der [Systemmonitor](system-monitor.md)
+zeigt die geschätzte Last beider Kerne, Chiptemperatur, internen Heap,
+PSRAM, Firmwarebelegung und Reaktionszeiten. Die Hinweise im Browser
+verändern keine Ausgänge. [Softwareprüfungen](software-validation.md#founder-591-system-monitor)
+decken Messausfälle, Warnschwellen und Verbindungswechsel ab.
+Am Prüfstand bleiben CPU-Vergleich, Chiptemperatur, Stackreserve und
+Abschaltverzögerung unter Last offen. Der letzte dokumentierte Boardtest
+bleibt .562. SEC-004 und TEST-004 benötigen weiterhin den Prüfstand.
+
 ### Founder .590 · 31. Dezember 2026 · Sechs lokale Funktionen
 
 **115/117 entwickelt · 42/117 final validiert.** Die Erweiterungen ändern

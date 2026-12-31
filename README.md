@@ -69,6 +69,10 @@ interface. Rule diagnostics show the selected sensor, requested action and any
 execution restrictions. Export events and back up device and rule settings for
 later restoration.
 
+On a Founder S3, open **System → System monitor** to see estimated load per
+CPU core, chip temperature, RAM, PSRAM, firmware slot usage and response
+times. [System monitor guide in German](docs/system-monitor.md)
+
 ## A flexible foundation
 
 GROVA is designed around **devices, sensors and rules**, rather than one fixed crop

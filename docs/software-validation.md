@@ -1,5 +1,37 @@
 # Software validation
 
+## Founder .591 system monitor
+
+31 December 2026 · The standard Founder S3 build uses 137,172 bytes of
+static RAM and 2,902,273 bytes of flash. The application file is 2,902,640
+bytes. Changes from .590 are +96 bytes of static RAM and +19,168 bytes of
+flash. The temperature task requests another 3,072 bytes of stack at
+runtime, plus task management overhead. The local dashboard measures
+1,081,700 bytes and 317,423 bytes with gzip. The gzip response is present
+in the application image and expands to the assembled source.
+
+- [Sampler tests](../tests/controller/system_monitor_test.cpp) exercise
+  both cores, zero and full load, counter rollover, sparse sampling,
+  failed peripheral setup, missing temperature and stale windows. ELF
+  inspection confirms that the sampler and its task-handle lookup are
+  in IRAM and both counter arrays are in internal DRAM.
+- The [application tests](../tests/controller/app_test.cpp) check
+  unavailable and invalid image lengths, one-time metadata lookup,
+  OTA boot outcomes and unchanged full and compact MQTT fields.
+  Settings upgrade and return after a failed boot passed against
+  .590 and the pinned .572 reference.
+- [Monitor browser tests](../tests/controller/check_system_monitor.cjs)
+  cover the regular status path, viewer and admin roles, German and
+  English, memory and timing thresholds, duplicate samples, recovery,
+  32-bit wrap and controller identity changes in Chromium, Firefox
+  and WebKit. The [offline preview](../tools/preview_web.py) supports
+  switching between normal and sustained load without a device.
+
+Software checks only. On the bench, compare each core under known loads,
+check chip readings, temperature task stack headroom and the impact on
+the timed output cutoff under load. The [dashboard notices](system-monitor.md)
+are advisory. Existing hardware acceptance criteria still apply.
+
 ## Founder .590 local setup and automation
 
 31 December 2026 · Standard Founder S3 uses 137,076 bytes of static RAM

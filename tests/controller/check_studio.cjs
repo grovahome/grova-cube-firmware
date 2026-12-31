@@ -187,6 +187,15 @@ async function exercise(browser,width,lang){
  await page.evaluate(()=>{previewState.devices=[];return refresh();});
  await click('#view-overview [data-goal]');await click('#goalSample0');
  assert(await page.isVisible('#goalRetry'));assert.equal(await page.locator('#goalReview').count(),0);
+ await click('#goalSetupClose');
+ await page.check('#previewPressure');
+ await page.waitForFunction(()=>state.free_heap<50000);
+ await click('#previewMonitorOpen');
+ await page.waitForSelector('#systemMonitorBody .monitor-notices');
+ assert.match(await page.innerText('#systemMonitor'),/Simulierte Systemwerte.*hohe Last/);
+ await page.uncheck('#previewPressure');
+ await page.waitForFunction(()=>state.free_heap>180000);
+ assert.equal(await page.locator('#systemMonitorBody .monitor-notices').count(),0);
  assert.deepEqual(errors,[]);
  await page.close();
 }

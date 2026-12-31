@@ -2320,6 +2320,27 @@ since boot and the largest contiguous free block. The fields are omitted
 when `psram_bytes` is zero. The System view and diagnostics download include
 the measurements when available.
 
+From Founder .591, local status includes `system_monitor`. It adds no MQTT
+fields. The dashboard reads this object from its existing status poll.
+
+| Field | Meaning |
+| --- | --- |
+| `sample_id` | Unsigned 32-bit measurement window counter within the current boot. Multiple requests can return the same window. |
+| `sample_ms`, `sample_age_ms` | Duration of the completed window and elapsed time since it closed, in milliseconds. |
+| `cpu_pct` | Two integer estimates in core order. Each is the rounded percentage of samples outside the idle task, or `null` if unavailable. Interrupt time is not measured separately. |
+| `loop_peak_us` | Longest completed loop body in that window. Excludes the usual delay, like `loop_timing.last_us`. |
+| `chip_c` | Internal chip temperature in °C, sampled separately every five seconds. A failed, out-of-range or over-ten-second-old reading returns `null`. |
+| `heap_bytes` | Total allocated plus free bytes in the internal heap. Use the same response's `free_heap` to calculate usage. |
+| `slot_bytes`, `app_bytes` | Valid running OTA partition capacity and boot-time application length. Omitted if unknown. The latter requires a verified running image and valid metadata. |
+
+The sampler uses a 3,917 µs timer period. Windows close on the first loop
+completion after three seconds. If the timer fails or fewer than roughly
+half the expected samples arrive for a core, that core reports `null`.
+Before the first complete window or when window duration or age exceeds six
+seconds, window fields are `null` and `cpu_pct` is `[null, null]`. The chip
+reading and memory data remain independent. Browser request latency includes
+transport and JSON decoding. [Dashboard behaviour and limits](system-monitor.md)
+
 The optional `history_storage` object on `GET /api/v1/diagnostics/memory`
 reports the fixed live ring size and requested PSRAM object budget in bytes.
 The sample-age, daily, weekly and monthly fields each give the size of the

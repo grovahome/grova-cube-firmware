@@ -218,6 +218,7 @@ function updateOnboarding(){
  gateDriverWizard();
  gateSensorSettingsBackup();
  gateDistanceMonitor();
+ gateSystemMonitor();
  gateSensorHealth();
  renderSensorChange(fresh,!intro.hidden);
  updateSensorAssistant();

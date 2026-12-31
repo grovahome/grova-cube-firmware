@@ -185,6 +185,8 @@ static void checkOtaBoot(const char* mode, int argc, char** argv) {
   imageByte = 0xcc;
   const auto boot = statusJson();
   assert(imageChecks == unsigned(!invalidSlot));
+  assert(metadataReads == unsigned(verified));
+  assert(boot["system_monitor"]["app_bytes"].isUnbound() == !verified);
   if (verified) {
     assert(boot["firmware_image_sha256"] ==
            "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a");

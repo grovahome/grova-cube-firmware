@@ -12,6 +12,7 @@
 #include "controller/network.h"
 #include "controller/outputs.h"
 #include "controller/serial.h"
+#include "controller/system_monitor.h"
 #include "controller/web.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
@@ -45,6 +46,7 @@ void setup() {
   founderNetwork::begin();
   founderWeb::begin();
   founderApp::finishBootAcceptance();
+  founderMonitor::begin();
   Serial.println("GROVA Founder application / Rest / configurable devices");
 }
 void loop() {
@@ -92,5 +94,6 @@ void loop() {
   founderLed::loop();
   stage(LoopStage::Control);
   founderApp::recordLoopDuration(previous - started, slowest, slowestUs);
+  founderMonitor::recordLoop(previous - started);
   delay(5);
 }

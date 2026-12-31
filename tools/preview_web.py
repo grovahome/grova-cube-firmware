@@ -13,10 +13,31 @@ const previewSnapshots=JSON.parse(document.getElementById('previewData').textCon
 let previewState=structuredClone(previewSnapshots.blank);
 const previewRange=document.getElementById('previewMm');
 const previewReply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
+const previewStart=performance.now(),pressureToggle=document.getElementById('previewPressure');
+pressureToggle.checked=location.hash==='#systemwarnung';
+// The dashboard's own status polls collect the trend. Extra reads within one
+// three-second window see the same sample, even after a sensor adjustment.
+function previewStatus(){
+ const previewPressure=pressureToggle.checked;
+ const period=3000,ms=period+100+Math.floor(performance.now()-previewStart);
+ const sample=Math.floor(ms/period),a=Math.sin((sample-1)*1.3),b=Math.sin((sample-1)*.8);
+ return {...previewState,uptime_s:Math.floor(ms/1000),
+  free_heap:(previewPressure?45000:195000)+Math.round(a*3200),
+  minimum_free_heap:previewPressure?38000:164000,largest_free_heap_block:previewPressure?24576:122880,
+  flash_bytes:16777216,psram_bytes:8388608,free_psram:6291456+Math.round(b*98304),
+  minimum_free_psram:5242880,largest_free_psram_block:4718592,
+  loop_timing:{...previewState.loop_timing,last_us:6500+Math.round(b*2500),max_us:28500},
+  system_monitor:{
+   sample_id:sample>>>0,sample_ms:period,sample_age_ms:ms%period,
+   cpu_pct:[(previewPressure?97:17)+Math.round(a*(previewPressure?2:9)),29+Math.round(b*14)],
+   chip_c:((previewPressure?770:472)+Math.round(b*12))/10,
+   heap_bytes:315392,app_bytes:2896000,slot_bytes:6553600,loop_peak_us:18250+Math.round(a*4200)
+  }};
+}
 window.fetch=async(url,opts={})=>{
  const path=String(url).split('?')[0];
  if(!opts.method||opts.method==='GET'){
-  if(path==='/api/v1/status')return previewReply(previewState);
+  if(path==='/api/v1/status')return previewReply(previewStatus());
   if(path==='/api/v1/history')return previewReply({volatile:true,samples:[],series:[],capacity:120,interval_s:30,max_series:64,omitted:0});
   if(path==='/api/v1/sensors/descriptors'){
    const {cube_id,boot_session_id}=previewState;
@@ -155,7 +176,23 @@ if(previewRange){
  document.getElementById('previewMode').value=previewSnapshots.start;
  previewSensors(previewSnapshots.start);
 }
+const previewLabel=document.createElement('p');
+previewLabel.className='sub';
+previewLabel.lang='de';
+function previewMonitorLabel(){
+ previewLabel.textContent='Offline-Demo · Simulierte Systemwerte · '+(pressureToggle.checked?'Anhaltend hohe Last':'Normalbetrieb');
+}
+previewMonitorLabel();
+pressureToggle.onchange=()=>{previewMonitorLabel();refresh();};
+document.getElementById('systemMonitorTitle').after(previewLabel);
+function previewMonitor(){
+ if(uiLanguage!=='de')setUiLanguage('de');
+ openSetting('systemMonitorTitle');
+ el('systemMonitor').scrollIntoView();
+}
 const previewLinks={
+ '#systemmonitor':previewMonitor,
+ '#systemwarnung':previewMonitor,
  '#eigener-sensor':()=>{showView('sensors');openDriverWizard();},
  '#bibliothek':()=>{showView('sensors');openDriverWizard('','library');},
  '#assistent':()=>openGoalSetup(),
@@ -226,6 +263,10 @@ Messausfall des VL53L0X simulieren</label></fieldset>'''
 <strong>Offline-Vorschau · Keine Hardware</strong>
 <p class="sub">Alle Messwerte sind simuliert. Ausgänge, Verlauf und Netzwerk bleiben inaktiv.</p>
 <label>Ansicht<select id="previewMode" onchange="previewPreset(this.value)">{options}</select></label>
+<div class="actions">
+<button id="previewMonitorOpen" type="button" onclick="previewMonitor()">Systemmonitor öffnen</button>
+<label class="port-toggle"><input type="checkbox" id="previewPressure">Hohe Last simulieren</label>
+</div>
 {controls}</section>'''
     # A fixture string must never terminate the inline script.
     data = json.dumps(snapshots, ensure_ascii=True, allow_nan=False).replace('<', r'\u003c')

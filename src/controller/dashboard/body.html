@@ -38,6 +38,7 @@
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="openDashboardSettings()" data-ui="editLayout"></button></div>
+<div role="status"><button id="systemMonitorAlert" hidden type="button" onclick="openSetting('systemMonitorTitle')"></button></div>
 <div id="goalWatch" class="studio-box" hidden><span id="goalStatus" role="status"></span>
 <div class="studio-actions"><button type="button" id="goalCalibrate"></button><button type="button" id="goalClear"></button></div></div>
 <div id="sensorChange" hidden>
@@ -87,7 +88,8 @@
 <details id="overviewDetails" class="card" hidden>
 <summary data-ui="overviewDetails"></summary>
 <section data-layout-widget="widget.resources" aria-labelledby="resourceHeading">
-<h3 id="resourceHeading" data-ui="resourceHeading"></h3><div id="overviewResources"></div></section>
+<h3 id="resourceHeading" data-ui="resourceHeading"></h3><div id="overviewResources"></div>
+<button id="systemMonitorLink" type="button" onclick="openSetting('systemMonitorTitle')">Systemmonitor öffnen</button></section>
 <section data-layout-widget="widget.alerts" aria-labelledby="alertHeading" hidden>
 <h3 id="alertHeading" data-ui="alertHeading"></h3><small data-ui="pastEvent"></small><p id="overviewAlert" class="sub" data-widget-content></p></section>
 </details>
@@ -630,6 +632,10 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="settingResults" class="actions" hidden></div>
 </div>
 <div class="settings stack">
+<details class="card" id="systemMonitor">
+<summary id="systemMonitorTitle" data-find="ESP32 CPU Last Load Chip Temperatur Temperature RAM Heap PSRAM Flash Speicher Memory Reaktionszeit Latency">Systemmonitor</summary>
+<div id="systemMonitorBody"></div>
+</details>
 <fieldset data-admin>
 <div><button type="button" id="systemSetup" data-ui="onboardingTitle" onclick="openOnboarding()" disabled></button>
 <small id="setupNote" data-ui="setupPause" hidden></small></div>

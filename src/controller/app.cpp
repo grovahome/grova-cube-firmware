@@ -3,11 +3,14 @@
 #include "controller/dashboard_layout.h"
 
 #include <Preferences.h>
+#include <esp_image_format.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #ifdef ARDUINO_ARCH_ESP32
 #include <esp_attr.h>
+#include <esp_heap_caps.h>
+#include "controller/system_monitor.h"
 #endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -300,6 +303,7 @@ static founderOta::RetainedRecovery retainedRecovery;
 static founderOta::RecoveryPair bootPair;
 static const char* rollbackStatus = nullptr;
 static char runningImageSha256[65] = {};
+static uint32_t runningImageBytes = 0;
 const char* runningImageDigest() { return runningImageSha256; }
 bool requiresExtendedPlanLedger() { return founderEquipment::requiresExtendedPlanLedger(); }
 static nvs_stats_t bootNvs{};
@@ -321,8 +325,17 @@ static void inspectRunningImage() {
   // status must never trigger a partition scan or retry a failed check.
   uint8_t digest[32]{};
   const auto* partition = esp_ota_get_running_partition();
+  runningImageBytes = 0;
   if (!founderOta::validSlot(partition) || esp_partition_get_sha256(partition, digest) != ESP_OK ||
-      !formatDigest(digest, runningImageSha256)) runningImageSha256[0] = 0;
+      !formatDigest(digest, runningImageSha256)) {
+    runningImageSha256[0] = 0;
+    return;
+  }
+  // Only for the monitor. A missing size must not affect OTA acceptance.
+  const esp_partition_pos_t slot{partition->address, partition->size};
+  esp_image_metadata_t metadata{};
+  if (esp_image_get_metadata(&slot, &metadata) == ESP_OK && metadata.image_len <= slot.size)
+    runningImageBytes = metadata.image_len;
 }
 
 void rememberOtaTransfer() {
@@ -936,7 +949,16 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;
   if (*bootSessionId) j["boot_session_id"] = bootSessionId;
+#ifdef ARDUINO_ARCH_ESP32
+  // One allocator snapshot for the current free space, usable size and largest block.
+  multi_heap_info_t heap{};
+  heap_caps_get_info(&heap, MALLOC_CAP_INTERNAL);
+  j["free_heap"] = heap.total_free_bytes;
+  j["minimum_free_heap"] = heap.minimum_free_bytes;
+  j["largest_free_heap_block"] = heap.largest_free_block;
+#else
   j["free_heap"] = ESP.getFreeHeap();
+#endif
   // HTTP status, serial status and MQTT telemetry run on the Founder loop task.
   j["minimum_free_loop_stack"] = uxTaskGetStackHighWaterMark(nullptr);
   j["task_count"] = uxTaskGetNumberOfTasks();
@@ -977,6 +999,15 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   founderHistory::appendCaptureTiming(j);
   appendRouteTimings(j, "history_http_timing", HistoryRouteNames, historyHttpTiming, true);
   if (view == StatusView::Local) {
+    auto monitor = j["system_monitor"].to<JsonObject>();
+    if (knownSlot) {
+      monitor["slot_bytes"] = partition->size;
+      if (runningImageBytes) monitor["app_bytes"] = runningImageBytes;
+    }
+#ifdef ARDUINO_ARCH_ESP32
+    monitor["heap_bytes"] = heap.total_free_bytes + heap.total_allocated_bytes;
+    founderMonitor::append(monitor);
+#endif
     const auto page = founderWeb::dashboardTiming();
     auto timing = j["dashboard_http_timing"].to<JsonObject>();
     timing["active"] = page.active;
@@ -1021,10 +1052,6 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     timing["send_failure_count"] = controlHttpTiming.sendFailureCount;
   }
   j["reset_reason"] = founderEvents::resetReasonName();
-#ifdef ARDUINO_ARCH_ESP32
-  j["minimum_free_heap"] = ESP.getMinFreeHeap();
-  j["largest_free_heap_block"] = ESP.getMaxAllocHeap();
-#endif
   j["flash_bytes"] = ESP.getFlashChipSize();
   const uint32_t psramBytes = ESP.getPsramSize();
   j["psram_bytes"] = psramBytes;

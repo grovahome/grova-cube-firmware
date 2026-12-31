@@ -293,7 +293,9 @@ async function readStatus(){
  const commandEpoch=uncertainCommandEpoch;
  try{
  const wasConnected=connected;
+ const statusStart=performance.now();
  const {response:r,data:d}=await apiRequest('/api/v1/status?compression=deflate',{cache:'no-store'});
+ const statusMs=performance.now()-statusStart;
  if(visibilityEpoch!==statusVisibilityEpoch||commandEpoch!==uncertainCommandEpoch)return false;
  if(!r.ok)throw Error('Status nicht erreichbar');
  if(typeof d?.cube_id!=='string'||!d.cube_id)throw Error('Controllerkennung fehlt');
@@ -338,6 +340,7 @@ async function readStatus(){
   el('otaPrefix').value=d.ota_hostname_prefix||'';
  trackSensorChanges(wasConnected&&!restarted?state:null,d);
  state=d;connected=true;setupStatus(requestWarningEpoch===warningEpoch);
+ recordSystemMonitor(d,statusMs,restarted||!wasConnected);
  refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  if(el('mqttInputs').open)renderMqttInputs();
  if(restarted||!wasConnected)checkSavedSerials();
