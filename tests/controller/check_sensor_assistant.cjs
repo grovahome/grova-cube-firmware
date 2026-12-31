@@ -509,8 +509,9 @@ async function exercisePreview(browser){
   await page.click('#undoRevision0');
   await page.waitForFunction(()=>!busy&&!pendingEquipment&&state.fan_ports[0].automation.rules[0].source==='SHT4x@ch3/0x44');
   assert(await page.evaluate(()=>state.rest_mode.enabled));
-  await page.evaluate(()=>location.hash='#verlauf');await page.reload();
+  await page.getByRole('button',{name:'24 Stunden und Vorfall',exact:true}).click();
   await page.waitForFunction(()=>monitorBook?.synced===289);
+  await page.locator('#monitorLong[open] .monitor-charts').waitFor();
   assert.deepEqual(await page.evaluate(()=>[monitorBook.rows.length,monitorBook.incident.warnings]),[288,['cpu0']]);
   await page.evaluate(()=>location.hash='#selbsttest');await page.reload();
   await page.waitForSelector('#updateCheck[data-ok=true] #updateResults');

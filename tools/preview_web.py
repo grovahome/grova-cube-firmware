@@ -250,6 +250,8 @@ const previewLinks={
  '#scan':async()=>{showView('sensors');await openDriverWizard();await openSensorProfiles('scan');},
  '#verlauf':()=>{
   previewMonitor();
+  // Opening the monitor queues a toggle event. Build its children before navigating.
+  renderSystemMonitor();
   const log=el('monitorLong');
   if(log){log.open=true;log.scrollIntoView();}
  },
