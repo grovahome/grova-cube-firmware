@@ -580,7 +580,8 @@ void finishBootAcceptance() {
   const bool pending = bootAcceptance == BootAcceptance::Pending;
   if (pending) {
     // Inspect driver state only. Never energize a load to test an update.
-    bool idle = !getFanPercent() && !getFan2Percent() && !fan_testing() && !founderOutputs::testing();
+    // PWM values 1 and 2 both round down to 0% on the dashboard.
+    bool idle = !fanHw_getPwm(1) && !fanHw_getPwm(2) && !fan_testing() && !founderOutputs::testing();
     for (unsigned i = 0; i < sizeof(founder::OUTPUTS) / sizeof(founder::OUTPUTS[0]); ++i) {
       if (founderOutputs::applied(i) != 0 || founderOutputs::remainingMs(i)) idle = false;
     }

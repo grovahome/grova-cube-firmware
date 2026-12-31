@@ -24,6 +24,12 @@ def scenarios(binary):
                  ('--event-readback', 'transient'), ('--budget-readback',)]:
         subprocess.run([binary, *args], cwd=ROOT, check=True)
     check_pause_recovery(ROOT, binary, binary.parent)
+    # Check the OTA interlock with the production fan driver and a mocked PWM pin.
+    before, after = binary.parent / 'released.bin', binary.parent / 'paused.bin'
+    for args in [('--plan-save', before), ('--ota-boot-accept', before),
+                 ('--ota-boot-output', before, after), ('--plan-paused-load', after)]:
+        subprocess.run([binary, *args], cwd=ROOT, check=True)
+    print('Founder OTA: idle fans accepted, 1/255 PWM blocked confirmation and held Pause on reboot')
     print('Real fan PWM stopped before journal writes and manual event faults revoked release')
 
 

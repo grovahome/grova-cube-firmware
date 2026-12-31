@@ -3,12 +3,18 @@
 FanCommandUsage fanHw_commandUsage(int fan) {
   return testFanUsage[fan - 1];
 }
-int getFanPercent() {
-  return 0;
+static int simulatedFanPwm[2]{};
+void fanHw_writePwm(int fan, int pwm) {
+  simulatedFanPwm[fan - 1] = pwm;
 }
-static int simulatedFan2Percent = 0;
+int fanHw_getPwm(int fan) {
+  return simulatedFanPwm[fan - 1];
+}
+int getFanPercent() {
+  return fanHw_getPwm(1) * 100 / 255;
+}
 int getFan2Percent() {
-  return simulatedFan2Percent;
+  return fanHw_getPwm(2) * 100 / 255;
 }
 int getFanTargetPercent() {
   return 0;
@@ -42,7 +48,12 @@ bool fan_startTest(int, int) {
 bool fan_setTestLevel(int) { return fanUnderTest; }
 bool fan_testing() { return fanUnderTest; }
 void fan_stopTest() { fanUnderTest = false; }
-void fan_forceOff() { fanUnderTest = false; simulatedFan2Percent = 0; ++outputDriverWrites; }
+void fan_forceOff() {
+  fanUnderTest = false;
+  fanHw_writePwm(1, 0);
+  fanHw_writePwm(2, 0);
+  ++outputDriverWrites;
+}
 bool fanPolicy_channelReady(int fan) {
   return (fan == 1 || fan == 2) && policyHealthy[fan - 1];
 }

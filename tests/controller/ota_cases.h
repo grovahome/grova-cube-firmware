@@ -176,10 +176,16 @@ static void checkOtaBoot(const char* mode, int argc, char** argv) {
   assert(!confirmCalls && restMode_isEnabled());
   assert(founderApp::bootAcceptanceBlocksOperation());
   assert(!founderApp::setRest(false));
-  if (!strcmp(mode, "--ota-boot-output")) simulatedFan2Percent = 20;
+  if (!strcmp(mode, "--ota-boot-output")) {
+    fanHw_writePwm(2, 1);  // A nonzero duty cycle below the displayed 1% threshold.
+    assert(fanHw_getPwm(2) == 1 && getFan2Percent() == 0);
+  }
   founderApp::finishBootAcceptance();
   founderApp::finishBootAcceptance();
-  assert(!simulatedFan2Percent);
+  assert(!fanHw_getPwm(1) && !fanHw_getPwm(2));
+#ifdef GROVA_TEST_REAL_FANS
+  assert(!driverPwm[0] && !driverPwm[1]);
+#endif
   assert(founderApp::bootAcceptanceBlocksOperation() == !accepted);
   assert(confirmCalls == unsigned(accepted || confirmFailed));
   const bool verified = !invalidSlot && imageResult == ESP_OK && imageByte;

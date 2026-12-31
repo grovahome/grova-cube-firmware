@@ -12,8 +12,11 @@ The [resource limits](../tools/check_founder_quality.py) remain unchanged.
   capture and allocation failure. The fixed-size log uses less than 5 KiB
   of PSRAM. The soak recorder accepts `--history-route system`.
 - The [startup fixture](../tests/controller/ota_cases.h) exercises 19
-  pending-image and invalid-slot scenarios, including a nonzero simulated
-  fan output, and verifies the persisted Pause on the next boot.
+  pending-image and invalid-slot scenarios and verifies the persisted
+  Pause on the next boot. The [fan integration test](../tests/controller/check_operation_stop.py)
+  repeats the nonzero output case with the production fan driver on the
+  host. A duty of 1/255 displays as 0% but must block slot confirmation
+  and return the simulated PWM pin to zero.
 - [Browser checks](../tests/controller/check_equipment_history.cjs) cover
   the simple view, update evidence, conflicting rules, cancellation,
   stale previews, permission changes and restoring a scheduled fan.

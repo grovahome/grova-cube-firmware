@@ -52,7 +52,9 @@ Für den längerfristigen Erhalt nutze die [Systemsicherung](system-backup.md).
 Beim ersten Start einer noch unbestätigten OTA-Firmware prüft der Core
 die Lesbarkeit der Firmware, Pause, Einstellungen und Ausgangstreiber.
 Zusätzlich prüft er, ob die Steuerung für alle fünf Ausgänge und beide
-Lüfter Stillstand meldet. Er schaltet dazu keine Verbraucher ein.
+Lüfter Stillstand meldet. Für die Lüfter zählt der genaue PWM-Wert.
+Auch ein kleiner Wert, den die Anzeige auf 0 % abrundet, sperrt
+die Bestätigung. Der Core schaltet dazu keine Verbraucher ein.
 Zum Abschluss muss sich die Bestätigung der Startpartition zurücklesen lassen.
 
 Unter **System → Selbsttest nach Update** siehst du die Ergebnisse dieses

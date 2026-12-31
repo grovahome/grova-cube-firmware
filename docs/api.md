@@ -2108,7 +2108,9 @@ From .593 a pending image also leaves a top-level `update_self_test`
 record in local status for this boot. Its Boolean fields cover image
 readability (`image`), the startup interlock (`pause`), loaded settings
 (`settings`), output initialization (`drivers`), and reported idle
-outputs and fans with no active tests or timed runs (`idle`).
+outputs and fans with no active tests or timed runs (`idle`). Both fan
+drivers must report zero raw PWM duty even if the display rounds a
+nonzero value down to zero percent.
 `confirmed` requires successful confirmation and readback of the running
 slot. The record captures driver state before acceptance, never electrical
 measurements. A later manual release leaves it unchanged. Absence means
