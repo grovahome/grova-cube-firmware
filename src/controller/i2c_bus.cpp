@@ -11,8 +11,8 @@ enum class MuxState : uint8_t { Unknown, Absent, NeedsIsolation, Available };
 static MuxState mux = MuxState::Unknown;
 static bool mask(uint8_t value) {
   Wire.beginTransmission(founder::MUX_ADDRESS);
-  Wire.write(value);
-  const bool succeeded = Wire.endTransmission() == 0;
+  const bool queued = Wire.write(value) == 1;
+  const bool succeeded = Wire.endTransmission() == 0 && queued;
   mux = succeeded ? MuxState::Available : MuxState::NeedsIsolation;
   return succeeded;
 }

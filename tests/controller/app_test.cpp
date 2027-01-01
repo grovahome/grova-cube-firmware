@@ -135,9 +135,11 @@ double ledcSetup(int, double f, int) {
 }
 void ledcAttachPin(int, int) {}
 static int driverPwm[4]{};
+static unsigned driverPwmWrites[4]{};
 void ledcWrite(int channel, int value) {
   assert(channel >= 0 && channel < 4);
   driverPwm[channel] = value;
+  ++driverPwmWrites[channel];
   ++outputDriverWrites;
 }
 void neopixelWrite(int, int, int, int) {}
@@ -7850,6 +7852,8 @@ int main(int argc, char** argv) {
         }
       };
       setCurve(devices[0].as<JsonObject>(), false);
+      devices[0]["power_output"] = "OUT12_1";
+      devices[0]["power_voltage"] = 12;
       setCurve(config["fan_ports"][0].as<JsonObject>(), true);
       String body;
       serializeJson(config, body);
@@ -7861,6 +7865,14 @@ int main(int argc, char** argv) {
         assert(manualFans[0] == pwm && founderOutputs::applied(3) == analog);
       };
       tick(15, 250, 20, 80);
+      const auto pwmWrites = driverPwmWrites[2], powerStarts = highWrites[founder::OUT12_1];
+      assert(driverPwm[2] && founderOutputs::applied(0) == 100);
+      tick(15, 250, 20, 80);
+      assert(driverPwmWrites[2] == pwmWrites && highWrites[founder::OUT12_1] == powerStarts);
+      // Check both outputs before skipping a steady demand.
+      assert(founderOutputs::setDevice(1, 0, 0));
+      tick(15, 250, 20, 80);
+      assert(founderOutputs::applied(0) == 100);
       tick(35, 500, 30, 70);
       tick(35, 500, 40, 60);
       tick(35, 2000, 80, 20);
@@ -7870,7 +7882,7 @@ int main(int argc, char** argv) {
       assert(manualFans[0] == 15 && founderOutputs::applied(3) == 15);
       tick(25, 250, 50, 50);
       assert(founderApp::setRest(true));
-      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0 && !driverPwm[2] && !founderOutputs::applied(0));
       std::cout << "Rising PWM and falling 0-10 V command curves: clamps, slew, fallback and Pause passed\n";
       return 0;
     }

@@ -217,6 +217,13 @@ int main(int argc, char**) {
   }
   assert(!founderBus::hasMux() && Wire.mask == 8);
   Wire.failMask = false;
+  // An empty transmission can be acknowledged even if Wire rejected the mask byte.
+  Wire.rejectMaskByte = true;
+  {
+    founderBus::Scope direct;
+    assert(!direct && !founderBus::hasMux() && Wire.mask == 8);
+  }
+  Wire.rejectMaskByte = false;
   {
     founderBus::Scope direct;
     assert(direct && founderBus::hasMux() && Wire.mask == 0);

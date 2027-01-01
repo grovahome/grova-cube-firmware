@@ -24,6 +24,16 @@ Zusätzliche Bedingungen, Kennlinien, Zeitverzögerungen und verschiedene
 Messquellen können die Wirkung verändern. Kontrolliere dafür die
 [Regelvorschau](rule-blocks.md). Die Prüfung deckt nicht jede Kombination ab.
 
+## Wenn die Freigabe gesperrt bleibt
+
+Ab .594 wartet das Dashboard auf einen aktuellen Status, bevor du den
+Betrieb freigeben oder einen Ausgang einschalten kannst. Nach neun
+Sekunden ohne neue Daten gilt das auch für einen bereits geöffneten
+Dialog. Prüfe die Verbindung und warte auf den nächsten Status. Hat der
+Core neu gestartet oder die Belegung gewechselt, schließe den Dialog
+und prüfe die Freigabe erneut. Stopp und Pause bleiben bei veralteten
+Daten bedienbar, solange die Verbindung und deine Berechtigung es zulassen.
+
 ## Änderungen rückgängig machen
 
 1. Öffne **Geräte → Änderungsverlauf und Rückgängig**. Der Bereich

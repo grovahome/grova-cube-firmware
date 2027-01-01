@@ -75,7 +75,11 @@ function buildControls(d){
   live.className='sub';
   box.append(title,live);
   function control(key,payload,energize){
-   const b=button(box,systemText(key),()=>send({cmd:'test_output',output:o.id,...payload()}),energize);
+   const b=button(box,systemText(key),()=>{
+    const request={cmd:'test_output',output:o.id,...payload()};
+    if(request.state||request.percent>0)request.boot_session_id=state.boot_session_id;
+    return send(request);
+   },energize);
    b.dataset.output=o.id;
    b.dataset.caption=key;
   }
@@ -83,6 +87,7 @@ function buildControls(d){
    for(const on of [true,false])control(on?'on':'off',()=>({state:on}),on);
   }else{
    const input=numberField(box,'value_'+o.id,'',0,0,10,.1);
+   input.addEventListener('input',gateOutputs);
    const label=document.createElement('span');
    label.dataset.caption='voltage';
    label.textContent=systemText('voltage');

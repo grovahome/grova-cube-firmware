@@ -236,6 +236,17 @@ static void checkRuleBlocks() {
     }
   };
   check(80, "BRANCH_THEN");
+  // Preview and save must both reject a longer identifier with a valid prefix.
+  const auto rejectTruncated = [&](JsonObject object, const char* key) {
+    const std::string name = object[key].as<const char*>();
+    object[key] = name + std::string("\0x", 2);
+    check(-1);
+    object[key] = name;
+  };
+  rejectTruncated(automation, "demand_policy");
+  rejectTruncated(automation["rules"][0].as<JsonObject>(), "signal");
+  rejectTruncated(automation["rules"][0].as<JsonObject>(), "direction");
+  rejectTruncated(condition["args"][0].as<JsonObject>(), "op");
   draft["test_readings"][0] = 26;
   check(30, "BRANCH_ELSE");
   condition["op"] = "or";

@@ -16,7 +16,7 @@ struct FakeWire {
   std::array<uint8_t, 3> oledPosition{};
   bool oledPowered = true;
   uint8_t oledContrast = 0;
-  bool mux = true, rtc = true, failMask = false;
+  bool mux = true, rtc = true, failMask = false, rejectMaskByte = false;
   bool rtcShortCalendar = false;
   bool muxProbeTimeout = false;
   unsigned muxWrites = 0, rootProbes = 0;
@@ -43,6 +43,7 @@ struct FakeWire {
   unsigned long ahtReadyAt = 0;
   FakeBosch280 bosch;
   uint8_t testLuxMask = 0, testLuxAddress = 0xff;  // Temporary single-value extension profile.
+  unsigned testLuxSelections = 0;
   bool testLuxRoot = false;
   bool wrongVemlConfig = false;
   unsigned shtReads = 0, shtCommands = 0;
@@ -71,6 +72,7 @@ struct FakeWire {
     tx.clear();
   }
   size_t write(uint8_t b) {
+    if (address == 0x70 && rejectMaskByte) return 0;
     tx.push_back(b);
     return 1;
   }
@@ -116,6 +118,7 @@ struct FakeWire {
       if (failMask) return 4;
       if (tx.size()) {
         mask = tx[0];
+        if (mask & testLuxMask) ++testLuxSelections;
       }
       return 0;
     }
@@ -218,6 +221,11 @@ struct FakeWire {
       cursor = 0;
       rx.clear();
       return 0;
+    }
+    if (a == testLuxAddress && count == 2 && a == 0x23 && (mask & testLuxMask)) {
+      cursor = 0;
+      rx = {3, 0};  // BH1750, 640 lux
+      return 2;
     }
     if (a == testLuxAddress && count == 1 && (mask & testLuxMask)) {
       cursor = 0;

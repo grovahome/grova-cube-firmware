@@ -1,5 +1,34 @@
 # Software validation
 
+## Founder .594 maintenance
+
+1 January 2027 · Standard Founder S3, unchanged partition table and settings
+format. Static RAM remains at 137,252 bytes. Flash sections occupy 1,868,585
+bytes. The application is 1,868,944 bytes, up 736 bytes from .593. The
+dashboard measures 1,175,609 bytes or 361,364 bytes with gzip.
+
+- [Dashboard controls](../tests/controller/check_access_ui.cjs) reject
+  stale start and release clicks even before the expiry timer runs.
+  The same test checks boot identity for a positive output test, explicit
+  Stop and Pause controls, and the shared voltage button at 0 V.
+- [Rule tests](../tests/controller/automation_runtime_cases.h) require
+  complete policy, signal, direction and condition names.
+  [Output tests](../tests/controller/app_test.cpp) check that a stable
+  positive 0–10 V demand skips duplicate PWM and power writes, that
+  a stopped power output is reapplied, and that Pause still cuts both.
+- [I²C tests](../tests/controller/test.cpp) reject an unqueued multiplexer
+  mask even when transmission reports success. In the [BH1750 fixture](../tests/controller/sensor_profile_devices_test.cpp)
+  the wizard and regular polling make no extra port selections during
+  the first 175 ms of a 180 ms conversion. Both still read 640 lx.
+- The [monitor test](../tests/controller/check_system_monitor.cjs) matches
+  288 points and the incident samples with 2,152 timestamp reads, down
+  from 43,892. It checks the inclusive 12-second tolerance and preserves
+  a measured zero separately from missing network timings.
+
+These are software checks. Measure actual shutdown timing, bus activity,
+voltage levels and processor load on the bench. The last documented
+two-board test remains [.562](founder-562.md).
+
 ## Founder .593 configuration and monitoring
 
 31 December 2026 · The standard S3 build uses 137,252 bytes of static

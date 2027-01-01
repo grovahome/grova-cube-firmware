@@ -11,7 +11,8 @@ class Probe {
   bool poll() {
     auto& data = registry();
     auto& job = data.job;
-    job.expire(millis());
+    const uint32_t now = millis();
+    job.expire(now);
     if (job.state != State::Busy) {
       active_ = false;
       return false;
@@ -31,6 +32,7 @@ class Probe {
     yield_ = true;
     if (!data.ready || !founderBus::hasMux()) job.state = State::Error;
     else if (job.scan) scan(data);
+    else if (sensor_.waiting(now)) return false;
     else test(job);
     if (job.state != State::Busy) active_ = false;
     return true;

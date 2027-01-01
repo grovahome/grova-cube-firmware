@@ -105,11 +105,12 @@ function confirmedPause(d){
   d.schedule_resume_pending!==true&&d.schedule_run_enabled!==true;
 }
 function toggleRest(){
+ gateResume();
  if(!state||el('rest').disabled)return;
  if(!confirmedPause(state)){send({cmd:'set_rest_mode',enabled:true});return;}
  const dialog=el('resumeDialog');
  dialog.dataset.revision=String(state.equipment_revision);
- dialog.dataset.bootSession=state.boot_session_id||'';
+ dialog.dataset.bootSession=state.boot_session_id;
  updateResumeDialog();
  el('confirmResume').disabled=false;
  dialog.showModal();
@@ -146,13 +147,18 @@ function emptyCoreSetup(d){
 function unusedCore(d){
  return emptyCoreSetup(d)&&!d.signals.some(r=>r.quality==='STALE')&&d.devices.every(s=>sensorStatus(s)==='sensorReady');
 }
+function expireSetupStatus(){
+ gateOutputs();
+ gateResume();
+ updateOnboarding();
+}
 function setupStatus(received){
  setupReceivedAt=received?performance.now():-Infinity;
  clearTimeout(setupExpiry);
  clearTimeout(measurementTimer);
  measurementExpiry=Infinity;
- if(received)setupExpiry=setTimeout(updateOnboarding,setupFreshMs+50);
- else updateOnboarding();
+ if(received)setupExpiry=setTimeout(expireSetupStatus,setupFreshMs+50);
+ else expireSetupStatus();
 }
 for(const type of ['online','offline'])window.addEventListener(type,()=>setupStatus(false));
 function openOnboarding(){
@@ -303,9 +309,10 @@ function updateResumeDialog(){
 }
 function resumeOperation(){
  const dialog=el('resumeDialog');
- if(!dialog.open||el('confirmResume').disabled||el('rest').disabled||!state?.rest_mode.enabled)return;
- const payload={cmd:'set_rest_mode',enabled:false,expected_revision:Number(dialog.dataset.revision)};
- if(dialog.dataset.bootSession)payload.boot_session_id=dialog.dataset.bootSession;
+ gateResume();
+ if(!dialog.open||el('confirmResume').disabled)return;
+ const payload={cmd:'set_rest_mode',enabled:false,expected_revision:Number(dialog.dataset.revision),
+  boot_session_id:dialog.dataset.bootSession};
  dialog.close();
  send(payload);
 }

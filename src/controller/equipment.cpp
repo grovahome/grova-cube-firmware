@@ -1014,6 +1014,15 @@ static bool setAssignedLevel(unsigned i, float percent) {
   return ok;
 }
 
+// Only skip stable 0–10 V demand. Always dispatch OFF and leave LED ramps
+// alone: a ramp can cross a new setpoint while aiming at a different one.
+static bool steadyAnalogLevel(unsigned i, unsigned percent) {
+  const auto& d = devices[i];
+  return percent && d.profile && d.profile->analog && requested[i] == percent &&
+         founderOutputs::applied(d.output) == percent &&
+         (d.power < 0 || founderOutputs::applied(d.power) == 100);
+}
+
 bool stopLocalTimed(unsigned index) {
   if (index >= Count || !devices[index].profile || !devices[index].profile->timed ||
       (devices[index].automatic || devices[index].plan.enabled)) {
@@ -1610,7 +1619,8 @@ void loop(const founderClock::CalendarTime& calendar) {
     const unsigned sensorDemand = sensor ? evaluateDemand(i, d.name, d.automation, d.profile->analog,
                                                          localTime, calendar.epoch) : 0;
     if (overrides[i].active) {
-      setAssignedLevel(i, overrides[i].percent);
+      const unsigned value = overrides[i].percent;
+      if (!steadyAnalogLevel(i, value)) setAssignedLevel(i, value);
       continue;
     }
     if (sensor) {
@@ -1618,10 +1628,11 @@ void loop(const founderClock::CalendarTime& calendar) {
         drive(i, 0);
         requested[i] = 0;
         if (activeRuns[i] && !finishOrPause(i, RunState::Interrupted)) return;
+        continue;
       }
       if (!d.profile->timed) {
         const unsigned value = allowed || clockLossArmed[i] ? sensorDemand : 0;
-        drive(i, value);
+        if (!steadyAnalogLevel(i, value)) drive(i, value);
         requested[i] = value;
         continue;
       }
@@ -1646,7 +1657,6 @@ void loop(const founderClock::CalendarTime& calendar) {
     }
     const auto guard = pulseGuard(i);
     if (sensor) {
-      if (!sensorDemand) continue;
       const uint32_t at = guard.recordedAt;
       if (cooldownRemaining(i, at, calendar.epoch)) {
         pulseBlock[i] = calendar.epoch < at ? "PUMP_CLOCK_REVERSED" : "PUMP_COOLDOWN";

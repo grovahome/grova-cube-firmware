@@ -1,7 +1,7 @@
 // Keep browser observations for firmware comparison and as a fallback. A .593
 // recorder can fill gaps, even for times when this dashboard was closed.
 // Never interpolate outages, mix boards or merge curves across reboots.
-const monitorStep=300,monitorGap=monitorStep+12,monitorLimit=288,monitorFileLimit=96*1024;
+const monitorStep=300,monitorTolerance=12,monitorGap=monitorStep+monitorTolerance,monitorLimit=288,monitorFileLimit=96*1024;
 const monitorFields={
  cpu0_pct:['Kern 0','Core 0','%',100],
  cpu1_pct:['Kern 1','Core 1','%',100],
@@ -96,15 +96,24 @@ function decodeMonitorLog(book,data){
     data.version!==1||data.cube_id!==state.cube_id||data.boot_session_id!==book.boot||
     data.revision!==m.log_revision||!Array.isArray(data.rows)||!data.rows.length||data.rows.length>monitorLimit)throw Error();
  const slot=monitorReading.slot;
+ // Browser rows are sorted and at least 300 s apart. At most one can
+ // supply network timing, even for an incident outside the current day.
+ function observedRequest(up){
+  let lo=0,hi=book.rows.length-1;
+  while(lo<=hi){
+   const mid=(lo+hi)>>>1,row=book.rows[mid],delta=row.up-up;
+   if(Math.abs(delta)<=monitorTolerance)return row.request_ms;
+   if(delta<0)lo=mid+1;else hi=mid-1;
+  }
+  return null;
+ }
  function unpack(a){
   if(!Array.isArray(a)||a.length!==6)throw Error();
   const [up,cpu0_pct,cpu1_pct,tenths,free_heap,free_psram]=a;
   if(!isUint32(up)||up>state.uptime_s||!isUint32(free_heap)||!isUint32(free_psram)||
      (tenths!==null&&!Number.isInteger(tenths)))throw Error();
-  // Network time exists only if this browser actually observed the sample.
-  const observed=book.rows.find(r=>Math.abs(r.up-up)<=12);
   return {up,cpu0_pct,cpu1_pct,chip_c:tenths===null?null:tenths/10,free_heap,free_psram,
-   request_ms:observed?.request_ms??null,app_bytes:slot?slot.total-slot.free:null};
+   request_ms:observedRequest(up),app_bytes:slot?slot.total-slot.free:null};
  }
  const rows=data.rows.map(unpack);
  if(!validMonitorRows(rows,monitorLimit)||rows.at(-1).up!==m.log_up)throw Error();

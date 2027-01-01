@@ -422,7 +422,11 @@ for a rejected command with a valid ID.
 From `.199`, `set_rest_mode` with `enabled:false` also accepts an
 optional `expected_revision` and checks it against the current
 equipment revision. The browser supplies both pins from the release
-dialog. A rejected release leaves Pause and duplicate tracking unchanged.
+dialog. From .594 the dashboard requires a status less than nine seconds
+old, a valid boot ID and an equipment revision before release or positive
+output demand. It also pins positive `test_output` commands to the boot ID.
+This does not change the HTTP contract for other clients.
+A rejected release leaves Pause and duplicate tracking unchanged.
 If detail construction fails, the response preserves its original
 HTTP status and `ok` value using a fixed JSON acknowledgment.
 After the first dispatched command, `control_http_timing` reports

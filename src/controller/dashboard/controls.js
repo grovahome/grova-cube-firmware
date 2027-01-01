@@ -52,7 +52,15 @@ function showView(view){
  if(view==='history')drawHistory();
 }
 const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
-function button(parent,text,handler,energize=false){const b=document.createElement('button');b.textContent=text;b.onclick=handler;if(energize)b.dataset.energize='1';parent.append(b);return b;}
+function button(parent,text,handler,energize=false){
+ const b=document.createElement('button');
+ b.textContent=text;
+ if(energize)b.dataset.energize='1';
+ // Recheck at the click, even when the browser delayed our expiry timer.
+ b.onclick=energize?event=>{if(canApplyOutput(b.dataset))return handler(event);}:handler;
+ parent.append(b);
+ return b;
+}
 function operatingPanel(box){const details=document.createElement('details'),summary=document.createElement('summary');deviceLabel(summary,'operate');details.append(summary);box.append(details);return details;}
 function numberField(parent,id,label,value,min,max,step=1){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');Object.assign(input,{id,type:'number',value,min,max,step});l.append(input);parent.append(l);return input;}
 async function apiRequest(url,options={}){

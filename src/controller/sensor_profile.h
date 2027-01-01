@@ -80,6 +80,7 @@ class Sensor final : public founderDevices::SingleSensor {
     issue_ = Issue::None;
   }
   bool pending() const override { return converting_ || first_; }
+  bool waiting(uint32_t now) const { return converting_ && now - startedAt_ < 180; }
 
   Progress step(uint32_t now, float& value, uint32_t& sampledAtMs) override {
     if (!enabled_) return Progress::Failed;
@@ -97,7 +98,7 @@ class Sensor final : public founderDevices::SingleSensor {
         converting_ = true;
         return Progress::Waiting;
       }
-      if (now - startedAt_ < 180) return Progress::Waiting;
+      if (waiting(now)) return Progress::Waiting;
       converting_ = false;
       uint16_t raw;
       if (!receive(2, raw)) return failed();

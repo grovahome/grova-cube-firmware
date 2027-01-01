@@ -6,6 +6,11 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .594 · Require fresh status before starting an output or
+  releasing Pause in the dashboard. Reject incomplete rule identifiers
+  and failed I²C port selections. Reduce repeated writes for stable
+  0–10 V demand, unnecessary BH1750 port selections and browser work
+  when matching monitor samples. [Validation notes](docs/software-validation.md#founder-594-maintenance)
 - Founder .593 · Group I²C scan results by port and address. Explain
   missing replacement candidates. Combine the [system backup](docs/system-backup.md)
   and guided recovery in one view. Add a simple interface, rule checks,

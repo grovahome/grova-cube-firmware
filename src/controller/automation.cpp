@@ -83,13 +83,12 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
     return fail();
   }
   if (!value["demand_policy"].isNull()) {
-    if (!value["demand_policy"].is<const char*>()) return fail();
-    const char* policy = value["demand_policy"];
-    if (!strcmp(policy, "lowest")) next.demandPolicy = DemandPolicy::Lowest;
-    else if (!strcmp(policy, "exclusive")) next.demandPolicy = DemandPolicy::Exclusive;
-    else if (!strcmp(policy, "priority")) next.demandPolicy = DemandPolicy::Priority;
-    else if (!strcmp(policy, "branches")) next.demandPolicy = DemandPolicy::Branches;
-    else if (strcmp(policy, "highest")) return fail();
+    const auto policy = value["demand_policy"].as<JsonString>();
+    if (policy == "lowest") next.demandPolicy = DemandPolicy::Lowest;
+    else if (policy == "exclusive") next.demandPolicy = DemandPolicy::Exclusive;
+    else if (policy == "priority") next.demandPolicy = DemandPolicy::Priority;
+    else if (policy == "branches") next.demandPolicy = DemandPolicy::Branches;
+    else if (policy != "highest") return fail();
   }
   if (next.demandPolicy == DemandPolicy::Branches) {
     for (const char* key : {"then_percent", "else_percent", "fallback_percent"}) {
@@ -125,16 +124,14 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
   }
   for (JsonObjectConst item : value["rules"].as<JsonArrayConst>()) {
     auto& r = next.rules[next.count++];
-    const char* quantity = item["signal"];
-    if (!item["source"].is<const char*>() || !quantity) {
-      return fail();
-    }
+    const auto quantity = item["signal"].as<JsonString>();
     const auto sourceText = item["source"].as<JsonString>();
+    if (!sourceText || !quantity || quantity.size() != strlen(quantity.c_str())) return fail();
     const char* source = sourceText.c_str();
     const size_t len = sourceText.size();
     const bool named = founderVirtualSensors::isNamedSource(source);
     unsigned signal;
-    if (!quantityId(quantity, signal)) return fail();
+    if (!quantityId(quantity.c_str(), signal)) return fail();
     if (isVirtualQuantity(signal)) {
       if (!allowClimateSignals || (!named && signal != AirVpdSignal)) return fail();
     } else if (named) return fail();
@@ -169,14 +166,9 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
         }
       }
     }
-    if (!number(item["target"]) || !item["direction"].is<const char*>()) {
-      return fail();
-    }
-    const char* direction = item["direction"];
-    if (strcmp(direction, "raise") && strcmp(direction, "lower")) {
-      return fail();
-    }
-    r.raise = !strcmp(direction, "raise");
+    const auto direction = item["direction"].as<JsonString>();
+    r.raise = direction == "raise";
+    if ((!r.raise && direction != "lower") || !number(item["target"])) return fail();
     r.target = item["target"];
     if (!item["band"].isNull()) {
       if (!number(item["band"])) {
@@ -426,12 +418,11 @@ unsigned unpackDate(unsigned packed) {
 
 bool parseConditionNode(JsonObjectConst expression, const Config& config, Condition& condition,
                         unsigned depth) {
-  if (depth > 4 || condition.count >= Condition::MaxNodes || !expression["op"].is<const char*>()) {
-    return false;
-  }
-  const char* name = expression["op"];
+  if (depth > 4 || condition.count >= Condition::MaxNodes) return false;
+  const auto name = expression["op"].as<JsonString>();
+  if (!name || name.size() != strlen(name.c_str())) return false;
   unsigned index = 0;
-  while (index < sizeof(conditionOps) / sizeof(conditionOps[0]) && strcmp(name, conditionOps[index])) ++index;
+  while (index < sizeof(conditionOps) / sizeof(conditionOps[0]) && strcmp(name.c_str(), conditionOps[index])) ++index;
   if (index == sizeof(conditionOps) / sizeof(conditionOps[0])) return false;
   auto& node = condition.nodes[condition.count++];
   node.op = Op(index);

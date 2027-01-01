@@ -180,14 +180,20 @@ function gateRepairs(){
  el('pumpBudgetRepair').disabled=!canConfigure||!repair||!connected||busy||!confirmedPause(state)||!state?.boot_session_id||
   state.time_synced!==true||!isUint32(state.equipment_revision);
 }
-function canEnergize({fan,output,device}){
- if(!canOperate||coreChanged||!connected||!state?.outputs_ready||state.rest_mode.enabled)return false;
- if((fan||device)&&(!state.equipment_settings_ok||!state.boot_session_id||!isUint32(state.equipment_revision)))return false;
- if(fan&&!state.fan_ports?.[Number(fan)-1]?.enabled)return false;
+function currentOutputStatus(){
+ return freshSetupStatus()&&state.outputs_ready===true&&/^[0-9a-f]{16}$/.test(state.boot_session_id||'')&&
+  isUint32(state.equipment_revision);
+}
+function canApplyOutput({fan,output,device}){
+ if(!canOperate||coreChanged||!connected||state?.rest_mode?.enabled!==false)return false;
  if(output){
   const port=state.outputs.find(o=>o.id===output);
   if(!port?.ready||port.assigned)return false;
+  // The voltage control doubles as the only individual OFF button.
+  if(port.kind==='0_10v'&&el('value_'+output)?.valueAsNumber===0)return state.outputs_ready===true;
  }
+ if(!currentOutputStatus()||((fan||device)&&!state.equipment_settings_ok))return false;
+ if(fan&&!state.fan_ports?.[Number(fan)-1]?.enabled)return false;
  if(device){
   const assigned=state.equipment.find(e=>e.id===device);
   if(!assigned||assigned.startup_remaining_ms>0)return false;
@@ -197,7 +203,7 @@ function canEnergize({fan,output,device}){
 }
 function gateOutputs(){
  for(const button of document.querySelectorAll('[data-energize="1"]')){
-  button.disabled=!canEnergize(button.dataset);
+  button.disabled=!canApplyOutput(button.dataset);
  }
  for(const button of document.querySelectorAll('[data-output]:not([data-energize="1"])')){
   const port=state?.outputs.find(o=>o.id===button.dataset.output);
@@ -213,14 +219,14 @@ function gateEquipmentEditor(conflict){
 }
 function gateResume(){
  el('rest').disabled=!canOperate||coreChanged||!connected||busy||equipmentSaving||!!pendingEquipment||
-  (confirmedPause(state)&&(!state.settings_ok||!state.outputs_ready));
+  (confirmedPause(state)&&(!state.settings_ok||!currentOutputStatus()));
  const resumeDialog=el('resumeDialog');
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
  const pauseSaveFailed=state?.pause_save_failed===true;
  el('confirmResume').disabled=el('rest').disabled||!confirmedPause(state)||resumeBootChanged||resumeChanged;
  if(resumeDialog.open&&coreChanged)setResumeNote('blocked');
- else if(resumeDialog.open&&!connected)setResumeNote('unknown');
+ else if(resumeDialog.open&&!currentOutputStatus())setResumeNote('unknown');
  else if(pauseSaveFailed)setResumeNote('resave');
  else if(resumeDialog.open&&!confirmedPause(state))setResumeNote('review');
  else if(resumeBootChanged)setResumeNote('reboot');

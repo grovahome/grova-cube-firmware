@@ -182,6 +182,24 @@ async function exerciseRecorder({page,d,m,next,checkLayout,de,width}){
  assert.equal(report.incident.sample.chip_c,-15);
  assert.deepEqual(report.incident.warnings,['cpu0','heapTrend']);
  assert.equal(report.incident.loop_peak_ms,234.5);
+ // A full browser day should not need a full rescan for each Core sample.
+ // Count time lookups rather than benchmarking the speed of the CI runner.
+ const match=await page.evaluate(data=>{
+  let probes=0;
+  const rows=monitorBook.rows.map((row,i)=>({
+   get up(){probes++;return row.up;},request_ms:i+1
+  }));
+  const log=decodeMonitorLog({...monitorBook,rows},data);
+  const boundary=[-13,-12,12,13].map(offset=>{
+   const rows=[{up:data.rows[1][0]+offset,request_ms:0}];
+   return decodeMonitorLog({...monitorBook,rows},data).rows[1].request_ms;
+  });
+  return {probes,all:log.rows.every((row,i)=>row.request_ms===i+1),boundary,
+   sample:log.incident.sample.request_ms,before:log.incident.before[0].request_ms};
+ },data);
+ assert.deepEqual(match.boundary,[null,0,0,null]);
+ assert(match.all&&match.sample===288&&match.before===281);
+ assert(match.probes<=3000,`Too many history time lookups: ${match.probes}`);
  // A different boot, invalid row or an unrelated field must never enter a report.
  assert(await page.evaluate(data=>{
   for(const changed of [{boot_session_id:'0000000000000006'},{revision:15},{cube_id:'other'},

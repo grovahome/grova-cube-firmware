@@ -2,6 +2,15 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .594 · 1. Januar 2027 · Wartung vor dem Hardwaretest
+
+**115/117 entwickelt · 42/117 final validiert.** Die [Softwareprüfungen](software-validation.md#founder-594-maintenance)
+decken veraltete Freigaben, Regelbezeichner, I²C-Portwahl, konstante
+0–10-V-Sollwerte und den Datenabgleich im Systemmonitor ab. Keine Änderung
+am Speicherformat. Letzter dokumentierter Hardwarestand ist .562.
+Am Prüfstand die Abschaltung bei Sensorverlust, die Versorgung des
+0–10-V-Geräts und den Wiederanlauf nach einem Busfehler nachmessen.
+
 ### Founder .593 · 31. Dezember 2026 · Einrichtung und Wiederherstellung
 
 **115/117 entwickelt · 42/117 final validiert.** Die [Sensordatenbank](sensor-library.md)

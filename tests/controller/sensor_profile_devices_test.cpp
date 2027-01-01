@@ -22,7 +22,7 @@ static void complete() {
   for (unsigned i = 0; i < 4000 && registry().job.state == State::Busy; ++i) run(1);
   assert(registry().job.state != State::Busy);
 }
-static Result submit(const char* action, unsigned id, unsigned port = 1) {
+static Result submit(const char* action, unsigned id, unsigned port = 1, const Profile* profile = nullptr) {
   JsonDocument doc;
   doc["cmd"] = "sensor_profile";
   doc["boot_session_id"] = "0123456789ABCDEF";
@@ -38,9 +38,34 @@ static Result submit(const char* action, unsigned id, unsigned port = 1) {
     p.signal = SIGNAL_LIGHT_LUX;
     p.scale = 2;
     p.offset = 5;
-    describe(doc["profile"].to<JsonObject>(), p);
+    describe(doc["profile"].to<JsonObject>(), profile ? *profile : p);
   }
   return change(storage, doc.as<JsonObjectConst>());
+}
+static void checkLightConversion() {
+  Profile light;
+  strcpy(light.model, "BH1750");
+  light.protocol = Protocol::BH1750;
+  light.signal = SIGNAL_LIGHT_LUX;
+  light.address = Wire.testLuxAddress = 0x23;
+  Wire.testLuxMask = 1 << 7;
+  // Neither a trial nor a regular measurement needs to reselect the port
+  // during the 180 ms one-shot conversion, even with 5 ms scheduler turns.
+  const auto waitForReading = [] {
+    const auto before = Wire.testLuxSelections;
+    for (unsigned i = 0; i < 500 && Wire.testLuxSelections == before; ++i) run(1);
+    assert(Wire.testLuxSelections == before + 1);
+    run(35);
+    assert(Wire.testLuxSelections == before + 1);
+    run(6);
+    assert(Wire.testLuxSelections > before + 1);
+  };
+  assert(submit("test", 7, 7, &light) == Result::Accepted);
+  waitForReading();
+  assert(registry().job.state == State::Done && registry().job.value == 640);
+  assert(submit("save", 7, 7, &light) == Result::Accepted);
+  waitForReading();
+  assert(founderDevices::readInstance({"BH1750@ch7/0x23", SIGNAL_LIGHT_LUX}).value == 640);
 }
 int main() {
   Wire.testLuxAddress = 0x31;
@@ -193,5 +218,6 @@ int main() {
   run(2600);
   assert(founderDevices::rootScanStatus().completed == bootScan.completed && Wire.shtReads == climateReads);
   assert(founderDevices::readInstance(a).value == 145 && signalRegistry_read(a.quantity).valid);
+  checkLightConversion();
   std::cout << "Runtime profiles: isolated scan, test, live install, history, loss, reboot and removal passed\n";
 }

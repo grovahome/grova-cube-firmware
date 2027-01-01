@@ -666,6 +666,11 @@ void loop() {
     publish();
     return;
   }
+  // A fixed-duration conversion needs no bus selection until the read is due.
+  if (d.custom() && d.profile().sensor.waiting(millis())) {
+    publish();
+    return;
+  }
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
   const bool sampleDue = samplingDue(d);
   const bool singleDue = d.type == SINGLE && (d.sensor().pending() || sampleDue || (!d.ready && probeDue));
