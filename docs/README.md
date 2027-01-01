@@ -8,7 +8,9 @@
 
 - [Architecture and build separation](architecture.md)
 - [OLED menu and encoder guide](display-ui.md)
-- [Equipment and port assignment](equipment.md)
+- [Equipment and port assignment](equipment.md), [review and undo](configuration-review.md)
+- [Sensor library](sensor-library.md), [custom profiles](sensor-profiles.md) and [replacement](sensor-replacement.md)
+- [System backup and restore](system-backup.md) and [system monitor](system-monitor.md)
 - [Virtual climate readings and source selection](virtual-sensors.md)
 - [Automation rules](automation.md) and [scheduling](scheduling.md)
 - [Event log](event-log.md), [history and backup](history-backup.md)

@@ -166,7 +166,10 @@ IRAM callback only reads task handles and increments internal RAM counters.
 The output cutoff retains group 1, timer 0. A separate low-priority task on
 core 0 reads chip temperature every five seconds. The loop copies its cached
 reading under a short lock. Timer or temperature failures leave the affected
-measurements unavailable. Monitor notices exist only in the browser.
+measurements unavailable. Since .593 the [monitor log](../src/controller/monitor_log.h)
+keeps up to 24 hours of samples and the most recent warning incident in
+PSRAM. If allocation fails, the [dashboard](system-monitor.md) records
+samples only while visible. Network timing is measured in the browser.
 
 ### Founder overload behavior
 

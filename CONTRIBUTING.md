@@ -19,19 +19,20 @@ legacy reference. These existing build names are retained for compatibility.
 
 ```sh
 pio run -e grova_founder_s3
-python tests/controller/run_tests.py --blank-output blank.json
+mkdir -p .cache/browser
+python tests/controller/run_tests.py --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
 python tests/host/run_tests.py
 python tests/controller/check_web.py
 node --test tests/controller/dashboard_translations_test.cjs
 node tests/controller/check_history_report.cjs
-npm run test:browser -- --blank blank.json
-npm run test:browser -- --blank blank.json --suite core_layout --engine firefox
-npm run test:browser -- --blank blank.json --suite core_layout --engine webkit
+npm run test:browser -- --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
+npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --engine firefox
+npm run test:browser -- --blank .cache/browser/blank.json --suite core_layout --engine webkit
 git diff --check
 ```
 
-Write the generated blank fixture to an ignored local directory when keeping it,
-or delete it after testing. Host runners default to `g++`. On Linux and
+The browser fixtures stay in the ignored `.cache/browser/` directory.
+Host runners default to `g++`. On Linux and
 macOS, the native controller harness uses the zlib headers and library to
 test the actual compressed dashboard (`zlib1g-dev` on Debian and Ubuntu).
 Zig users can pass
