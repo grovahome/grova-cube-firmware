@@ -9,7 +9,7 @@ möglich. Ein Strich bedeutet, dass dafür noch Werte fehlen.
 ## Wasserstand in Litern einrichten
 
 1. Den VL53L0X von oben senkrecht auf die Oberfläche richten. Unter
-   **Sensoren → Einrichten → Abstand und Füllstand** je einen aktuellen
+   **Sensoren → VL53L0X → Einstellungen → Einrichten → Abstand und Füllstand** je einen aktuellen
    Messwert für den leeren und den vollen Tank übernehmen. Der Leerwert
    muss größer sein als der Vollwert.
 2. Unter **Tankform, Liter und Warnung** die Form wählen und das reale

@@ -14,6 +14,8 @@
 #include "controller/sensor_offsets.h"
 #include "controller/sensor_source.h"
 #include "controller/sensor_profile_probe.h"
+#include "controller/soil_ports.h"
+#include "controller/climate_memory.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
 #include "modules/sensors.h"
@@ -33,6 +35,8 @@ struct ProfileDevice {
 };
 static ProfileDevice profiles[founderProfiles::Capacity];
 static founderProfiles::Probe profileProbe;
+static SoilPorts soilPorts;
+static ClimateMemory climateMemory[catalog::ChannelCount];
 struct Device {
   int lane;
   Type type;
@@ -213,6 +217,7 @@ static bool readVeml(const Device& d, uint8_t reg, uint16_t& value) {
   return true;
 }
 static void release(Device& d) {
+  if (d.type == SHT && d.lane >= 0 && d.address == 0x44) climateMemory[d.lane] = {};
   if (d.type == SINGLE) {
     d.sensor().reset();
     d.valid = false;  // A lost target or sensor must retire the previous range.
@@ -542,6 +547,8 @@ static void publish() {
   }
 }
 void begin() {
+  soilPorts.invalidate();
+  for (auto& memory : climateMemory) memory = {};
   int i = 0;
   for (int lane = -1; lane < catalog::ChannelCount; ++lane) {
     for (unsigned n = 0; n < CandidateCount; ++n) {
@@ -559,6 +566,7 @@ void begin() {
 static void scanRootAddress() {
   founderBus::Scope bus;
   if (!bus) {
+    soilPorts.invalidate();
     ++scanStatus.scopeFailures;
     rootProbe = CandidateCount;
     return;
@@ -566,6 +574,7 @@ static void scanRootAddress() {
   using founderBus::ProbeResult;
   const auto result = founderBus::probeAddress(Candidates[rootProbe].address);
   if (result == ProbeResult::Failed) {
+    soilPorts.invalidate();
     ++scanStatus.transportFailures;
     rootProbe = CandidateCount;
     return;
@@ -574,6 +583,7 @@ static void scanRootAddress() {
   if (++rootProbe == CandidateCount) {
     for (unsigned n = 0; n < CandidateCount; ++n) root[Candidates[n].address] = rootScan[n];
     rootInventoryKnown = true;
+    soilPorts.checkRoot();
     ++scanStatus.completed;
     scanStatus.completedAtMs = millis();
   }
@@ -625,6 +635,23 @@ static void serviceSingle(Device& d) {
   }
 }
 
+// Limit optional Climate memory checks to one address or page in an idle turn.
+// The next turn may be for a different SHT, independently of its sampling rate.
+static bool pollClimateMemory() {
+  static unsigned next = 0;
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (now - last < 30 || !soilPorts.moduleBusReady()) return false;
+  last = now;
+  for (unsigned i = 0; i < catalog::DeviceCount; ++i) {
+    auto& sensor = devices[next++ % catalog::DeviceCount];
+    if (sensor.type == SHT && sensor.address == 0x44 && sensor.lane >= 0 && sensor.ready &&
+        descriptor(sensor).known && !sensor.shtPending &&
+        climateMemory[sensor.lane].poll(sensor.lane, now, descriptor(sensor).serial)) return true;
+  }
+  return false;
+}
+
 void loop() {
   const auto& data = founderProfiles::registry();
   if (devices.profileRevision != (data.ready ? data.table.revision : 0)) reloadProfiles();
@@ -643,6 +670,10 @@ void loop() {
     // Custom addresses need a fresh isolation check even if a built-in probe fails.
     for (auto& p : profiles) p.rootChecked = false;
     rootProbe = 0;
+    publish();
+    return;
+  }
+  if (soilPorts.serviceSweep()) {
     publish();
     return;
   }
@@ -718,6 +749,8 @@ void loop() {
         sample(d);
       }
     }
+  } else if (!pollClimateMemory()) {
+    soilPorts.poll();
   }
   // Never open preferences while a mux channel is selected.
   loadBinding(d);
@@ -1054,6 +1087,8 @@ bool appendJson(String& output, uint32_t now) {
       j += ",\"ready\":";
       j += d.ready ? "true" : "false";
       if (d.ready && !bound(d)) j += ",\"binding_required\":true";
+      if (d.type == SHT && d.lane >= 0 && d.address == 0x44 && d.ready && descriptor(d).known)
+        climateMemory[d.lane].append(j, descriptor(d).serial, now);
       if (d.type == SINGLE && !d.valid) {
         switch (d.sensor().readingIssue()) {
           case SingleSensor::Issue::None: break;
@@ -1124,6 +1159,7 @@ bool appendJson(String& output, uint32_t now) {
     }
   }
   j += ']';
+  soilPorts.append(j, now);
   return j.ok();
 }
 }  // namespace founderDevices

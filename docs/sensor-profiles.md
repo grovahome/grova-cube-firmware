@@ -5,6 +5,13 @@ Ein älterer Core braucht dafür einmalig ein Firmware-Update. Danach kannst
 du passende Module im Dashboard einrichten. Für bereits unterstützte
 Chips wie den VL53L0X genügt die normale automatische Erkennung.
 
+Ab .595 schützt GROVA das EEPROM der R02-Module. Antworten **0x54**
+und **0x5C** am selben Port, bleiben beide Adressen und **0x50**
+für eigene Profile gesperrt. Das gilt auch für gespeicherte Profile
+nach einem Sensorwechsel. Ein einzelner BH1750 mit Adresse 0x5C
+an einem anderen Port bleibt nutzbar. Für Soil ist kein eigenes
+Profil erforderlich.
+
 ## In drei Schritten zum Messwert
 
 1. **Anschließen.** Prüfe Versorgungsspannung und Pinbelegung. Schalte den

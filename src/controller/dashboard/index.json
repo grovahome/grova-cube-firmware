@@ -19,6 +19,8 @@
   "overview.js",
   "sensor-redundancy.js",
   "sensor-references.js",
+  "sensor-binding.js",
+  "soil-calibration.js",
   "sensors.js",
   "reading-cards.js",
   "sensor-ports.js",

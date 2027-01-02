@@ -109,6 +109,33 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 #sensorCard .sensor-name{margin:0;padding:5px 9px;font-size:14px;color:var(--accent);background:transparent}
 #sensorCard .sensor-location{justify-content:space-between}
 #sensorCard .sensor-location p{margin:0;overflow-wrap:anywhere}
+#sensorCard{padding:0;border:0;background:none}
+#sensorCard>h3{margin:8px 0 12px}
+.sensor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,318px),1fr));align-items:start;gap:16px;margin-bottom:16px}
+#mqttSensorList article{padding-top:12px}
+#sensorList,#soilList{display:contents}
+.sensor-grid article{min-width:0;border:1px solid var(--line);border-radius:15px;background:var(--panel);overflow-wrap:anywhere;padding:0 15px 12px;box-shadow:0 2px 5px #00000009}
+.sensor-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 -15px 6px;padding:13px 15px;background:var(--selected);border-radius:14px 14px 0 0}
+.sensor-head>span:first-child{font-size:18px;font-weight:700}
+.sensor-head small{display:block;font-size:13px;font-weight:400;margin-top:2px}
+.sensor-head>span:last-child{font-size:13px;font-weight:600;text-align:end;color:var(--pause-text)}
+.sensor-head .ready:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:currentColor}
+.sensor-head>span.ready:last-child{color:var(--accent)}
+.sensor-grid .sensor-reading{align-items:center;padding:8px 0;font-size:14px;color:var(--muted);gap:6px;border:none}
+.sensor-grid .sensor-reading>span+span{font-size:17px;font-weight:650;color:var(--text)}
+.sensor-grid .sensor-reading a{font-size:13px;font-weight:400}
+.sensor-grid article>small{display:block;padding-top:10px;border-top:1px solid var(--line)}
+.sensor-grid .sensor-actions{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);margin-top:6px;padding-top:10px}
+#sensorList .sensor-actions button{flex:1 1 auto;margin:0;padding:7px 10px;font-size:14px}
+#sensorList article:not(.expanded) :is(.dashboard-card-toggle,.sensor-uses,.sensor-location,.sensor-age){display:none}
+.sensor-age{font-weight:400}
+#sensorList .expanded .sensor-settings-toggle{background:var(--selected)}
+#sensorList .sensor-location{margin-top:10px;justify-content:flex-start}
+#sensorList .sensor-location button{margin:0}
+#sensorTools{margin:24px 0 16px}
+#sensorTools details{padding:13px 14px;margin:8px 0;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+#sensorTools summary{padding:0}
+#view-sensors .heading{margin-bottom:12px}
 #signals .metric-age,#virtualClimateSource,.sensor-name-editor label{overflow-wrap:anywhere}
 #signals .card-wide{grid-column:1/-1}
 #setupIntro{margin:0 0 16px;border-color:var(--line)}
@@ -120,6 +147,39 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 #sensorChange{display:flex;align-items:center;margin-bottom:10px;background:var(--selected);border-radius:12px}
 #sensorChange button{background:transparent;border:0;min-height:44px}
 #sensorChange #setupDetected{color:var(--accent);padding:8px}
+#sensorChange #adoptDetected{background:var(--accent);color:var(--accent-text);font-weight:600;margin:6px}
+#bindingDialog,#soilDialog{width:440px;overflow-wrap:anywhere;max-height:90dvh}
+#soilDialog h2{margin:0}
+#soilDialog p{margin:8px 0}
+#soilDialog button,[data-soil-calibrate]{width:100%;min-height:44px;margin-top:8px}
+#soilSubstrate{width:100%;font-size:16px}
+#soilStep{color:var(--accent);font-weight:600;padding-top:8px}
+#soilNotice{color:var(--pause-text);font-size:14px}
+#soilNotice:empty{display:none}
+#soilClose{background:transparent;border:none}
+#soilScope,#soilReview small,.soil-detail{display:block;margin-top:8px;font-size:13px;font-weight:400;color:var(--muted)}
+#soilReview .row{gap:4px;font-size:14px}
+#soilReview .row span:last-child{text-align:right}
+#soilDialog #soilRecall{white-space:normal;overflow-wrap:anywhere}
+.sensor-grid .soil-detail{margin:0;text-align:right}
+.sensor-grid .soil-avg{font-weight:600;color:var(--accent);padding:8px 0}
+#bindingDialog p{margin:8px 0}
+#bindingDialog button{width:100%;min-height:46px;margin-top:8px}
+#bindingDialog #bindingCancel{background:transparent;border:0}
+#bindingChoices{padding:4px 12px 10px}
+#bindingChoices label{display:flex;align-items:center;gap:12px;margin:0;min-height:48px;cursor:pointer;font-size:16px}
+#bindingChoices input{width:21px;height:21px;flex:none;accent-color:var(--accent)}
+#bindingChoices small{display:block;font-size:13px}
+#bindingOptions{margin-bottom:8px}
+#bindingValues .row span:last-child{font-weight:650;color:var(--accent)}
+#bindingNumbers{font-size:13px}
+#sensorChange:has(#adoptDetected:not([hidden])){flex-wrap:wrap}
+@media(max-width:560px){
+ #sensorChange:has(#adoptDetected:not([hidden])) #openSensorChange{flex-basis:calc(100% - 48px)}
+ #sensorChange:has(#adoptDetected:not([hidden])) #dismissSensorChange{order:-1}
+ #sensorChange:has(#adoptDetected:not([hidden])) #openSensorChange{order:-2}
+ #sensorChange #adoptDetected{flex:1 1 auto}
+}
 #sensorAssistant{border-color:var(--accent);overflow-wrap:anywhere}
 #assistantSource{margin:0 0 8px;color:var(--muted)}
 #assistantValue{font-size:1.55rem;margin:10px 0}

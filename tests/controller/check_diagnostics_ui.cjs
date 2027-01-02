@@ -91,6 +91,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   const sensors=page.locator('#sensorList article');
+  const revealUses=async sensor=>{
+   const toggle=sensor.locator('.sensor-settings-toggle');
+   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  };
   const showSensors=()=>page.click('#nav-sensors'),showOverview=()=>page.click('#nav-overview');
   assert.equal(await sensors.count(),0,'Hidden tab should defer building sensor cards');
   await refreshFixture();
@@ -113,8 +117,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   }];
   d.fan1.current_pct=60;d.equipment_revision++;d.rest_mode.enabled=false;await refreshFixture();
   for(const sensor of await sensors.all()){
-   assert.match(await sensor.textContent(),/Verwendet in Automatikregeln · Klima/);
-   assert.match(await sensor.textContent(),/Eingang für virtuelle Sensoren · VPD Regal/);
+   assert.equal(await sensor.locator('.sensor-uses:visible').count(),0);
+   await revealUses(sensor);
+   assert.match(await sensor.innerText(),/Verwendet in Automatikregeln · Klima/);
+   assert.match(await sensor.innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
   }
   await page.setViewportSize({width:390,height:900});
   await page.evaluate(()=>showView('sensors'));
@@ -234,7 +240,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await sensors.nth(1).textContent(),/Nicht mehr erkannt/);
   assert.match(await sensors.nth(1).textContent(),/Kein aktueller Messwert/);
   assert(!(await sensors.nth(1).textContent()).includes('27 °C'));
-  assert.match(await sensors.nth(1).textContent(),/Verwendet in Automatikregeln · Klima/);
+  await revealUses(sensors.nth(1));
+  assert.match(await sensors.nth(1).innerText(),/Verwendet in Automatikregeln · Klima/);
   d.devices.push(unplugged);
   await refreshFixture();
   assert.match(await sensors.nth(1).textContent(),/27 °C/);
@@ -275,6 +282,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   Object.assign(reading,{selected_source:reserve,selection_reason:'fallback',primary_quality:'STALE'});
   await refreshFixture();
   await showSensors();
+  await revealUses(sensors.nth(1));
   assert((await sensors.nth(1).innerText()).includes('Ersatzquelle für Automatikregeln · Klima'));
   await showOverview();
   assert((await panel.innerText()).includes('Ersatzquelle ausgewählt · Hauptquelle: Messwert veraltet'));
@@ -1208,6 +1216,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await sensors.count(),1);
   assert.match(await sensors.first().innerText(),/Konfiguriert · nicht erkannt/);
   assert.match(await sensors.first().innerText(),/I²C-Port 3/);
+  await revealUses(sensors.first());
   assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
   d.devices=[{type:'SHT4x',source:'SHT4x@ch3/0x44',channel:3,address:68,ready:true,valid:true,
    signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:25.1,age_ms:200}]}];
@@ -1215,6 +1224,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await sensors.count(),1);
   assert.match(await sensors.first().innerText(),/Messbereit/);
   assert.match(await sensors.first().innerText(),/25,1 °C/);
+  await revealUses(sensors.first());
   assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
   // Continue the clock tests in a fresh tab context for the replacement Core.
   assert(await page.locator('#coreChange').isVisible());

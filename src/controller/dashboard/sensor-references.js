@@ -44,9 +44,19 @@ function gateSensorReferences(){
   if(label.textContent!==text)label.textContent=text;
  }
 }
-function canConfirmSensor(){
+function canConfirmSensor(snapshot=referenceSnapshot){
  return freshSetupStatus()&&canConfigure&&!busy&&confirmedPause(state)&&!!state?.boot_session_id&&
-  referenceSnapshot?.cube_id===state.cube_id&&referenceSnapshot.boot_session_id===state.boot_session_id;
+  snapshot?.cube_id===state.cube_id&&snapshot.boot_session_id===state.boot_session_id;
+}
+function validReplacement(item){
+ const {serial_hex:current,previous_serial_hex:previous,replacements_since_boot:count}=item;
+ return item.binding_error===undefined&&validReferenceSerial(previous)&&validReferenceSerial(current)&&
+  previous.length===current.length&&previous.toUpperCase()!==current.toUpperCase()&&
+  isUint32(count)&&count!==4294967295;
+}
+function replaceChip(snapshot,{source,serial_hex,previous_serial_hex,replacements_since_boot}){
+ return send({cmd:'confirm_sensor_replacement',boot_session_id:snapshot.boot_session_id,confirm:true,
+  source,serial_hex,previous_serial_hex,replacements_since_boot},{requireReadback:true});
 }
 function replacementImpacts(source){
  const impacts=[];
@@ -65,9 +75,7 @@ function renderSensorReplacements(){
   if(item.binding_error===undefined&&previous_serial_hex===undefined)continue;
   const line=document.createElement('p');
   list.append(line);
-  if(item.binding_error!==undefined||!validReferenceSerial(previous_serial_hex)||!validReferenceSerial(serial_hex)||
-     previous_serial_hex.length!==serial_hex.length||previous_serial_hex===serial_hex||
-     !isUint32(replacements_since_boot)||replacements_since_boot===4294967295){
+  if(!validReplacement(item)){
    line.textContent=source+' · '+uiText('bindingError');
    continue;
   }
@@ -83,8 +91,7 @@ function renderSensorReplacements(){
   button.onclick=async()=>{
    if(referenceSnapshot!==snapshot||!canConfirmSensor())return;
    if(!confirm([identity,...replacementImpacts(source),uiText('bindingQuestion')].join('\n'))||!canConfirmSensor())return;
-   await send({cmd:'confirm_sensor_replacement',boot_session_id:snapshot.boot_session_id,confirm:true,
-    source,serial_hex,previous_serial_hex,replacements_since_boot});
+   await replaceChip(snapshot,item);
    if(connected&&el('sensorReference').open)await loadSensorReferences();
   };
   line.append(button);

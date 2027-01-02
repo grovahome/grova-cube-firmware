@@ -5,6 +5,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "controller/i2c_bus.h"
 #include "controller/sensor_catalog.h"
 
 namespace founderProfiles {
@@ -64,6 +65,23 @@ inline bool valid(const Profile& p) {
   }
 }
 
+// Called on the selected port. Probe only addresses, never EEPROM contents.
+// The M24C32-DF array and ID page respond together on both R02 modules.
+// Reserve this pair even while the measuring chip is unavailable. A lone
+// 0x5C remains usable by a BH1750 on another port. No module type is inferred.
+inline founderBus::ProbeResult probeModuleConflict(uint8_t address) {
+  using founderBus::ProbeResult;
+  constexpr uint8_t array = 0x54, idPage = 0x5C, soil = 0x50;
+  if (address == idPage) return founderBus::probeAddress(array);
+  if (address == soil) {
+    const auto first = founderBus::probeAddress(array);
+    if (first != ProbeResult::Present) return first;
+  } else if (address != array) {
+    return ProbeResult::Absent;
+  }
+  return founderBus::probeAddress(idPage);
+}
+
 // The caller holds the selected lane only for the duration of step().
 // An ACK alone never marks the device ready. For chips without an ID the
 // operator selects the model and the first plausible reading confirms the link.
@@ -84,6 +102,10 @@ class Sensor final : public founderDevices::SingleSensor {
 
   Progress step(uint32_t now, float& value, uint32_t& sampledAtMs) override {
     if (!enabled_) return Progress::Failed;
+    if (waiting(now)) return Progress::Waiting;
+    // A module can replace an installed profile between conversions, even
+    // during a one-shot measurement. An uncertain probe also blocks access.
+    if (probeModuleConflict(profile_.address) != founderBus::ProbeResult::Absent) return failed();
     if (first_) {
       first_ = false;
       value = firstValue_;
@@ -98,7 +120,6 @@ class Sensor final : public founderDevices::SingleSensor {
         converting_ = true;
         return Progress::Waiting;
       }
-      if (waiting(now)) return Progress::Waiting;
       converting_ = false;
       uint16_t raw;
       if (!receive(2, raw)) return failed();

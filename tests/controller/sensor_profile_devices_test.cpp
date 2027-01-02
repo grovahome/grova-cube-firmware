@@ -67,6 +67,62 @@ static void checkLightConversion() {
   waitForReading();
   assert(founderDevices::readInstance({"BH1750@ch7/0x23", SIGNAL_LIGHT_LUX}).value == 640);
 }
+
+static void checkModuleIsolation() {
+  // One Soil and one Climate share the mux with a separate high-address BH1750.
+  Wire.rootTimeoutAddress = -1;
+  Wire.soilMask = 1 << 1;
+  Wire.eepromMask = Wire.soilMask | (1 << 3);  // SHT4x is already on port 3.
+  Wire.testLuxAddress = 0x5C;
+  Wire.testLuxMask = 1 << 6;
+  auto& job = registry().job;
+  assert(submit("scan", 8) == Result::Accepted);
+  complete();
+  assert(job.state == State::Done && !job.truncated && job.count == 1);
+  assert(job.found[0].channel == 6 && job.found[0].address == 0x5C);
+
+  // Bypassing the scan with an explicit profile must not issue a command
+  // to either EEPROM or accept the FDC manufacturer ID as a light reading.
+  Profile custom;
+  strcpy(custom.model, "TestMeter");
+  custom.reg = 0xFE;
+  custom.bytes = 2;
+  custom.signal = SIGNAL_LIGHT_LUX;
+  for (uint8_t address : {0x50, 0x54, 0x5C}) {
+    custom.address = address;
+    assert(submit("test", address, 1, &custom) == Result::Accepted);
+    complete();
+    assert(job.state == State::Error && submit("save", address, 1, &custom) == Result::Invalid);
+  }
+  Profile light;
+  strcpy(light.model, "BH1750");
+  light.protocol = Protocol::BH1750;
+  light.signal = SIGNAL_LIGHT_LUX;
+  light.address = 0x5C;
+  assert(submit("test", 9, 3, &light) == Result::Accepted);
+  complete();
+  assert(job.state == State::Error && !Wire.eepromDataWrites);
+  assert(submit("test", 10, 6, &light) == Result::Accepted);
+  complete();
+  assert(job.state == State::Done && job.value == 640);
+  assert(submit("save", 10, 6, &light) == Result::Accepted);
+  run(600);
+  const SignalRef source{"BH1750@ch6/0x5C", SIGNAL_LIGHT_LUX};
+  assert(founderDevices::readInstance(source).value == 640);
+
+  // Simulate replacing the installed sensor during a pending conversion.
+  auto* device = founderDevices::findSignal(source);
+  assert(device);
+  for (unsigned i = 0; i < 800 && !device->sensor().pending(); ++i) run(1);
+  assert(device->sensor().pending());
+  Wire.eepromMask |= 1 << 6;
+  run(650);
+  assert(founderDevices::readInstance(source).quality != grovaSignal::Quality::Valid);
+  assert(!Wire.eepromDataWrites);
+  Wire.eepromMask &= ~(1 << 6);
+  run(650);
+  assert(founderDevices::readInstance(source).value == 640);
+}
 int main() {
   Wire.testLuxAddress = 0x31;
   Wire.testLuxMask = (1 << 1) | (1 << 4);
@@ -219,5 +275,6 @@ int main() {
   assert(founderDevices::rootScanStatus().completed == bootScan.completed && Wire.shtReads == climateReads);
   assert(founderDevices::readInstance(a).value == 145 && signalRegistry_read(a.quantity).valid);
   checkLightConversion();
+  checkModuleIsolation();
   std::cout << "Runtime profiles: isolated scan, test, live install, history, loss, reboot and removal passed\n";
 }

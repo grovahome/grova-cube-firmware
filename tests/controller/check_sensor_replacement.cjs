@@ -66,6 +66,8 @@ async function exercise(browser,width,lang){
  const check=page.locator('#replacementCheck0'),save=page.locator('#replacementApply0');
  const open=async(source=old)=>{
   await page.click('#nav-sensors');
+  const toggle=page.locator('#sensorList article[data-sensor-source="'+source+'"] .sensor-settings-toggle');
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
   await page.click('#sensorList [data-replace-source="'+source+'"]');
   await dialog.waitFor();
  };
@@ -90,7 +92,7 @@ async function exercise(browser,width,lang){
  assert.equal(await help.evaluate(n=>n.open),false);
  await help.locator('summary').click();await fit();
  assert.match(await issue(invalid.source).innerText(),de?/Einheit.*°C/:/unit.*°C/);
- assert.match(await issue(held.source).innerText(),de?/Seriennummern/:/serial numbers/);
+ assert.match(await issue(held.source).innerText(),de?/Bestätige den Wechsel/:/Confirm the switch/);
  assert.match(await issue(stale.source).innerText(),de?/veraltet.*10 s/:/stale.*10 s/);
  assert.match(await issue(distanceProbe.source).innerText(),de?/Temperatur/:/Temperature/);
  assert.match(await issue(other.source).innerText(),de?/Hauptquelle/:/primary source/);
@@ -101,7 +103,7 @@ async function exercise(browser,width,lang){
  target.binding_required=true;await refresh(page);
  assert(await save.isHidden());assert(await check.isDisabled());
  assert.equal(await help.evaluate(n=>n.open),true);
- assert.match(await issue(next).innerText(),de?/Seriennummern/:/serial numbers/);
+ assert.match(await issue(next).innerText(),de?/Bestätige den Wechsel/:/Confirm the switch/);
  target.binding_required=false;await refresh(page);assert(await save.isHidden());
  assert.equal(await issue(next).count(),0);
  await verify();

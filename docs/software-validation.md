@@ -1,5 +1,88 @@
 # Software validation
 
+## Founder .596 module memory
+
+2 January 2027 · Standard S3 build. Static RAM is 143,148 bytes, flash
+sections occupy 1,879,185 bytes and the application is 1,879,552 bytes.
+The page is 1,188,397 bytes, or 360,490 bytes with gzip. The packer
+removes standalone JavaScript comments in simple fragments while
+preserving newlines. The browser fixtures use the same transformation.
+
+- [Offline codec tests](../tests/controller/module_eeprom_test.cpp) and
+  [bus fixtures](../tests/controller/devices_test.cpp) exercise known
+  profiles, read length, page addressing, repeat START, duplicate IDs,
+  CRC failures, blocked upstream addresses, a damaged secondary slot,
+  I/O recovery and isolated ports. The mock rejects EEPROM payload writes.
+- [Browser fixtures](../tests/controller/check_sensor_ports.cjs) cover
+  the two Soil entry points, profile preference, five distinct sample
+  times per reference, measurement range changes, inconsistent pairs,
+  late responses, local editing, resets and explicit reselection for a
+  blank ID. Tests with valid calibration records are simulated.
+- [Storage format](module-eeprom.md) and [guided calibration](soil-calibration.md).
+  A profile in browser storage is local. Core backups do not carry it.
+
+All 41 Chromium suites, the targeted WebKit sensor tests, native tests and
+resource checks passed. Both boards accepted the .596 application via OTA.
+The image, delivered page, settings, pump journals, profiles and idle
+counters passed post-boot checks. Both controllers stayed paused.
+
+**Hardware evidence.** On Board 1, twelve observations at distinct sweep
+times reported four fresh zones, a blank ID page and two blank headers
+on Soil port 1. Climate port 2 also reported a blank ID page and blank
+headers. Only the ID and headers were checked on these blank modules.
+The dashboard opened the guided calibration without recording a reference.
+Board 2 reported no matching module memory. Its three sensor sources
+remained available. No module EEPROM was written. Actual substrate
+references and automatic use of a populated factory profile still require
+bench verification.
+
+## Founder .595 sensors
+
+2 January 2027 · Local standard S3 build. Static RAM is 138,772 bytes
+and flash sections occupy 1,878,485 bytes. The application is 1,878,848
+bytes. The dashboard is 1,193,966 bytes, or 366,330 bytes with gzip.
+The HTTP test response matches the dashboard sources and is embedded
+exactly once in the binary. The gzip budget has 2,310 bytes left.
+The [quality checks](../tools/check_founder_quality.py) passed. Simulated
+load included 32 dashboard transfers and 128 status requests with no extra
+retained PSRAM blocks after a cycle. This does not measure ESP32 timing.
+
+- The [native driver fixture](../tests/controller/fdc1004_cases.h)
+  exercises simulated FDC1004 registers, the four channel assignments,
+  signed conversion, CAPDAC adjustments, median filtering, timing,
+  rollover and recovery. [Port tests](../tests/controller/devices_test.cpp)
+  cover eight Soil candidates, isolation, rejected identities, stale
+  readings and removal alongside existing sensors.
+- The [profile fixture](../tests/controller/sensor_profile_devices_test.cpp)
+  checks the EEPROM address pair during scans, trials and active sampling.
+  A standalone BH1750 remains available.
+- The [browser fixture](../tests/controller/check_sensor_ports.cjs) exercises
+  the replacement banner, cancellation, permission changes, Pause,
+  descriptor validation, selection of individual overview sources,
+  local persistence and four Soil zones. It distinguishes zero, missing
+  and expired values. All 41 Chromium suites passed. Separate WebKit
+  runs passed the responsive layout and sensor port scenarios, including
+  the German and English mobile flows. All browser responses were simulated.
+
+**Bench evidence, 2 January 2027.** Both boards accepted .595 via OTA
+from .594. The active image matched the build and the served dashboard
+matched its compressed and decoded sources. Both retained Pause, equipment
+revisions (31 and 5), local settings, sensor profiles and pump journals.
+Output counters stayed at zero. No active faults appeared in the checks.
+
+Board 1 detected the FDC1004 on isolated port 1. In two polling runs
+(18 and 42 samples spanning 91 seconds overall), every response contained
+four valid raw capacitances. The oldest sample was 1,641 ms old. Z01
+measured 5.102–5.163 pF, Z02 5.134–5.281 pF, Z03 4.614–4.658 pF and
+Z04 3.878–3.908 pF. The overview and sensor cards showed the live data.
+The SHT4x on port 2 and SCD41 on port 3 continued to provide valid readings.
+Board 2 retained its VEML7700, SCD41 and SHT4x measurements.
+
+Physical zone assignment, CAPDAC response across media, loss and recovery,
+the new replacement dialog on real hardware, electrical hot-plug behavior,
+EEPROM identity and moisture calibration still require separate validation.
+Keep raw Soil values outside automation.
+
 ## Founder .594 maintenance
 
 1 January 2027 · Standard Founder S3, unchanged partition table and settings

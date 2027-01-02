@@ -216,7 +216,8 @@ function updateOnboarding(){
  }
  panel.hidden=!canConfigure||location.hash!=='#onboarding'||!fresh||!confirmedPause(state)||!!wizard;
  const intro=el('setupIntro');
- intro.hidden=!unused||monitor||!panel.hidden||!!wizard;
+ intro.hidden=!unused||monitor||!panel.hidden||!!wizard||!!soilDevices(state).length;
+ renderSoil(fresh);
  renderSensorCount(fresh);
  updateSensorPlan(fresh,!intro.hidden);
  el('sensorPorts').hidden=!fresh;
@@ -229,6 +230,7 @@ function updateOnboarding(){
  gateSystemMonitor();
  gateSensorHealth();
  renderSensorChange(fresh,!intro.hidden);
+ updateBindingReview();
  updateSensorAssistant();
  el('rest').hidden=!!(!panel.hidden||!receipt.hidden||wizard&&confirmedPause(state)||unused&&currentView!=='settings');
  el('manageActions').querySelector('[data-add-device]').hidden=!panel.hidden||!receipt.hidden;

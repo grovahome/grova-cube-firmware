@@ -5,17 +5,20 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <vector>
 
 #include "controller/i2c_bus.h"
+#include "controller/module_eeprom.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/sensor_binding.h"
 #include "controller/sensor_catalog.h"
 #include "controller/sensor_offsets.h"
 #include "controller/virtual_climate.h"
+#include "fdc1004_cases.h"
 #include "modules/signal_registry.h"
 static unsigned long nowMs = 100, millisStep = 0;
 unsigned long millis() {
@@ -36,7 +39,10 @@ static void advance(unsigned ms) {
     const auto vemlOperations = Wire.vemlRegisterOperations;
     const auto ahtCommands = Wire.ahtResets + Wire.ahtMeasurements;
     const auto ahtReads = Wire.ahtReads;
+    const auto memoryReads = Wire.eepromReads;
     founderDevices::loop();
+    assert(Wire.eepromReads - memoryReads <= 1 && !Wire.eepromPending && !Wire.eepromDataWrites);
+    if (Wire.eepromReads != memoryReads) assert(Wire.mask == 0 && nowMs == before);
     if (Wire.shtCommands != commands) {
       assert(nowMs == before && Wire.shtReads == reads && Wire.mask == 0);
     }
@@ -751,6 +757,304 @@ static void checkClimatePriority() {
   std::cout << "Founder sensor catalog: last channel, reconnect, alias priority and independent readings passed\n";
 }
 
+// These are synthetic codec vectors. Only the test fixture creates EEPROM bytes.
+static void checkSoilMemory(JsonDocument (*snapshot)(uint32_t)) {
+  using namespace founderModules;
+  auto& memory = Wire.eeprom[1];
+  Wire.soilMask = Wire.eepromMask = 1 << 1;
+  advance(4000);
+  const unsigned nvsWrites = testNvs::writeAttempts;
+  ModuleRecord module{};
+  module.type = ModuleType::Soil;
+  module.hardware = 2;
+  module.serial = 0x1234567890ABCDEFULL;
+  module.generation = 1;
+  module.hasProfile = true;
+  module.profile = {"Fixture \"A\" \\ Test", 7, 15, true, {1, 2, 3, 4}, {9, 8, 7, 6}, {0, 0, 0, 1}};
+  auto identify = [&]() {
+    assert(encodeIdPage(memory.id.data(), memory.id.size(), module));
+  };
+  auto slot = [&](unsigned index) {
+    assert(encodeSlot(memory.data.data() + index * SlotBytes, SlotBytes, module));
+  };
+  // Poll for a completed asynchronous refresh. Sampling must remain possible
+  // on the same port even if only the memory transport has failed.
+  auto waitFor = [&](const char* state, unsigned revision = 0) {
+    for (unsigned i = 0; i < 200; ++i) {
+      advance(100);
+      auto d = snapshot(nowMs);
+      auto entry = d["soil"][0];
+      auto e = entry["eeprom"];
+      if (entry["channel"] != 1 || entry["status"] != "ok" || e["state"] != state) continue;
+      if (revision && e["profile"]["revision"] != revision) continue;
+      if (!revision) assert(e["profile"].isNull());
+      assert(entry["instance"].as<uint32_t>() && !entry["sample_ms"].isNull());
+      return d;
+    }
+    std::cerr << "No Soil EEPROM state " << state << " revision " << revision << '\n';
+    std::abort();
+  };
+  const auto blank = waitFor("blank");
+  const auto blankEpoch = blank["soil"][0]["instance"].as<uint32_t>();
+  identify();
+  auto identified = waitFor("empty");
+  auto info = identified["soil"][0]["eeprom"];
+  assert(info["serial"] == "1234567890ABCDEF" && info["hardware"] == 2 && info["id"] == "valid");
+  assert(identified["soil"][0]["instance"] != blankEpoch);
+  slot(0);
+  auto good = waitFor("valid", 7);
+  auto profile = good["soil"][0]["eeprom"]["profile"];
+  assert(profile["substrate"] == module.profile.substrate && profile["factory"] == true && profile["mask"] == 15);
+  for (unsigned i = 0; i < 4; ++i) {
+    assert(profile["dry"][i] == module.profile.dry[i] && profile["wet"][i] == module.profile.wet[i]);
+    assert(profile["capdac"][i] == module.profile.capdac[i]);
+  }
+  ++module.generation;
+  ++module.profile.revision;
+  slot(1);
+  waitFor("valid", 8);
+  memory.data[SlotBytes + 32] ^= 1;
+  auto fallback = waitFor("valid", 7);
+  assert(fallback["soil"][0]["eeprom"]["b"] == "crc_error" &&
+         fallback["soil"][0]["eeprom"]["recovered"] == true);
+  memory.data[32] ^= 1;
+  auto corrupt = waitFor("invalid");
+  assert(corrupt["soil"][0]["eeprom"]["a"] == "crc_error");
+  memory.data[32] ^= 1;
+  memory.data[SlotBytes + 32] ^= 1;
+  waitFor("valid", 8);
+  memory.id[28] ^= 1;
+  auto badIdentity = waitFor("invalid");
+  assert(badIdentity["soil"][0]["eeprom"]["id"] == "crc_error");
+  memory.id.fill(0xff);
+  waitFor("conflict");  // Both profiles exist but lack an authoritative identity.
+  identify();
+  waitFor("valid", 8);
+  module.type = ModuleType::Climate;
+  identify();
+  auto wrongType = waitFor("conflict");
+  assert(wrongType["soil"][0]["eeprom"]["id"] == "valid");
+  module.type = ModuleType::Soil;
+  identify();
+  waitFor("valid", 8);
+  for (const auto badAddress : {0x54, 0x5C}) {
+    auto beforeError = waitFor("valid", 8);
+    memory.shortAddress = badAddress;
+    auto error = waitFor("io_error");
+    assert(error["soil"][0]["instance"] != beforeError["soil"][0]["instance"]);
+    memory.shortAddress = -1;
+    waitFor("valid", 8);
+  }
+  // A different, valid ID on the same channel must not inherit either slot.
+  const auto old = waitFor("valid", 8);
+  ++module.serial;
+  identify();
+  auto mismatch = waitFor("conflict");
+  assert(mismatch["soil"][0]["instance"] != old["soil"][0]["instance"]);
+  --module.serial;
+  identify();
+  waitFor("valid", 8);
+  Wire.eeprom[4] = memory;
+  Wire.eepromMask = Wire.soilMask = (1 << 1) | (1 << 4);
+  auto duplicate = waitFor("conflict");
+  assert(duplicate["soil"].size() == 2 && duplicate["soil"][1]["eeprom"]["state"] == "conflict");
+  assert(duplicate["soil"][1]["eeprom"]["profile"].isNull());
+  // Losing read access to the duplicate's ID does not resolve the conflict.
+  Wire.eeprom[4].shortAddress = 0x5C;
+  advance(4000);
+  auto unreadable = snapshot(nowMs);
+  assert(unreadable["soil"][1]["eeprom"]["state"] == "io_error");
+  assert(unreadable["soil"][0]["eeprom"]["state"] == "conflict");
+  assert(unreadable["soil"][0]["eeprom"]["profile"].isNull());
+  Wire.eepromMask = Wire.soilMask = 1 << 1;
+  auto beforeLoss = waitFor("valid", 8);
+  Wire.eepromMask = 0;
+  advance(4000);
+  assert(snapshot(nowMs)["soil"].isNull());
+  Wire.eepromMask = 1 << 1;
+  auto restored = waitFor("valid", 8);
+  assert(restored["soil"][0]["instance"] != beforeLoss["soil"][0]["instance"]);
+  // More than one non-factory profile cannot be selected implicitly.
+  ++module.generation;
+  module.profile.factory = false;
+  auto extra = module.profile;
+  ++extra.revision;
+  assert(encodeSlot(memory.data.data(), SlotBytes, module, nullptr, 0, &extra, 1));
+  waitFor("multiple");
+  module.profile.factory = true;
+  assert(encodeSlot(memory.data.data(), SlotBytes, module, nullptr, 0, &extra, 1));
+  auto preferred = waitFor("valid", 8);
+  assert(preferred["soil"][0]["eeprom"]["profile"]["factory"] == true);
+  assert(memory.payloadReads && !Wire.eepromDataWrites && testNvs::writeAttempts == nvsWrites);
+  std::cout << "Soil EEPROM: random reads, blank ID, two slots, CRC, short reads, exchange, duplicate and loss passed\n";
+}
+
+static void checkClimateMemory(JsonDocument (*snapshot)(uint32_t)) {
+  using namespace founderModules;
+  // Keep the Soil on port 1 active throughout the Climate diagnostics.
+  constexpr unsigned lane = 7;
+  auto& memory = Wire.eeprom[lane];
+  const auto writes = testNvs::writeAttempts;
+  const auto samples = Wire.shtReads;
+  auto inspect = [&](uint32_t at) {
+    auto status = snapshot(at);
+    JsonDocument result;
+    for (JsonObjectConst d : status["devices"].as<JsonArrayConst>()) {
+      if (d["source"] != "SHT4x@ch7/0x44") continue;
+      assert(d["ready"] == true && d["signals"].size() == 2);
+      if (at == nowMs) for (JsonObjectConst signal : d["signals"].as<JsonArrayConst>())
+        assert(signal["valid"] == true);
+      result.set(d);
+      break;
+    }
+    assert(!result.isNull());
+    return result;
+  };
+  auto waitFor = [&](const char* id) {
+    for (unsigned i = 0; i < 180; ++i) {
+      advance(100);
+      auto d = inspect(nowMs);
+      if (d["eeprom"]["id"] == id) return d;
+    }
+    std::cerr << "No Climate EEPROM ID status " << id << '\n';
+    std::abort();
+  };
+  assert(Wire.sht[lane] && !(Wire.eepromMask & (1 << lane)));
+  assert(inspect(nowMs)["eeprom"].isNull());
+  const auto idReads = memory.idReads;
+  Wire.eepromMask |= 1 << lane;
+  auto blank = waitFor("blank");
+  assert(blank["eeprom"]["a_header"] == "blank" && blank["eeprom"]["b_header"] == "blank");
+  assert(memory.idReads >= idReads + 2 && memory.headerReads[0] && memory.headerReads[1]);
+  assert(inspect(nowMs + 15000)["eeprom"].isNull());
+
+  ModuleRecord module{};
+  module.type = ModuleType::Climate;
+  module.hardware = 2;
+  module.serial = 0x0112233445566778ULL;
+  module.hasChip = true;
+  module.chip = Wire.shtSerial[lane];
+  auto identify = [&]() {
+    assert(encodeIdPage(memory.id.data(), memory.id.size(), module));
+  };
+  identify();
+  memory.data[SlotBytes + 31] = 0;  // Nonempty header alone cannot validate a profile.
+  auto valid = waitFor("valid");
+  assert(valid["eeprom"]["a_header"] == "blank" && valid["eeprom"]["b_header"] == "present");
+  for (const int address : {0x54, 0x5C}) {
+    memory.shortAddress = address;
+    auto error = waitFor("io_error");
+    assert(error["eeprom"]["a_header"].isNull() && error["eeprom"]["b_header"].isNull());
+    memory.shortAddress = -1;
+    waitFor("valid");
+  }
+  ++module.chip;
+  identify();
+  waitFor("conflict");
+  --module.chip;
+  identify();
+  waitFor("valid");
+  module.hasChip = false;
+  module.type = ModuleType::Soil;
+  identify();
+  waitFor("conflict");
+  memory.id[28] ^= 1;
+  waitFor("crc_error");
+  assert(!memory.payloadReads);
+  Wire.eepromMask &= ~(1 << lane);
+  advance(14000);
+  assert(inspect(nowMs)["eeprom"].isNull());
+  assert(Wire.shtReads > samples && !Wire.eepromDataWrites && testNvs::writeAttempts == writes);
+  std::cout << "Climate EEPROM: absence, blank headers, chip serial, wrong type, CRC, short reads and recovery passed\n";
+}
+
+static void checkSoilPorts() {
+  const auto snapshot = [](uint32_t at) {
+    String out("{");
+    assert(founderDevices::appendJson(out, at));
+    out += '}';
+    JsonDocument doc;
+    assert(!deserializeJson(doc, out.c_str()));
+    assert(Wire.mask == 0 && !Wire.eepromDataWrites);
+    return doc;
+  };
+  // Neither a lone generic FDC1004 nor the two Climate EEPROM addresses
+  // alone are enough to initiate conversions.
+  Wire.soilMask = 1 << 1;
+  Wire.eepromMask = 1 << 2;
+  advance(3000);
+  assert(snapshot(nowMs)["soil"].isNull() && !Wire.soilWrites);
+  Wire.eepromMask |= Wire.soilMask;
+  Wire.soilVendor = 0;
+  advance(3000);
+  assert(snapshot(nowMs)["soil"].isNull() && !Wire.soilWrites);
+  Wire.soilVendor = 0x5449;
+  Wire.soilDevice = 0x1005;
+  advance(3000);
+  assert(snapshot(nowMs)["soil"].isNull() && !Wire.soilWrites && !Wire.eepromReads);
+  Wire.soilDevice = 0x1004;
+  Wire.eepromMask |= 1 << 4;
+  Wire.soilMask |= 1 << 4;
+  const auto previousReads = Wire.shtReads;
+  advance(5000);
+  auto doc = snapshot(nowMs);
+  assert(Wire.shtReads > previousReads && Wire.soilWrites && doc["soil"].size() == 2);
+  for (unsigned i = 0; i < 2; ++i) {
+    const unsigned port = i ? 4 : 1;
+    const auto entry = doc["soil"][i];
+    assert(entry["channel"] == port && entry["status"] == "ok" && entry["zones"].size() == 4);
+    assert(entry["instance"].as<uint32_t>() > 0 && entry["sample_ms"].is<uint32_t>());
+    for (unsigned z = 0; z < 4; ++z) {
+      const auto reading = entry["zones"][z];
+      assert(reading["zone"] == z + 1 && reading["pf"] == port + 4 - z);
+      assert(reading["capdac"] == 0);
+      assert(reading["age_ms"].as<unsigned>() < 4000);
+    }
+  }
+  auto stale = snapshot(nowMs + 10000);
+  assert(stale["soil"][0]["status"] == "stale" && stale["soil"][0]["zones"][0]["pf"].isNull());
+  Wire.soilMask = 1 << 1;
+  advance(3000);
+  assert(snapshot(nowMs)["soil"].size() == 1);
+  Wire.soilStuck = true;
+  advance(4000);
+  assert(snapshot(nowMs)["soil"][0]["status"] != "ok");
+  Wire.soilStuck = false;
+  advance(4000);
+  assert(snapshot(nowMs)["soil"][0]["status"] == "ok");
+  // A new ACK on the root, or an unverified root after a timeout, must
+  // stop downstream work even while a previous conversion was pending.
+  for (const int conflict : {0x50, 0x54, 0x5C}) {
+    Wire.soilRoot = conflict == 0x50;
+    Wire.rootTimeoutAddress = Wire.soilRoot ? -1 : conflict;
+    const auto writes = Wire.soilWrites;
+    const auto reads = Wire.eepromReads;
+    nowMs += 10000;
+    advance(3000);
+    assert(snapshot(nowMs)["soil"].isNull() && Wire.soilWrites == writes);
+    assert(Wire.eepromReads == reads);
+    Wire.soilRoot = false;
+    Wire.rootTimeoutAddress = -1;
+    nowMs += 10000;
+    advance(4000);
+    assert(snapshot(nowMs)["soil"][0]["status"] == "ok");
+  }
+  Wire.soilMask = Wire.eepromMask = 0xff;
+  advance(18000);
+  const auto full = snapshot(nowMs);
+  assert(full["soil"].size() == 8);
+  // With 0x50 present on every port, the Climate probe cannot claim an EEPROM.
+  for (JsonObjectConst d : full["devices"].as<JsonArrayConst>()) assert(d["eeprom"].isNull());
+  for (unsigned port = 0; port < 8; ++port) {
+    assert(full["soil"][port]["status"] == "ok");
+    assert(full["soil"][port]["zones"][0]["pf"] == port + 4);
+    const auto& m = Wire.eeprom[port];
+    assert(m.idReads && m.headerReads[0] && m.headerReads[1] && !m.payloadReads);
+  }
+  std::cout << "Soil candidates: eight isolated ports, ID checks, raw zones, loss, stale data and recovery passed\n";
+  checkSoilMemory(snapshot);
+  checkClimateMemory(snapshot);
+}
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "distance")) {
     checkDistance();
@@ -1258,6 +1562,8 @@ int main(int argc, char** argv) {
   checkBosch();
   checkLtr390();
   checkClimatePriority();
+  fdcCases::run();
+  checkSoilPorts();
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";

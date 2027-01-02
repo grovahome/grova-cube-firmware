@@ -25,7 +25,12 @@ function assemble(index, read) {
       !names.every(name => typeof name === 'string' && /^[a-z][a-z0-9-]*\.(html|css|js)$/.test(name))) {
     throw new Error('Invalid dashboard index');
   }
-  return names.map(name => read(name).replace(/\r\n?/g, '\n')).join('');
+  return names.map(name => {
+    const source=read(name).replace(/\r\n?/g, '\n');
+    if(name.endsWith('.js')&&!['`','/*','\\\n'].some(marker=>source.includes(marker)))
+      return source.replace(/^[ \t]*\/\/ [^\n]*/gm,'');
+    return source;
+  }).join('');
 }
 
 function loadDashboard(file = current) {

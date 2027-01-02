@@ -38,6 +38,10 @@ async function exercise(browser,width,lang){
  };
  const open=async(source=first.source)=>{
   const key=source===gateway?source+'|'+signal:source;
+  if(source!==gateway){
+   const toggle=loc('#sensorList article[data-sensor-source="'+source+'"] .sensor-settings-toggle');
+   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  }
   await loc('#sensorCard [data-setup-source="'+key+'"]').click();
   await loc('#assistantDistance').click();await dialog.waitFor();
  };

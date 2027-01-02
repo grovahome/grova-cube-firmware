@@ -1226,6 +1226,49 @@ apply, including 0–100000 mm for distance. Loading existing settings at
 boot preserves the stored rules. Review out-of-range values before the
 next save.
 
+### Soil status
+
+From .595, Founder status can include a top-level `soil` array. It is
+omitted when no candidate is identified. Each entry includes the isolated
+TCA9548A `channel` (0–7), a `status` of `measuring`, `ranging`, `saturated`,
+`ok` or `stale`, and four `zones`. Each zone carries a `zone` number
+(1 at the bottom through 4 at the top), `pf` in picofarads and `age_ms`.
+The age is null before acquisition. Missing or unusable readings have null
+capacitance. A numeric zero is valid. Discard expired readings at 10 seconds
+including time since receiving status. Raw pF alone cannot establish moisture.
+Soil has no automation source or history series in this version.
+
+Discovery checks the root bus, the port's 0x50, 0x54 and 0x5C responses,
+then both FDC1004 identification registers. In .595 this identified a
+compatible chip without reading any EEPROM data. A pair at 0x54 and 0x5C blocks generic
+profile access to those addresses and 0x50 on that port. A standalone
+0x5C device on another channel remains eligible for a profile.
+
+From .596, each Soil entry adds an `instance` per observed attachment,
+`sample_ms` from the first zone of a completed sweep (null before acquisition),
+and `capdac` per zone. Treat the boot session, instance and channel together
+as temporary. They cannot prove the identity of an unlabelled module.
+The `eeprom` object reports `id`, `a` and `b` separately as well as `state`.
+
+| State | Meaning |
+| --- | --- |
+| `reading`, `io_error` | Pending, short, failed or expired read. Keep raw readings available. |
+| `blank` | ID and both slot headers each returned 32 bytes of FF. The remaining bytes are unknown. |
+| `empty` | Verified Soil identity without a selectable profile. |
+| `invalid`, `unsupported`, `conflict`, `multiple` | Bad data, incompatible schema, inconsistent identity or no unambiguous primary profile. |
+| `valid` | A usable calibration record. Verify zone coverage, CAPDAC and fresh samples before calculating percentages. |
+
+Valid identities expose `serial` as 16 hexadecimal digits and `hardware`
+as a revision number. The selected slot can include `generation` and
+`recovered: true` when its other copy is damaged. A primary `profile` includes
+`substrate`, `revision`, `factory`, `mask`, `dry`, `wet` and `capdac`. Arrays
+start at Z01, with null for inactive zones. See [EEPROM v1](module-eeprom.md).
+
+On a verified SHT4x at 0x44, a separate optional `devices[].eeprom` reports
+the ID page result and `a_header` / `b_header` (blank or present). Climate
+does not decode Soil slots or change any offsets. Presence of a header
+does not establish that a calibration is valid. Both paths are read-only.
+
 ### Runtime I²C sensor profiles
 
 Founder .587 adds `sensor_profiles` to `GET /api/v1/sensors/descriptors`.
@@ -1335,7 +1378,10 @@ The count can be zero when the replacement was already present at boot.
 An unreadable identity record reports `binding_error: true` and blocks
 confirmation. Check storage before retrying.
 
-Choose **Sensorzuordnung prüfen** and compare the old and new serials.
+Choose **Sensor übernehmen** in the .595 detection banner or
+**Sensorzuordnung prüfen** on the sensor card and compare both serials.
+Main reading selections are local to this browser and Core. They do not
+change the command or which rules follow the replacement.
 In saved Pause, confirm the new sensor for all quantities and automations
 at this position. The equivalent local `POST /api/v1/control` body is
 

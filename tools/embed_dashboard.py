@@ -10,8 +10,18 @@ import zlib
 DASHBOARD = Path(__file__).resolve().parents[1] / "src/controller/dashboard"
 
 
+def dashboard_fragment(path):
+    """Drop standalone JS comments, retaining line numbers and ASI boundaries."""
+    source = path.read_text(encoding="utf-8")
+    # Leave fragments with possible multiline literals or block notices intact.
+    # Keep in sync with tests/controller/dashboard_source.cjs.
+    if path.suffix == ".js" and not any(marker in source for marker in ("`", "/*", "\\\n")):
+        return re.sub(r"(?m)^[ \t]*// [^\n]*", "", source)
+    return source
+
+
 def read_dashboard(directory=DASHBOARD):
-    """Join fragments verbatim, normalizing checkout line endings to LF."""
+    """Join dashboard fragments, normalizing checkout line endings to LF."""
     names = json.loads((directory / "index.json").read_text(encoding="utf-8"))
     if not isinstance(names, list) or not names or not all(
         isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]*\.(?:html|css|js)", name) for name in names
@@ -20,7 +30,7 @@ def read_dashboard(directory=DASHBOARD):
     available = {path.name for path in directory.iterdir() if path.suffix in {".html", ".css", ".js"}}
     if len(names) != len(set(names)) or set(names) != available:
         raise ValueError("Dashboard index must list every HTML, CSS and JS file exactly once")
-    page = "".join((directory / name).read_text(encoding="utf-8") for name in names)
+    page = "".join(dashboard_fragment(directory / name) for name in names)
     if ')HTML"' in page or "\0" in page:
         raise ValueError("Dashboard contains a C++ raw string delimiter or NUL byte")
     return page

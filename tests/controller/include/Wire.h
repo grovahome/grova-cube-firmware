@@ -43,6 +43,27 @@ struct FakeWire {
   unsigned long ahtReadyAt = 0;
   FakeBosch280 bosch;
   uint8_t testLuxMask = 0, testLuxAddress = 0xff;  // Temporary single-value extension profile.
+  uint8_t soilMask = 0, eepromMask = 0;
+  unsigned eepromDataWrites = 0, soilWrites = 0;
+  // Independent DF memories. Emulate only the random-read sequence, never
+  // accept payload writes, ID page lock commands or current-address reads.
+  struct Eeprom {
+    std::array<uint8_t, 32> id;
+    std::array<uint8_t, 4096> data;
+    unsigned idReads = 0, headerReads[2] = {}, payloadReads = 0;
+    int shortAddress = -1;
+    Eeprom() { id.fill(0xff); data.fill(0xff); }
+  } eeprom[8];
+  unsigned eepromReads = 0;
+  bool eepromPending = false;
+  uint16_t soilVendor = 0x5449, soilDevice = 0x1004;
+  bool soilRoot = false, soilStuck = false;
+  uint16_t soilConfig[8][4] = {};
+  uint8_t soilDone[8] = {};
+  unsigned soilPort() const {
+    for (unsigned i = 0; i < 8; ++i) if (mask == (1U << i)) return i;
+    return 8;
+  }
   unsigned testLuxSelections = 0;
   bool testLuxRoot = false;
   bool wrongVemlConfig = false;
@@ -68,6 +89,7 @@ struct FakeWire {
   void (*onTimeout)(int) = nullptr;
   void setTimeOut(int ms) { timeoutMs = ms; }
   void beginTransmission(uint8_t a) {
+    if (eepromPending) { ++eepromDataWrites; eepromPending = false; }
     address = a;
     tx.clear();
   }
@@ -76,7 +98,11 @@ struct FakeWire {
     tx.push_back(b);
     return 1;
   }
-  int endTransmission(bool = true) {
+  size_t write(const uint8_t* bytes, size_t size) {
+    for (size_t i = 0; i < size; ++i) if (write(bytes[i]) != 1) return i;
+    return size;
+  }
+  int endTransmission(bool stop = true) {
     if (address != 0x70 && (mask & timedOutMask)) {
       ++downstreamTimeouts;
       if (onTimeout) onTimeout(timeoutMs);
@@ -120,6 +146,26 @@ struct FakeWire {
         mask = tx[0];
         if (mask & testLuxMask) ++testLuxSelections;
       }
+      return 0;
+    }
+    if ((address == 0x54 || address == 0x5C) && (mask & eepromMask)) {
+      if (tx.empty()) return 0;
+      if (stop || tx.size() != 2 || soilPort() >= 8 ||
+          (address == 0x5C ? tx[0] || tx[1] : tx[0] >= 16)) {
+        ++eepromDataWrites;
+        return 4;
+      }
+      eepromPending = true;
+      return 0;
+    }
+    if (address == 0x50 && (soilRoot || (mask & soilMask))) {
+      if (tx.size() <= 1) return 0;
+      ++soilWrites;
+      const auto port = soilPort();
+      if (port == 8 || tx.size() != 3) return 4;
+      if (tx[0] == 0x0C) soilDone[port] = tx[2] >> 4;
+      else if (tx[0] >= 8 && tx[0] < 12) soilConfig[port][tx[0] - 8] = (tx[1] << 8) | tx[2];
+      else return 4;
       return 0;
     }
     if (address == testLuxAddress) return testLuxRoot || (mask & testLuxMask) ? 0 : 2;
@@ -216,13 +262,48 @@ struct FakeWire {
     return 0;
   }
   int requestFrom(uint8_t a, uint8_t count) {
+    if (eepromPending || ((a == 0x54 || a == 0x5C) && (mask & eepromMask))) {
+      const bool valid = eepromPending && a == address && count && count <= 32 &&
+                         (a != 0x5C || count == 32);
+      eepromPending = false;
+      if (!valid) { ++eepromDataWrites; return 0; }
+      const unsigned offset = (unsigned(tx[0]) << 8) | tx[1];
+      if (offset + count > 4096) { ++eepromDataWrites; return 0; }
+      auto& m = eeprom[soilPort()];
+      ++eepromReads;
+      if (a == 0x5C) ++m.idReads;
+      else if (offset == 0 || offset == 2048) ++m.headerReads[offset / 2048];
+      else ++m.payloadReads;
+      const auto* from = a == 0x5C ? m.id.data() : m.data.data() + offset;
+      if (m.shortAddress == a) --count;
+      cursor = 0;
+      rx.assign(from, from + count);
+      return count;
+    }
     if (a != 0x70 && (mask & timedOutMask)) {
       ++downstreamTimeouts;
       cursor = 0;
       rx.clear();
       return 0;
     }
-    if (a == testLuxAddress && count == 2 && a == 0x23 && (mask & testLuxMask)) {
+    if (a == 0x50 && (mask & soilMask) && count == 2 && tx.size() == 1 && soilPort() < 8) {
+      const auto port = soilPort();
+      const auto reg = tx[0];
+      uint16_t word;
+      if (reg == 0xFE) word = soilVendor;
+      else if (reg == 0xFF) word = soilDevice;
+      else if (reg == 0x0C) word = soilDone[port] ? 0x400 | (soilStuck ? 0 : soilDone[port]) : 0;
+      else if (reg >= 8 && reg < 12) word = soilConfig[port][reg - 8];
+      else if (reg < 8 && soilDone[port] == (8 >> (reg / 2))) {
+        const auto input = soilConfig[port][reg / 2] >> 13;
+        word = reg % 2 ? 0 : uint16_t((port + 1 + input) << 11);
+        if (reg % 2) soilDone[port] = 0;
+      } else return 0;
+      cursor = 0;
+      rx = {uint8_t(word >> 8), uint8_t(word)};
+      return 2;
+    }
+    if (a == testLuxAddress && count == 2 && (a == 0x23 || a == 0x5C) && (mask & testLuxMask)) {
       cursor = 0;
       rx = {3, 0};  // BH1750, 640 lux
       return 2;

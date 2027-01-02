@@ -36,16 +36,51 @@
 <button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
 <button id="onboardingOverview" type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
+<dialog id="soilDialog" aria-labelledby="soilTitle" aria-describedby="soilContext">
+<h2 id="soilTitle" data-ui="soilTitle" tabindex="-1" autofocus></h2>
+<p id="soilContext" class="sub"></p>
+<div id="soilForm">
+<button id="soilReset" type="button" hidden></button>
+<button id="soilRecall" type="button" hidden></button>
+<label for="soilSubstrate" data-ui="soilSubstrate"></label>
+<input id="soilSubstrate" maxlength="32" type="text" autocomplete="off">
+<p id="soilStep" class="sub"></p>
+<p id="soilGuide"></p>
+<button id="soilDry" type="button" data-ui="soilDry"></button>
+<button id="soilWet" type="button" data-ui="soilWet" hidden></button>
+<div id="soilReview"></div>
+<small id="soilScope"></small>
+<button id="soilSave" class="primary" data-ui="soilSave" type="button" hidden></button>
+</div>
+<p id="soilNotice" role="status"></p>
+<button id="soilClose" type="button" data-ui="healthClose"></button>
+</dialog>
+<dialog id="bindingDialog" aria-labelledby="bindingTitle" aria-describedby="bindingLocation bindingMessage">
+<h2 id="bindingTitle" tabindex="-1" autofocus></h2>
+<p id="bindingLocation" class="sub"></p>
+<p id="bindingMessage" role="status"></p>
+<div id="bindingValues"></div>
+<fieldset id="bindingChoices" hidden><legend data-ui="mainReadings"></legend>
+<div id="bindingOptions"></div><small data-ui="mainLocal"></small></fieldset>
+<p class="sub" id="bindingImpact"></p>
+<p class="sub" id="bindingNumbers"></p>
+<button type="button" id="bindingPause" class="primary" hidden data-ui="bindingPause"></button>
+<button type="button" id="bindingAccept" class="primary" hidden></button>
+<button type="button" id="bindingRetry" hidden data-ui="bindingRetry"></button>
+<button type="button" id="bindingCancel"></button>
+</dialog>
+<div id="sensorChange" hidden>
+<button id="openSensorChange" type="button" onclick="openChangedSensor()" aria-live="polite" aria-atomic="true"><strong></strong><span></span></button>
+<button id="adoptDetected" type="button" hidden onclick="reviewDetectedSensor()"></button>
+<button id="setupDetected" type="button" hidden data-ui="assistantSetup" onclick="setupDetectedSensor()">Einrichten</button>
+<button id="dismissSensorChange" type="button" onclick="dismissSensorChange()">×</button>
+</div>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="openDashboardSettings()" data-ui="editLayout"></button></div>
 <div role="status"><button id="systemMonitorAlert" hidden type="button" onclick="openSetting('systemMonitorTitle')"></button></div>
 <div id="goalWatch" class="studio-box" hidden><span id="goalStatus" role="status"></span>
 <div class="studio-actions"><button type="button" id="goalCalibrate"></button><button type="button" id="goalClear"></button></div></div>
-<div id="sensorChange" hidden>
-<button id="openSensorChange" type="button" onclick="openChangedSensor()" aria-live="polite" aria-atomic="true"><strong></strong><span></span></button>
-<button id="setupDetected" type="button" hidden data-ui="assistantSetup" onclick="setupDetectedSensor()">Einrichten</button>
-<button id="dismissSensorChange" type="button" onclick="dismissSensorChange()">×</button>
-</div>
+<div class="sensor-grid" id="soilOverview" hidden></div>
 <section id="planPartial" class="card" hidden>
 <p class="sub" data-ui="planPartial"></p>
 <button type="button" data-ui="planTitle" onclick="openSensorPlan()"></button>
@@ -464,10 +499,6 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()" data-ui="editCancel">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)" data-ui="editBack">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden data-ui="editRemove">Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></fieldset></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div>
-<fieldset data-admin><button type="button" id="addMqttSensor" hidden data-ui="bindingSensor" onclick="openSetting('mqttInputId')">Sensor per MQTT hinzufügen</button></fieldset></div>
-<div id="sensorStart" class="actions">
-<button id="openDriverWizard" type="button" aria-haspopup="dialog" class="primary" onclick="openDriverWizard()"><span aria-hidden="true">＋</span> <span data-ui="driverAdd"></span></button>
-<button id="openSensorPlan" type="button" data-ui="planTitle" onclick="openSensorPlan()" hidden></button>
 </div>
 <section class="card" id="sensorAssistant" hidden aria-labelledby="assistantTitle">
 <div class="heading"><h3 id="assistantTitle" tabindex="-1" data-ui="assistantTitle">Sensor einrichten</h3>
@@ -500,6 +531,16 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 </div>
 <p class="sub" id="assistantNote" role="status"></p>
 </div></section>
+<section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p>
+<div class="sensor-grid"><div id="sensorList"></div><div id="soilList"></div></div>
+<div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList" class="sensor-grid"></div></div>
+<section id="sensorTools">
+<div id="sensorStart" class="actions">
+<button id="openDriverWizard" type="button" aria-haspopup="dialog" class="primary" onclick="openDriverWizard()"><span aria-hidden="true">＋</span> <span data-ui="driverAdd"></span></button>
+<button id="openSensorPlan" type="button" data-ui="planTitle" onclick="openSensorPlan()" hidden></button>
+
+<fieldset data-admin><button type="button" id="addMqttSensor" hidden data-ui="bindingSensor" onclick="openSetting('mqttInputId')">Sensor per MQTT hinzufügen</button></fieldset>
+</div>
 <details class="card" id="sensorGuide" ontoggle="gateSensorGuide(freshSetupStatus())">
 <summary data-ui="guideTitle">Welche I²C-Sensoren passen?</summary>
 <p class="sub" data-ui="guideConnect"></p>
@@ -511,11 +552,8 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <button id="driverCreate" type="button" aria-haspopup="dialog" hidden onclick="openDriverWizard(el('driverSearch').value.trim())" data-ui="driverAdd"></button>
 <fieldset data-admin><button id="driverGateway" type="button" hidden onclick="openSetting('mqttInputId')" data-ui="guideGateway">Über MQTT-Gateway hinzufügen</button></fieldset>
 </details>
-<section class="card" id="sensorCard"><h3 data-ui="sensorTitle">Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p>
 <details id="sensorPorts" hidden ontoggle="if(this.open&&sensorInventory)renderSensorPorts(state,sensorInventory.missing)"><summary data-ui="sensorPortMap">I²C-Anschlüsse</summary>
 <p class="sub" id="sensorPortHint"></p><div id="sensorPortGrid"></div></details>
-<div class="stack" id="sensorList"></div>
-<div id="mqttSensorPanel" hidden><h4 data-ui="bindings">Externe MQTT-Messwerte</h4><div id="mqttSensorList"></div></div>
 <details id="sensorNameBackup" ontoggle="gateSensorSettingsBackup()"><summary data-ui="sensorNamesTransfer">Sensornamen und Füllstände übertragen</summary>
 <p class="sub" data-ui="sensorNamesHelp"></p>
 <p class="sub" id="sensorNameAvailability"></p>
@@ -530,7 +568,7 @@ Ungespeicherte Zeit geht beim Neustart verloren.</p>
 <div id="sensorNameChoices" onchange="gateSensorSettingsBackup()"></div>
 <div class="actions"><button type="button" class="primary" id="applySensorNames" disabled data-ui="sensorNamesApply" onclick="applySensorSettings()">Auswahl übernehmen</button>
 <button type="button" data-ui="editCancel" onclick="clearSensorSettingsDraft()">Abbrechen</button></div>
-</div></details></section>
+</div></details></section></section>
 <fieldset data-admin>
 <details id="sensorExpert" class="card">
 <summary data-ui="sensorExpert">Erweiterte Sensorfunktionen</summary>

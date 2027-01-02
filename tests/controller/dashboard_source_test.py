@@ -73,6 +73,14 @@ class DashboardSourceTest(unittest.TestCase):
     def test_index_order_and_checkout_line_endings(self):
         self.assertEqual(read_dashboard(self.directory), "<script>\ntitle='Grün'")
 
+    def test_compact_only_standalone_js_comments(self):
+        js = self.directory / "app.js"
+        js.write_text("  // hint\nx='// url' // inline\n", encoding="utf-8")
+        self.assertEqual(read_dashboard(self.directory), "<script>\n\nx='// url' // inline\n")
+        for source in ("x=`a\n// text\n`", "x='a\\\n// text'", "/*\n// text\n*/"):
+            js.write_text(source, encoding="utf-8")
+            self.assertEqual(read_dashboard(self.directory), "<script>\n" + source)
+
     def test_reject_incomplete_duplicate_or_external_entries(self):
         for names in ([], self.names[:1], self.names * 2, self.names + ["extra.css"],
                       ["page.html", "../app.js"], ["page.html", None], "app.js"):

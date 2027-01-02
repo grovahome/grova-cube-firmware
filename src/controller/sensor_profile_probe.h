@@ -72,7 +72,12 @@ class Probe {
         ++address_;
         return;
       }
-      if (!data.table.used(lane_, address_)) {
+      const auto conflict = probeModuleConflict(address_);
+      if (conflict == ProbeResult::Failed) {
+        job.state = State::Error;
+        return;
+      }
+      if (conflict == ProbeResult::Absent && !data.table.used(lane_, address_)) {
         if (job.count == Job::Limit) {
           job.truncated = true;
           job.state = State::Done;

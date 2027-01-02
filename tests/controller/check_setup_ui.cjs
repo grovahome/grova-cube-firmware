@@ -258,7 +258,7 @@ async function exercise(browser,width,lang,before=false){
  assert.match(await intro.innerText(),de?/Temperatur/:/Temperature/);
  assert.equal(await loc('#setupStart').innerText(),de?'Core einrichten':'Set up Core');
  await click('#setupSensors');
- assert.match(await loc('#sensorList').innerText(),de?/Temperatur.*Luftfeuchtigkeit.*SHT4x/s:/Temperature.*Relative humidity.*SHT4x/s);
+ assert.match(await loc('#sensorList').innerText(),de?/SHT4x.*Temperatur.*Luftfeuchtigkeit/s:/SHT4x.*Temperature.*Relative humidity/s);
  await click('#nav-overview');
  await click('#setupStart');assert(await loc('#onboardingDevice').isVisible());
  await click('#onboardingOverview');assert.equal(page.url(),root);

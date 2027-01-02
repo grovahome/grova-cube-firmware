@@ -21,12 +21,21 @@ Live electrical hot-plugging is still unverified.
 | GROVA sensor | Founder driver | Readings |
 | --- | --- | --- |
 | Climate | SHT4x, including SHT41, or AHT20 | Temperature and humidity |
+| Soil R02 | FDC1004 with both EEPROM addresses | Four capacitances in pF and, with matching references, relative substrate moisture |
 | CO₂ | SCD41 | CO₂, temperature and humidity |
 | Pressure | BME280 | Pressure, temperature and humidity |
 | Pressure | BMP280 | Pressure and temperature |
 | Light | VEML7700 | Illuminance in lux |
 | UV | LTR390 | UV index |
 | Distance | VL53L0X | Distance in mm |
+
+**Soil** appears on the overview and in the sensor list. Read the zones
+from Z04 at the top to Z01 at the tip. A dash means there is no usable
+measurement. The [raw readings](api.md#soil-status) cannot control watering.
+The [.595 bench test](software-validation.md#founder-595-sensors) verified
+four live channels on one board. From .596, the Core checks the ID page
+and calibration slots automatically. Choose **Calibrate now** or
+**Edit calibration** on either Soil card for [custom references](soil-calibration.md).
 
 For **VL53L0X**, use one sensor per port at its default address
 `0x29`. The Core checks the chip ID, calibrates the sensor and reports
@@ -42,7 +51,10 @@ The sensor count in the navigation shows identified sources, including
 those waiting for their first reading. When the dashboard sees a change,
 select the notice to go to the sensor. For two sensors measuring the
 same quantity, the overview shows which port supplies the reading.
-Use **Add to dashboard** on the other sensor's reading to compare them.
+Open **Main readings** on a card to select the source for each overview
+reading. The choice applies to this browser and Core. Rules remain unchanged.
+To compare readings, open **Settings** on the other sensor's card
+and use **Add to dashboard** next to its reading.
 If a pinned reading is also the automatic choice, one card shows that
 source and measurement. The first position and either width request
 apply. Both choices remain in **Edit view**. If the automatic source
@@ -55,6 +67,7 @@ when two sensors share a port. **No sensor detected** means the Core has
 no recognized sensor there. An unsupported module could still be attached.
 The system bus has separate sensor cards outside this port map.
 
+For physical sources, open **Settings** on the sensor card first.
 Select **Add name** to give a sensor a display name of up to 32 characters.
 Choose **Rename** and save an empty field to reset it. This browser stores
 names separately for each Core. A physical name follows the chip model and
@@ -82,7 +95,9 @@ review requires a new review. Neither file changes the Core or its rules.
 If a sensor disappears, the Core retries automatically. Check the cable
 with power off and reconnect it at the **same port**. Moving it to a
 different port creates a different source. Rules retain their bindings.
-If **Readings blocked** appears, use **Review sensor assignment**.
+If **Readings blocked** appears, choose **Use new sensor** on the banner
+or **Review sensor assignment** on the sensor card. Check the serial
+numbers and affected rules, then confirm in Pause.
 The [replacement check](api.md#sensor-replacement) protects rules when
 the Core detects a different SHT4x or SCD4x serial at that location.
 

@@ -267,9 +267,17 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
     await page.click('#nav-sensors');
     assert.equal(await page.locator('#sensorCard h3').innerText(),'Connected sensors');
     const physical=page.locator('#sensorList article').filter({hasText:'SHT4x'}).first();
-    assert.match(await physical.innerText(),/I²C port 3 · Address 0x44/);
-    assert.match(await physical.innerText(),/23\.4 °C · 1\.2 s ago/);
+    assert.match(await physical.innerText(),/I²C port 3 · 0x44/);
+    assert.match(await physical.innerText(),/23\.4 °C/);
+    assert(await physical.locator('.sensor-age').first().isHidden());
     assert.equal(await physical.getByRole('link',{name:'History: Temperature'}).count(),1);
+    const sensorSettings=physical.locator('.sensor-settings-toggle');
+    assert.equal(await sensorSettings.getAttribute('aria-expanded'),'false');
+    assert(await physical.locator('[data-setup-source]').isHidden());
+    assert.equal(await physical.getByRole('button',{name:'Add to dashboard: Temperature'}).count(),0);
+    await sensorSettings.click();
+    assert.equal(await sensorSettings.getAttribute('aria-expanded'),'true');
+    assert.match(await physical.innerText(),/23\.4 °C · 1\.2 s ago/);
     assert.equal(await physical.getByRole('button',{name:'Add to dashboard: Temperature'}).count(),1);
 
     // A stale tab must never overwrite a newer layout from this same origin.
@@ -294,6 +302,7 @@ assert(['chromium','firefox','webkit'].includes(engine),'Unknown browser engine:
     const pinned={...newer,sourceCards:[status.signals[0].source+'|climate.temperature_c']};
     assert.deepEqual(await persisted(),pinned);
     await refreshFixture();
+    assert.equal(await sensorSettings.getAttribute('aria-expanded'),'true');
     await physical.locator('[data-setup-source]').click();
     await saveOther(originalLayout);
     await page.click('#assistantPinAll');

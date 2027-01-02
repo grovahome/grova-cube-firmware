@@ -61,6 +61,7 @@ async function exercise(browser,lang){
  await page.keyboard.press('Escape');
  await dialog.waitFor({state:'detached'});
  await page.locator('#nav-sensors').click();
+ await page.locator('#sensorList article[data-sensor-source="'+chip.source+'"] .sensor-settings-toggle').click();
  await page.locator('#sensorCard [data-setup-source="'+chip.source+'"]').click();
  await page.locator('#assistantHealth').click();
  await ready();

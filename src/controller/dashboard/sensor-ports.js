@@ -12,6 +12,7 @@ function renderSensorPorts(d,missing){
   ports[channel].push({source,label,status});
  }
  for(const sensor of d.devices)add(sensor,sensorStatus(sensor));
+ for(const s of soilDevices(d))if(ports[s.channel])ports[s.channel].push({label:'Soil · FDC1004',status:'soilRaw'});
  for(const sensor of missing.values())add(sensor,rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly');
  // Leave the buttons in place through ordinary reading and age updates.
  const signature=JSON.stringify([uiLanguage,ports]);
@@ -27,7 +28,7 @@ function renderSensorPorts(d,missing){
   if(!items.length)items.push({status:'sensorPortEmpty'});
   for(const {source,label,status} of items){
    const note=document.createElement('small');note.textContent=uiText(status);
-   if(!source){group.append(note);continue;}
+   if(!source){if(label)note.textContent=label+' · '+note.textContent;group.append(note);continue;}
    const link=button(group,label,()=>{if(freshSetupStatus())openSensor(source);});
    link.type='button';link.dataset.portSource=source;
    link.setAttribute('aria-label',[heading.textContent,label,note.textContent].join(' · '));

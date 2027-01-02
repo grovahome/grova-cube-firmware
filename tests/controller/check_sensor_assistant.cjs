@@ -184,6 +184,7 @@ async function exercise(browser,width,lang){
  // expiration of the user's selected signal must not retarget any action.
  const expired=(index)=>({...chip,signals:chip.signals.map((s,i)=>i===index?{...s,age_ms:10000}:s)});
  d.devices[0]=expired(0);await refresh(page);
+ await click('#sensorList article[data-sensor-source="'+chip.source+'"] .sensor-settings-toggle');
  await click(setup(chip.source));
  assert(await signal.isVisible());
  assert.equal(await signal.inputValue(),'climate.humidity_pct');
@@ -323,7 +324,9 @@ async function exerciseSave(browser,scenario){
  try{
   await page.goto('http://grova.test/');
   await page.waitForFunction(()=>connected&&!statusBusy);
-  await click('#nav-sensors');await click('[data-setup-source="'+laser.source+'"]');
+  await click('#nav-sensors');
+  await click('#sensorList article[data-sensor-source="'+laser.source+'"] .sensor-settings-toggle');
+  await click('[data-setup-source="'+laser.source+'"]');
   await loc('#assistantDevice').selectOption('FAN1');await click('#assistantRule');
   await loc('#port_FAN1_sensor_rules .rule-target').fill('350');
   await click('#wizardNext');await click('#draftConditions summary');

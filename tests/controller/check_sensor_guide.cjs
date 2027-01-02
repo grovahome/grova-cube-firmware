@@ -117,6 +117,7 @@ async function exercise(browser,width,lang){
  }
  // A new name applies to an open search without waiting for another status poll.
  await search.fill('Aussen');
+ await loc('#sensorList article[data-sensor-source="'+outdoor.source+'"] .sensor-settings-toggle').click();
  await loc('#sensorCard [data-name-source="'+outdoor.source+'"]').click();
  await loc('dialog.sensor-name-editor input').fill('Nord');
  await loc('dialog.sensor-name-editor button.primary').click();

@@ -210,6 +210,9 @@ function sensorAdvice(sensor,status=sensorStatus(sensor)){
 // Compare two received inventories, never a language change or a layout redraw.
 // Only keep the last group of changes. Resolve its readings from the current status.
 let sensorChanges=[];
+function soilDevices(d){
+ return Array.isArray(d?.soil)?d.soil.filter(s=>isUint32(s?.channel)&&s.channel<8&&Array.isArray(s.zones)):[];
+}
 function trackSensorChanges(previous,next){
  if(coreChanged){sensorChanges=[];return;}
  if(!previous){
@@ -221,16 +224,20 @@ function trackSensorChanges(previous,next){
  const before=sources(previous),after=sources(next),changes=[];
  for(const [source,sensor] of after){
   if(!before.has(source)){
-   changes.push({source,label:rememberedPhysicalSensors.has(source)?'sensorBack':'sensorAdded'});
+   changes.push({source,label:rememberedPhysicalSensors.has(source)?'sensorBack':'sensorAdded',prior:previous.signals});
   }else if(!!sensor.binding_required!==!!before.get(source).binding_required){
    changes.push({source,label:sensor.binding_required?'sensorBindingReview':'sensorBack'});
   }
  }
  for(const source of before.keys())if(!after.has(source))changes.push({source,label:'removedSensor'});
+ const ports=d=>new Set(soilDevices(d).map(s=>s.channel));
+ const oldPorts=ports(previous),newPorts=ports(next);
+ for(const channel of newPorts)if(!oldPorts.has(channel))changes.push({channel,label:'bindingFound'});
+ for(const channel of oldPorts)if(!newPorts.has(channel))changes.push({channel,label:'removedSensor'});
  if(changes.length)sensorChanges=changes;
 }
 function renderSensorCount(fresh){
- const tab=el('nav-sensors'),count=fresh?state.devices.filter(s=>s.source).length:0;
+ const tab=el('nav-sensors'),count=fresh?state.devices.filter(s=>s.source).length+soilDevices(state).length:0;
  if(count){
   tab.dataset.count=count;
   tab.setAttribute('aria-label',uiText('sensors'));
@@ -244,15 +251,24 @@ function renderSensorCount(fresh){
 function renderSensorChange(fresh,introVisible){
  const panel=el('sensorChange'),button=el('openSensorChange');
  if(introVisible&&state.devices.length)sensorChanges=[];
- panel.hidden=!fresh||!sensorChanges.length;
- if(panel.hidden)return;
- const {source,label}=sensorChanges[0],single=sensorChanges.length===1;
- const current=state.devices.find(s=>s.source===source);
+ panel.hidden=!fresh||!sensorChanges.length||currentView!=='overview'&&
+  !sensorChanges.some(c=>state.devices.some(s=>s.source===c.source&&s.binding_required));
+ if(!fresh||!sensorChanges.length)return;
+ const {source,label,channel}=sensorChanges[0],single=sensorChanges.length===1;
+ const soil=channel!==undefined;
+ const current=!soil&&state.devices.find(s=>s.source===source);
  const sensor=current||rememberedPhysicalSensors.get(source);
- if(!sensor){panel.hidden=true;return;}
+ if(!sensor&&!soil){panel.hidden=true;return;}
  el('setupDetected').hidden=!single||!current||current.binding_required||!current.signals?.length;
- const heading=single?uiText(label)+' · '+physicalSourceLabel(source):uiFormat('sensorChanges',{n:sensorChanges.length});
- const details=single?sensorQuantities(sensor):[uiText('sensorTitle')];
+ const held=single&&current?.binding_required;
+ const adopt=el('adoptDetected');
+ adopt.hidden=!single||!current?.ready||!sensorIdentityMatches(current)||
+  (held?!canConfigure:!mainSignals(current).length);
+ adopt.textContent=uiText(held?'bindingUse':'mainChoose');
+ const heading=!single?uiFormat('sensorChanges',{n:sensorChanges.length}):held?uiText('bindingFound'):
+  uiText(label)+' · '+(soil?'Soil':physicalSourceLabel(source));
+ const details=!single?[uiText('sensorTitle')]:soil?[sensorPort({channel})]:
+  held?[sensor.type,sensorPort(sensor)]:sensorQuantities(sensor);
  if(single&&current)details.push(uiText(sensorStatus(current)));
  panel.lang=uiLanguage;
  el('dismissSensorChange').setAttribute('aria-label',uiText('dismissSensor'));
@@ -268,10 +284,17 @@ function dismissSensorChange(){
 }
 function openChangedSensor(){
  if(!freshSetupStatus()||!sensorChanges.length)return;
+ const channel=sensorChanges.length===1?sensorChanges[0].channel:undefined;
  const source=sensorChanges.length===1?sensorChanges[0].source:null;
+ if(source&&canConfigure&&state.devices.some(s=>s.source===source&&s.binding_required))return reviewDetectedSensor();
  dismissSensorChange();
- if(hasSensorCard(source))openSensor(source);
- else{showView('sensors');el('view-sensors').focus({preventScroll:true});}
+ if(source&&hasSensorCard(source))openSensor(source);
+ else{
+  showView('sensors');
+  const card=el('soilList').querySelector('[data-channel="'+channel+'"]');
+  if(card)card.focus();
+  else el('view-sensors').focus({preventScroll:true});
+ }
 }
 function sensorOfflineText(){
  return uiText(state?.devices?.length||sensorInventory?.missing.size?'lastSensors':'unknownSensors');
@@ -486,17 +509,32 @@ function updateSensorInventory(d){
  sensorInventory=collectSensorInventory(d);
  if(currentView==='sensors')renderSensorList(d,sensorInventory);
 }
+function sensorHeading(box,sensor,title,status,ok,named=false){
+ box.style.order=Number.isInteger(sensor.channel)?sensor.channel:9;
+ box.setAttribute('aria-label',sensor.source?title+' · '+sensorPort(sensor):title);
+ const header=row(box,title,status);
+ header.className='sensor-head';
+ header.lastChild.className=ok?'ready':'';
+ if(sensor.source){
+  const port=document.createElement('small');
+  port.textContent=(named?sensor.type+' · ':'')+sensorPort(sensor)+' · '+sensorAddress(sensor.address);
+  header.firstChild.append(port);
+ }
+}
 function measurementText(sensor,reading,absent,status){
  if(absent)return uiText('missing');
  if(sensor.binding_required)return uiText('sensorBindingHeld');
  if(physicalReadingExpired(sensor,reading))return sensorQuality('STALE');
  if(usablePhysicalReading(sensor,reading)){
-  const age=Number.isFinite(reading.age_ms)?' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
-  return uiMeasure(reading.value,reading.unit)+age;
+  return uiMeasure(reading.value,reading.unit);
  }
  if(status==='rangeOutside'||status==='rangeRejected')return '—';
  if(reading.valid||reading.quality==='OK')return uiText('invalidValue');
  return reading.quality==='MISSING'&&sensor.ready?uiText('waitReading'):sensorQuality(reading.quality);
+}
+function measurementAge(sensor,reading,absent){
+ return !absent&&Number.isFinite(reading.age_ms)&&usablePhysicalReading(sensor,reading)?
+  ' · '+uiText('sensorAge').replace('{age}',uiMeasure(reading.age_ms/1000,'s')):'';
 }
 function renderSensorList(d,inventory=collectSensorInventory(d)){
  const {presentSources,missing,usesByType}=inventory;
@@ -505,7 +543,7 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
  renderMqttSensors(d,usesByType);
  const list=el('sensorList');
  const focus=list.contains(document.activeElement)?document.activeElement.dataset:{};
- const focusedSource=focus.sensorSource||focus.reviewSource;
+ const focusedSource=focus.sensorSource||focus.reviewSource||focus.settingsSource;
  let sensorFocusTarget;
  // Only a change to the card structure needs new controls. Preserve focus
  // and update the value text nodes directly for ordinary sensor polls.
@@ -514,17 +552,21 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   const status=absent?(rememberedPhysicalSensors.has(sensor.source)?'removedSensor':'configuredOnly'):sensorStatus(sensor);
   return {sensor,absent,status};
  });
- const shape=JSON.stringify([d.cube_id,d.boot_session_id,d.equipment_revision,coreChanged,uiLanguage,canConfigure,
+ const session=d.cube_id+'|'+d.boot_session_id;
+ const shape=JSON.stringify([session,d.equipment_revision,coreChanged,uiLanguage,canConfigure,
+  !!soilDevices(d).length,[...dashboardCardSources],[...hiddenOverviewSignals],
   cards.map(({sensor:s,status})=>[s.source,s.type,s.channel,s.address,status,!!s.ready,
    localSensorName(s.source),(s.signals||[]).map(r=>[r.id,r.unit])]),
   usesByType.map(([,map])=>[...map].map(([key,names])=>[key,[...names]])),[...visibleSourceCards]]);
  if(cards.length&&shape===list.cardShape){
   let index=0;
   for(const {sensor,absent,status} of cards){
-   if(!sensor.source)continue;
+   if(!sensor.source||sensor.binding_required&&!absent)continue;
    for(const reading of sensor.signals||[]){
-    const text=measurementText(sensor,reading,absent,status),node=list.valueNodes[index++];
+    const text=measurementText(sensor,reading,absent,status),[node,age]=list.valueNodes[index++];
     if(node.data!==text)node.data=text;
+    const elapsed=measurementAge(sensor,reading,absent);
+    if(age.textContent!==elapsed)age.textContent=elapsed;
    }
   }
   renderSensorPorts(d,missing);
@@ -532,10 +574,12 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   focusSensorName(focusedName);
   return;
  }
+ const expanded=list.session===session?[...list.querySelectorAll('.expanded')].map(n=>n.dataset.sensorSource):[];
+ list.session=session;
  list.cardShape=null;
  list.valueNodes=[];
  list.replaceChildren();
- if(!d.devices.length&&!missing.size){
+ if(!d.devices.length&&!missing.size&&!soilDevices(d).length){
   const mux=d.i2c_root_scan?.mux_state;
   list.textContent=(el('mqttSensorPanel').hidden?'':'I²C · ')+uiText(mux==='unknown'||mux==='isolation_required'||mux==='absent'?'sensorPortsUnavailable':'noneDetected');
  }
@@ -544,9 +588,10 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
   box.dataset.sensorSource=sensor.source||'';
   box.tabIndex=-1;
   if(sensor.source&&sensor.source===focusedSource)sensorFocusTarget=box;
-  const quantities=sensor.source?sensorQuantities(sensor):[],name=localSensorName(sensor.source);
-  const title=sensor.source?name||quantities.slice(0,3).join(' · ')||sensor.type:sensorPort(sensor);
-  row(box,title,uiText(status));
+  const name=localSensorName(sensor.source)||(sensor.type==='SHT4x'?uiText('climateSensorName'):
+   sensor.type==='SCD41'?'CO₂ & '+uiText('climateSensorName'):'');
+  const title=sensor.source?name||sensor.type:sensorPort(sensor);
+  sensorHeading(box,sensor,title,uiText(status),status==='sensorReady',!!name);
   const advice=sensorAdvice(sensor,status);
   if(advice){
    const note=document.createElement('p');
@@ -557,38 +602,47 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
    list.append(box);
    continue;
   }
-  if(canConfigure&&!absent&&sensor.binding_required){
+  const actions=document.createElement('div');
+  actions.className='sensor-actions';
+  if(!absent&&sensor.ready&&sensorIdentityMatches(sensor)&&(sensor.binding_required?canConfigure:mainSignals(sensor).length)){
    const review=document.createElement('button');
    review.type='button';
-   review.textContent=uiText('sensorBindingReview');
+   review.textContent=uiText(sensor.binding_required?'sensorBindingReview':'mainReadings');
+   if(sensor.binding_required)review.className='primary';
+   review.setAttribute('aria-haspopup','dialog');
    review.dataset.reviewSource=sensor.source;
    if(sensor.source===focus.reviewSource)sensorFocusTarget=review;
-   review.onclick=()=>{
-    el('sensorExpert').open=true;
-    const panel=el('sensorReference');
-    if(panel.open)loadSensorReferences();else panel.open=true;
-    panel.querySelector('summary').focus({preventScroll:true});
-    panel.scrollIntoView({block:'start'});
-   };
-   box.append(review);
+   review.onclick=()=>openBindingReview(sensor.source);
+   actions.append(review);
   }
-  const location=document.createElement('p');
-  location.className='sub';
-  location.textContent=(name||quantities.length?sensor.type+' · ':'')+sensorPort(sensor)+' · '+uiText('address')+' '+sensorAddress(sensor.address);
   const details=document.createElement('div');
-  details.className='actions sensor-location';details.append(location);
+  details.className='actions sensor-location';
   sensorNameButton(details,sensor.source);
   if(!absent&&!sensor.binding_required&&sensor.signals?.length)sensorSetupButton(details,sensor.source);
   if(canConfigure&&!coreChanged&&!sensor.binding_required&&inventory.usedSources.has(sensor.source))sensorReplacement.addButton(details,sensor.source);
-  box.append(details);
+  const toggle=button(actions,uiText('sensorOptions'),()=>{
+   toggle.setAttribute('aria-expanded',String(box.classList.toggle('expanded')));
+  });
+  toggle.type='button';toggle.className='sensor-settings-toggle';
+  toggle.dataset.settingsSource=sensor.source;
+  box.classList.toggle('expanded',expanded.includes(sensor.source));
+  toggle.setAttribute('aria-expanded',String(box.classList.contains('expanded')));
+  if(sensor.source===focus.settingsSource)sensorFocusTarget=toggle;
   for(const reading of sensor.signals||[]){
+   if(sensor.binding_required&&!absent)continue;
    const value=measurementText(sensor,reading,absent,status);
    const title=uiSignal(reading.id);
    const group=document.createElement('div');
    group.className='sensor-measurement';
    const measurement=row(group,title,value);
-   list.valueNodes.push(measurement.lastElementChild.firstChild);
+   const age=document.createElement('small');
+   age.className='sensor-age';
+   age.textContent=measurementAge(sensor,reading,absent);
+   list.valueNodes.push([measurement.lastElementChild.firstChild,age]);
+   measurement.lastElementChild.append(age);
    measurement.classList.add('sensor-reading');
+   if(dashboardCardSources.get(reading.id)===sensor.source&&!hiddenOverviewSignals.has(reading.id))
+    measurement.firstChild.title=uiText('mainReadings');
    box.append(group);
    if(reading.id==='distance.mm'&&sensor.source)appendDistanceMonitor(group,sensor.source);
    if(sensor.source){
@@ -610,6 +664,7 @@ function renderSensorList(d,inventory=collectSensorInventory(d)){
     }
    }
   }
+  box.append(actions,details);
   list.append(box);
  }
  list.cardShape=shape;

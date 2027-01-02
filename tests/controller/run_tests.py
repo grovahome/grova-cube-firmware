@@ -471,6 +471,12 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run(ranging_command, cwd=root, check=True)
     subprocess.run([str(ranging_binary)], cwd=root, check=True)
 
+    eeprom_binary = Path(temp) / 'module_eeprom_tests.exe'
+    subprocess.run([a.compiler] + (['c++'] if a.zig else []) + [
+        '-std=c++17', '-Wall', '-Wextra', '-Isrc', 'tests/controller/module_eeprom_test.cpp',
+        '-o', str(eeprom_binary)], cwd=root, check=True)
+    subprocess.run([str(eeprom_binary)], cwd=root, check=True)
+
     device_binary=Path(temp)/'founder_device_tests.exe'
     device_command=[a.compiler]+(['c++'] if a.zig else [])
     device_command+=['-I.pio/libdeps/grova_founder_s3/ArduinoJson/src']

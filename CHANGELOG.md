@@ -6,6 +6,18 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .596 · Read Soil identity and calibration from the module,
+  show Climate memory diagnostics, and offer guided dry and wet
+  reference capture from either Soil card. The original profile stays
+  intact. [Calibration and storage](docs/soil-calibration.md)
+
+- Founder .595 · Show readings and controls on separate sensor cards.
+  Review a replacement at the same port from the detection banner and
+  choose the overview source for each reading in this browser. Show
+  four uncalibrated Soil capacitances on isolated ports and reserve the
+  paired EEPROM addresses during profile detection and sampling.
+  [Software checks and pending hardware work](docs/software-validation.md#founder-595-sensors)
+
 - Founder .594 · Require fresh status before starting an output or
   releasing Pause in the dashboard. Reject incomplete rule identifiers
   and failed I²C port selections. Reduce repeated writes for stable

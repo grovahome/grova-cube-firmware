@@ -37,10 +37,16 @@ async function exercise(browser,width,lang){
   return route.fulfill({status:404,json:{}});
  });
  const loc=selector=>page.locator(selector);
+ const settings=tab=>tab.locator('#sensorList article[data-sensor-source="'+sensor+'"] .sensor-settings-toggle');
  const open=async(tab=page)=>{
   await tab.goto('http://grova.test/');
   await tab.waitForFunction(()=>connected&&!busy&&!statusBusy&&!historyBusy);
   await tab.locator('#nav-sensors').click();
+  assert.equal(await settings(tab).getAttribute('aria-expanded'),'false');
+  assert(await tab.locator('[data-name-source="'+sensor+'"]').isHidden());
+  await settings(tab).click();
+  assert.equal(await settings(tab).getAttribute('aria-expanded'),'true');
+  assert(await tab.locator('[data-name-source="'+other+'"]').isHidden());
  };
  const edit=key=>loc('[data-name-source="'+key+'"]');
  const pin=key=>loc('[data-card-key="'+key+'"]').click();
@@ -157,6 +163,7 @@ async function exercise(browser,width,lang){
  d.mqtt.inputs=[input];await refresh(page);
  assert((await loc('#mqttSensorList').innerText()).includes(mqttName));
  // Do not save a draft if a different Core answers at the same address.
+ if(await settings(page).getAttribute('aria-expanded')==='false')await settings(page).click();
  await edit(sensor).click();await field.fill('Draft');
  d.cube_id='grova-core-111122223333';await refresh(page);
  await field.press('Enter');assert(await dialog.getByRole('alert').isVisible());

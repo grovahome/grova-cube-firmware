@@ -2,6 +2,39 @@
 
 ## Übergabe für den nächsten Chat
 
+### Founder .596 · 2. Januar 2027 · EEPROM-Lesen und Soil-Kalibrierung
+
+**115/117 entwickelt · 42/117 final validiert.** Beide Prüfboards haben
+.596 per OTA angenommen und bleiben in Pause. Board 1 meldet für Soil an
+Port 1 und Climate an Port 2 lesbare, leere ID-Seiten und leere Header
+beider Kalibrierslots. Alle vier Soil-Zonen messen weiter. Auf Board 2
+wurde kein passendes Modul-EEPROM gemeldet.
+
+Die [Kalibrierung](soil-calibration.md) ist direkt von beiden Soil-Karten
+aus erreichbar. Der Core liest das [EEPROM](module-eeprom.md) automatisch.
+Ein eigenes Profil bleibt lokal im Browser. Ohne Modul-ID muss es nach
+Neuladen oder erkanntem Wechsel neu gewählt werden. Noch offen sind
+die physische Prüfung jeder Zone, reale Trocken- und Nassreferenzen sowie
+der Test eines provisionierten Sensors. Kein Schreibzugriff freigegeben.
+[Prüfergebnisse](software-validation.md#founder-596-module-memory)
+
+### Founder .595 · 2. Januar 2027 · Sensoren und Sensorwechsel
+
+**115/117 entwickelt · 42/117 final validiert.** Beide Prüfboards haben
+.595 per OTA angenommen und sind weiter in Pause. Jede Sensorkarte
+gruppiert Anschluss, Status und Messwerte. Vom Erkennungshinweis führt
+ein direkter Weg zur [Bestätigung des Wechsels](sensor-replacement.md).
+Die Hauptmesswerte der Übersicht gelten nur für den jeweiligen Browser.
+
+Board 1 erkannte den FDC1004 an Port 1. Bei 60 von 60 Abfragen zeigten
+alle vier Zonen aktuelle pF-Werte. SHT4x und SCD41 lieferten parallel
+gültige Messungen. Als Nächstes die physische Reihenfolge der Zonen durch
+gezielte Einzeltests prüfen und den Wiederanlauf nach Sensorverlust testen.
+Die ID-Seite des M24C32-DFMN6TP bleibt für Identität und Format reserviert,
+der Hauptspeicher für Kalibrierungen. Das Auslesen und Validieren dieser
+Daten sowie die Kalibrierung pro Substrat stehen auf diesem Zweig noch aus.
+Keine Bewässerung aus diesen Rohwerten. [Prüfstand](software-validation.md#founder-595-sensors)
+
 ### Founder .594 · 1. Januar 2027 · Wartung vor dem Hardwaretest
 
 **115/117 entwickelt · 42/117 final validiert.** Die [Softwareprüfungen](software-validation.md#founder-594-maintenance)

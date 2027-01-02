@@ -1,5 +1,32 @@
 # Einen Sensor wechseln
 
+## Neuer Sensor am gleichen Anschluss
+
+Wenn ein SHT4x oder SCD4x am bisherigen Anschluss eine andere Seriennummer
+meldet, hält der Core die Messwerte bis zur Bestätigung zurück.
+
+1. Tippe bei **Neuer Sensor gefunden** auf **Sensor übernehmen**.
+   Ist der Hinweis bereits geschlossen, öffne **Sensoren** und tippe
+   auf der betreffenden Karte auf **Sensorzuordnung prüfen**.
+2. Prüfe Anschluss, Seriennummern und betroffene Regeln. Wähle die
+   **Hauptmesswerte** für die Übersicht und tippe auf **Wechsel bestätigen**.
+   Läuft der Core noch, fordert er dich vorher zum Pausieren der Ausgänge auf.
+
+Die Bestätigung gilt für alle Messgrößen und bestehenden Regeln an diesem
+Anschluss. Du brauchst Konfigurationsrechte. Die Ausgänge bleiben pausiert.
+Prüfe die neuen Messwerte, bevor du den Betrieb wieder freigibst.
+
+## Nur die Übersicht ändern
+
+Öffne auf der Sensorkarte **Hauptmesswerte**. Du kannst beispielsweise
+Temperatur von einem Sensor und Luftfeuchtigkeit von einem anderen anzeigen.
+Unter jeder Auswahl steht, was ohne Häkchen angezeigt wird. Die Auswahl
+gilt pro Core in diesem Browser. Regeln und Klimaquellen bleiben gleich.
+Weitere Optionen wie die Namensvergabe findest du unter **Einstellungen**
+auf der jeweiligen Karte.
+
+## Wechsel an einen anderen Anschluss
+
 Wenn ein Sensor ausfällt oder an einen anderen Anschluss umzieht, kannst
 du die vorhandenen Regeln auf eine andere Messquelle umstellen. Der alte
 Sensor darf bereits abgezogen sein. Das funktioniert mit eingebauten
@@ -10,12 +37,12 @@ Wähle unter **Ansicht** die Option **Sensorwechsel · Abluft mit zwei SHT4x**
 und tippe auf **Sensor wechseln**. Die simulierte Lüfterregel wechselt
 von Anschluss 3 auf Anschluss 0. Der Core wird dabei nicht angesprochen.
 
-## In drei Schritten zum Ersatz
+### In drei Schritten zum Ersatz
 
 1. **Ersatz anschließen.** Richte bei Bedarf zuerst das neue Profil ein.
    Warte auf einen gültigen Messwert. Versetze den Core in **Pause**.
    Für den Wechsel brauchst du Konfigurationsrechte.
-2. **Sensoren → bisheriger Sensor → Sensor wechseln.** GROVA zeigt dir
+2. **Sensoren → bisheriger Sensor → Einstellungen → Sensor wechseln.** GROVA zeigt dir
    betroffene Geräte, Reservequellen und Verknüpfungen mit Klima und
    virtuellen Sensoren. Wähle den Ersatz und tippe auf **Messung prüfen**.
    Vergleiche die Werte links und rechts vom Pfeil. Ein Strich bedeutet,
