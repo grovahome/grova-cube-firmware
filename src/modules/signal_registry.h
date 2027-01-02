@@ -1,16 +1,8 @@
 #pragma once
 
-#include <Arduino.h>
+#include <math.h>
 
-enum SignalId {
-  SIGNAL_CLIMATE_TEMPERATURE_C = 0,
-  SIGNAL_CLIMATE_HUMIDITY_PCT,
-  SIGNAL_CLIMATE_PRESSURE_HPA,
-  SIGNAL_CLIMATE_CO2_PPM,
-  SIGNAL_LIGHT_LUX,
-  SIGNAL_LIGHT_UV_INDEX,
-  SIGNAL_COUNT
-};
+#include "modules/physical_signals.h"
 
 struct SignalValue {
   float value = NAN;

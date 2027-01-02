@@ -5,6 +5,7 @@
 
 void fanPolicy_begin();
 bool fanPolicy_settingsReady();
+bool fanPolicy_channelReady(int fan);
 uint32_t fanPolicy_schemaVersion();
 bool fanPolicy_applyJson(const String& body, String& responseJson);
 int fanPolicy_extractFan(const String& body);

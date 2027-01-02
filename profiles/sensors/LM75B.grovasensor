@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "model": "LM75B",
+  "address": 79,
+  "signal": "climate.temperature_c",
+  "protocol": "register",
+  "register": 0,
+  "bytes": 2,
+  "signed": true,
+  "endian": "be",
+  "shift": 5,
+  "scale": 0.125,
+  "offset": 0
+}

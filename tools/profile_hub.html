@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GROVA profile library</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: auto; max-width: 64rem; padding: 2rem 5%; background: #faf9f4; color: #17352e; font: 1rem/1.5 "Source Sans 3", system-ui, sans-serif }
+  h1, h2 { line-height: 1.15; font-family: "Source Sans 3", system-ui, sans-serif }
+  form, main { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)) }
+  input { display: block; width: 100%; padding: .6rem; margin-top: .3rem; font: inherit }
+  article { border-top: .2rem solid #48705d; padding: .2rem 0 1.4rem }
+  a { display: inline-block; margin-top: .8rem; color: #13583f; font-weight: 650 }
+  code { overflow-wrap: anywhere }
+  summary { cursor: pointer }
+</style>
+<h1>GROVA profile library</h1>
+<form role="search">
+  <label>Search profiles<input name="query" type="search"></label>
+  <label>Target firmware (exact version)<input name="firmware"></label>
+</form>
+<p aria-live="polite" id="count"></p>
+<main><!-- profiles --></main>
+<script>
+  const form = document.querySelector('form');
+  function filter() {
+    const query = form.elements.query.value.trim().toLowerCase();
+    const firmware = form.elements.firmware.value.trim();
+    let visible = 0;
+    for (const card of document.querySelectorAll('article')) {
+      const required = card.dataset.firmware;
+      card.hidden = !card.textContent.toLowerCase().includes(query) ||
+        Boolean(firmware && required && firmware !== required);
+      if (!card.hidden) visible++;
+    }
+    document.getElementById('count').textContent = visible === 1 ? '1 profile' : visible + ' profiles';
+  }
+  form.addEventListener('input', filter);
+  form.addEventListener('submit', event => { event.preventDefault(); filter(); });
+  filter();
+</script>
+</html>

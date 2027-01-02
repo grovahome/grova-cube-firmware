@@ -8,33 +8,244 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  push-coverage:
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'branch' &&
+      github.ref_name != github.event.repository.default_branch && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      pr_run: ${{ steps.coverage.outputs.pr_run }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
         with:
-          python-version: "3.x"
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for the same changes already under test in a pull request
+        id: coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_pr_run.py
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+  controller-sanitizers:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install native controller test dependencies
+        run: |
+          python -m pip install platformio==6.1.19 jsonschema==4.25.1
+          pio pkg install -e grova_founder_s3 --no-save --library bblanchon/ArduinoJson@7.4.2
+      - name: Check controller behavior with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: python tests/controller/check_sanitizers.py
+
+  event-webhook:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Verify event webhook delivery on loopback
+        run: |
+          python tests/controller/event_webhook_test.py
+          python tests/controller/event_webhook_interop.py
+
+  founder-access:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    # Keep the older mbedTLS API covered alongside the current runner's TLS 1.3 server.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
+      - name: Install paired access system libraries
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y --no-install-recommends \
+            libsodium-dev libmbedtls-dev libssl-dev libnss3-tools zlib1g-dev
+          dpkg-query -W libmbedtls-dev libssl-dev
+      - name: Install pinned Chromium for the HTTPS test
+        # GitHub's Ubuntu images already include Chrome and its runtime libraries.
+        run: |
+          npm ci
+          npx playwright install --only-shell chromium
+      - name: Install paired access build and test dependencies
+        run: python -m pip install platformio==6.1.19 jsonschema==4.25.1 Jinja2==3.1.6 'cryptography[ssh]==50.0.0'
+      - name: Test paired MQTT sender with temporary keys
+        run: python tests/controller/paired_mqtt_command_test.py
+      - name: Install headers for the compatibility test
+        if: matrix.os == 'ubuntu-24.04'
+        run: pio pkg install -e grova_founder_s3_access --no-save --library bblanchon/ArduinoJson@7.4.2
+      - name: Test HTTPS provisioning and build a private, disposable paired image
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python tests/controller/founder_https_test.py
+          export GROVA_HTTPS_DIR="$RUNNER_TEMP/paired-tls"
+          python tools/founder_https.py generate --board-id grova-core-563412000000 --output "$GROVA_HTTPS_DIR" --ip 127.0.0.1 --dns localhost
+          pio run -e grova_founder_s3_access
+      - name: Check paired access on host
+        run: |
+          python tests/controller/paired_https_measurement_test.py
+          python tests/controller/check_paired_access.py --browser
+          python tests/controller/check_paired_network.py
 
-      - name: Install browser test dependencies
-        run: npm ci
+  # Only the standard S3 build produces fixtures for the browser and upgrade
+  # tests. Run independent tools and other targets concurrently in clean jobs.
+  offline-tools:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install offline test dependencies
+        run: python -m pip install jsonschema==4.25.1 Jinja2==3.1.6
 
-      - name: Install Chromium and system dependencies
-        run: npx playwright install --with-deps chromium
+      - name: Check CI routing and standalone HTTP parser compilation
+        run: |
+          python tests/controller/ci_pr_run_test.py
+          python tests/controller/host_build_test.py
+          python tests/controller/offline_runner_test.py
+          g++ -std=c++17 -Wall -Wextra -Isrc -fsyntax-only tests/controller/http_request_test.cpp
 
-      - name: Install PlatformIO
-        run: python -m pip install --upgrade platformio
+      - name: Check Founder HTTP routes and dashboard assembly
+        run: |
+          python tests/controller/http_routes_test.py
+          python tests/controller/dashboard_source_test.py
+          python tests/controller/physical_signals_test.py
+          python tests/controller/new_sensor_test.py
+
+      - name: Test bench recorder with simulated status
+        run: python tests/controller/record_soak_test.py
+
+      - name: Test pinned sensor redundancy recording and replay
+        run: python tests/controller/record_redundancy_test.py
+
+      - name: Verify same-fixture bench comparison
+        run: python tests/controller/compare_soak_test.py
+
+      - name: Verify Board 2 soak verdict reconciliation
+        run: python tests/controller/soak_audit_test.py
+
+      - name: Check Founder acceptance ledger and offline bench evidence
+        run: |
+          python tests/controller/founder_acceptance_test.py
+          python tests/controller/long_workloads_test.py
+          python tests/controller/reset_trace_test.py
+          python tests/controller/founder_bench_test.py
+          python tests/controller/prepare_founder_bench_test.py
+
+      - name: Verify bench update evidence against the pinned image and backup
+        run: |
+          python tests/controller/soak_update_test.py
+          python tests/controller/ota_rollback_test.py
+
+      - name: Test electrical pump pulse and load evidence with simulated traces
+        run: python tests/controller/pump_trace_test.py
+
+      - name: Verify fan stall status, measured duty and cross-checks with synthetic captures
+        run: |
+          python tests/controller/fan_stall_test.py
+          python tests/controller/fan_trace_test.py
+          python tests/controller/fan_evidence_test.py
+
+      - name: Verify archived sensor loss and recovery comparisons
+        run: python tests/controller/sensor_recovery_test.py
+
+      - name: Verify RTC startup and timing comparisons from saved status
+        run: python tests/controller/rtc_retention_test.py
+
+      - name: Test saved analog worksheets with synthetic readings
+        run: python tests/controller/analog_worksheet_test.py
+
+      - name: Test history archives and offline actuator comparison
+        run: |
+          python tests/controller/actuation_history_test.py
+          python tests/controller/history_inventory_test.py
+          python tests/controller/history_report_test.py
+
+      - name: Test offline opening and watering patterns
+        run: python tests/controller/history_patterns_test.py
+
+      - name: Test private cycle journal and summary export
+        run: python tests/controller/cycle_journal_test.py
+
+      - name: Test temperature baseline and reference review
+        run: |
+          python tests/controller/temperature_baseline_test.py
+          python tests/controller/weekly_reference_test.py
+
+      - name: Test prospective temperature comparisons
+        run: python tests/controller/temperature_estimate_test.py
+
+      - name: Test typed virtual-signal recipes
+        run: python tests/controller/history_recipe_test.py
+
+      - name: Test fixed-rate digital usage estimates
+        run: python tests/controller/digital_usage_test.py
+
+      - name: Test Founder OTA status check
+        run: python tests/controller/check_ota_test.py
+
+      - name: Rehearse publisher rotation with temporary keys
+        run: python tests/controller/publisher_rotation_test.py
+
+      - name: Test read-only configuration restore planning
+        run: python tests/controller/configuration_restore_plan_test.py
+
+      - name: Test Founder package verification offline
+        run: python tests/controller/package_firmware_test.py
+
+      - name: Validate portable profile format
+        run: |
+          python tools/validate_profiles.py
+          python tools/validate_profiles.py --catalog
+          python tests/controller/profile_format_test.py
+
+  firmware-profiles:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install PlatformIO and profile validation dependency
+        run: python -m pip install platformio==6.1.19 jsonschema==4.25.1 Jinja2==3.1.6
 
       - name: Compile pump safety bench tests (no upload or execution)
         run: pio test -e grova_core_v1 -f test_pump_safety --without-uploading --without-testing
@@ -48,16 +259,141 @@ jobs:
       - name: Build Core S3 diagnostic firmware
         run: pio run -e grova_founder_s3_bringup
 
-      - name: Build Core S3 application
-        run: pio run -e grova_founder_s3
+      - name: Test signed-only Founder transfers with a temporary publisher
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y --no-install-recommends libsodium-dev
+          python tests/controller/signed_release_test.py
+          python tests/controller/signed_boot_test.py
+          python tests/controller/check_signed_ota.py --platformio pio
+
+  build:
+    needs: push-coverage
+    if: "!cancelled() && !needs.push-coverage.outputs.pr_run"
+    # Pin the browser system packages independently of the TLS compatibility matrix.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          # The pinned settings reference is exported from local history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install browser test dependencies
+        run: npm ci
+
+      - name: Install PlatformIO and profile validation dependency
+        run: python -m pip install platformio==6.1.19 jsonschema==4.25.1 Jinja2==3.1.6
+
+      - name: Build Core S3 application and install pinned dashboard browsers
+        run: |
+          # Chromium uses the runner libraries. Firefox and WebKit use the
+          # matching Playwright image to avoid installing OS packages on the runner.
+          version=$(node -p "require('playwright/package.json').version")
+          image="mcr.microsoft.com/playwright:v$version-noble"
+          echo "LAYOUT_IMAGE=$image" >> "$GITHUB_ENV"
+          browser_log="$RUNNER_TEMP/browser-install.log"
+          (npx playwright install --only-shell chromium && docker pull "$image") >"$browser_log" 2>&1 &
+          browser_pid=$!
+          failed=0
+          pio run -e grova_founder_s3 || { echo "::error::Core S3 build failed"; failed=1; }
+          if ! wait "$browser_pid"; then
+            echo "::error::Playwright browser installation failed"
+            failed=1
+          fi
+          cat "$browser_log"
+          exit "$failed"
+
+      - name: Check large Founder responses with Arduino String
+        run: >-
+          python tests/controller/check_wstring_growth.py
+          --generated .pio/build/grova_founder_s3/grova_generated/FounderWString.cpp
+
+      - name: Test Founder Updater cleanup with simulated flash
+        run: python tests/controller/check_ota_abort_heap.py
+
+      - name: Verify MQTT permissions, TLS and external readings on loopback
+        run: |
+          # The unprivileged container compiler reads these two PlatformIO libraries.
+          deps=.pio/libdeps/grova_founder_s3
+          chmod a+x .pio .pio/libdeps "$deps" "$deps/ArduinoJson" "$deps/PubSubClient"
+          chmod -R a+rX "$deps/ArduinoJson/src" "$deps/PubSubClient/src"
+          docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --workdir /workspace python:3.11-slim-bookworm sh -ec '
+              apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update -qq
+              apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y --no-install-recommends mosquitto g++ openssl libmbedtls-dev libsodium-dev
+              python -m pip install --quiet paho-mqtt==2.1.0 cryptography==50.0.0
+              runuser -u nobody -- python tests/controller/mqtt_acl_test.py
+              runuser -u nobody -- python tests/controller/mqtt_tls_interop.py
+              runuser -u nobody -- python tests/controller/mqtt_input_interop.py
+              runuser -u nobody -- python tests/controller/mqtt_paired_interop.py
+            '
+
+      - name: Verify the standalone Founder OTA image
+        run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin --require-embedded-version
+
+      - name: Assemble and verify the Founder first-flash package
+        run: |
+          python tools/package_firmware.py --skip-build --output-dir .cache/first-flash
+          digest=$(sha256sum .pio/build/grova_founder_s3/firmware.bin | cut -d ' ' -f 1)
+          python tools/package_firmware.py --verify .cache/first-flash --expect-application-sha256 "$digest"
 
       - name: Test controller device services and commands on host
         run: |
+          python tests/controller/check_operation_stop.py
           mkdir -p .cache/browser
-          python tests/controller/run_tests.py --blank-output .cache/browser/blank.json
+          python tests/controller/run_tests.py --check-ha-discovery \
+            --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz \
+            --ota-application .pio/build/grova_founder_s3/firmware.bin \
+            --save-app-harness "$RUNNER_TEMP/founder-current.exe"
 
-      - name: Check embedded web JavaScript
-        run: python tests/controller/check_web.py
+      - name: Check firmware resources, dashboard delivery and simulated load
+        run: |
+          python tests/controller/founder_quality_test.py
+          python tools/check_founder_quality.py --dashboard-gzip .cache/browser/dashboard.html.gz \
+            --harness "$RUNNER_TEMP/founder-current.exe"
+
+      - name: Test settings upgrade, downgrade and failed boot against Founder .572
+        run: python tests/controller/check_settings_baseline.py "$RUNNER_TEMP/founder-current.exe"
+
+      - name: Check embedded web JavaScript and dashboard translations
+        run: |
+          python tests/controller/check_web.py
+          node --test tests/controller/dashboard_translations_test.cjs
 
       - name: Run hardware-free browser acceptance suites
-        run: npm run test:browser -- --blank .cache/browser/blank.json
+        id: browsers
+        run: |
+          node tests/controller/check_profile_hub.cjs
+          node tests/controller/check_history_report.cjs
+          node --test tests/controller/browser_runner_test.cjs
+          npm run test:browser -- --jobs 2 --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
+
+      - name: Check dashboard layout in Firefox and WebKit
+        if: "!cancelled() && (steps.browsers.outcome == 'success' || steps.browsers.outcome == 'failure')"
+        run: |
+          docker run --rm --network none --shm-size=512m \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --workdir /workspace "$LAYOUT_IMAGE" sh -c '
+              failed=0
+              for engine in firefox webkit; do
+                node tools/run_browser_tests.cjs --blank .cache/browser/blank.json \
+                  --suite core_layout --engine "$engine" || failed=1
+              done
+              exit "$failed"
+            '

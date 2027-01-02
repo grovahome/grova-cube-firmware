@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "boards/grova_core_s3.h"
+#include "boards/led_pwm_qualification.h"
 namespace founderEquipment {
 constexpr unsigned Count = 5;
 enum class Kind : uint8_t {
@@ -13,7 +14,8 @@ enum class Kind : uint8_t {
   SwitchedLight,
   DimmableLight,
   SwitchedFan,
-  AnalogFan
+  AnalogFan,
+  PwmLight
 };
 struct Profile {
   Kind kind;
@@ -36,8 +38,11 @@ inline const Profile* profiles(unsigned& count) {
        true, 0, 0},
       {Kind::SwitchedFan, "fan_switch", "DC-Luefter (Ein/Aus, ohne Tacho)", false, false, false, 0,
        0},
-      {Kind::AnalogFan, "fan_0_10v", "Luefter mit 0-10-V-Steuereingang", true, false, false, 0, 0}};
+      {Kind::AnalogFan, "fan_0_10v", "Luefter mit 0-10-V-Steuereingang", true, false, false, 0, 0},
+      {Kind::PwmLight, "light_pwm_12v", "12-V-LED (PWM-tauglich)", false, false, false, 0, 0}};
   count = sizeof(all) / sizeof(all[0]);
+  // Keep the optional last entry out of lookup, restore and the catalog together.
+  if (!founder::LedPwmHz || !(founder::LedPwmQualifiedMask & 0x5U)) --count;
   return all;
 }
 inline const Profile* profile(const char* id) {

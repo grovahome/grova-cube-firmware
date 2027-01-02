@@ -22,4 +22,5 @@ void fanInterval_setConfig(int fan, const FanIntervalConfig& config);
 void fanInterval_begin();
 void fanInterval_resetRuntime(int fan);
 FanIntervalDemand fanInterval_evaluate(int fan);
-void fanInterval_appendJson(String& json, int fan);
+class JsonAppender;
+void fanInterval_appendJson(JsonAppender& json, int fan);

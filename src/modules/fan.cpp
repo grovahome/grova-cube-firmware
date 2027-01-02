@@ -174,6 +174,7 @@ bool fan_setAuto(int fan, bool persist) {
   if (fan == 0) fan = 1;
   if (!fanHw_isEnabled(fan)) return false;
   FanChannelControl& control = controlFor(fan);
+  if (persist && !fanPolicy_setOperatingMode(fan, FAN_MODE_AUTOMATIC, control.manualPercent)) return false;
   FanDevice& device = deviceFor(fan);
   device.acknowledgeFault();
   device.forceOff();
@@ -181,8 +182,7 @@ bool fan_setAuto(int fan, bool persist) {
   control.mode = FAN_MODE_AUTOMATIC;
   control.decisionPriority = FAN_PRIORITY_IDLE;
   control.reason = "IDLE";
-  return !persist || fanPolicy_setOperatingMode(
-    fan, FAN_MODE_AUTOMATIC, control.manualPercent);
+  return true;
 }
 
 bool fan_setDemand(int fan, int percent) {
@@ -198,6 +198,7 @@ bool fan_setDemand(int fan, int percent) {
 bool fan_setManual(int fan, int percent, bool persist) {
   if (fan == 0) fan = 1;
   if (!fanHw_isEnabled(fan) || percent < 0 || percent > 100) return false;
+  if (persist && percent && !fanPolicy_setOperatingMode(fan, FAN_MODE_MANUAL, percent)) return false;
   FanChannelControl& control = controlFor(fan);
   FanDevice& device = deviceFor(fan);
   device.acknowledgeFault();
@@ -207,7 +208,8 @@ bool fan_setManual(int fan, int percent, bool persist) {
   control.manualPercent = percent;
   control.decisionPriority = FAN_PRIORITY_MANUAL;
   control.reason = "MANUAL";
-  return !persist || fanPolicy_setOperatingMode(fan, FAN_MODE_MANUAL, percent);
+  // A stop takes effect before its persistence attempt.
+  return !persist || percent != 0 || fanPolicy_setOperatingMode(fan, FAN_MODE_MANUAL, 0);
 }
 
 bool fan_getTachoFault(int fan) {
@@ -225,9 +227,19 @@ const char* fan_getTachoStatusName() {
   return "OK";
 }
 
+static bool reportRest(int fan) {
+#if defined(GROVA_FOUNDER_APP)
+  // A paused output test can latch a fault. Keep its stop reason visible.
+  return restMode_isEnabled() && !fan_getTachoFault(fan);
+#else
+  (void)fan;
+  return restMode_isEnabled();
+#endif
+}
+
 const char* fan_getModeName(int fan) {
   if (!fanHw_isEnabled(fan)) return "OFF";
-  if (restMode_isEnabled()) return "REST";
+  if (reportRest(fan)) return "REST";
   if (fan_getTachoFault(fan)) return "FAULT";
   const FanChannelControl& control = controlFor(fan);
   if (control.mode == FAN_MODE_OFF) return "OFF";
@@ -239,19 +251,40 @@ const char* fan_getReasonName() { return fanReasonName; }
 
 const char* fan_getReasonName(int fan) {
   if (!fanHw_isEnabled(fan)) return "OFF";
-  if (restMode_isEnabled()) return "REST OFF";
+#if defined(GROVA_FOUNDER_APP)
+  if (fan == testFan && fan_testing()) return "OUTPUT TEST";
+#endif
+  if (reportRest(fan)) return "REST OFF";
   if (fan_getTachoFault(fan)) return "STALL OFF";
   return controlFor(fan).reason;
 }
 
+static void reportPausedState(int fan) {
+  auto& control = controlFor(fan);
+  const bool enabled = fanHw_isEnabled(fan);
+  control.reason = enabled ? "REST OFF" : "OFF";
+  control.decisionPriority = enabled ? FAN_PRIORITY_REST : FAN_PRIORITY_IDLE;
+#if defined(GROVA_FOUNDER_APP)
+  if (fan_getTachoFault(fan)) {
+    control.reason = "STALL OFF";
+    control.decisionPriority = FAN_PRIORITY_DEVICE_FAULT;
+  } else if (fan == testFan) {
+    control.reason = "OUTPUT TEST";
+    control.decisionPriority = FAN_PRIORITY_MANUAL;
+  }
+  if (fan == 1) fanReasonName = control.reason;
+#endif
+}
+
 #if defined(GROVA_FOUNDER_APP)
 bool fan_startTest(int fan, int percent) {
-  if (testFan || !restMode_isEnabled() || !fanHw_isEnabled(fan) || fan_getTachoFault(fan) ||
+  if (testFan || !fanPolicy_channelReady(fan) || !restMode_isEnabled() || !fanHw_isEnabled(fan) || fan_getTachoFault(fan) ||
       percent <= 0 || percent > 100) {
     return false;
   }
   testFan = fan;
   deviceFor(fan).requestPercent(percent);
+  reportPausedState(fan);
   return true;
 }
 
@@ -269,8 +302,10 @@ bool fan_setTestLevel(int percent) {
 
 void fan_stopTest() {
   if (testFan) {
-    deviceFor(testFan).forceOff();
+    const int fan = testFan;
+    deviceFor(fan).forceOff();
     testFan = 0;
+    reportPausedState(fan);
   }
 }
 #endif
@@ -281,10 +316,7 @@ void fan_forceOff() {
 #endif
   fanReasonName = "REST OFF";
   for (int fan = 1; fan <= FAN_CHANNEL_COUNT; fan++) {
-    FanChannelControl& control = controlFor(fan);
-    const bool enabled = fanHw_isEnabled(fan);
-    control.reason = enabled ? "REST OFF" : "OFF";
-    control.decisionPriority = enabled ? FAN_PRIORITY_REST : FAN_PRIORITY_IDLE;
+    reportPausedState(fan);
     arbiterFor(fan).reset();
     deviceFor(fan).forceOff();
   }
@@ -318,9 +350,8 @@ void fan_loop() {
     FanDevice& device = deviceFor(fan);
 #if defined(GROVA_FOUNDER_APP)
     if (fan == testFan) {
-      control.reason = "OUTPUT TEST";
-      control.decisionPriority = FAN_PRIORITY_MANUAL;
       device.update();
+      reportPausedState(fan);
       continue;
     }
 #endif
@@ -333,13 +364,18 @@ void fan_loop() {
     control.reason = decision.reason;
     control.decisionPriority = decision.priority;
 
-    if (!fanHw_isEnabled(fan) || decision.immediateStop) {
+    if (!fanPolicy_channelReady(fan) || !fanHw_isEnabled(fan) || decision.immediateStop) {
       device.forceOff();
     } else {
       device.requestPercent(decision.requestedPercent);
     }
     device.update();
-    if (fan_getTachoFault(fan)) control.reason = "STALL OFF";
+    if (fan_getTachoFault(fan)) {
+      control.reason = "STALL OFF";
+#if defined(GROVA_FOUNDER_APP)
+      control.decisionPriority = FAN_PRIORITY_DEVICE_FAULT;
+#endif
+    }
   }
   fanReasonName = controlFor(1).reason;
 

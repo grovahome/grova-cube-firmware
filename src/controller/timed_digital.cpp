@@ -13,18 +13,42 @@ static DRAM_ATTR uint32_t masks[3] = {1UL << founder::OUT12_1, 1UL << founder::O
 struct State {
   bool on = false;
   int64_t deadline = 0;
+  CommandUsageCounter usage;
 };
 static State channels[3];
+static DRAM_ATTR CutoffSnapshot timing;
 static bool initialized = false, available = false;
+static void IRAM_ATTR recordExpiry(CutoffTiming& counters, uint32_t lag, unsigned count) {
+  counters.lastLagUs = lag;
+  if (lag > counters.maxLagUs) counters.maxLagUs = lag;
+  const uint32_t remaining = UINT32_MAX - counters.deadlineCount;
+  counters.deadlineCount += count < remaining ? count : remaining;
+}
 static bool IRAM_ATTR cutoff(void*) {
   portENTER_CRITICAL_ISR(&lock);
   const int64_t now = esp_timer_get_time();
+  unsigned expiredMask = 0;
   for (unsigned i = 0; i < 3; ++i) {
     if (channels[i].on && channels[i].deadline && now >= channels[i].deadline) {
       REG_WRITE(GPIO_OUT_W1TC_REG, masks[i]);
+      expiredMask |= 1U << i;
+      channels[i].usage.stop(now);
       channels[i].on = false;
-      channels[i].deadline = 0;
     }
+  }
+  if (expiredMask) {
+    unsigned expired = 0;
+    uint32_t worstLag = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+      if (!(expiredMask & (1U << i))) continue;
+      const int64_t lag = now - channels[i].deadline;
+      const uint32_t bounded = lag > UINT32_MAX ? UINT32_MAX : uint32_t(lag);
+      recordExpiry(timing.outputs[i], bounded, 1);
+      if (bounded > worstLag) worstLag = bounded;
+      channels[i].deadline = 0;
+      ++expired;
+    }
+    recordExpiry(timing, worstLag, expired);
   }
   portEXIT_CRITICAL_ISR(&lock);
   return false;
@@ -75,9 +99,19 @@ void set(unsigned i, bool on) {
     return;
   }
   portENTER_CRITICAL(&lock);
-  channels[i].deadline = 0;
-  channels[i].on = on && available;
-  REG_WRITE(channels[i].on ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, masks[i]);
+  // An ON request cannot replace an independently armed cutoff with steady drive.
+  if (!on || !channels[i].deadline) {
+    auto& channel = channels[i];
+    const bool enabled = on && available;
+    REG_WRITE(enabled ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, masks[i]);
+    if (channel.on != enabled) {
+      const auto now = esp_timer_get_time();
+      if (enabled) channel.usage.start(now);
+      else channel.usage.stop(now);
+    }
+    channel.deadline = 0;
+    channel.on = enabled;
+  }
   portEXIT_CRITICAL(&lock);
 }
 bool pulse(unsigned i, unsigned durationMs) {
@@ -89,11 +123,23 @@ bool pulse(unsigned i, unsigned durationMs) {
     portEXIT_CRITICAL(&lock);
     return false;
   }
-  channels[i].deadline = esp_timer_get_time() + int64_t(durationMs) * 1000;
+  const auto now = esp_timer_get_time();
+  channels[i].usage.start(now);
+  channels[i].deadline = now + int64_t(durationMs) * 1000;
   channels[i].on = true;
   REG_WRITE(GPIO_OUT_W1TS_REG, masks[i]);
   portEXIT_CRITICAL(&lock);
   return true;
+}
+OutputSnapshot snapshot(unsigned i) {
+  if (i >= 3) return {};
+  portENTER_CRITICAL(&lock);
+  const auto& channel = channels[i];
+  const bool active = channel.on;
+  const uint64_t onUs = channel.usage.onUs(active, active ? esp_timer_get_time() : 0);
+  const uint32_t starts = channel.usage.starts;
+  portEXIT_CRITICAL(&lock);
+  return {active, {onUs / 1000, starts}};
 }
 bool on(unsigned i) {
   if (i >= 3) {
@@ -112,5 +158,11 @@ unsigned remainingMs(unsigned i) {
   int64_t remaining = channels[i].deadline ? channels[i].deadline - esp_timer_get_time() : 0;
   portEXIT_CRITICAL(&lock);
   return remaining > 0 ? unsigned((remaining + 999) / 1000) : 0;
+}
+CutoffSnapshot cutoffTiming() {
+  portENTER_CRITICAL(&lock);
+  const auto snapshot = timing;
+  portEXIT_CRITICAL(&lock);
+  return snapshot;
 }
 }  // namespace founderDigital

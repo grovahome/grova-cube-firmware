@@ -17,7 +17,7 @@ interval (1..1440 minutes) anchored to a local start time. Continuous interval
 runtime is 1..period minutes; pulse duration is 1..device-limit milliseconds.
 Intervals recur from the anchor through the local calendar day, reset daily,
 and may carry the last continuous window over midnight. They are not a monotonic
-24/7 stopwatch when the period does not divide a day. Europe/Berlin time and
+24/7 stopwatch when the period does not divide a day. The controller's selected local timezone (Europe/Berlin by default) and
 existing durable pulse high-water marks handle clock reversal/repeated DST hours;
 only the latest eligible missed pulse can be caught up, never a queue.
 
@@ -26,11 +26,17 @@ only the latest eligible missed pulse can be caught up, never a queue.
 Up to six ordered rules per device. Every choice binds the exact device source
 (type/bus/address) and a named measurement, including multiple sensors of the
 same type/address on different mux channels. Supported current measurements are
-temperature, humidity, pressure, CO2, lux and UV, as supplied by detected devices.
+temperature, humidity, pressure, CO2, lux, UV and distance, as supplied by detected devices.
 Disconnected selections remain saved and visible. The global best-source registry
 continues to support old telemetry, but cannot silently replace an automation input.
 
-Each rule has a target, an explicit device effect (raise/lower), proportional band,
+The [block editor](rule-blocks.md) combines one to six thresholds using
+AND or OR. It requests a fixed Then or Else level when all inputs are
+fresh and uses a separate fallback otherwise. This policy supports PWM,
+0–10 V and non-pulsed switched outputs. See [block actions](api.md#block-actions)
+for the schema 10 format.
+
+In the individual rule editor each rule has a target, an explicit device effect (raise/lower), proportional band,
 hysteresis and debounce (default 5 s, configurable 0..300). Target control is bounded
 proportional demand, not PID or a guarantee of simultaneous environmental targets.
 Normal compatible demands combine by maximum; ties retain the earlier rule.
@@ -40,12 +46,37 @@ Each limit may warn only or demand a specific output. The first active limit act
 in priority order overrides all normal target demands and lower limit actions.
 Runtime status includes winning rule, reason, demand and a per-rule warning mask.
 
+In the device review, **Zusätzliche Bedingungen** shows a readable
+expression and renders each branch's verdict after simulation. Adding
+a condition focuses its operator. Removing a condition focuses the next
+remaining operator or the preceding one at the end of the group.
+
+The history overview can evaluate time within the saved warning limits when
+both limits are set for the exact selected source and measurement. If several
+rules supply limits, their pairs must agree. See [history](history-backup.md).
+
 Any missing, invalid, nonfinite or >=10-second-old selected input immediately uses
 the device fallback (0..100 for analog, 0/100 for switches). All rule state resets
 on loss. Pulse devices always fall back to OFF. Recovery uses the configured
 normal debounce again. Manual/OTA/Setup/Pause/driver/storage/time interlocks take
 precedence over every configured action. No external controller writes GPIOs;
 automation supplies demands through the existing device/driver boundary.
+
+The control loop evaluates PWM and 0–10 V fan rules during Pause while
+all outputs stay off. An input that expires during Pause resets the delay
+even if the sensor has recovered by the time the operator resumes. With
+continuously valid input, the delay can finish during Pause. The output
+still needs a separate release and all other interlocks to permit operation.
+
+### Continuous sensor control during clock loss
+
+For a continuous sensor-controlled output, **Bei Uhrausfall weiter
+regeln** keeps the sensor rules available after clock loss if the output
+already saw valid time in the current release. The normal sensor
+fallback still applies. The wizard shows the chosen behavior before
+saving, and the rule diagnosis identifies active operation without time.
+Time windows and date ranges require the setting to be off. The setting
+is off by default.
 
 ## Persistence and watering
 
@@ -70,6 +101,8 @@ occurrence BEFORE GPIO, records accepted start and observed completion/interrupt
 and blocks duplicate/future high-water tokens. Cold reserved/started records become
 INTERRUPTED_UNKNOWN and are never replayed immediately. The recorded time never
 moves backward on boot/completion, so a clock rollback cannot shorten the pause.
+From .481 both the slot and its physical switch port must clear the pause and
+minute guards, including after [reassignment](scheduling.md#pump-execution-and-interruption).
 Absent demand stops an active sensor pulse; journal failure stops outputs and
 persists Pause. Physical timer cutoff, 10-second profile cap, lower per-device cap
 and 10-minute pump boot lock remain active. Water delivery remains unmeasured.
@@ -101,13 +134,15 @@ lock and native tacho fault) are explicit; pump cooldown remains visible.
 
 The evaluator retains additive volatile diagnostic snapshots of every input and
 rule contribution, including lower-priority actions and all unavailable inputs.
-A paused/blocked diagnosis reads fresh cached sensor values without advancing
+Reading a paused/blocked diagnosis uses fresh cached sensor values without advancing
 controller state, writing NVS or sending actuator commands. Rule demands then show
 not-evaluated and the overall demand is identified as the last evaluation.
 Missing values remain null, never a false zero measurement.
 
 The central warning section lists missing/invalid/stale selected inputs and observed
 minimum/maximum violations per device/rule, linking to the corresponding diagnosis.
+Activating its link opens the diagnosis and focuses its summary so keyboard
+navigation continues from the selected device.
 It distinguishes an observed limit from an active debounced/hysteretic limit action,
 shows configured fallback/action and priority/blocking context, retains hysteretic
 warnings until released, and clears on recovery. Board faults are also surfaced.

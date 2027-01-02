@@ -5,6 +5,7 @@
 #include "modules/fan_interval.h"
 #include "modules/fan_policy.h"
 #include "modules/fan_schedule.h"
+#include "modules/json_append.h"
 
 static constexpr int AUTO_CURVE_POINT_COUNT = 10;
 static constexpr unsigned long SIGNAL_STARTUP_GRACE_MS = 10000UL;
@@ -278,7 +279,7 @@ FanDemand fanControl_evaluateCurves(
   return demand;
 }
 
-static void appendRuleConfig(String& json, const FanSourceRuleConfig& rule) {
+static void appendRuleConfig(JsonAppender& json, const FanSourceRuleConfig& rule) {
   json += "{";
   json += "\"id\":\"";
   json += rule.id;
@@ -291,13 +292,13 @@ static void appendRuleConfig(String& json, const FanSourceRuleConfig& rule) {
   json += "\",\"target_source\":\"";
   json += fanControl_targetSourceName(rule.targetSource);
   json += "\",\"fixed_target\":";
-  json += String(rule.fixedTarget, 1);
+  json.fixed<1>(rule.fixedTarget);
   json += ",\"lead_before_target\":";
-  json += String(rule.leadBeforeTarget, 1);
+  json.fixed<1>(rule.leadBeforeTarget);
   json += ",\"full_load_beyond_target\":";
-  json += String(rule.fullLoadBeyondTarget, 1);
+  json.fixed<1>(rule.fullLoadBeyondTarget);
   json += ",\"hysteresis\":";
-  json += String(rule.hysteresis, 1);
+  json.fixed<1>(rule.hysteresis);
   json += ",\"max_signal_age_ms\":";
   json += rule.maxSignalAgeMs;
   json += ",\"missing_signal\":\"";
@@ -308,7 +309,7 @@ static void appendRuleConfig(String& json, const FanSourceRuleConfig& rule) {
 }
 
 static void appendLegacySourceConfig(
-  String& json,
+  JsonAppender& json,
   const char* source,
   const FanSourceRuleConfig& rule
 ) {
@@ -320,11 +321,11 @@ static void appendLegacySourceConfig(
   json += "\",\"enabled\":";
   json += rule.enabled ? "true" : "false";
   json += ",\"lead_before_target\":";
-  json += String(rule.leadBeforeTarget, 1);
+  json.fixed<1>(rule.leadBeforeTarget);
   json += ",\"full_load_above_target\":";
-  json += String(rule.fullLoadBeyondTarget, 1);
+  json.fixed<1>(rule.fullLoadBeyondTarget);
   json += ",\"hysteresis\":";
-  json += String(rule.hysteresis, 1);
+  json.fixed<1>(rule.hysteresis);
   json += ",\"max_signal_age_ms\":";
   json += rule.maxSignalAgeMs;
   json += ",\"missing_signal\":\"";
@@ -335,7 +336,7 @@ static void appendLegacySourceConfig(
 }
 
 static void appendFanConfig(
-  String& json,
+  JsonAppender& json,
   int fan,
   const FanDeviceConfig& deviceConfig,
   const FanAutomationConfig& automationConfig
@@ -391,7 +392,8 @@ static void appendFanConfig(
   json += "}";
 }
 
-void fanControl_appendJson(String& json) {
+bool fanControl_appendJson(String& output) {
+  JsonAppender json(output);
   json += "\"fan_control\":{";
   json += "\"policy_schema\":";
   json += fanPolicy_schemaVersion();
@@ -406,6 +408,7 @@ void fanControl_appendJson(String& json) {
   json += SIGNAL_STARTUP_GRACE_MS;
   json += ",";
   for (int fan = 1; fan <= FAN_CHANNEL_COUNT; fan++) {
+    if (!json.ok()) return false;
     if (fan > 1) json += ",";
     appendFanConfig(
       json,
@@ -415,6 +418,7 @@ void fanControl_appendJson(String& json) {
     );
   }
   json += "}";
+  return json.ok();
 }
 
 void fanControl_appendTelemetryJson(String& json) {

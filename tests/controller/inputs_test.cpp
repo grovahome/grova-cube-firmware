@@ -9,7 +9,7 @@
 
 static uint32_t now = 1000;
 static std::array<int, 49> pins;
-static std::array<void (*)(), 49> interrupts{};
+static std::array<void (*)(), 49> interruptHandlers{};
 
 unsigned long millis() {
   return now;
@@ -23,7 +23,7 @@ void pinMode(int, int) {}
 
 void attachInterrupt(int pin, void (*handler)(), int mode) {
   assert(mode == CHANGE);
-  interrupts[pin] = handler;
+  interruptHandlers[pin] = handler;
 }
 
 static void phase(int pair) {
@@ -33,8 +33,8 @@ static void phase(int pair) {
   const bool dataChanged = pins[founder::ENC_DT] != data;
   pins[founder::ENC_CLK] = clock;
   pins[founder::ENC_DT] = data;
-  if (clockChanged) interrupts[founder::ENC_CLK]();
-  if (dataChanged) interrupts[founder::ENC_DT]();
+  if (clockChanged) interruptHandlers[founder::ENC_CLK]();
+  if (dataChanged) interruptHandlers[founder::ENC_DT]();
 }
 
 static void clockwise() {

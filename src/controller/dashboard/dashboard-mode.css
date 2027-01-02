@@ -1,0 +1,12 @@
+#modeBar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#displayMode{width:auto;flex:1 1 9rem;margin:0}
+.simple-view #view-manage:not(.show-tools) #bulkPanel,
+.simple-view #view-sensors:not(.show-tools) #sensorExpert:not([open]):not(:has(#sensorReplacements:not(:empty))),
+.simple-view #view-history:not(.show-tools) :is(#historyTools,#historyRecipe,#trendDetails):not([open]),
+.simple-view #view-settings:not(.show-tools) :is(#historyLanguages,#settingReview,#resetPanel,#virtualBackupPanel):not([open]){
+ display:none
+}
+#updateCheck[open] summary{margin-bottom:8px}
+#updateCheck[data-ok=false] summary{color:#ffcd8b}
+#changeRows section+section{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+#changeRows button{white-space:normal}

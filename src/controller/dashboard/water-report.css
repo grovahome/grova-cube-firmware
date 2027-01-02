@@ -1,0 +1,45 @@
+/* Keep the closed report beside the title so the chart stays in view on small screens. */
+#view-history>.heading{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px}
+#dailyReport{overflow-wrap:anywhere;min-width:0;margin:0}
+#dailyReport[open]{grid-column:1/-1}
+#dailyReport:not([open]){justify-self:end;padding:0 10px}
+#dailyReport:not([open]) #dailyReportTitle{font-size:.875rem;line-height:1.25}
+#dailyReport summary{min-height:44px;align-content:center;cursor:pointer}
+#dailyReportTitle{font-size:1.08rem;font-weight:650}
+#dailyReportBody{font-variant-numeric:tabular-nums}
+#dailyReportBody h3,#dailyReportBody h4,#dailyReportBody p{margin:0 0 6px}
+#dailyReportBody small,#dailyReportBody details{display:block;color:var(--muted)}
+#dailyReportBody small+small{margin-top:4px}
+#dailyReportBody details p{font-size:.875rem}
+.report-header,.report-days{display:flex;align-items:center;gap:12px}
+.report-header{flex-wrap:wrap;justify-content:space-between;margin:10px 0 16px}
+.report-days{gap:4px;max-width:100%}
+.report-days button{margin:0;min-width:0;min-height:44px}
+.report-days [aria-pressed=true]{color:var(--accent-text);background:var(--accent);border-color:var(--accent)}
+.report-hero,.report-tile,.report-advice,.report-notice{border-radius:14px;padding:14px}
+.report-hero{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:clamp(12px,3vw,24px);background:var(--selected)}
+.report-hero h3{font-size:1rem}
+.report-hero strong,.report-tile strong{display:block;line-height:1.2;font-size:1.4rem;letter-spacing:-.02em;color:var(--accent);margin-bottom:6px}
+.report-hero .report-ring{display:grid;place-items:center;width:clamp(72px,19vw,108px);aspect-ratio:1;border-radius:50%;font-size:clamp(1rem,4vw,1.35rem);margin:0;background:radial-gradient(closest-side,var(--selected) 82%,transparent 84%),conic-gradient(var(--accent) var(--score),var(--line) 0)}
+.report-grid{display:grid;gap:10px;margin:10px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.report-tile{border:1px solid var(--line);min-width:0}
+.report-tile h4{font-size:.92rem}
+.report-advice{background:var(--bg)}
+.report-advice ul{padding-left:20px;margin:0;font-size:.92rem}
+.report-advice li::marker{color:var(--accent)}
+.report-notice{border:1px solid currentColor}
+.tank-trend{display:block;background:var(--selected);padding:10px;border-radius:9px;margin-bottom:10px}
+.distance-monitor select{display:block;max-width:100%;width:100%;min-height:44px}
+.report-hours{min-width:0;color:var(--muted);font-size:.78rem}
+.report-hour-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px}
+.report-hour-bars>div{white-space:nowrap}
+.report-hour-bars>div::before{content:"";display:block;height:38px;margin-bottom:3px;border-radius:3px;background:linear-gradient(to top,var(--accent) var(--inside),#e4ad67 var(--inside) var(--seen),var(--line) var(--seen) var(--elapsed),transparent var(--elapsed))}
+.report-hour-bars .future::before{background:none;border-bottom:1px solid var(--line)}
+.report-legend{display:flex;flex-wrap:wrap;gap:4px 12px}
+.report-legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:2px;background:var(--accent)}
+.report-legend span:nth-child(2)::before{background:#e4ad67}
+.report-legend span:last-child::before{background:var(--line)}
+@media(max-width:780px){
+ .report-hero{grid-template-columns:auto minmax(0,1fr)}
+ .report-hours{grid-column:1/-1}
+}

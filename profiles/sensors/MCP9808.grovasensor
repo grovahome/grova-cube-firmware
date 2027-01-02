@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "model": "MCP9808",
+  "address": 24,
+  "signal": "climate.temperature_c",
+  "protocol": "mcp9808"
+}

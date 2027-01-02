@@ -17,8 +17,17 @@ include/board_config.h
 /dist/
 
 # Local Python artifacts
+.venv/
+.pytest_cache/
+.ruff_cache/
 __pycache__/
 *.py[cod]
+
+# Root fixtures from older test commands. Current commands use .cache/browser/.
+/blank.json
+/status.json
+/dashboard.html.gz
+/dashboard.html.gz.headers
 
 # Local browser-test dependencies and generated results
 node_modules/

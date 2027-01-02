@@ -1,0 +1,21 @@
+{
+  "format": "grova-application-profile",
+  "schema_version": 1,
+  "id": "storage-monitoring",
+  "name": "Storage sensor checklist",
+  "description": "Use the binding selection to verify the temperature and relative humidity sources for a storage location.",
+  "category": "example",
+  "author": "GROVA",
+  "license": "GPL-3.0-only",
+  "version": "0.1.0",
+  "sensor_roles": {
+    "storage_temperature": {"label": "Storage temperature", "quantity": "climate.temperature_c", "required": true},
+    "storage_humidity": {"label": "Storage relative humidity", "quantity": "climate.humidity_pct", "required": true}
+  },
+  "device_roles": {},
+  "automation": {},
+  "safety_notes": [
+    "Preview the sensor bindings only. Select the verified sources on the dashboard to observe them.",
+    "Use qualified storage limits and a suitable logger when a product requires documented conditions."
+  ]
+}

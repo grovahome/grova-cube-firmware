@@ -50,27 +50,13 @@ unsigned long signalRegistry_ageMs(SignalId id) {
 }
 
 const char* signalRegistry_name(SignalId id) {
-  switch (id) {
-    case SIGNAL_CLIMATE_TEMPERATURE_C: return "climate.temperature_c";
-    case SIGNAL_CLIMATE_HUMIDITY_PCT: return "climate.humidity_pct";
-    case SIGNAL_CLIMATE_PRESSURE_HPA: return "climate.pressure_hpa";
-    case SIGNAL_CLIMATE_CO2_PPM: return "climate.co2_ppm";
-    case SIGNAL_LIGHT_LUX: return "light.lux";
-    case SIGNAL_LIGHT_UV_INDEX: return "light.uv_index";
-    default: return "unknown";
-  }
+  const auto* signal = physicalSignals::find(id);
+  return signal ? signal->name : "unknown";
 }
 
 const char* signalRegistry_unit(SignalId id) {
-  switch (id) {
-    case SIGNAL_CLIMATE_TEMPERATURE_C: return "C";
-    case SIGNAL_CLIMATE_HUMIDITY_PCT: return "%";
-    case SIGNAL_CLIMATE_PRESSURE_HPA: return "hPa";
-    case SIGNAL_CLIMATE_CO2_PPM: return "ppm";
-    case SIGNAL_LIGHT_LUX: return "lx";
-    case SIGNAL_LIGHT_UV_INDEX: return "index";
-    default: return "";
-  }
+  const auto* signal = physicalSignals::find(id);
+  return signal ? signal->unit : "";
 }
 
 bool signalRegistry_idFromName(const char* name, SignalId& id) {

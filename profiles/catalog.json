@@ -1,0 +1,46 @@
+{
+  "format": "grova-profile-catalog",
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": "enclosure-observation",
+      "version": "0.1.0",
+      "name": "Two-location enclosure observation",
+      "category": "example",
+      "author": "GROVA",
+      "license": "GPL-3.0-only",
+      "path": "examples/enclosure-observation.json",
+      "sha256": "18a6a636f1e94e72bd8191efb542387890a62fd1bbc14f46ce3d899b9bfc5f95"
+    },
+    {
+      "id": "humidity-exhaust",
+      "version": "0.1.0",
+      "name": "Humidity exhaust demonstration",
+      "category": "example",
+      "author": "GROVA",
+      "license": "GPL-3.0-only",
+      "path": "examples/humidity-exhaust.json",
+      "sha256": "7fa9816a0294aa4b0f21b0b1b56e25fa61c6e40fb76afe830ec6d2a3b0a84f6e"
+    },
+    {
+      "id": "storage-monitoring",
+      "version": "0.1.0",
+      "name": "Storage sensor checklist",
+      "category": "example",
+      "author": "GROVA",
+      "license": "GPL-3.0-only",
+      "path": "examples/storage-monitoring.json",
+      "sha256": "9492c55905e42c085162dc823e508ee703dfd3cb0ad3e500ab24a7b64ac5982b"
+    },
+    {
+      "id": "temperature-ventilation",
+      "version": "0.1.0",
+      "name": "Temperature ventilation",
+      "category": "example",
+      "author": "GROVA",
+      "license": "GPL-3.0-only",
+      "path": "examples/temperature-ventilation.json",
+      "sha256": "33f16f5156efd4589a944206357e7e11a5721d63e5f81fc0bdab62aa966b7afb"
+    }
+  ]
+}

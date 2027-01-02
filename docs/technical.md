@@ -304,43 +304,15 @@ Telemetry exposes `time_source` plus `rtc.enabled`, `rtc.present`, `rtc.valid`, 
 
 ## Hardware Profiles
 
-The active built-in defaults target the current GROVA PCB v1 only. The board
-selector is `include/board_profile.h`; it currently includes the versioned
-`include/boards/grova_core_v1.h` profile containing physical pins, identity, and
-capabilities. Legacy DHT hardware is frozen at commit `11eacaf` and should not
-receive updates from the current source line.
+The frozen V1 build uses `include/board_profile.h` to select
+`include/boards/grova_core_v1.h`. Legacy DHT hardware remains frozen at
+commit `11eacaf` and should not receive updates from this source line.
 
-No Founder/ESP32-S3 profile or second build target exists yet. When real Founder
-hardware arrives, the final V1 state will be frozen/tagged and a separate branch
-will replace the board-specific profile and drivers while retaining useful
-shared sensor, control, API, MQTT, and persistence modules.
-
-See [firmware-profiles.md](firmware-profiles.md) and [hardware/README.md](hardware/README.md) for the current hardware reference.
+See the [V1 freeze record](v1-freeze.md), [current build targets](firmware-profiles.md)
+and [hardware references](hardware/README.md) for the V1 and S3 split.
 
 ## Repository Scope
 
-Included in this firmware repository:
-
-```text
-src/
-include/
-lib/
-test/
-docs/
-platformio.ini
-README.md
-CHANGELOG.md
-LICENSE
-```
-
-Excluded from this firmware repository:
-
-```text
-real credentials
-local board overrides
-server deployment files
-dashboard backend
-databases
-logs
-backups
-```
+See the [repository conventions](repository-conventions.md) for the current
+source and test directories. Keep credentials, board overrides, deployment
+files, databases, logs and local backups out of version control.

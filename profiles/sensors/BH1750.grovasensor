@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "model": "BH1750",
+  "address": 35,
+  "signal": "light.lux",
+  "protocol": "bh1750"
+}
